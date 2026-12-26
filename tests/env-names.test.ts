@@ -494,6 +494,8 @@ const ADDED: Readonly<Record<string, string>> = {
   EXECUTION_K8S_DOCKER_POLICY_DIGEST: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_START_CONFIGMAP: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_STORAGE_CLASS: DOCKER_SESSIONS,
+  EXECUTION_K8S_ISOLATION_CHECK_JOB:
+    "a fact of the deployment, not a behavior switch: the name of the Job the chart draws while `isolationCheck.enabled`, by which the scheduler finds the Pod whose result it stores and the api knows there is one to show. Only the chart sets it",
   EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER_SESSIONS,
   EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB:
     "an installation setting, not a behavior switch: the chart's `worker.memoryRequestMb` value reaches the scheduler Pod through it, by the path WORKER_MEMORY_MB takes, because how much of a node a worker Pod reserves is the cluster operator's install-time sizing and is read before any setting is. Only the chart sets it",

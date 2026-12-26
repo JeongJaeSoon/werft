@@ -2,6 +2,7 @@ import {
   SLACK_USER_KIND_VALUES,
   slackScopeSegmentSchema,
   slackTsSchema,
+  turnFileIdSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { StoredSourceSet } from "./source-sets.ts";
@@ -23,7 +24,7 @@ const postWriterSchema = z.discriminatedUnion("kind", [
 /**
  * Who wrote a Slack post, as whoever read it from Slack knew: a person by
  * their Slack user id, a bot by its Slack bot id, or nobody that could be
- * told. Never the post's text or a name. `userId` is the bot's own user, when
+ * told. Never the post's text or a person's name. `userId` is the bot's own user, when
  * Slack gave it with the post: it says which are Werft's agents.
  */
 export type PostWriter = z.infer<typeof postWriterSchema>;
@@ -38,6 +39,21 @@ export const writtenPostSchema = z
       })
       .strict(),
     writer: postWriterSchema,
+    /**
+     * What was attached to a post the input asks with: a session that takes
+     * the post may read them. Left out for a post that is only read.
+     */
+    files: z
+      .array(
+        z
+          .object({
+            id: turnFileIdSchema,
+            name: z.string().min(1).max(255).nullable(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .optional(),
   })
   .strict();
 

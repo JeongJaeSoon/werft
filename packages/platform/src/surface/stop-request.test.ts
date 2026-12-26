@@ -18,6 +18,10 @@ describe("isStopRequest", () => {
       "止めて。",
       "やめて！",
       "ｓｔｏｐ",
+      "멈춰 주세요",
+      "멈춰 줘.",
+      "止めてください。",
+      "Please stop.",
     ]) {
       expect(isStopRequest(text)).toBe(true);
     }
@@ -32,8 +36,8 @@ describe("isStopRequest", () => {
       "don't stop",
       "?stop",
       "stop?",
-      "止めてください",
       "멈춰요",
+      "멈춰 세워",
       "",
     ]) {
       expect(isStopRequest(text)).toBe(false);

@@ -76,7 +76,7 @@ export const ANSWER_APPROVES: Readonly<Record<PendingRequestKind, boolean>> = {
 /** Who made a session and whom it is shared with, read for every decision. */
 export type SessionAccess = Pick<
   SessionShareStore,
-  "visibleTo" | "originOf" | "cleanedUp"
+  "visibleTo" | "originOf" | "cleanedUp" | "hiddenByAdmin"
 > &
   Partial<
     Pick<
@@ -103,5 +103,8 @@ export const workspaceWideSessions: SessionAccess = {
   },
   async cleanedUp() {
     return null;
+  },
+  async hiddenByAdmin() {
+    return false;
   },
 };

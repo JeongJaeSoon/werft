@@ -12,9 +12,9 @@ import type {
   StoredTaskProposal,
   TaskProposalTallyRow,
 } from "@werft-ai/platform";
-import { and, desc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, ne, not, sql } from "drizzle-orm";
 import { channelKindOf, conversationsSeenBy } from "../access-control/index.ts";
-import { turnProposal } from "../conversations/index.ts";
+import { judgmentHidden, turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -66,6 +66,7 @@ export function createPostgresJudgmentReviewStore(
       isNotNull(conversationJudgments.outcome),
       ne(conversationJudgments.outcome, "voided"),
       gt(conversationJudgments.judgedAt, input.since),
+      not(judgmentHidden("conversation_judgments")),
     );
 
   return {
@@ -133,6 +134,22 @@ export function createPostgresJudgmentReviewStore(
           decision: conversationJudgments.decision,
           reason: conversationJudgments.reason,
           answer: conversationJudgments.answer,
+          // The turn that answered a later unread reply read this one too.
+          answeredWithLater: sql<boolean>`(${conversationJudgments.outcome} = 'failed'
+            AND ${conversationJudgments.decision} = 'quiet'
+            AND ${conversationJudgments.reason} = 'malformed'
+            AND EXISTS (
+              SELECT 1 FROM conversation_judgments later
+              JOIN conversation_turns answered ON answered.id = later.turn_id
+              WHERE later.agent_id = conversation_judgments.agent_id
+                AND later.slack_team_id = conversation_judgments.slack_team_id
+                AND later.slack_channel_id = conversation_judgments.slack_channel_id
+                AND later.outcome = 'failed' AND later.answer = 'replied'
+                AND answered.sources @> jsonb_build_object('direct',
+                  jsonb_build_array(jsonb_build_object(
+                    'team_id', conversation_judgments.slack_team_id,
+                    'channel_id', conversation_judgments.slack_channel_id,
+                    'ts', conversation_judgments.refs[1])))))`,
           proposal: sql<ProposalColumns | null>`(
             SELECT row_to_json(proposal)
             FROM ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal)`,
@@ -176,6 +193,7 @@ export function createPostgresJudgmentReviewStore(
           decision: row.decision,
           reason: row.reason,
           answer: row.answer,
+          answeredWithLater: row.answeredWithLater,
           proposal: row.proposal && {
             effect: row.proposal.effect,
             state: row.proposal.state,
@@ -251,6 +269,7 @@ export function createPostgresJudgmentReviewStore(
             AND j.agent_id = ${input.agentId}::uuid
             AND j.conversation_id IN ${conversationsSeenBy(input)}
             AND j.outcome = 'judged'
+            AND NOT ${judgmentHidden("j")}
             AND j.judged_at > ${input.since.toISOString()}::timestamptz
             AND j.judged_at <= ${input.settledBefore.toISOString()}::timestamptz
             AND (j.decision = 'quiet' OR (j.target_ts IS NOT NULL

@@ -218,18 +218,21 @@ export class KubernetesClient {
   }
 
   /**
-   * The last `tailLines` lines of one container's log, cut by the server at
-   * `limitBytes`. Null when the Pod is gone.
+   * The last `tailLines` lines of one container's log, or without them the
+   * log from its start, cut by the server at `limitBytes`. Null when the Pod
+   * is gone.
    */
   async podLog(
     namespace: string,
     name: string,
-    options: { container: string; tailLines: number; limitBytes: number },
+    options: { container: string; tailLines?: number; limitBytes: number },
   ): Promise<string | null> {
     const query = new URLSearchParams({
       container: options.container,
       limitBytes: String(options.limitBytes),
-      tailLines: String(options.tailLines),
+      ...(options.tailLines === undefined
+        ? {}
+        : { tailLines: String(options.tailLines) }),
     });
     // Asked for as JSON like every other call: the API server answers
     // `text/plain` with 406, and sends the log as raw text either way.

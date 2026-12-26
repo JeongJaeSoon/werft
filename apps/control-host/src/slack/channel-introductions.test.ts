@@ -15,6 +15,7 @@ import {
 import {
   type ChannelIntroductionTurnIssue,
   createChannelIntroductionWakes,
+  introductionChannelReader,
 } from "./channel-introductions.ts";
 
 const NOW = new Date("2026-12-18T09:00:00.000Z");
@@ -29,7 +30,10 @@ const introOf = (): DueChannelIntroduction => ({
   state: "queued",
   invitedAt: QUEUED_AT,
   invited: true,
+  emoji: false,
   quiet: false,
+  fixedLanguage: null,
+  inviterLanguage: null,
   queuedAt: QUEUED_AT,
   changedAt: QUEUED_AT,
   attempt: 0,
@@ -197,4 +201,36 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
       expect(asked.enqueue).toEqual([]);
     }
   });
+});
+
+test("an introduction is given none of the messages an agent may not read", async () => {
+  const intro = introOf();
+  const [withheld, other] = ["1765000100.000100", "1765000200.000200"];
+  const read = await introductionChannelReader({
+    slack: {
+      channelAbout: async () => ({ name: "pay", topic: "", purpose: "" }),
+      channelHistory: async () => ({
+        messages: [other, withheld].map((ts) => ({
+          ts,
+          text: `said at ${ts}`,
+          user: "U0PERSON",
+        })),
+        more: false,
+      }),
+    },
+    botToken: async () => crypto.randomUUID(),
+    reads: {
+      withheldAmong: async (workspaceId, places) =>
+        workspaceId === intro.workspaceId
+          ? places.filter(
+              ({ teamId, channelId, ts }) =>
+                teamId === intro.teamId &&
+                channelId === intro.channelId &&
+                ts === withheld,
+            )
+          : [],
+    },
+    logger: { warn: () => {} },
+  })(intro);
+  expect(read?.messages.map(({ ts }) => ts)).toEqual([other]);
 });

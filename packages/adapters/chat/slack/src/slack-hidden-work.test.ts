@@ -1,13 +1,118 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { HiddenWork } from "@werft-ai/platform";
+import type { HiddenWork, SurfaceInboundClaim } from "@werft-ai/platform";
 import {
+  adminHiddenLineKey,
   earliestTs,
   hiddenWorkLineKey,
   hiddenWorkNotice,
   tellHiddenWork,
 } from "./slack-hidden-work.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
+import { createSlackSessionHandler } from "./slack-session-handler.ts";
+
+describe("a post in a thread an admin hid", () => {
+  const hiding = randomUUID();
+  const BOT = "U0BOT";
+
+  /**
+   * The handler with what it reads up to the hiding. It is given nothing to
+   * judge, hold or start a turn with, so to go on past it throws.
+   */
+  async function receive(event: Record<string, unknown>) {
+    const lines: SlackThreadNoticeRecord[] = [];
+    const asked: unknown[] = [];
+    const handler = createSlackSessionHandler({
+      agents: {
+        resolveSlackEvent: async () => ({
+          status: "resolved",
+          workspaceId: "ws",
+          agentId: "agent",
+          identity: { id: "id", revision: 1 },
+          installationId: "inst",
+          botUserId: BOT,
+          allowedBotUserIds: ["U0OTHERBOT"],
+          werftBotUserIds: [],
+        }),
+      },
+      sessionLinks: { closedSessions: async () => [] },
+      threadSessions: { route: async () => ({ link: null, sessionId: null }) },
+      inbox: { followers: async () => [] },
+      bindings: {
+        findLiveSlackChannel: async () => ({
+          status: "ready",
+          mode: "on",
+          listen: "free",
+          approvedAt: null,
+          channelKind: "public_channel",
+        }),
+      },
+      stops: { stoppedBefore: async () => false },
+      boundReplies: {
+        hiddenByAdmin: async (thread: unknown) => {
+          asked.push(thread);
+          return hiding;
+        },
+      },
+      notices: {
+        recordInThread: async (line: SlackThreadNoticeRecord) => {
+          lines.push(line);
+        },
+      },
+      logger: { info: () => {}, warn: () => {} },
+    } as never);
+    const receipt = await handler({
+      id: "row-1",
+      eventId: "Ev1",
+      appId: "A1",
+      teamId: "T1",
+      agentId: "agent",
+      workspaceId: "ws",
+      slackAppId: "sa",
+      payload: {
+        event: {
+          channel: "C1",
+          ts: "2.0",
+          thread_ts: "1.0",
+          user: "U1",
+          channel_type: "channel",
+          ...event,
+        },
+      },
+    } as unknown as SurfaceInboundClaim);
+    return { receipt, lines, asked };
+  }
+
+  test("a person who calls the agent there is asked for a new thread, by one line a hiding, and no turn is made", async () => {
+    const { receipt, lines, asked } = await receive({
+      type: "app_mention",
+      text: `<@${BOT}> go on`,
+    });
+    expect(receipt).toBeUndefined();
+    expect(asked).toEqual([
+      { installationId: "inst", channelId: "C1", threadTs: "1.0" },
+    ]);
+    expect(lines).toMatchObject([
+      {
+        threadTs: "1.0",
+        sessionId: null,
+        notice: { message: "writeInNewThread" },
+        onceKey: adminHiddenLineKey(hiding),
+      },
+    ]);
+  });
+
+  test("a bot is told nothing", async () => {
+    const { receipt, lines, asked } = await receive({
+      type: "app_mention",
+      text: `<@${BOT}> go on`,
+      user: "U0OTHERBOT",
+      bot_id: "B0OTHER",
+    });
+    expect(asked).toHaveLength(1);
+    expect({ receipt, lines }).toEqual({ receipt: undefined, lines: [] });
+  });
+});
 
 describe("a post in the thread of work the cleanup hides", () => {
   const purgeAfter = new Date("2026-12-20T09:30:41.500Z");

@@ -365,6 +365,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   answer(
     answer: PostSessionAnswerRequest,
     surface?: "web" | "slack" | "api",
+    files?: PendingControlResponse["answers"][number]["files"],
   ): void {
     const registered = this.registrations.find(
       (entry) => entry.request_id === answer.request_id,
@@ -374,6 +375,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       sequence: this.answers.length + 1,
       input_hash: registered?.input_hash ?? "0".repeat(64),
       ...(surface === undefined ? {} : { answer_surface: surface }),
+      ...(files === undefined ? {} : { files }),
     });
   }
 

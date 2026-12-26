@@ -7,7 +7,6 @@ import {
   createDatabaseAgentAuthority,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
-  createPostgresAgentAdminStore,
   createPostgresAgentCallerLimitsStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentIdentityStore,
@@ -35,7 +34,6 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
-  createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
   createPostgresLoginProviderAdminStore,
@@ -110,7 +108,6 @@ import {
   conversationCallGates,
   createAchievementJudge,
   createAchievementRuleService,
-  createAgentAdminService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
@@ -133,7 +130,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
   createMemoryService,
@@ -151,7 +147,6 @@ import {
   createSettingsConsoleService,
   createSkillRepositoryService,
   createSkillService,
-  createTaskClose,
   createTimelineService,
   createUsageService,
   createWerftMcpServer,
@@ -202,6 +197,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -447,7 +443,6 @@ import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
-import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
@@ -820,10 +815,6 @@ const slackBindings = wireSlackBindings(db, logger, {
   join: slackJoin,
   welcome: slackWelcome,
 });
-const slackJudgments = createJudgmentReviewService({
-  authorization,
-  store: createPostgresJudgmentReviewStore(db),
-});
 const conversationConsole = conversationConsoleRoutes({
   db,
   secretKey,
@@ -832,6 +823,8 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: slackPostTexts,
   ...inboxNotices,
+  deletionRecords,
+  channels: slackStartChannels,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -1339,10 +1332,6 @@ carryOperatorPrivateOnStart({
   repositories: createRepositoryNetworkCarry(db),
 });
 void workspaceMcp.readUnreadAgentTools();
-const agentAdmins = createAgentAdminService({
-  authorization,
-  store: createPostgresAgentAdminStore(db),
-});
 const agentUsage = createAgentUsageService({
   authorization,
   store: createPostgresAgentUsageStore(db),
@@ -1619,8 +1608,11 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
-  outsidersIn: channelReads.outsidersIn,
 };
+const conversationRuntime = runtimeCanEnroll();
+const conversationTurnNotifier = conversationRuntime
+  ? startConversationTurnNotifier(databaseUrl, db, logger)
+  : undefined;
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1633,6 +1625,7 @@ const m1Judgments =
         egressUrl: judgeEgressUrl,
         logger,
         proposals: proposalStarts,
+        wakeup: conversationTurnNotifier,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1758,14 +1751,14 @@ const skills =
             }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
-const conversationRuntime = runtimeCanEnroll();
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
+  ...slackReads,
   store: conversationReadToolStore,
-  db,
+  slack: slackBotApi,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
@@ -1773,12 +1766,8 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
-  logger,
+  consoleOrigin,
 });
-// Wakes the polls on the turn queue; while it hears nothing they poll as before.
-const conversationTurnNotifier = conversationRuntime
-  ? startConversationTurnNotifier(databaseUrl, db, logger)
-  : undefined;
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
@@ -1831,6 +1820,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
+  ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2079,6 +2069,9 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
+  scheduleDeletion: conversationConsole.scheduleDeletion,
+  bookedDeletions: conversationConsole.bookedDeletions,
+  releasedDeletions: conversationConsole.releasedDeletions,
   permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,
@@ -2088,15 +2081,14 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
+  ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  db,
   pending: pendingRequests,
   catalog,
-  tasks: createTaskClose({ authorization, closes: taskCloses }),
-  logger,
+  interrupts,
   agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);
@@ -2254,10 +2246,9 @@ const app = createApiApp({
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
-    registerSlackJudgmentRoutes(router, slackJudgments);
     workerReportRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
-    conversationConsole(router);
+    conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
@@ -2274,7 +2265,13 @@ const app = createApiApp({
     });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerTeamRoutes(
+      router,
+      access.teams,
+      access.agentAdmins,
+      access.managingTeams,
+      slackChannels,
+    );
     registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);

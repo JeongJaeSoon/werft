@@ -25,10 +25,12 @@ const lineSchema = z
     message: "must hold no control character or lone surrogate",
   });
 
+/** `cancelled`: the agent that asked went to another managing team. */
 export const egressAllowRequestStateSchema = z.enum([
   "open",
   "allowed",
   "returned",
+  "cancelled",
 ]);
 export type EgressAllowRequestState = z.infer<
   typeof egressAllowRequestStateSchema
@@ -77,7 +79,7 @@ export const egressAllowRequestSchema = z
     /** The agents that asked, the first first. */
     agents: z.array(egressAllowRequestAgentSchema),
     created_at: timestampSchema,
-    /** Who allowed or returned it, and when; null while open. */
+    /** Who allowed, returned or cancelled it, and when; null while open. */
     decided_by: personSchema.nullable(),
     decided_at: timestampSchema.nullable(),
     /** Where an allowed request's addresses went; null otherwise. */

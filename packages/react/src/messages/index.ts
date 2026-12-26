@@ -9,6 +9,11 @@ import {
 } from "./github-failures.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import {
+  sessionFilesEn,
+  sessionFilesJa,
+  sessionFilesKo,
+} from "./session-files.ts";
+import {
   sessionForksEn,
   sessionForksJa,
   sessionForksKo,
@@ -18,6 +23,11 @@ import {
   sessionRecordJa,
   sessionRecordKo,
 } from "./session-record.ts";
+import {
+  sessionRestartsEn,
+  sessionRestartsJa,
+  sessionRestartsKo,
+} from "./session-restarts.ts";
 import {
   sessionStoppedEn,
   sessionStoppedJa,
@@ -54,8 +64,10 @@ export type Locale = (typeof LOCALES)[number];
 export type ModuleMessageKey =
   | keyof typeof sessionsKo
   | keyof typeof checkpointsKo
+  | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionRecordKo
+  | keyof typeof sessionRestartsKo
   | keyof typeof sessionStoppedKo
   | keyof typeof flowKo
   | keyof typeof formsKo
@@ -68,8 +80,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ko: {
     ...sessionsKo,
     ...checkpointsKo,
+    ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionRecordKo,
+    ...sessionRestartsKo,
     ...sessionStoppedKo,
     ...flowKo,
     ...formsKo,
@@ -80,8 +94,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ja: {
     ...sessionsJa,
     ...checkpointsJa,
+    ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionRecordJa,
+    ...sessionRestartsJa,
     ...sessionStoppedJa,
     ...flowJa,
     ...formsJa,
@@ -92,8 +108,10 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   en: {
     ...sessionsEn,
     ...checkpointsEn,
+    ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionRecordEn,
+    ...sessionRestartsEn,
     ...sessionStoppedEn,
     ...flowEn,
     ...formsEn,

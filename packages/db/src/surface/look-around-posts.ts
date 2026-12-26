@@ -16,6 +16,7 @@ import {
   lookAroundSources,
   lookedAtChannels,
   offered,
+  proposalOfHidden,
   watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
@@ -23,11 +24,25 @@ import type { Database } from "../queries.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { cardLocale, noticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
 export const lookAroundProposalKey = (proposalId: string) =>
   `look_around_proposal:${proposalId}`;
+
+/** The language a look-around proposal's card was posted in; null for none. */
+export async function lookAroundCardLocale(
+  db: Database,
+  proposalId: string,
+): Promise<UserLocale | null> {
+  const [card] = rowsOf<{ locale: UserLocale | null }>(
+    await db.execute(sql`
+      SELECT body ->> 'locale' AS locale FROM slack_outbox
+      WHERE dedupe_key = ${lookAroundProposalKey(proposalId)}`),
+  );
+  return card?.locale ?? null;
+}
 
 type Owed = {
   id: TaskProposalId;
@@ -44,7 +59,9 @@ type Owed = {
   looked_at: { id: string }[];
   routine_name: string;
   app_id: string;
-  locale: UserLocale | null;
+  fixed_locale: UserLocale | null;
+  /** Who made the routine reads Werft in it. */
+  maker_locale: UserLocale | null;
   /** Its run's post in Slack; null before one is asked for. */
   post_ts: string | null;
 };
@@ -62,9 +79,24 @@ type Owed = {
  */
 export function createPostgresLookAroundPosts(
   db: Database,
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): (limit: number) => Promise<void> {
   const conversations = createPostgresConversationStore(db);
+  // Written with its proposals held: an emergency stop that withdraws them
+  // waits and cancels the row, or came first, and nothing is written.
+  const enqueue = (
+    ids: readonly TaskProposalId[],
+    row: Parameters<SurfaceOutboxWriter["enqueue"]>[0],
+  ) =>
+    db.transaction(async (tx) => {
+      const open = rowsOf(
+        await tx.execute(sql`
+          SELECT 1 FROM task_proposals
+          WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[]) AND state = 'open'
+          ORDER BY id FOR SHARE`),
+      );
+      if (open.length < ids.length) return;
+      await createPostgresSlackOutboxStore(tx).enqueue(row);
+    });
   return async (limit) => {
     await withdrawUnpostedLookArounds(db);
     const owed = rowsOf<Owed>(
@@ -75,10 +107,9 @@ export function createPostgresLookAroundPosts(
           ${lookedAtChannels} AS looked_at,
           count(*) OVER (PARTITION BY p.routine_run_id)::int AS run_count,
           sa.id AS app_id,
-          ${noticeLocale(
-            sql`a.active_release_id`,
-            sql`(SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)`,
-          )} AS locale,
+          ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
+          (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
+            AS maker_locale,
           post.slack_ts AS post_ts
         FROM task_proposals p
         JOIN routine_runs rr ON rr.id = p.routine_run_id AND rr.state <> 'open'
@@ -96,7 +127,7 @@ export function createPostgresLookAroundPosts(
           FROM (SELECT ${watchedOtherChannels} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
-          AND p.expires_at > now()
+          AND p.expires_at > now() AND NOT ${proposalOfHidden()}
           AND (post.id IS NULL OR post.status = 'sent')
           AND NOT ${sessionCleanedUp(sql`rr.session_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox card
@@ -106,7 +137,9 @@ export function createPostgresLookAroundPosts(
         LIMIT ${limit}`),
     );
     for (const row of owed) {
-      const locale = row.locale ?? DEFAULT_USER_LOCALE;
+      const localeOf = (words: string) =>
+        cardLocale(row.fixed_locale, words, row.maker_locale) ??
+        DEFAULT_USER_LOCALE;
       const place = {
         workspaceId: row.workspace_id,
         agentId: row.agent_id,
@@ -120,7 +153,7 @@ export function createPostgresLookAroundPosts(
       const sourcesOf = async (ids: readonly TaskProposalId[]) =>
         storedSourceSet(await lookAroundSources(db, row.run_id, ids));
       const card = async (threadTs: string) =>
-        outbox.enqueue({
+        enqueue([row.id], {
           ...place,
           sources: await sourcesOf([row.id]),
           kind: "look_around_proposal",
@@ -133,7 +166,7 @@ export function createPostgresLookAroundPosts(
               looked_at: row.looked_at.map(({ id }) => id),
             }),
             ...(row.members_only && { members_only: true }),
-            locale,
+            locale: localeOf(offered(row.draft)),
           },
           dedupeKey: lookAroundProposalKey(row.id),
         });
@@ -157,13 +190,17 @@ export function createPostgresLookAroundPosts(
       const offers = listed.map(
         (other, index) => `${index + 1}. ${offered(other.draft)}`,
       );
+      const locale = localeOf(
+        listed.map((other) => offered(other.draft)).join("\n"),
+      );
       const heading = slackNoticeText(locale, {
         message: "lookAroundPostHeading",
         count: row.run_count,
       }).replaceAll("{name}", row.routine_name);
-      await outbox.enqueue({
+      const ids = listed.map(({ id }) => id);
+      await enqueue(ids, {
         ...place,
-        sources: await sourcesOf(listed.map(({ id }) => id)),
+        sources: await sourcesOf(ids),
         kind: "look_around_post",
         threadTs: "",
         body: {

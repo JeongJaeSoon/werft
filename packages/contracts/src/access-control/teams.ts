@@ -341,13 +341,6 @@ export const listAdministeredAgentsResponseSchema = z
   .object({ items: z.array(agentSchema).max(TEAM_LIST_LIMIT) })
   .strict();
 
-/**
- * The agent's managing team. Null is refused: an agent always has one, and
- * this changes which.
- */
-export const setAgentManagingTeamRequestSchema = z
-  .object({ team_id: teamIdSchema })
-  .strict();
 export const setAgentManagingTeamResponseSchema = z
   .object({
     agent: agentSchema,

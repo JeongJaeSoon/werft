@@ -259,7 +259,7 @@ const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
 const asked = (
   host: string,
   port: number,
-  state: "open" | "allowed" | "returned",
+  state: "open" | "allowed" | "returned" | "cancelled",
   reason: string | null = null,
 ) => ({
   id: crypto.randomUUID(),
@@ -343,6 +343,23 @@ describe("asking the workspace admins to allow a refused address", () => {
         .getAllByRole("button", { name: /허용 요청$/ })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["old.example.com:443 허용 요청"]);
+  });
+
+  test("a request cancelled with the change of team says so, and can be asked again", async () => {
+    renderAt(
+      ACCESS,
+      refusedRoutes([asked("api.other.com", 8443, "cancelled")]),
+    );
+    const refused = await section("막힌 기록");
+    const [row] = within(
+      await within(refused).findByRole("list", { name: "막힌 기록" }),
+    ).getAllByRole("listitem");
+    await waitForText(row, "담당 팀이 바뀌어 취소됨");
+    expect(
+      within(refused).getByRole("button", {
+        name: "api.other.com:8443 허용 요청",
+      }),
+    ).toBeDefined();
   });
 
   test("a line never asked for says so once every page of requests is read", async () => {

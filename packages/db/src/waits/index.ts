@@ -1,10 +1,32 @@
+export { createPostgresSessionRestartStore } from "./session-restarts.ts";
+export {
+  heldByStop,
+  holdWaitsGivenUp,
+  holdWaitsOfStop,
+  waitHeldByStop,
+} from "./stop-holds.ts";
 export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
+export {
+  createPostgresConversationWaitStore,
+  type TopicArmParts,
+} from "./topic-arm.ts";
+export { createPostgresThreadWaitWakes } from "./topic-wakes.ts";
 export { createPostgresWaitArmStore } from "./wait-arm.ts";
+export { createPostgresWaitAuthorStore } from "./wait-authors.ts";
+export {
+  endThreadWaitsOfAgent,
+  endWaitsOfRestart,
+  endWaitsOfSource,
+} from "./wait-ends.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
+export { forgetNotesOf, forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
+  cancelSessionWaits,
   cancelWait,
+  cancelWaitsOf,
   getWait,
+  isSessionWait,
   listOpenWaitsOfPlace,
   moveWait,
   type SessionWait,
@@ -25,4 +47,4 @@ export {
   type WaitWakeParts,
   type WaitWakesApplied,
 } from "./wait-wakes.ts";
-export { turnEndsWait, wokenTurnAsker } from "./woken-turn.ts";
+export { turnEndsWait, wokenTurnAsker, workWentOn } from "./woken-turn.ts";

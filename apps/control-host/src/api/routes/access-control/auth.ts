@@ -45,7 +45,6 @@ import {
   type AuthorizationPolicy,
   callerFor,
   passwordClosedTo as closedToPassword,
-  currentPasswordAccepted,
   guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
@@ -55,7 +54,6 @@ import {
   MANAGEMENT_ROLES,
   messageOf,
   NOT_FOUND,
-  PasswordSignIn,
   type PermissionReader,
   PRIMARY_OWNER,
   type ProfileStore,
@@ -82,23 +80,25 @@ import {
   clearWebSessionCookie,
   generatePasswordResetToken,
   generateWebSessionToken,
-  hashPassword,
   hashWebSessionToken,
   setWebSessionCookie,
-  verifyPassword,
   WorkGate,
   webSessionCookie,
   webSessionInput,
 } from "../../auth.ts";
-import type { ClientNetwork } from "../../client-address.ts";
 import type { createGooglePhotoSync } from "../../google-photo.ts";
 import { GOOGLE_ISSUER, type OidcIdentity } from "../../oidc/index.ts";
 import type { PasswordChecks } from "../../password-checks.ts";
 import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
+import { passwordSignIn, reauthenticate } from "./current-password.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
-import { readPersonalNotices } from "./personal-notices.ts";
+import {
+  type BookedDeletionsRead,
+  type ReleasedDeletionsRead,
+  readPersonalNotices,
+} from "./personal-notices.ts";
 import {
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
@@ -108,15 +108,22 @@ import {
 } from "./provider-flow.ts";
 import {
   reauthRefused,
-  registerReauthRoute,
+  registerReauthRoutes,
   requireReauthActionPermitted,
   runReauthAction,
+  type ScheduleDeletion,
 } from "./reauth.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
 
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
   identity: IdentityStore;
+  /** Absent: no conversation is deleted here. */
+  scheduleDeletion?: ScheduleDeletion;
+  /** Absent: a new primary owner is told of none. */
+  bookedDeletions?: BookedDeletionsRead;
+  /** Absent: the primary owner is told of none let go. */
+  releasedDeletions?: ReleasedDeletionsRead;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
   logger?: StructuredLogger;
@@ -213,17 +220,6 @@ export function permissionsOf(
   );
 }
 
-function passwordSignIn(
-  deps: Pick<AuthRouteDeps, "identity" | "loginSettings">,
-): PasswordSignIn {
-  return new PasswordSignIn({
-    identity: deps.identity,
-    loginSettings: deps.loginSettings,
-    hashes: { hash: hashPassword, verify: verifyPassword },
-    storage: storageMapped,
-  });
-}
-
 /** The platform's rule, with an outage answered as these routes answer one. */
 export function passwordClosedTo(
   loginSettings: Pick<LoginSettingsStore, "read"> | undefined,
@@ -245,35 +241,6 @@ export function workspaceView(row: WorkspaceRow): Workspace {
     },
     created_at: row.createdAt.toISOString(),
   };
-}
-
-/**
- * The signed-in user's current password, checked like a login: the same
- * per-email failure window and the same hashing gate. Returns the hash it
- * matched, for the store to confirm it has not changed since.
- */
-async function reauthenticate(
-  deps: {
-    passwords: PasswordChecks;
-    identity: IdentityStore;
-    logger: StructuredLogger | undefined;
-  },
-  who: { userId: string; email: string },
-  password: string,
-  client: ClientNetwork | null,
-): Promise<string> {
-  const { value, reservation } = await deps.passwords.guess(
-    who.email,
-    client,
-    () => passwordSignIn(deps).checkCurrent(who.email, password),
-  );
-  const passwordHash = currentPasswordAccepted(value, who.userId);
-  if (passwordHash === null) {
-    deps.logger?.warn("Password check failed", { user_id: who.userId });
-    throw new SessionServiceError("FORBIDDEN", "Current password is incorrect");
-  }
-  await reservation.succeeded();
-  return passwordHash;
 }
 
 /** Mounted outside the auth middleware (public allowlist). */
@@ -892,11 +859,12 @@ export function registerPublicAuthRoutes(
   ) => {
     const { identity, action, confirmationId, timed } = answer;
     const requestId = context.get("requestId");
+    const caller = callerOf(session, requestId);
     // Asked again: the power may have gone while they signed in.
     await storageMapped(() =>
       requireReauthActionPermitted(
         deps.authorization,
-        callerOf(session, requestId),
+        caller,
         session.workspaceId,
         action,
       ),
@@ -916,7 +884,13 @@ export function registerPublicAuthRoutes(
         session,
       );
     }
-    await runReauthAction(deps, { who: session, action, proof, requestId });
+    await runReauthAction(deps, {
+      who: session,
+      caller,
+      action,
+      proof,
+      requestId,
+    });
     context.header("Cache-Control", "no-store");
     return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
       outcome: "reauthenticated",
@@ -1279,6 +1253,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     );
     await runReauthAction(deps, {
       who: { userId: principal.id, workspaceId: params.id },
+      caller: context.get("caller"),
       action: { kind: "transfer_primary_owner", user_id: body.user_id },
       proof: { kind: "password", passwordHash },
       requestId: context.get("requestId"),
@@ -1286,7 +1261,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     return context.body(null, 204);
   });
 
-  registerReauthRoute(router, deps, ownSession, requireFreshSession);
+  registerReauthRoutes(router, deps, ownSession, requireFreshSession);
 
   apiRoute(router, "issuePasswordReset", async (context) => {
     const principal = context.get("principal");

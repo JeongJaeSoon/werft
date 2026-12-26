@@ -1,0 +1,341 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { Caller } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { linkedAccounts, sessionShares, slackApps } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  actIn,
+  besideAgent,
+  copyOf,
+  HIDING_TEAM,
+  type HidingWorld,
+  hidingDm,
+  hidingThread,
+  hidingWorld,
+} from "../testing/hiding.ts";
+import { idOf, person } from "../testing/people.ts";
+import { releaseBookedDeletions } from "./booked-deletions.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { createPostgresMemberNoticeStore } from "./member-notices.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "./slack-installations.ts";
+
+let client: PGlite;
+let db: Database;
+let world: HidingWorld;
+let store: ReturnType<typeof createPostgresConversationHiding>;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  store = createPostgresConversationHiding(db, "disabled");
+}, 120_000);
+afterAll(() => client.close());
+
+beforeEach(async () => {
+  world = await hidingWorld(db);
+  const { workspaceId } = world;
+  const app = {
+    appId: `A${randomUUID().slice(0, 8).toUpperCase()}`,
+    teamId: HIDING_TEAM,
+  };
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    kind: "link",
+    state: "created",
+    appId: app.appId,
+    clientId: `1.${app.appId}`,
+    redirectUrl: "https://console.example.invalid/callback",
+  });
+  await registerSlackInstallation(db, { ...app, workspaceId });
+  await verifySlackInstallation(db, { ...app, botUserId: "B0OWN" });
+  await named(world.member, "Asker");
+  await named(world.admin, "Hider");
+  await named(world.primaryOwner, "Owner");
+});
+
+/** The person by a name, reachable in Slack. */
+async function named(who: Caller, name: string): Promise<Caller> {
+  const userId = idOf(who);
+  await db.execute(
+    sql`UPDATE users SET display_name = ${name} WHERE id = ${userId}::uuid`,
+  );
+  await db.insert(linkedAccounts).values({
+    id: randomUUID(),
+    workspaceId: world.workspaceId,
+    userId,
+    provider: "slack",
+    externalTenant: HIDING_TEAM,
+    externalUserId: `U${userId.slice(0, 8).toUpperCase()}`,
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
+  return who;
+}
+
+const member = async (name: string) =>
+  named(await person(db, world.workspaceId, "member"), name);
+
+const agentName = async (agentId: string) =>
+  rowsOf<{ name: string }>(
+    await db.execute(sql`SELECT name FROM agents WHERE id = ${agentId}::uuid`),
+  )[0]?.name;
+
+/** Who was told, by name: of what, and all that was said of it. */
+const told = async () =>
+  Object.fromEntries(
+    rowsOf<{ name: string; notices: unknown }>(
+      await db.execute(sql`
+        SELECT u.display_name AS name, jsonb_agg(
+          jsonb_build_array(n.kind, n.facts) ORDER BY n.created_at) AS notices
+        FROM slack_member_notices n JOIN users u ON u.id = n.user_id
+        WHERE n.workspace_id = ${world.workspaceId}::uuid
+        GROUP BY u.display_name`),
+    ).map((row) => [row.name, row.notices]),
+  );
+
+const ask = (sessionId: string) =>
+  store.ask({
+    workspaceId: world.workspaceId,
+    userId: idOf(world.member),
+    ref: { by: "id", id: sessionId },
+    reason: "sensitive",
+    requestId: randomUUID(),
+  });
+
+const ts = () => `${1_700_000_000 + Math.floor(Math.random() * 1e8)}.000100`;
+
+test("a hiding is told to the primary owner, who asked for it, and everyone who spoke there by what they had", async () => {
+  const at = ts();
+  const mine = await hidingThread(db, world, at);
+  const beside = await besideAgent(db, world);
+  const theirs = await hidingThread(db, beside, at, await member("Other"));
+  const copy = await copyOf(db, world, mine.sessionId, await member("Copier"));
+  await hidingThread(db, world, ts(), await member("Elsewhere"));
+  const request = await ask(mine.sessionId);
+
+  const hidden = await store.hide({
+    ...actIn(world, world.admin),
+    requestId: request?.id ?? "",
+  });
+  if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+
+  const agent = await agentName(world.agentId);
+  const restored_by = "admin";
+  const { Owner, ...others } = await told();
+  expect(others).toEqual({
+    Hider: [
+      [
+        "conversation_hide_asked",
+        { requester_name: "Asker", reason: "sensitive" },
+      ],
+    ],
+    Asker: [
+      [
+        "conversation_hide_done",
+        {
+          agent_id: world.agentId,
+          agent_name: agent,
+          place: "thread",
+          short_id: mine.sessionId.slice(0, 8),
+          restored_by,
+        },
+      ],
+    ],
+    Other: [
+      [
+        "conversation_hidden_yours",
+        {
+          agent_id: beside.agentId,
+          agent_name: await agentName(beside.agentId),
+          place: "thread",
+          short_id: theirs.sessionId.slice(0, 8),
+          restored_by,
+        },
+      ],
+    ],
+    Copier: [
+      [
+        "conversation_hidden_yours",
+        {
+          agent_id: world.agentId,
+          agent_name: agent,
+          place: "web",
+          short_id: copy.slice(0, 8),
+          restored_by,
+        },
+      ],
+    ],
+  });
+  expect((Owner as unknown[]).slice(1)).toEqual([
+    [
+      "conversation_hidden",
+      {
+        agent_id: world.agentId,
+        agent_name: agent,
+        place: "thread",
+        short_id: mine.sessionId.slice(0, 8),
+        hidden_id: hidden.hiddenId,
+        hider_name: "Hider",
+        requester_name: "Asker",
+        reason: "sensitive",
+      },
+    ],
+  ]);
+});
+
+test("the primary owner is not told of their own hiding, and its person learns whom to ask", async () => {
+  const dm = await hidingDm(db, world);
+  await store.hide({
+    ...actIn(world, world.primaryOwner),
+    ref: { by: "id", id: dm.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  const { Asker, ...others } = await told();
+  expect(others).toEqual({});
+  expect(Asker).toMatchObject([["conversation_hidden_yours", { place: "dm" }]]);
+});
+
+test("the admin who hides and the primary owner are not told again for having spoken there", async () => {
+  const at = ts();
+  await hidingThread(db, world, at, world.admin);
+  const theirs = await hidingThread(
+    db,
+    await besideAgent(db, world),
+    at,
+    world.primaryOwner,
+  );
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: theirs.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  expect(await told()).toMatchObject({ Owner: [["conversation_hidden", {}]] });
+  expect(Object.keys(await told())).toEqual(["Owner"]);
+});
+
+test("[보안] somebody else's private session is not named to who only wrote in the thread", async () => {
+  const at = ts();
+  const theirs = await hidingThread(db, world, at, await member("Other"));
+  await db.insert(sessionShares).values({
+    sessionId: theirs.sessionId,
+    ownerId: world.workspaceId,
+    workspaceId: world.workspaceId,
+    scope: "private",
+  });
+  const mine = await hidingThread(db, world, at);
+  await db.execute(sql`
+    DELETE FROM conversation_turn_sessions
+    WHERE session_id = ${mine.sessionId}::uuid`);
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: theirs.topicId },
+    reason: "mistake",
+    keep: [],
+  });
+  expect((await told()).Asker).toMatchObject([
+    ["conversation_hidden_yours", { short_id: mine.topicId.slice(0, 8) }],
+  ]);
+});
+
+test("the primary owner alone is told once of the booked deletions let go", async () => {
+  for (let one = 0; one < 2; one += 1) {
+    const { sessionId } = await hidingThread(db, world, ts());
+    await store.hide({
+      ...actIn(world, world.primaryOwner),
+      ref: { by: "id", id: sessionId },
+      reason: "sensitive",
+      keep: [],
+    });
+  }
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  await db.execute(sql`
+    UPDATE hidden_conversations SET state = 'delete_scheduled',
+      delete_reason = 'other', delete_after = now() + interval '3 days'
+    WHERE workspace_id = ${world.workspaceId}::uuid`);
+  expect(await releaseBookedDeletions(db, [])).toBe(2);
+  expect(await releaseBookedDeletions(db, [])).toBe(0);
+  expect(await told()).toEqual({
+    Owner: [["conversation_deletions_released", { count: 2 }]],
+  });
+});
+
+test("[보안] a notice names the agent to who may see it as it is sent, and to nobody else", async () => {
+  // Another test's may still wait: only this world's are looked at.
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  const mine = await hidingThread(db, world, ts());
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: mine.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  const notices = createPostgresMemberNoticeStore(db);
+  /** The name each person's notice has, taken as it is to be sent. */
+  const sent = async () => {
+    await db.execute(sql`
+      UPDATE slack_member_notices SET status = 'pending', attempted_at = NULL`);
+    const names: Record<string, string | null> = {};
+    for (let left = 2; left > 0; left -= 1) {
+      const claim = await notices.claim();
+      if (claim === null || !("agent_name" in claim.facts)) break;
+      names[claim.kind] = claim.facts.agent_name;
+    }
+    return names;
+  };
+  const name = (await agentName(world.agentId)) ?? "";
+  expect(await sent()).toEqual({
+    conversation_hidden: name,
+    conversation_hidden_yours: name,
+  });
+  // Since it was hidden, the agent became one its own people alone see.
+  await db.execute(sql`
+    INSERT INTO agent_usage (agent_id, workspace_id, scope)
+    VALUES (${world.agentId}::uuid, ${world.workspaceId}::uuid, 'private')`);
+  expect(await sent()).toEqual({
+    conversation_hidden: name,
+    conversation_hidden_yours: null,
+  });
+});
+
+test("a request is told to the admins once, and a refusal to who asked alone", async () => {
+  const dm = await hidingDm(db, world);
+  const request = await ask(dm.sessionId);
+  await ask(dm.sessionId);
+  await store.refuse({
+    ...actIn(world, world.admin),
+    requestId: request?.id ?? "",
+  });
+  const asked = [
+    [
+      "conversation_hide_asked",
+      { requester_name: "Asker", reason: "sensitive" },
+    ],
+  ];
+  expect(await told()).toEqual({
+    Hider: asked,
+    Owner: asked,
+    Asker: [
+      [
+        "conversation_hide_refused",
+        {
+          agent_id: world.agentId,
+          agent_name: await agentName(world.agentId),
+          place: "dm",
+          short_id: dm.sessionId.slice(0, 8),
+        },
+      ],
+    ],
+  });
+});

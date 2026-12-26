@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
   personSchema,
   photoUrlSchema,
@@ -172,6 +173,12 @@ export const startProviderInviteRequestSchema = z
     invite_token: inviteTokenSchema,
   })
   .strict();
+/** The deletion of a hidden conversation, as the person was shown it. */
+const conversationDeletionSchema = z.object({
+  reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
+  /** How many sessions they saw go with it; another number books nothing. */
+  session_count: z.number().int().nonnegative(),
+});
 /** What signing in again does, in the request that ends it. */
 export const provenActionSchema = z.discriminatedUnion("kind", [
   z
@@ -179,6 +186,14 @@ export const provenActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("transfer_primary_owner"),
       /** Who becomes the primary owner. */
       user_id: userIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("delete_conversation"),
+      /** The hidden conversation whose deletion is booked. */
+      hidden_id: z.uuid(),
+      ...conversationDeletionSchema.shape,
     })
     .strict(),
 ]);
@@ -350,6 +365,30 @@ export const authMeResponseSchema = z
          * 14 days after it. The console shows a notice from it.
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
+        /**
+         * With it, the deletions of conversations booked by then or since,
+         * which they may still call off, and when the first begins.
+         */
+        booked_deletions: z
+          .object({
+            count: z.number().int().positive(),
+            first_at: z.iso.datetime(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * For the primary owner: the hidden conversations whose booked
+         * deletion was let go in the last 14 days, as after a restore from a
+         * backup, and not booked again, and when the last one was. The
+         * console shows a notice from it.
+         */
+        deletions_released: z
+          .object({
+            count: z.number().int().positive(),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .exactOptional(),
         /**
          * The personal keys of theirs another admin revoked in the last 14
          * days, newest first. The console shows a notice from it.
@@ -576,6 +615,10 @@ export const issuePasswordResetRequestSchema = z
 /** Proved again, as a password reset link is: a session alone moves nothing. */
 export const transferPrimaryOwnerRequestSchema =
   issuePasswordResetRequestSchema.extend({ user_id: userIdSchema });
+export const conversationDeletionParamsSchema = z.object({ id: z.uuid() });
+/** The same proof, for what cannot be undone once its days are over. */
+export const scheduleConversationDeletionRequestSchema =
+  issuePasswordResetRequestSchema.extend(conversationDeletionSchema.shape);
 /** The same for one more way to sign in. */
 export const startMyLoginMethodLinkRequestSchema =
   issuePasswordResetRequestSchema.extend({});

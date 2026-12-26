@@ -39,12 +39,13 @@ type NamedPlaces = NonNullable<
 /**
  * The places the model named, as the agent's own repositories and workspace
  * MCP servers; a place named twice is watched once. A name that is none of
- * them, or more than one, refuses the draft.
+ * them, or more than one, refuses the draft. A place with no repository named
+ * is of the agent's only one, and refuses it when there is none or several.
  */
 export function routineDraftSources(
   named: NamedPlaces,
   usable: {
-    repositories: Awaited<ReturnType<AgentRepositoriesOf>>;
+    repositories: NonNullable<Awaited<ReturnType<AgentRepositoriesOf>>>;
     servers: readonly { serverId: string; name: string }[];
   },
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
@@ -62,7 +63,14 @@ export function routineDraftSources(
         name,
       });
     } else {
-      const id = repositoryIdOf(place.repository, usable.repositories);
+      const { repository } = place;
+      const [only, ...others] = usable.repositories;
+      const id =
+        repository === undefined
+          ? others.length === 0
+            ? only?.id
+            : undefined
+          : repositoryIdOf(repository, usable.repositories);
       const found = usable.repositories.find((one) => one.id === id);
       if (found === undefined) return "unknown_repository";
       places.set(`${place.kind} ${found.id}`, {

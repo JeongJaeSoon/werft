@@ -4,6 +4,7 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -121,6 +122,17 @@ export const turnTimingSchema = z.object({
   }),
 });
 
+export const turnUnreadFileSchema = z.object({
+  name: z.string().min(1).nullable().meta({
+    description: "As its poster named it; null when Slack does not say.",
+  }),
+  reason: z.enum(TURN_FILE_UNREAD_VALUES).meta({
+    description:
+      "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
+  }),
+});
+export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -188,6 +200,14 @@ export const turnSummarySchema = z.object({
   source_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
       "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
+  }),
+  unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
+    description:
+      "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+  }),
+  slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
+    description:
+      "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
   terminal_reason: z.string().min(1).nullable(),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({

@@ -19,9 +19,8 @@ import {
 } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
-  closeSessionRow,
+  closeToPurge,
   emptyJoinedSlackTurns,
-  leaveToPurge,
   lockSessionForControl,
   recordSessionPurge,
 } from "../sessions/index.ts";
@@ -178,6 +177,12 @@ async function purgeConversationRecords(
           WHERE a.workspace_id = ${b.workspace_id}::uuid
             AND l.team_id = ${b.team_id} AND l.status = 'verified')`)} others)`);
 
+  const theirs = sql`
+    workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
+    AND agent_id IN ${agents} ${madeBy("created_at", upTo)}`;
+  await tx.execute(sql`DELETE FROM slack_emoji_asks WHERE ${theirs}`);
+  await tx.execute(sql`DELETE FROM slack_request_marks WHERE ${theirs}`);
+  await tx.execute(sql`DELETE FROM slack_finish_tells WHERE ${theirs}`);
   const engagements = await deleteInstallEngagements(tx, b, agents, upTo);
   const buffered = await dropBufferedInputs(tx, held);
   const judgments = rowsOf(
@@ -232,11 +237,7 @@ const startedSessions = (b: Install) => sql`
     AND NOT EXISTS (SELECT 1 FROM session_cleanups c
       WHERE c.session_id = s.id AND c.state IN ('purging', 'purged'))`;
 
-/**
- * Closes the session as an operator's close does and, once nothing runs for
- * it and its workspace is given up, leaves it to the session purge job, which
- * also removes its stored objects.
- */
+/** `closeToPurge` of the session, while its booking still stands. */
 function handOver(
   db: Database,
   now: Date,
@@ -255,30 +256,19 @@ function handOver(
       await tx.execute(dueBookings(now, sql`p.id = ${bookingId}::uuid`)),
     );
     if (!booking) return undefined;
-    if (session.admissionState !== "closed") {
-      await closeSessionRow(
-        tx,
-        session,
-        now,
-        "superseded by a removed Slack install",
-      );
-    }
-    const busy = rowsOf(
-      await tx.execute(sql`
-        SELECT 1 FROM sessions s WHERE s.id = ${sessionId}::uuid AND (
-          s.workspace_retained_until > now()
-          OR s.workspace_reclaim_id IS NOT NULL
-          OR EXISTS (SELECT 1 FROM worker_launches wl
-            WHERE (wl.session_id = s.id OR wl.execution_id = s.execution_id)
-              AND wl.slot_released_at IS NULL))`),
+    const left = await closeToPurge(
+      tx,
+      session,
+      now,
+      "superseded by a removed Slack install",
     );
-    if (busy.length > 0) return "waiting" as const;
-    await leaveToPurge(tx, sessionId);
-    await tx.execute(sql`
-      UPDATE slack_uninstall_purges
-      SET session_ids = array_append(session_ids, ${sessionId}::uuid)
-      WHERE id = ${bookingId}::uuid`);
-    return "handed" as const;
+    if (left === "handed") {
+      await tx.execute(sql`
+        UPDATE slack_uninstall_purges
+        SET session_ids = array_append(session_ids, ${sessionId}::uuid)
+        WHERE id = ${bookingId}::uuid`);
+    }
+    return left;
   });
 }
 

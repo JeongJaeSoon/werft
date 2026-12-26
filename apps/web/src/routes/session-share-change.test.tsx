@@ -338,6 +338,22 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     en: "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
     ja: "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
   };
+  // "나만 보기"는 다시 넓힐 수 없으므로 넓힌 뒤를 말하지 않는다.
+  const LEAVES_SLACK_PRIVATE = {
+    ko: "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 이미 올라간 글은 채널에 남습니다.",
+    en: "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Messages already posted stay in the channel.",
+    ja: "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。投稿済みのメッセージはチャンネルに残ります。",
+  };
+  const NEVER_WIDER = {
+    ko: "좁히면 다시 넓힐 수 없습니다.",
+    en: "Once narrowed, it cannot be widened again.",
+    ja: "狭めると再び広げられません。",
+  };
+  const WIDER_LATER = {
+    ko: "다시 넓혀도",
+    en: "Widening it later",
+    ja: "あとで広げても",
+  };
   const slackSession = { ...detail, channel: "slack" } as SessionDetail;
 
   test.each([
@@ -356,15 +372,22 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       await user.click(await screen.findByRole("button", { name: change }));
       const dialog = await screen.findByRole("dialog");
       const [workspace, ...narrower] = within(dialog).getAllByRole("radio");
-      const said = () => within(dialog).queryByText(LEAVES_SLACK[locale]);
-      expect(said()).toBeNull();
+      const said = () =>
+        [LEAVES_SLACK[locale], LEAVES_SLACK_PRIVATE[locale]].filter(
+          (text) => within(dialog).queryByText(text) !== null,
+        );
+      expect(said()).toEqual([]);
       expect(narrower).toHaveLength(2);
-      for (const choice of narrower) {
-        await user.click(choice);
-        expect(said()).toBeTruthy();
-      }
+      const [team, onlyMe] = narrower;
+      if (team) await user.click(team);
+      expect(said()).toEqual([LEAVES_SLACK[locale]]);
+      expect(dialog.textContent).toContain(WIDER_LATER[locale]);
+      if (onlyMe) await user.click(onlyMe);
+      expect(said()).toEqual([LEAVES_SLACK_PRIVATE[locale]]);
+      expect(dialog.textContent).toContain(NEVER_WIDER[locale]);
+      expect(dialog.textContent).not.toContain(WIDER_LATER[locale]);
       if (workspace) await user.click(workspace);
-      expect(said()).toBeNull();
+      expect(said()).toEqual([]);
     },
   );
 
@@ -382,7 +405,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
     const { user, dialog } = await openChange();
     await user.click(radio(dialog, "나만 보기"));
-    expect(within(dialog).queryByText(LEAVES_SLACK.ko)).toBeNull();
+    expect(dialog.textContent).not.toContain("Slack 스레드");
   });
 
   test("그사이 나만 보기로 좁혀져 409 private_session이면 넓힐 수 없다고 말하고 공유를 다시 읽는다", async () => {

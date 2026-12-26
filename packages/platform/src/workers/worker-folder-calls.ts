@@ -1,0 +1,107 @@
+import type {
+  AttemptId,
+  MemoryFilesRequest,
+  MemoryFilesResponse,
+  MemoryHarvestRequest,
+  MemoryHarvestResponse,
+  SessionFileAnswer,
+  SessionFileRequest,
+  SessionId,
+  WorkerScope,
+} from "@werft-ai/contracts";
+import type { WorkerMemory } from "../memory/index.ts";
+import type { WorkerSessionFiles } from "./ports/session-files.ts";
+import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+
+/**
+ * The calls that fill the folders beside a worker's workspace, and hand back
+ * what a turn changed there. Fenced like every post-claim call: `owned`
+ * refuses an attempt that no longer owns the session, before anything is kept
+ * for it.
+ */
+export function workerFolderCalls<Principal>(
+  requireScope: (principal: Principal, scope: WorkerScope) => WorkerFence,
+  owned: (fence: WorkerFence) => Promise<void>,
+  deps: { memory?: WorkerMemory; sessionFiles?: WorkerSessionFiles },
+) {
+  return {
+    // The agent's memory folder for the attempt to lay out.
+    async memoryFiles(
+      principal: Principal,
+      request: MemoryFilesRequest,
+    ): Promise<MemoryFilesResponse> {
+      const fence = requireScope(principal, request);
+      if (deps.memory === undefined) return { files: [] };
+      await owned(fence);
+      const files = await deps.memory.mountFolder(
+        fence.sessionId as SessionId,
+        fence.attemptId as AttemptId,
+      );
+      const dropped = await deps.memory.handDropped(
+        fence.sessionId as SessionId,
+        fence.attemptId as AttemptId,
+      );
+      return {
+        files: files.map((file) => ({
+          path: file.path,
+          revision: file.revision,
+          body_sha256: file.bodySha256,
+          body: file.body,
+        })),
+        ...(dropped.paths.length > 0 || dropped.more > 0 ? { dropped } : {}),
+      };
+    },
+
+    // A file attached to a message of the session, read from where it was
+    // posted into the session's own objects. Asked of the session's rows, so
+    // an attempt is given no file its session was not.
+    async sessionFile(
+      principal: Principal,
+      request: SessionFileRequest,
+    ): Promise<SessionFileAnswer> {
+      const fence = requireScope(principal, request);
+      if (deps.sessionFiles === undefined) {
+        return { outcome: "unread", reason: "failed" };
+      }
+      await owned(fence);
+      return deps.sessionFiles.store(
+        fence.sessionId as SessionId,
+        request.file_id,
+      );
+    },
+
+    // What a turn changed in the agent's memory folder. The worker names the
+    // turn; whether it may write, and whether it is this attempt's last
+    // handed-out turn at all, is read from the turn's own row.
+    async memoryHarvest(
+      principal: Principal,
+      request: MemoryHarvestRequest,
+    ): Promise<MemoryHarvestResponse> {
+      const fence = requireScope(principal, request);
+      if (deps.memory === undefined) return { refused: "memory_off" };
+      await owned(fence);
+      const turn = /^[1-9][0-9]{0,8}$/.test(request.turn_id)
+        ? Number(request.turn_id)
+        : null;
+      if (turn === null) return { refused: "no_turn" };
+      return deps.memory.harvestTurn(
+        {
+          sessionId: fence.sessionId as SessionId,
+          attemptId: fence.attemptId as AttemptId,
+          turn,
+        },
+        request.files.map((file) => ({
+          path: file.path,
+          baseRevision: file.base_revision,
+          body: file.body,
+        })),
+        request.unread.map((file) => ({
+          path: file.path,
+          bytes: file.bytes,
+          bodySha256: file.body_sha256,
+          reason: file.reason,
+        })),
+      );
+    },
+  };
+}

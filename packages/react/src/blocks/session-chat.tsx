@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  EGRESS_TURN_STOPPED_REASON,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -13,6 +14,7 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -30,6 +32,7 @@ import {
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
+import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import {
   Alert,
   Badge,
@@ -69,11 +72,17 @@ import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { BriefText, instructionOf, isProposed } from "./turn-words.tsx";
+import {
+  BriefText,
+  instructionOf,
+  isProposed,
+  UnreadFiles,
+} from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
@@ -85,6 +94,18 @@ const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
   TURN_SLOT_YIELDED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_WORKER_DRAINED_REASON,
+]);
+
+/**
+ * What an interrupted turn ends for when a person stopped it: the engine's own
+ * words for being cut, or its calls refused for the stop. The platform's own
+ * interrupts leave their reason instead, so any other is no person's.
+ */
+const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
+  "error_during_execution",
+  "aborted_streaming",
+  "aborted_tools",
+  EGRESS_TURN_STOPPED_REASON,
 ]);
 
 /** The words of a turn that ended without a result and did not fail. */
@@ -187,6 +208,11 @@ export type ChatItem =
        * turn does. Its result is not a failure.
        */
       readonly notRun?: true;
+      /**
+       * A person stopped the turn while the call ran, which cut it: not a
+       * failure, and no word on how far it got.
+       */
+      readonly stopped?: true;
     }
   | {
       /**
@@ -202,6 +228,15 @@ export type ChatItem =
       readonly noApprover?: true;
       /** Its reader does what it asks on their own accounts' page. */
       readonly signIn?: true;
+    }
+  | {
+      /**
+       * Under an answer given after its turn that was not posted to Slack,
+       * a day having passed since (`slack_late_answers`).
+       */
+      readonly kind: "lateForSlack";
+      readonly id: string;
+      readonly at: string;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
@@ -270,11 +305,24 @@ export function chatItems(
               message: "",
               person_message: undefined,
               brief: undefined,
+              unread_files: undefined,
               source_deleted_at: deletedAt,
             },
     };
   });
+  const lateForSlack = new Set(
+    (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
   const heldReplies = new Set<string>();
+  const personStopped = new Set(
+    (turns ?? []).flatMap((turn) =>
+      turn.status === "interrupted" && PERSON_STOPPED.has(turn.terminal_reason)
+        ? [turn.turn_id]
+        : [],
+    ),
+  );
+  // The turns whose stop had reached the worker by the frame being read.
+  const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
@@ -313,18 +361,30 @@ export function chatItems(
       if (result === null || index === undefined) continue;
       const call = items[index];
       if (call?.kind !== "tool") continue;
+      // The engine writes a refusal, and a call it cut, as an error result; a
+      // call that never ran did not fail, nor did one a person's stop cut.
+      const error = result.is_error === true && result.not_run !== true;
+      const stopped =
+        error &&
+        frame.turnId !== null &&
+        stopping.has(frame.turnId) &&
+        personStopped.has(frame.turnId);
       items[index] = {
         ...call,
         result: {
           text: withheld ? "" : result.text,
-          // The engine writes a refusal as an error result; a call that
-          // never ran did not fail.
-          error: result.is_error === true && result.not_run !== true,
+          error: error && !stopped,
         },
         ...(result.not_run === true ? { notRun: true as const } : {}),
+        ...(stopped ? { stopped: true as const } : {}),
       };
       continue;
     }
+    if (
+      payload.event === "status" &&
+      (payload.data as { phase?: unknown }).phase === "interrupting"
+    )
+      stopping.add(frame.turnId);
     if (payload.event === "error" && withheld) {
       items.push({
         kind: "reply",
@@ -531,6 +591,14 @@ export function chatItems(
       });
       continue;
     }
+    if (payload.event === "result" && lateForSlack.has(frame.id) && !withheld) {
+      items.push({
+        kind: "lateForSlack",
+        id: `late:${frame.id}`,
+        at: frame.occurredAt,
+      });
+      continue;
+    }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
     const call = eventToolCall(payload.data);
     if (withheld) {
@@ -667,10 +735,40 @@ export function groupTools(
   return out;
 }
 
+/**
+ * The lines with each restart after the turns it left behind, whose last
+ * words may come after it: a turn it stopped ends a moment later.
+ */
+function withRestarts(
+  lines: ReturnType<typeof groupTools>,
+  restarts: readonly SessionRestartItem[],
+) {
+  const out: (
+    | (typeof lines)[number]
+    | { kind: "restart"; id: string; restart: SessionRestartItem }
+  )[] = [];
+  const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
+  const place = (turnId: number) => {
+    while (left[0] && Number(left[0].through_turn_id ?? 0) < turnId) {
+      const restart = left.shift() as SessionRestartItem;
+      out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
+    }
+  };
+  for (const line of lines) {
+    if (line.kind === "user") place(Number(line.turn.turn_id));
+    out.push(line);
+  }
+  place(Number.POSITIVE_INFINITY);
+  return out;
+}
+
 export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
+  /** Where the session was started over, each drawn by `restartLine`. */
+  readonly restarts?: readonly SessionRestartItem[] | undefined;
+  readonly restartLine?: (restart: SessionRestartItem) => ReactNode;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -952,35 +1050,40 @@ function Instruction({
       (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
     const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
     return (
-      <details
-        data-slot="session-inserted"
-        className="group/inserted min-w-0 text-caption text-muted-foreground"
-      >
-        <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-          {proposed
-            ? turn.created_by
-              ? t("session.chat.proposalStarted", {
-                  person: turn.created_by.display_name,
-                })
-              : t("session.chat.proposalStartedUnnamed")
-            : asker === "platform"
-              ? (continued ?? t("session.chat.platformSent"))
-              : deleted
-                ? t(said.deleted)
-                : name
-                  ? t(said.named, { name })
-                  : t(said.withheld)}{" "}
-          · {time}
-          <ChevronRight
-            className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-          {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+      <>
+        <details
+          data-slot="session-inserted"
+          className="group/inserted min-w-0 text-caption text-muted-foreground"
+        >
+          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+            {proposed
+              ? turn.created_by
+                ? t("session.chat.proposalStarted", {
+                    person: turn.created_by.display_name,
+                  })
+                : t("session.chat.proposalStartedUnnamed")
+              : asker === "platform"
+                ? (continued ?? t("session.chat.platformSent"))
+                : deleted
+                  ? t(said.deleted)
+                  : name
+                    ? t(said.named, { name })
+                    : t(said.withheld)}{" "}
+            · {time}
+            <ChevronRight
+              className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
+            {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+          </div>
+        </details>
+        <div className="mx-auto w-fit max-w-full">
+          <UnreadFiles files={turn.unread_files} />
         </div>
-      </details>
+      </>
     );
   }
   const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
@@ -1014,6 +1117,7 @@ function Instruction({
           </span>
         ) : null
       }
+      footer={<UnreadFiles files={turn.unread_files} />}
     >
       {words}
     </ChatMessage>
@@ -1025,6 +1129,8 @@ export function SessionChat({
   events,
   state,
   turns,
+  restarts = [],
+  restartLine,
   agentName,
   working = false,
   after,
@@ -1159,8 +1265,10 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {groupTools(lines).map((item) =>
-          item.kind === "tools" ? (
+        {withRestarts(groupTools(lines), restarts).map((item) =>
+          item.kind === "restart" ? (
+            <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
                 summary={t("session.chat.tools", {
@@ -1173,6 +1281,8 @@ export function SessionChat({
                     <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                       {t("session.chat.running")}
                     </span>
+                  ) : item.calls.some((call) => call.stopped) ? (
+                    <Badge variant="gray">{t("sessions.status.stopped")}</Badge>
                   ) : null
                 }
               >
@@ -1189,6 +1299,10 @@ export function SessionChat({
                         </span>
                       ) : call.notRun ? (
                         <Badge variant="gray">{t("session.chat.notRun")}</Badge>
+                      ) : call.stopped ? (
+                        <Badge variant="gray">
+                          {t("sessions.status.stopped")}
+                        </Badge>
                       ) : call.result === null && working ? (
                         <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                           {t("session.chat.running")}
@@ -1224,6 +1338,10 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
+                </Text>
+              ) : item.kind === "lateForSlack" ? (
+                <Text variant="meta" className="text-center">
+                  {t("session.record.lateForSlack")}
                 </Text>
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />

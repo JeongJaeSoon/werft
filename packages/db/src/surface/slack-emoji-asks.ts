@@ -1,0 +1,192 @@
+import {
+  formatSurfaceRef,
+  SLACK_FEATURES,
+  type SlackEmojiAsk,
+} from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
+import { askedSession } from "./slack-request-marks.ts";
+
+/** Whether the `slack_apps` row `app` is told of an emoji put on a message. */
+export const hearsEmoji = (app: SQL) =>
+  slackAppCanSql(sql`${app}.bot_scopes`, SLACK_FEATURES.quick_asks);
+
+/** The message an emoji asked `agentId` about, of the ask `e` it became. */
+export const emojiAboutTs = (e: SQL, agentId: SQL) =>
+  sql`(SELECT x.post_ts FROM slack_emoji_asks x
+    WHERE x.agent_id = ${agentId} AND x.team_id = ${e}.team_id
+      AND x.channel_id = ${e}.channel_id AND x.ts = ${e}.ts LIMIT 1)`;
+
+/** An agent whose app is in a channel. */
+export type SlackEmojiAgent = {
+  agentId: string;
+  name: string;
+  slackAppId: string;
+  appId: string;
+  /** In use there, so a mention of it is heard. */
+  callable: boolean;
+  /** Its open work is what the thread is bound to. */
+  bound: boolean;
+};
+
+type Post = {
+  workspaceId: string;
+  teamId: string;
+  channelId: string;
+};
+
+/** Long enough for an ask to have become work, or come to nothing. */
+const ASK_MINUTES = 10;
+
+/** What a person's emoji on a message is looked up and kept by. */
+export function createPostgresSlackEmojiStore(db: Database) {
+  return {
+    /**
+     * The agents Slack tells of an emoji in the channel, in one order every one
+     * of them reads: those whose app hears emoji, and `self`, which
+     * was told.
+     */
+    async agentsIn(
+      input: Post & { threadTs: string; self: string },
+    ): Promise<SlackEmojiAgent[]> {
+      return rowsOf<{
+        agent_id: string;
+        name: string;
+        slack_app_id: string;
+        app_id: string;
+        callable: boolean;
+        bound: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT a.id AS agent_id, a.name, sa.id AS slack_app_id, sa.app_id,
+            bool_or(b.status = 'ready' AND b.mode <> 'off') AS callable,
+            EXISTS (
+              SELECT 1 FROM session_links l
+              WHERE l.installation_id = i.id
+                AND l.surface_ref = ${formatSurfaceRef(input.channelId, input.threadTs)}
+                AND l.session_id IS NOT NULL
+                AND l.closed_at IS NULL AND l.revoked_at IS NULL) AS bound
+          FROM surface_bindings b
+          JOIN slack_installations i ON i.id = b.installation_id
+            AND i.team_id = ${input.teamId} AND i.status = 'verified'
+          JOIN agents a ON a.id = b.agent_id AND a.status <> 'archived'
+          JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = a.id
+          WHERE b.workspace_id = ${input.workspaceId}::uuid
+            AND b.external_surface_id = ${input.channelId}
+            AND b.status IN ('ready', 'pending_approval')
+            AND (a.id = ${input.self}::uuid
+              OR ${hearsEmoji(sql`sa`)})
+          GROUP BY a.id, a.name, sa.id, sa.app_id, i.id
+          ORDER BY a.id`),
+      ).map((row) => ({
+        agentId: row.agent_id,
+        name: row.name,
+        slackAppId: row.slack_app_id,
+        appId: row.app_id,
+        callable: row.callable,
+        bound: row.bound,
+      }));
+    },
+
+    /**
+     * Makes the emoji the agent's ask, once per message and emoji: false when
+     * one like it became work already, whoever put it on. One that came to
+     * nothing (a person not let in, a failure) gives way to this one.
+     */
+    claim(
+      input: Post & {
+        postTs: string;
+        ask: SlackEmojiAsk;
+        ts: string;
+        agentId: string;
+      },
+    ): Promise<boolean> {
+      const key = sql`workspace_id = ${input.workspaceId}::uuid
+        AND team_id = ${input.teamId} AND channel_id = ${input.channelId}
+        AND post_ts = ${input.postTs} AND ask = ${input.ask}`;
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO slack_emoji_asks (
+            workspace_id, team_id, channel_id, post_ts, ask, ts, agent_id)
+          VALUES (${input.workspaceId}::uuid, ${input.teamId},
+            ${input.channelId}, ${input.postTs}, ${input.ask}, ${input.ts},
+            ${input.agentId}::uuid)
+          ON CONFLICT DO NOTHING`);
+        const [held] = rowsOf<{
+          ts: string;
+          agent_id: string;
+          stale: boolean;
+        }>(
+          await tx.execute(sql`
+            SELECT ts, agent_id,
+              created_at < now() - make_interval(mins => ${ASK_MINUTES}) AS stale
+            FROM slack_emoji_asks WHERE ${key} FOR UPDATE`),
+        );
+        if (held === undefined) return false;
+        if (held.ts === input.ts && held.agent_id === input.agentId) {
+          return true;
+        }
+        // One agent's asks of a message are taken one after another; another
+        // agent may still be on its way to making this one work.
+        if (held.agent_id !== input.agentId && !held.stale) return false;
+        const [taken] = rowsOf(
+          await tx.execute(sql`
+            SELECT 1 FROM conversation_engagements e
+            WHERE e.agent_id = ${held.agent_id}::uuid
+              AND e.team_id = ${input.teamId}
+              AND e.channel_id = ${input.channelId} AND e.ts = ${held.ts}`),
+        );
+        if (taken !== undefined) return false;
+        await tx.execute(sql`
+          UPDATE slack_emoji_asks SET ts = ${input.ts},
+            agent_id = ${input.agentId}::uuid, created_at = now()
+          WHERE ${key}`);
+        return true;
+      });
+    },
+
+    /**
+     * The thread of the work a stop on the message is for: the message is the
+     * agent's progress message there, or one that asked it for the work. Null
+     * for any other message.
+     */
+    async stopThread(
+      input: Post & { agentId: string; installationId: string; ts: string },
+    ): Promise<string | null> {
+      const [row] = rowsOf<{ thread_ts: string }>(
+        await db.execute(sql`
+          SELECT l.thread_id AS thread_ts FROM (
+            SELECT o.session_id FROM slack_outbox o
+            WHERE o.workspace_id = ${input.workspaceId}::uuid
+              AND o.channel_id = ${input.channelId}
+              AND o.slack_ts = ${input.ts}
+              AND o.installation_id = ${input.installationId}::uuid
+              AND o.kind = 'progress'
+            UNION ALL
+            SELECT ${askedSession(sql`${input.installationId}::uuid`)}
+            FROM conversation_engagements e
+            WHERE e.agent_id = ${input.agentId}::uuid
+              AND e.team_id = ${input.teamId}
+              AND e.channel_id = ${input.channelId}
+              AND e.ts IN (SELECT ${input.ts}::text UNION ALL
+                SELECT x.ts FROM slack_emoji_asks x
+                WHERE x.workspace_id = ${input.workspaceId}::uuid
+                  AND x.team_id = ${input.teamId}
+                  AND x.channel_id = ${input.channelId}
+                  AND x.post_ts = ${input.ts}
+                  AND x.agent_id = ${input.agentId}::uuid)
+          ) work
+          JOIN session_links l ON l.session_id = work.session_id
+            AND l.installation_id = ${input.installationId}::uuid
+            AND l.channel_id = ${input.channelId}
+            AND l.closed_at IS NULL AND l.revoked_at IS NULL
+          LIMIT 1`),
+      );
+      return row?.thread_ts ?? null;
+    },
+  };
+}
+
+export type SlackEmojiStore = ReturnType<typeof createPostgresSlackEmojiStore>;

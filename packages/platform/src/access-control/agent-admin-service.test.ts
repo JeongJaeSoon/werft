@@ -5,11 +5,16 @@ import {
   type AgentAdminService,
   createAgentAdminService,
 } from "./agent-admin-service.ts";
+import {
+  createManagingTeamService,
+  type ManagingTeamService,
+} from "./managing-team-service.ts";
 import { type AuthorizationPolicy, callerFor } from "./policy.ts";
 import type {
   AgentAdminStore,
   AgentAdmins,
 } from "./ports/agent-admin-store.ts";
+import type { ManagingTeamStore } from "./ports/managing-team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
@@ -117,8 +122,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     { reason_code: "team_not_allowed" },
   );
 
-  type Method = "add" | "remove" | "setManagingTeam" | "assignOwnerless";
-  type Run = (service: AgentAdminService) => Promise<unknown>;
+  type Method = "add" | "remove" | "set" | "assignOwnerless";
+  type Run = (
+    service: AgentAdminService & ManagingTeamService,
+  ) => Promise<unknown>;
   type Row = [
     name: string,
     method: Method,
@@ -136,7 +143,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       (kind: "users" | "teams"): Run =>
       (s) =>
         s.removeAgentAdmin(caller, AGENT, kind, SUBJECT),
-    team: ((s) => s.setManagingTeam(caller, AGENT, TEAM)) as Run,
+    team: ((s) => s.set(caller, AGENT, { team_id: TEAM })) as Run,
     assign:
       (kind: "users" | "teams"): Run =>
       (s) =>
@@ -232,42 +239,42 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
 
     [
       "setManagingTeam → set",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "set", agent: AGENT_ROW },
       { agent: AGENT_ROW, receipt_id: RECEIPT },
     ],
     [
       "setManagingTeam → unchanged",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "unchanged", agent: AGENT_ROW },
       { agent: AGENT_ROW, receipt_id: null },
     ],
     [
       "setManagingTeam → not_found",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "not_found" },
       NOT_FOUND,
     ],
     [
       "setManagingTeam → team_not_found",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "team_not_found" },
       NO_SUCH_TEAM,
     ],
     [
       "setManagingTeam → team_not_allowed",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "team_not_allowed" },
       TEAM_NOT_ALLOWED,
     ],
     [
       "setManagingTeam → team_holding",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "team_holding" },
       error(
@@ -279,7 +286,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ],
     [
       "setManagingTeam → team_empty (0 agents)",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "team_empty", agentIds: [] },
       error(
@@ -291,7 +298,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ],
     [
       "setManagingTeam → team_empty (2 agents)",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "team_empty", agentIds: AGENT_IDS },
       error(
@@ -303,7 +310,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ],
     [
       "setManagingTeam → actor_inactive",
-      "setManagingTeam",
+      "set",
       RUN.team,
       { outcome: "actor_inactive" },
       NO_LONGER_ADMIN,
@@ -311,7 +318,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ...ODD.map(
       (outcome): Row => [
         `setManagingTeam → ${outcome}`,
-        "setManagingTeam",
+        "set",
         RUN.team,
         { outcome, agent: AGENT_ROW },
         { agent: AGENT_ROW, receipt_id: RECEIPT },
@@ -413,21 +420,24 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
 
   for (const [name, method, run, result, expected] of ROWS) {
     test(name, async () => {
-      const store: AgentAdminStore = {
+      const store: AgentAdminStore & ManagingTeamStore = {
         list: unused,
         add: unused,
         remove: unused,
-        setManagingTeam: unused,
         listOwnerless: unused,
         assignOwnerless: unused,
         listAdministered: unused,
+        set: unused,
+        preview: unused,
+        review: unused,
+        markReviewed: unused,
         [method]: async () => result,
       };
-      const service = createAgentAdminService({
-        authorization: allow,
-        store,
-        newId: () => RECEIPT,
-      });
+      const deps = { authorization: allow, store, newId: () => RECEIPT };
+      const service = {
+        ...createAgentAdminService(deps),
+        ...createManagingTeamService(deps),
+      };
       let seen: unknown;
       try {
         seen = await run(service);

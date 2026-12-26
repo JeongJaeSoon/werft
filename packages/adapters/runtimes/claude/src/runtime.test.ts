@@ -16,6 +16,7 @@ import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
+import { HIDING_IS_ASKED_FOR } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
@@ -489,7 +490,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: "platform rules",
+      append: `platform rules\n\n${HIDING_IS_ASKED_FOR}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
@@ -666,6 +667,40 @@ describe("Claude SDK adapter options", () => {
       },
     });
     grant.lease?.release();
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("a tool call that ends stops the engine once the host says the turn is over, and is settled first", async () => {
+    const ledger = new TurnLedger("s1");
+    let over = false;
+    const options = buildSdkOptions(
+      config,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        endsTurn: () => over,
+      },
+      ledger,
+    );
+    const call = (event: "PostToolUse" | "PreToolUse", toolUseId: string) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: "mcp__conversation__reply",
+          tool_input: {},
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    };
+
+    await call("PreToolUse", "toolu_1");
+    expect(await call("PostToolUse", "toolu_1")).toEqual({});
+    await call("PreToolUse", "toolu_2");
+    over = true;
+    expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
     expect(ledger.prepareCheckpoint().status).toBe("ready");
   });
 

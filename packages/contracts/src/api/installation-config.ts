@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { securityLevelSchema } from "../agents/isolation.ts";
+import {
+  dockerGateSchema,
+  workerIsolationCheckSchema,
+} from "../domain/isolation-check.ts";
 import { timestampSchema } from "../shared/index.ts";
 import { INSTALLATION_CONFIG } from "./settings.ts";
 
@@ -178,6 +182,17 @@ export const installationConfigSchema = installationConfigEntriesSchema
      * read only. Absent from an API older than this field.
      */
     lowest_isolation_level: securityLevelSchema.optional(),
+    /**
+     * What the check of a worker Pod last found; read only. Absent where the
+     * installation runs no such check, and from an API older than this field.
+     */
+    worker_isolation_check: workerIsolationCheckSchema.optional(),
+    /**
+     * Whether this cluster was shown to keep a session with Docker apart;
+     * read only. Absent where Docker is off, and from an API older than this
+     * field.
+     */
+    docker_gate: dockerGateSchema.optional(),
   })
   .strict();
 

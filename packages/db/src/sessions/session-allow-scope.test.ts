@@ -307,7 +307,9 @@ describe("a session started over", () => {
   const startOver = async (run: Run) => {
     const stops = createPostgresSessionStops(db, {
       queuedInputCancelled: async () => {},
-    } as unknown as Parameters<typeof createPostgresSessionStops>[1]);
+      contextRestarted: async () => {},
+      waitsTakenBack: async () => 0,
+    });
     expect(
       await stops.cancelQueued({
         principal: member,

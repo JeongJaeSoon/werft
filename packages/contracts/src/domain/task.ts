@@ -68,8 +68,8 @@ export type TaskClosing = z.infer<typeof taskClosingSchema>;
 /**
  * What a spawn_task decision's effect did, once it ran: `opened` its task;
  * `refused` it (the person's right, a limit, the repository); `failed`, the
- * request gone before it could be read; `voided` by a delete of a message the
- * turn read.
+ * request gone before it could be read or an emergency stop met before it
+ * started; `voided` by a delete of a message the turn read.
  */
 export const CONVERSATION_TASK_EFFECT_VALUES = [
   "opened",
@@ -83,8 +83,9 @@ export type ConversationTaskEffect =
 /**
  * What a route_to_task decision's effect did, once it ran: `routed` the message
  * into its task; `refused` it (the person may not submit to that task);
- * `failed`, the task no longer open in the turn's conversation or the request
- * gone; `voided` by a delete of a message the turn read.
+ * `failed`, the task no longer open in the turn's conversation, the request
+ * gone or an emergency stop met before it; `voided` by a delete of a message
+ * the turn read.
  */
 export const CONVERSATION_ROUTE_EFFECT_VALUES = [
   "routed",

@@ -103,6 +103,9 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "audit_target.list": { roles: MANAGERS, primaryOwner: true },
   "audit_slack_text.manage": { roles: MANAGERS, primaryOwner: true },
   "session.cleanup_restore": { roles: MANAGERS },
+  "conversation.hide": { roles: MANAGERS },
+  "conversation.hide_request": { roles: EVERY_ROLE },
+  "conversation.delete": { roles: MANAGERS, primaryOwner: true },
   "session.execution_revoke": { roles: MANAGERS },
   "session.admin_close_pull_requests": {
     roles: MANAGERS,

@@ -81,11 +81,11 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockStartPermission,
   lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
-  requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
   startReach,
@@ -163,7 +163,7 @@ import {
   type TurnPlace,
   withoutSurface,
 } from "./input-participation.ts";
-import { runningRuntimeOf } from "./launch-record-reads.ts";
+import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -208,7 +208,11 @@ import {
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
-import { sharedToDm, toldColumns } from "./session-projections.ts";
+import {
+  repositoryColumns,
+  sharedToDm,
+  toldColumns,
+} from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -218,6 +222,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
+import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
@@ -417,14 +422,8 @@ export function createPostgresSessionUnitOfWork(
             : await lockForkSource(tx, input.fork.id, forkAsker);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
-        if (
-          !(await lockWritePermission(
-            tx,
-            workspaceId,
-            requester.userId,
-            "session.submit",
-          ))
-        ) {
+        // The workspace's row before the agent's, whoever asks.
+        if (!(await lockStartPermission(tx, workspaceId, requester.userId))) {
           return { outcome: "actor_inactive" };
         }
         let usage: UsageDecision | null = null;
@@ -548,12 +547,12 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
-        // What the input's surface refuses it for, with the locks it takes
-        // for that: after every lock taken above, and before the task
-        // count's lock and the GitHub policy's rows below.
+        // What its surface refuses the input for, with the locks that takes:
+        // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
+          threadLinkId: input.threadLinkId,
           from,
           readBefore: input.readBefore,
         });
@@ -572,20 +571,6 @@ export function createPostgresSessionUnitOfWork(
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
-        const repository =
-          input.repository === "none"
-            ? {
-                repositoryMode: "none" as const,
-                repositoryId: null,
-                repoUrl: null,
-                branch: null,
-              }
-            : {
-                repositoryMode: "repository" as const,
-                repositoryId: input.repository.id,
-                repoUrl: input.repository.url,
-                branch: input.repository.branch,
-              };
         const githubPolicyStart =
           input.captureGitHubPolicyStart === true
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
@@ -594,7 +579,10 @@ export function createPostgresSessionUnitOfWork(
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
-          ...repository,
+          // The clock, not the transaction's start: it is the team's that
+          // manages the agent held above (session-team.ts).
+          createdAt: sql`clock_timestamp()`,
+          ...repositoryColumns(input.repository),
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
           extensions: input.extensions ?? null,
           githubPolicySource: input.githubPolicySource ?? "release",
@@ -640,12 +628,14 @@ export function createPostgresSessionUnitOfWork(
           sessionId,
           sequence: 1,
           message: input.message,
-          actorId: actor?.userId ?? null,
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
-          ...usageRecord(usage, requester),
-          requesterAuth: await requesterAuthOf(tx, actor, requester),
+          ...(await turnRequesterRecord(tx, input, {
+            usage,
+            requester,
+            agentId: limitedAgentId,
+          })),
           ...callerRecord(callerLimit, input.callerSubject),
           given: await participation.startSources(tx, taken),
           handedOn: input.task !== undefined,
@@ -655,7 +645,7 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sequence: 1,
         });
-        if (input.task !== undefined) {
+        if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
@@ -952,15 +942,26 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
-        const requesterAuth =
+        const askedBy =
           platform === undefined
-            ? await requesterAuthOf(tx, input.principal.actor, requester)
-            : null;
+            ? await turnRequesterRecord(tx, input, {
+                usage,
+                requester,
+                agentId: limitedAgentId,
+              })
+            : {
+                // The agent's turn: no person, no usage basis.
+                actorId: null,
+                ...(await pushFollowUpRequester(tx, {
+                  agentReleaseId: session.agentReleaseId,
+                  pushRequestId: platform.pushRequestId,
+                  decision: platform.decision,
+                })),
+              };
         // Only a person's own words go on from a session that stopped before
-        // it answered; a bot's or a key's wait for a person's.
+        // it answered; a bot's, a key's or a wait's turn waits for a person's.
         const startsOver =
-          input.continueTurn === undefined &&
-          personTurn({ ...usageRecord(usage, requester), requesterAuth })
+          input.continueTurn === undefined && personTurn(askedBy)
             ? await messageStartsOver(tx, sessionId)
             : null;
         if (startsOver === null && refusesInput(session)) {
@@ -1044,26 +1045,14 @@ export function createPostgresSessionUnitOfWork(
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),
+          ...askedBy,
           ...(platform === undefined
             ? {
-                actorId: input.principal.actor?.userId ?? null,
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
-                ...usageRecord(usage, requester),
-                requesterAuth,
                 ...callerRecord(senderLimit, input.callerSubject),
               }
-            : {
-                // The agent's turn: no person, no surface, no usage basis.
-                actorId: null,
-                channel: null,
-                place: null,
-                ...(await pushFollowUpRequester(tx, {
-                  agentReleaseId: session.agentReleaseId,
-                  pushRequestId: platform.pushRequestId,
-                  decision: platform.decision,
-                })),
-              }),
+            : { channel: null, place: null }),
         });
         if (platform === undefined) {
           const releaseId = session.agentReleaseId;
@@ -1687,7 +1676,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
-            running_runtime: await runningRuntimeOf(tx, row.executionId),
+            ...(await runningLaunchOf(tx, row.executionId)),
             holds_execution: row.executionId !== null,
             ending:
               row.executionId !== null &&

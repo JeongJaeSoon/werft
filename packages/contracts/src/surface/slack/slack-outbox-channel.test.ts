@@ -5,7 +5,7 @@ import {
 } from "./slack-outbox-channel.ts";
 
 describe("slackOutboxChannelRefused", () => {
-  test("refuses a Slack user id as the channel, but for an approval wait's, an agent admin's and a publisher's direct message", () => {
+  test("refuses a Slack user id as the channel, but for an approval wait's, an agent admin's, a publisher's and a bell's direct message", () => {
     for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
       for (const kind of [
         "reply",
@@ -15,7 +15,12 @@ describe("slackOutboxChannelRefused", () => {
       ]) {
         expect(slackOutboxChannelRefused({ kind, channelId })).toBe(true);
       }
-      for (const kind of ["approval_dm", "agent_admin_dm", "publish_dm"]) {
+      for (const kind of [
+        "approval_dm",
+        "agent_admin_dm",
+        "publish_dm",
+        "finish_dm",
+      ]) {
         expect(slackOutboxChannelRefused({ kind, channelId })).toBe(false);
       }
     }

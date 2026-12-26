@@ -26,6 +26,7 @@ import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
+import { hideSessions } from "./admin-hidden.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { createPostgresSessionPurge } from "./cleanup-purge.ts";
 import {
@@ -165,6 +166,9 @@ const awaitingRecovery = (sessionId: string) =>
   db.execute(sql`
     UPDATE sessions SET admission_state = 'recovery_required'
     WHERE id = ${sessionId}::uuid`);
+
+const hiddenByAnAdmin = (sessionId: string) =>
+  hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]);
 
 /** The session is a task's: its time rules close it. */
 const aTask = (sessionId: string) =>
@@ -376,6 +380,7 @@ describe("telling a session long unused", () => {
       ["a person's answer", askedOfAPerson],
       ["work running", launchHoldingItsSlot],
       ["a recovery decision", awaitingRecovery],
+      ["an admin's hiding", hiddenByAnAdmin],
     ];
     for (const [what, keep] of keeps) {
       // Never told while kept.
@@ -401,8 +406,8 @@ describe("telling a session long unused", () => {
       expect((await rowOf(told))?.state).toBe("notified");
       await db.execute(sql`
         DELETE FROM session_cleanups WHERE session_id = ${told}::uuid`);
-      await db.execute(sql`
-        UPDATE sessions SET last_turn_at = now() WHERE id = ${told}::uuid`);
+      // None of them comes due again while the next is told.
+      await db.execute(sql`UPDATE sessions SET last_turn_at = now()`);
     }
   });
 
@@ -853,6 +858,16 @@ describe("closing a deleted session as its restore days run out", () => {
 
   test("a deleted session with work running is not closed when its restore days ran out", async () => {
     await keptPastItsDays(launchHoldingItsSlot, "waiting");
+  });
+
+  test("a deleted session an admin hid too is neither closed nor put back, however many of its days run out", async () => {
+    const sessionId = await keptPastItsDays(async (sessionId) => {
+      await pushRequested(sessionId);
+      await hiddenByAnAdmin(sessionId);
+    }, "waiting");
+    await pass(7 * DAY + HOUR);
+    expect(await run(30)).toMatchObject({ closed: 0, waiting: 1 });
+    expect((await rowOf(sessionId))?.state).toBe("deleted");
   });
 
   test("a deleted session whose thread keeps an input never answered is not closed when its restore days ran out", async () => {

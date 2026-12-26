@@ -500,9 +500,6 @@ test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
       async remove() {
         return { outcome: "last_admin" };
       },
-      async setManagingTeam() {
-        return { outcome: "not_found" };
-      },
       async listAdministered() {
         return [];
       },
@@ -548,9 +545,6 @@ describe("agent.admin.manage by role", () => {
       async remove(input) {
         changed.push(input.subject);
         return { outcome: "removed", admins: NO_ADMINS };
-      },
-      async setManagingTeam() {
-        return { outcome: "not_found" };
       },
       async listAdministered() {
         return [];
@@ -609,9 +603,6 @@ describe("agent.admin.manage by role", () => {
         },
         async remove() {
           return { outcome: "removed", admins: NO_ADMINS };
-        },
-        async setManagingTeam() {
-          return { outcome: "not_found" };
         },
         async listAdministered() {
           return [];
@@ -862,9 +853,6 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
         return { outcome: "not_found" };
       },
       async remove() {
-        return { outcome: "not_found" };
-      },
-      async setManagingTeam() {
         return { outcome: "not_found" };
       },
       async listAdministered() {

@@ -131,6 +131,11 @@ import {
   githubUserLinkJa,
   githubUserLinkKo,
 } from "./github-user-link.ts";
+import {
+  hiddenConversationsEn,
+  hiddenConversationsJa,
+  hiddenConversationsKo,
+} from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
   homeTimelineEn,
@@ -164,6 +169,11 @@ import {
   loginSessionsJa,
   loginSessionsKo,
 } from "./login-sessions.ts";
+import {
+  managingTeamChangeEn,
+  managingTeamChangeJa,
+  managingTeamChangeKo,
+} from "./managing-team-change.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -786,6 +796,14 @@ describe("i18n", () => {
     }
   });
 
+  test("English sentences are set apart by a space", () => {
+    expect(
+      Object.values(catalogs.en).filter((text) =>
+        /[a-z)}]\.[A-Z][a-z]* /.test(text),
+      ),
+    ).toEqual([]);
+  });
+
   test("MCP refusals keep the http exception and every url_invalid cause in every locale", () => {
     const expected = {
       ko: {
@@ -836,7 +854,9 @@ describe("i18n", () => {
         authKo,
         homeKo,
         homeTimelineKo,
+        hiddenConversationsKo,
         inboxKo,
+        managingTeamChangeKo,
         membersKo,
         teamsKo,
         agentListKo,
@@ -919,7 +939,9 @@ describe("i18n", () => {
         authJa,
         homeJa,
         homeTimelineJa,
+        hiddenConversationsJa,
         inboxJa,
+        managingTeamChangeJa,
         membersJa,
         teamsJa,
         agentListJa,
@@ -1002,7 +1024,9 @@ describe("i18n", () => {
         authEn,
         homeEn,
         homeTimelineEn,
+        hiddenConversationsEn,
         inboxEn,
+        managingTeamChangeEn,
         membersEn,
         teamsEn,
         agentListEn,
@@ -1087,6 +1111,8 @@ describe("i18n", () => {
     for (const key of Object.keys(ko)) {
       // Ends in a package's own name, which holds digits, dots and hyphens.
       if (key.startsWith("runtimePackages.use.")) continue;
+      // Ends in the contract's reason code, and one holds a digit.
+      if (key.startsWith("isolationChecks.gate.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });

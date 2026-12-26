@@ -26,6 +26,22 @@ const GIVEN: MemberNotice = {
   kind: "primary_owner_given",
   facts: { to_name: "Kim", by: "self" },
 };
+const HAD = {
+  agent_id: "a1",
+  agent_name: "문서",
+  place: "thread",
+  short_id: "0a1b2c3d",
+} as const;
+const HIDDEN: MemberNotice = {
+  kind: "conversation_hidden",
+  facts: {
+    ...HAD,
+    hidden_id: "h1",
+    hider_name: "Park",
+    requester_name: "Kim",
+    reason: "sensitive",
+  },
+};
 const LINKED: MemberNotice = {
   kind: "login_method_linked",
   facts: { method: "Google" },
@@ -117,6 +133,73 @@ describe("what a notice says", () => {
       "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。",
     ],
     [
+      HIDDEN,
+      "ko",
+      "대화를 숨겼습니다\nPark 님이 대화를 숨겼습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보나 비밀값이 들어감. 아직 남아 있는 것: Slack에 올라간 글.",
+    ],
+    [
+      {
+        kind: "conversation_hide_done",
+        facts: { ...HAD, restored_by: "admin" },
+      },
+      "ko",
+      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 어드민이 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
+    ],
+    [
+      {
+        kind: "conversation_hidden_yours",
+        facts: { ...HAD, place: "web", restored_by: "primary_owner" },
+      },
+      "en",
+      "An admin hid one of your conversations\nAn admin hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
+    ],
+    [
+      { kind: "conversation_hide_refused", facts: { ...HAD, place: "dm" } },
+      "ja",
+      "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+    ],
+    ...(
+      [
+        [
+          "ko",
+          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 어드민이 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
+        ],
+        [
+          "en",
+          "The conversation you asked about stays visible\nAn admin decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
+        ],
+        [
+          "ja",
+          "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_hide_refused",
+        facts: { ...HAD, agent_name: null },
+      },
+      locale,
+      text,
+    ]),
+    [
+      { kind: "conversation_deletions_released", facts: { count: 2 } },
+      "ko",
+      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+    ],
+    [
+      { kind: "conversation_deletions_released", facts: { count: 1 } },
+      "en",
+      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
+    ],
+    [
+      {
+        kind: "conversation_hide_asked",
+        facts: { requester_name: "Kim", reason: null },
+      },
+      "en",
+      "Someone asked to hide a conversation\nKim asked to hide a conversation of theirs. You will not see what it says; decide in the console.",
+    ],
+    [
       LINKED,
       "ko",
       "로그인 수단이 연결되었습니다\n회원님 계정에 새 로그인 수단(Google)이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
@@ -155,7 +238,7 @@ describe("what a notice says", () => {
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
-    const links = [KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial].map(
+    const links = [KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
     );
@@ -166,6 +249,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/account#login-methods`,
       `${CONSOLE}/account#login-methods`,
       `${CONSOLE}/settings/workspace/integrations/slack`,
+      `${CONSOLE}/sessions/hidden/h1`,
     ]);
   });
 

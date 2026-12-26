@@ -13,6 +13,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  readsPresentTeamOnly,
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -39,11 +40,13 @@ export interface EgressAccessReadStore {
   /**
    * The workspace's sessions' addresses, one line per agent, route, route ref,
    * host, port and network, the latest reached first. With `agentId`, that
-   * agent's alone, and null when it is no live agent of the workspace.
+   * agent's alone, and null when it is no live agent of the workspace;
+   * `presentTeamOnly` leaves out those of before its managing team came to it.
    */
   summaries(input: {
     workspaceId: string;
     agentId?: string;
+    presentTeamOnly?: boolean;
     route?: ListEgressAccessesQuery["route"];
     cursor?: string;
     limit: number;
@@ -59,6 +62,8 @@ export interface EgressAccessReadStore {
     input: {
       workspaceId: string;
       agentId?: string;
+      /** As in `summaries`, the totals of the others too. */
+      presentTeamOnly?: boolean;
       viewer: SessionViewer;
     } & ListEgressRequestsQuery,
   ): Promise<RequestPage | null>;
@@ -87,7 +92,10 @@ export function createEgressAccessReadService(deps: {
   };
   const requestPage = async (
     caller: Caller,
-    of: ListEgressRequestsQuery & { agentId?: string },
+    of: ListEgressRequestsQuery & {
+      agentId?: string;
+      presentTeamOnly?: boolean;
+    },
   ): Promise<ListEgressRequestsResponse> => {
     const { viewer } = await viewerFor(authorization, caller);
     const page = await store.requests({
@@ -126,7 +134,15 @@ export function createEgressAccessReadService(deps: {
         kind: "agent",
         id: agentId,
       });
-      return requestPage(caller, { ...query, agentId });
+      return requestPage(caller, {
+        ...query,
+        agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_access.read",
+        ),
+      });
     },
 
     async listSessionEgressAccesses(
@@ -184,6 +200,11 @@ export function createEgressAccessReadService(deps: {
         await store.summaries({
           workspaceId: caller.ownerId,
           agentId,
+          presentTeamOnly: await readsPresentTeamOnly(
+            authorization,
+            caller,
+            "egress_access.read",
+          ),
           ...pageOf(query),
         }),
       );

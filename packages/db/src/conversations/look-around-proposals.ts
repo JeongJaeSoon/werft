@@ -48,6 +48,7 @@ import {
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 // The places an item of each kind is found in.
@@ -316,14 +317,21 @@ export function createPostgresLookAroundProposals(
           // A deletion of the post marks it under this lock, then withdraws
           // what rests on it: it is seen here, or it sees this row.
           await tx.execute(lockSlackSourceMark(post));
-          const deleted = rowsOf(
+          const gone = rowsOf(
             await tx.execute(sql`
               SELECT 1 FROM deleted_sources
               WHERE (workspace_id, team_id, channel_id, ts) =
                 (${post.workspaceId}::uuid, ${post.teamId}, ${post.channelId},
-                 ${post.ts})`),
+                 ${post.ts})
+              UNION ALL SELECT 1 WHERE ${postInHidden({
+                workspaceId: sql`${post.workspaceId}::uuid`,
+                teamId: sql`${post.teamId}`,
+                channelId: sql`${post.channelId}`,
+                ts: sql`${post.ts}`,
+                agentId: sql`${run.agentId}::uuid`,
+              })}`),
           );
-          if (deleted.length > 0) {
+          if (gone.length > 0) {
             return { outcome: "refused", reason: "item_gone" };
           }
         }
@@ -476,6 +484,40 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
 }
 
 /**
+ * Withdraws, in an emergency stop's transaction, the open proposals of the
+ * agents `covered` picks (over aliases `p` and its routine `r`) whose card is
+ * not on its way to Slack: none goes up once it is turned on again. With
+ * `channelId`, only those that go up in that channel, wherever their routine
+ * is. Run before the stop cancels its unsent posts: a card's writer holds the
+ * proposal, so its row is there to cancel once this has waited for it.
+ */
+export async function withdrawStoppedLookArounds(
+  tx: Database,
+  covered: SQL,
+  channelId?: string,
+): Promise<void> {
+  const goesUpThere =
+    channelId === undefined
+      ? sql``
+      : sql`AND ${channelId} = CASE WHEN ${watchedOtherChannels}
+          THEN coalesce((SELECT post.channel_id FROM slack_outbox post
+            WHERE post.dedupe_key =
+              'look_around_post:' || p.routine_run_id::text), ${liveHome})
+          ELSE r.channel_id END`;
+  await tx.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'unposted'
+    FROM routine_runs rr, routines r
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND rr.id = p.routine_run_id AND r.id = rr.routine_id
+      AND ${covered} ${goesUpThere}
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox card
+        WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text
+          AND (card.status IN ('sending', 'sent', 'uncertain')
+            OR card.error_code = 'missing_ts'))`);
+}
+
+/**
  * Where a look-around proposal `p` stands, as a subquery of one row or none:
  * its routine, its card in Slack, and the conversation of the card's channel,
  * which its task is opened under and judged on. No row for a thread's
@@ -622,7 +664,8 @@ export async function lookAroundStartable(
           AND sb.external_surface_id = l.channel_id
         ORDER BY sb.created_at DESC LIMIT 1) b ON true
       WHERE p.id = ${input.proposalId}::uuid
-        AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL`),
+        AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL
+        AND NOT ${proposalOfHidden()}`),
   );
   if (row === undefined) return null;
   const sources = await lookAroundSources(db, row.routine_run_id, [row.id]);

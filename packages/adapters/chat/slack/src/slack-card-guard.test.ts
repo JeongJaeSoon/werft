@@ -502,6 +502,67 @@ describe("a card redrawn", () => {
 });
 
 describe("enqueueSlackPrompts", () => {
+  const text = (words: string) => ({
+    type: "assistant",
+    payload: { text: words },
+  });
+  const call = (name: string) => ({
+    type: "tool_use",
+    payload: { tool_call: { id: name, name, input: {} } },
+  });
+
+  test.each([
+    ["the answer", [text("Added it.")], "Added it."],
+    [
+      "the last thing said, though more was done",
+      [text("Looking."), call("Bash"), text("Added it."), call("note")],
+      "Added it.",
+    ],
+    ["nothing said since", [call("Bash")], null],
+  ])("a question asked again: %s goes up first", async (_what, since, said) => {
+    const enqueued: SurfaceOutboxEntry[] = [];
+    const ask = call("AskUserQuestion");
+    await enqueueSlackPrompts({
+      outbox: {
+        unpromptedRequests: async () =>
+          [
+            {
+              sessionLinkId: "link-1",
+              sessionId: "s-1",
+              workspaceId: "w",
+              agentId: "a",
+              slackAppId: "A",
+              installationId: "i",
+              channelId: HERE,
+              threadTs: "1.0",
+              locale: "en",
+              sources: null,
+              sourcesTurn: 3,
+              requesterSlackUserId: "U0ASKER",
+              prompt: permission,
+              events: [text("I will ask."), ask, ...since, ask],
+            },
+          ] as never,
+        enqueue: async (entry) => {
+          enqueued.push(entry);
+          return true as never;
+        },
+      },
+      consoleOrigin: null,
+      limit: 10,
+    });
+    expect(enqueued.map(({ kind }) => kind)).toEqual(
+      said === null ? ["input_notice"] : ["reply", "input_notice"],
+    );
+    if (said !== null) {
+      expect(enqueued[0]).toMatchObject({
+        body: { text: said, mention_user_ids: ["U0ASKER"] },
+        dedupeKey: `reply:link-1:3:${permission.requestId}`,
+        sourcesTurn: 3,
+      });
+    }
+  });
+
   test("guards each card in its row's conversation scope", async () => {
     const enqueued: SurfaceOutboxEntry[] = [];
     const row = {

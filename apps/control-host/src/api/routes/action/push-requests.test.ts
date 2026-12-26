@@ -194,6 +194,7 @@ function app(
           creatorApiKeyId: options.startedBy ?? null,
         }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     }),
     store,
