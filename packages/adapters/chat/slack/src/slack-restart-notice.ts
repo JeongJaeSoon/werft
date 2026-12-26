@@ -15,7 +15,7 @@ import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
 import type { RoutinePress } from "./slack-routine-notice.ts";
 
-export type RearmPress = Omit<RoutinePress, "routineId"> & {
+export type RearmPress = Omit<RoutinePress, "routineId" | "threadTs"> & {
   item: SlackRearmValue;
 };
 

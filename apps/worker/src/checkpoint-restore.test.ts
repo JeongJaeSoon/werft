@@ -29,7 +29,6 @@ import { placeInstructionFiles } from "./instruction-files.ts";
 import { GitResourceLimitError, GitWorkspace } from "./workspace.ts";
 import {
   type BundleBase,
-  CHECKPOINT_INDEX_WRITE,
   CHECKPOINT_WORKTREE_REF,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -646,7 +645,6 @@ describe("a capture that carries the index", () => {
     });
     if (result.status !== "captured") throw new Error(result.reason);
 
-    expect(CHECKPOINT_INDEX_WRITE).toBe(false);
     expect(
       (await git(scratch, "bundle", "list-heads", result.capture.bundle.path))
         .split("\n")

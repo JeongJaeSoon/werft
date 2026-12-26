@@ -34,6 +34,7 @@ import {
   WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   type WaitRefusal,
+  type WaitSubject,
   waitExpired,
   waitLength,
   waitTurnInput,
@@ -320,7 +321,9 @@ async function expiredNotice(
   }
   const { target } = wait;
   const opened =
-    target.kind === "slack_reply" || target.pullRequestNumber !== null;
+    target.kind === "slack_reply" ||
+    target.pullRequestNumber !== null ||
+    target.commitSha != null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -492,12 +495,19 @@ export function createPostgresWaitReadStore(
     { target, baseline }: SessionWait,
   ): Promise<DueWait["look"] | null> {
     const { kind, repositoryId } = target;
-    const readOf = (pullRequestNumber: number) => ({
+    const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
-      target: { kind, repositoryId, pullRequestNumber },
+      target: { kind, repositoryId, ...subject },
       baseline,
     });
-    if (!target.push) return readOf(target.pullRequestNumber);
+    const readOf = (pullRequestNumber: number) => readAt({ pullRequestNumber });
+    if (target.commitSha) return readAt({ commitSha: target.commitSha });
+    if (!target.push) {
+      if (target.pullRequestNumber === null) {
+        throw new Error(`wait ${due.id} names nothing to read`);
+      }
+      return readOf(target.pullRequestNumber);
+    }
     const { intentId, branch } = target.push;
     const { sessionId } = due;
     const pushed = await sessionPushOf(db, { sessionId, intentId });

@@ -41,9 +41,10 @@ import {
   watchedChannels,
 } from "./look-around-channels.ts";
 import {
-  type LookAroundSourceMark,
+  lookAroundRoutineMark,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
+import type { LookAroundWatch } from "./look-around-watch.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
   ClaimedRoutine,
@@ -218,6 +219,12 @@ export function routineRunInput(
 export const LOOK_AROUND_RUN_FIRST_LINE =
   "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
+// The proxy lets no POST out of the run, and those commands ask by one.
+// The workspace policy refuses `gh api *@*`; auto mode lets a line of `gh`
+// alone through and judges one that joins another program to it.
+const LOOK_AROUND_GITHUB_LINE =
+  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn. Run each `gh api` as a command of its own, with no `cd`, `echo` or pipe joined to it, and keep `--jq` simple: it may pick fields or build an array, but a command with an `@` in it, such as `@tsv`, is refused.";
+
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,
   issues: (id) => `the issues and pull requests of repository ${id}`,
@@ -235,12 +242,13 @@ const CHANNEL_SKIP_WORDS = {
   unavailable: "it could not be read in time",
 } as const satisfies Record<LookAroundChannelSkip, string>;
 
+/** By its id alone, as a search's channels are told to a task. */
 function channelWords(
   channelId: string,
   read: LookAroundChannel | undefined,
   leftOut: number,
 ): string {
-  const named = `the Slack channel ${read?.name ? `#${read.name}` : channelId}`;
+  const named = `the Slack channel <#${channelId}>`;
   if (read === undefined || read.state !== "read") {
     const why = CHANNEL_SKIP_WORDS[read?.reason ?? "unavailable"];
     return `${named}, not read this time: ${why}`;
@@ -271,9 +279,10 @@ function channelWords(
 
 /**
  * What a look-around run's turn starts with: the fixed first line, the places
- * it watches, one per line with the id `propose_task` takes, the scheduled
- * times that did not run, and the routine's instructions. A channel's place
- * says what was found in it, never a post, and how much of it was left out.
+ * it watches, one per line with the id `propose_task` takes, how to read GitHub
+ * when a repository is one of them, the scheduled times that did not run, and
+ * the routine's instructions. A channel's place says what was found in it,
+ * never a post, and how much of it was left out.
  */
 export function lookAroundRunInput(
   routine: Pick<RoutineRecord, "instructions" | "sources">,
@@ -300,8 +309,17 @@ export function lookAroundRunInput(
   const places = (routine.sources ?? []).map(
     (source) => `- ${source.id}: ${placeWords(source)}`,
   );
+  const github = (routine.sources ?? []).some(({ kind }) =>
+    Object.hasOwn(SOURCE_WORDS, kind),
+  );
   return runInput(
-    [LOOK_AROUND_RUN_FIRST_LINE, "", "Places:", ...places],
+    [
+      LOOK_AROUND_RUN_FIRST_LINE,
+      "",
+      "Places:",
+      ...places,
+      ...(github ? [LOOK_AROUND_GITHUB_LINE] : []),
+    ],
     routine.instructions,
     skips,
   );
@@ -361,13 +379,8 @@ export type RoutinePassDeps = {
     | "skipRun"
     | "lastMarks"
   >;
-  /**
-   * A look-around routine's places as they are now: each one's mark of
-   * change, or `unreadable` when one is no longer the agent's to read.
-   */
-  watched(
-    routine: RoutineRecord,
-  ): Promise<"unreadable" | LookAroundSourceMark[]>;
+  /** A look-around routine's places as they are now. */
+  watched: LookAroundWatch;
   /** The channels a look-around run watches as read; null while one still is. */
   channels: LookAroundChannelReads;
   /** What the turns that read a run's channels read; null for nothing. */
@@ -378,9 +391,12 @@ export type RoutinePassDeps = {
   /** Ends the session of a run closed on a deleted source, as the system. */
   endSourceDeletedSession(sessionId: string): Promise<void>;
   links: Pick<SessionLinkStore, "closeUnlessPrivate">;
+  /** Keeps which places the look-around runs that are over read. */
+  judgeLookAroundRuns(limit: number): Promise<void>;
   /**
    * What look-around runs that are over proposed and is not posted yet, up
-   * to `limit` proposals: each written once however often it is asked for.
+   * to `limit` proposals, and the places they could not read: each written
+   * once however often it is asked for.
    */
   postLookAroundProposals(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
@@ -631,8 +647,9 @@ export async function runRoutinePass(
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
-    const marks = await deps.watched(routine);
-    if (marks === "unreadable") return { block: "source_unreadable" };
+    const watched = await deps.watched(routine);
+    if ("unreadable" in watched) return { block: "source_unreadable" };
+    const marks = [...watched, lookAroundRoutineMark(routine)];
     const open = lookAroundShouldOpen({
       marks,
       previous: await deps.store.lastMarks(routine.id),
@@ -819,8 +836,11 @@ export async function runRoutinePass(
         await deps.turns.close(last.turnId, "stale");
       return fail(run, why, reason);
     };
-    // Stopped or deleted since the run opened: its session would be refused.
-    if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
+    // Stopped or deleted since the run opened. A person may start a paused
+    // one's run, so there only deleting it stops the run.
+    if (routine.state !== "on" && !(run.manual && routine.state === "paused")) {
+      return failOpen(`routine_${routine.state}`);
+    }
     const read = await deps.placeOf(routine);
     // Only a look-around's: it has no line in Slack to close.
     if (read.block === "sharing_unconfirmed") return skip(run, read.block);
@@ -1057,13 +1077,18 @@ export async function runRoutinePass(
   };
 
   // Before the runs: a run this pass ends is posted by the next one. One that
-  // fails to post leaves the runs to go on.
-  try {
-    await deps.postLookAroundProposals(options.limit);
-  } catch (error) {
-    deps.logger.warn("Look-around proposals not posted", {
-      error: error instanceof Error ? error.message : "error",
-    });
+  // fails to post, or to be judged, leaves the runs to go on.
+  for (const [step, failure] of [
+    [deps.judgeLookAroundRuns, "Look-around runs not judged"],
+    [deps.postLookAroundProposals, "Look-around proposals not posted"],
+  ] as const) {
+    try {
+      await step(options.limit);
+    } catch (error) {
+      deps.logger.warn(failure, {
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
   }
 
   // Every open run is read, a page at a time: one waiting on a person stays

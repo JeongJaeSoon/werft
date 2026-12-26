@@ -2,6 +2,7 @@ import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
   ChannelReadingSettingStore,
+  NewAgentPackagesSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
   RenameWorkspaceResult,
@@ -246,6 +247,47 @@ export function createPostgresPublicWebReadSetting(
     },
   };
 }
+
+export function createPostgresNewAgentPackagesSetting(
+  db: Database,
+): NewAgentPackagesSettingStore {
+  return {
+    async setNewAgentPackages({
+      workspaceId,
+      actorUserId,
+      principal,
+      enabled,
+    }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [before] = await tx
+          .select({ enabled: newAgentPackages })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return null;
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{new_agent_packages}', to_jsonb(${enabled}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_new_agent_packages",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            new_agent_packages_before: before.enabled,
+            new_agent_packages_after: enabled,
+          },
+        });
+      });
+    },
+  };
+}
+
+/** The setting as a column of `workspaces`; a workspace without it is off. */
+export const newAgentPackages = sql<boolean>`coalesce(${workspaces.settings} -> 'new_agent_packages' = 'true'::jsonb, false)`;
 
 export function createPostgresWorkspaceNameStore(
   db: Database,

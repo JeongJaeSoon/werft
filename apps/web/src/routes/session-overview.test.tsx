@@ -38,10 +38,10 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
 const agent = (archived = false) => ({
   id: crypto.randomUUID(),
   name: AGENT,
-  release_version_no: 1,
-  release_label: null,
-  release_is_active: true,
-  release_unapplied_reason: null,
+  settings_version_no: 1,
+  settings_label: null,
+  settings_is_active: true,
+  settings_unapplied_reason: null,
   archived,
 });
 
@@ -373,6 +373,21 @@ describe("the admin sessions table's columns", () => {
     }
     expect(classes(button.querySelector("svg"))).toContain(
       "lucide-circle-stop",
+    );
+  });
+
+  test("whoever may hide conversations goes on to hiding one from its row", async () => {
+    const session = summary({ title: "배포 점검" });
+    const who = adminMe();
+    show([session], undefined, {
+      ...who,
+      permissions: [...who.permissions, "conversation.hide"],
+    });
+    const hide = await screen.findByRole("link", {
+      name: "대화 숨기기: 배포 점검",
+    });
+    expect(hide.getAttribute("href")).toBe(
+      `/sessions/hidden/new?conversation=${session.id}`,
     );
   });
 });

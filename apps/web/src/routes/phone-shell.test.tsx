@@ -140,8 +140,8 @@ describe("the phone's header line", () => {
   for (const [path, title] of [
     ["/dm", "에이전트"],
     ["/dm/agent-1", "대화"],
-    // No fake for the session, so its read fails and the row's word stands in.
-    ["/sessions/session-1", "세션 관리"],
+    // No fake for the session, so its read fails and the list's name stands in.
+    ["/sessions/session-1", "내 세션"],
     ["/inbox", "수신함"],
   ] as const) {
     test(`${path}: a person who cannot write sessions sees the pen off, and a tap says why, not gone`, async () => {
@@ -191,7 +191,7 @@ describe("the phone's header line", () => {
   test("a session: [New conversation], back to the sessions, no tab line", async () => {
     renderAt("/sessions/session-1", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("내 세션"));
     const start = within(line).getByRole("button", { name: "새 대화" });
     expect(start.getAttribute("title")).toBe("새 대화");
     expect(
@@ -307,14 +307,14 @@ describe("the phone's header line", () => {
       await waitFor(() => expect(headerTitle(line)).toBe("첫 세션 제목"));
       await act(() => history.push(`/sessions/${reading.id}`));
       await screen.findByText("불러오는 중입니다");
-      expect(headerTitle(line)).toBe("세션 관리");
+      expect(headerTitle(line)).toBe("내 세션");
       await act(() => history.push(`/sessions/${failed.id}`));
       await screen.findByRole("button", { name: "다시 시도" });
-      expect(headerTitle(line)).toBe("세션 관리");
+      expect(headerTitle(line)).toBe("내 세션");
     });
   }
 
-  test("an untitled session the screen has read: the sessions row's word", async () => {
+  test("an untitled session the screen has read: the name of the person's list", async () => {
     const untitled = workSessionDetail({
       ...workSession("x", "idle"),
       title: null,
@@ -326,24 +326,24 @@ describe("the phone's header line", () => {
     const line = await header();
     // The trail shows once the screen has the session.
     await screen.findByRole("link", { name: "내 세션" });
-    expect(headerTitle(line)).toBe("세션 관리");
+    expect(headerTitle(line)).toBe("내 세션");
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/my-sessions");
   });
 
-  test("a session still being read: the sessions row's word", async () => {
+  test("a session still being read: the name of the person's list", async () => {
     const reading = workSession("읽는 중인 세션", "idle");
     renderAt(`/sessions/${reading.id}`, {
       ...signedIn,
       [`GET /v1/sessions/${reading.id}`]: () => new Promise<Response>(() => {}),
     });
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("내 세션"));
     expect(screen.queryByRole("link", { name: "내 세션" })).toBeNull();
   });
 
-  test("a session whose read failed: the sessions row's word", async () => {
+  test("a session whose read failed: the name of the person's list", async () => {
     const failed = workSession("실패한 세션", "idle");
     renderAt(`/sessions/${failed.id}`, {
       ...signedIn,
@@ -354,7 +354,7 @@ describe("the phone's header line", () => {
     // The first frame says the row's word too: wait for the failure first.
     await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("link", { name: "내 세션" })).toBeNull();
-    expect(headerTitle(line)).toBe("세션 관리");
+    expect(headerTitle(line)).toBe("내 세션");
     expect(screen.queryByText("실패한 세션")).toBeNull();
   });
 
@@ -374,7 +374,7 @@ describe("the phone's header line", () => {
     // A refetch on focus, as the live read does on its own.
     focusManager.setFocused(false);
     focusManager.setFocused(true);
-    await waitFor(() => expect(headerTitle(line)).toBe("세션 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("내 세션"));
     focusManager.setFocused(undefined);
   });
 

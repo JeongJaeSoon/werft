@@ -28,15 +28,36 @@ export type AskedTurn = {
   installationId: string;
 };
 
+/** Why no question is open to a reply's writer, or cannot be told: for the log. */
+export type NoOpenQuestion =
+  /** The reply's thread, writer or agent's account is not known. */
+  | "reply_facts_missing"
+  /** No turn they asked for here ended on a reply, or the thread is not listened to. */
+  | "no_turn_of_theirs"
+  | "no_slack_app"
+  | "no_bot_token"
+  /** The reply starts its thread, or one page of it did not hold it all. */
+  | "thread_not_read_whole"
+  | "reply_not_in_thread"
+  | "no_post_of_the_agent"
+  /** The agent's last post there is not the end of a turn of theirs. */
+  | "last_post_not_to_them"
+  | "request_not_in_thread"
+  | "last_post_asks_nothing"
+  /** Another reply of theirs, or a mention, came first. */
+  | "answered_before"
+  /** Reading it failed; the warning says how. */
+  | "not_read";
+
 export interface OpenQuestions {
-  /** Null when there is none, and when it cannot be told. */
-  openTo(reply: ClaimedReplyJudgment): Promise<OpenQuestion | null>;
+  /** Why not, when there is none and when it cannot be told. */
+  openTo(reply: ClaimedReplyJudgment): Promise<OpenQuestion | NoOpenQuestion>;
 }
 
 /**
- * The question open to a claimed reply's writer. Only for a reply no work
- * takes: one of work going on is its work's. Null when it cannot be told, so
- * the reply is judged as any other.
+ * The question open to a claimed reply's writer, or why there is none, so the
+ * reply is judged as any other. Null for a reply it is not looked for: one
+ * work takes, as one of work going on is its work's.
  */
 export async function openQuestionTo(
   deps: {
@@ -44,7 +65,7 @@ export async function openQuestionTo(
     logger: { warn(message: string, fields: Record<string, unknown>): void };
   },
   reply: ClaimedReplyJudgment,
-): Promise<OpenQuestion | null> {
+): Promise<OpenQuestion | NoOpenQuestion | null> {
   const { grade } = reply.subject;
   if (
     deps.questions === undefined ||
@@ -60,7 +81,7 @@ export async function openQuestionTo(
       judgment_id: reply.id,
       error: error instanceof Error ? error.name : "error",
     });
-    return null;
+    return "not_read";
   }
 }
 

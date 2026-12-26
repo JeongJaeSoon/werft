@@ -8,7 +8,6 @@ import {
   catalogRepositoryGitHubApps,
   githubApps,
   linkedAccounts,
-  pushIntents,
   sessions,
   turns,
 } from "../schema.ts";
@@ -91,15 +90,14 @@ export function createPostgresSessionAttributionStore(
           : null;
       return { userId: latest.userId, github };
     },
-    async requesterOfPushRequest(rawSessionId, pushRequestId) {
+    async requesterOfTurn(rawSessionId, sequence) {
       const [row] = await db
         .select({ userId: turns.actorId, channel: turns.channel })
-        .from(pushIntents)
-        .innerJoin(turns, eq(turns.id, pushIntents.turnId))
+        .from(turns)
         .where(
           and(
-            eq(pushIntents.sessionId, rawSessionId.toLowerCase()),
-            eq(pushIntents.pushRequestId, pushRequestId),
+            eq(turns.sessionId, rawSessionId.toLowerCase()),
+            eq(turns.sequence, sequence),
           ),
         )
         .limit(1);

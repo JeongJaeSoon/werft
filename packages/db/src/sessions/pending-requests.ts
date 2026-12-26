@@ -12,6 +12,7 @@ import {
   permissionClassifierSchema,
   presentPendingRequest,
   sessionMessageSchema,
+  WRITES_TO_AGENT,
 } from "@werft-ai/contracts";
 import type {
   AnswerRequestInput,
@@ -603,6 +604,12 @@ function openRows(
         admission: sessions.admissionState,
         pauseReason: sessions.pauseReason,
         held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
+        onlyToWrite: sql<boolean>`NOT EXISTS (SELECT 1 FROM pending_requests beside
+          WHERE beside.turn_id = ${pendingRequests.turnId} AND beside.parked_at IS NOT NULL
+            AND coalesce(beside.payload ->> 'tool', '') NOT IN (${sql.join(
+              WRITES_TO_AGENT.map((tool) => sql`${tool}`),
+              sql`, `,
+            )}))`,
       })
       .from(pendingRequests)
       .$dynamic(),
@@ -715,6 +722,7 @@ async function listedRequest(
             admission: row.admission,
             pauseReason: row.pauseReason,
             group: "expired",
+            onlyToWrite: row.onlyToWrite,
           }),
           ...(row.held ? { expired: true as const } : {}),
         };

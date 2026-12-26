@@ -157,3 +157,14 @@ export async function forgetWaitNotes(db: Database): Promise<number> {
       RETURNING w.id`),
   ).length;
 }
+
+/** Deletes the notes a restart left on the ended waits of the sessions. */
+export async function forgetNotesOf(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE agent_waits SET note = NULL
+    WHERE session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[])
+      AND state = 'ended' AND note IS NOT NULL`);
+}

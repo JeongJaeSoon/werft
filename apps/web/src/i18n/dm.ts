@@ -73,7 +73,9 @@ export const dmKo = {
   "dm.ended.budgetReserve":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
   "dm.ended.budgetShort":
-    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+    "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다.",
+  "dm.ended.budgetHeld":
+    "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했습니다. 그 일이 끝난 뒤 다시 시도하세요.",
   "dm.ended.budgetReserveAsk":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
@@ -93,7 +95,8 @@ export const dmKo = {
   "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
   "dm.notStarted.notOn":
     "에이전트가 아직 대화를 받지 않아 처리되지 않았습니다.",
-  "dm.notStarted.noRelease": "에이전트에 지금 설정이 없어 처리되지 않았습니다.",
+  "dm.notStarted.noSettings":
+    "에이전트에 지금 설정이 없어 처리되지 않았습니다.",
   "dm.notStarted.connection": "모델 연결을 쓸 수 없어 처리되지 않았습니다.",
   "dm.notStarted.tooLong": "글이 너무 길어 처리되지 않았습니다.",
   "dm.notStarted.canStart": "아직 처리되지 않았습니다.",
@@ -191,7 +194,9 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetReserve":
     "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
   "dm.ended.budgetShort":
-    "Not answered: what is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget.",
+    "Not answered: this agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month, or sooner when a workspace admin raises the monthly budget.",
+  "dm.ended.budgetHeld":
+    "Not answered: other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends.",
   "dm.ended.budgetReserveAsk":
     "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace admin to raise its monthly budget.",
   "dm.ended.unknownPrice":
@@ -212,7 +217,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notStarted.dmOff": "Not handled: one-to-one conversations are off.",
   "dm.notStarted.notOn":
     "Not handled: the agent is not taking conversations yet.",
-  "dm.notStarted.noRelease": "Not handled: the agent has no current settings.",
+  "dm.notStarted.noSettings": "Not handled: the agent has no current settings.",
   "dm.notStarted.connection":
     "Not handled: the model connection cannot be used.",
   "dm.notStarted.tooLong": "Not handled: the message is too long.",
@@ -313,7 +318,9 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetReserve":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
   "dm.ended.budgetShort":
-    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
+    "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日に解除されます。それより前に使うには、ワークスペースの管理者に月間予算を上げてもらってください。",
+  "dm.ended.budgetHeld":
+    "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、モデルを呼び出せませんでした。その作業が終わってから、もう一度お試しください。",
   "dm.ended.budgetReserveAsk":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
   "dm.ended.unknownPrice":
@@ -340,7 +347,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "1対1の会話がオフのため、このメッセージは処理されませんでした。",
   "dm.notStarted.notOn":
     "エージェントがまだ会話を受け付けていないため、処理されませんでした。",
-  "dm.notStarted.noRelease":
+  "dm.notStarted.noSettings":
     "エージェントに現在の設定がないため、処理されませんでした。",
   "dm.notStarted.connection":
     "モデル接続を使えないため、処理されませんでした。",

@@ -196,7 +196,7 @@ export function createIngestHandler(
       }
       // Of the lease, its turn alone is logged.
       return deps.logger.withContext(
-        { turn_id: lease.turnId.toLowerCase() },
+        { conversation_turn_id: lease.turnId.toLowerCase() },
         () => accept(request, () => runtimeTurns(lease, runtimeToken)),
       );
     }

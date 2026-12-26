@@ -615,13 +615,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       const created = await newAgent(agentsService, owner);
       const v1 = created.versions[0];
       if (!v1) throw new Error("no version 1");
-      const { release } = await agentsService.createRelease(
+      const { settings: release } = await agentsService.createRelease(
         owner,
         created.agent.id,
         { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
       );
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: release.id,
+        settings_id: release.id,
         expected_revision: -1,
       });
       return created.agent.id;
@@ -694,7 +694,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
     );
     await agentsService.activateAgent(owner, released.agent.id, {
-      release_id: release.release.id,
+      settings_id: release.settings.id,
       expected_revision: -1,
     });
     await agentsService.updateAgent(owner, released.agent.id, {
@@ -720,8 +720,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           mcp_servers: [],
         },
         connection_id: null,
-        release_label: null,
-        release_model: null,
+        settings_label: null,
+        settings_model: null,
         draft_model: cardWith(longest).model,
         admins: ["admin", "재무팀"],
         needs_input_count: 0,
@@ -742,8 +742,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           mcp_servers: [],
         },
         connection_id: TEST_CONNECTION_ID,
-        release_label: release.release.label,
-        release_model: release.release.runtime_config_snapshot.model as string,
+        settings_label: release.settings.label,
+        settings_model: release.settings.runtime_config_snapshot
+          .model as string,
         draft_model: null,
         admins: ["admin"],
         needs_input_count: 0,
@@ -1079,13 +1080,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       const created = await newAgent(agentsService, owner);
       const v1 = created.versions[0];
       if (!v1) throw new Error("no version 1");
-      const { release } = await agentsService.createRelease(
+      const { settings: release } = await agentsService.createRelease(
         owner,
         created.agent.id,
         { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
       );
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: release.id,
+        settings_id: release.id,
         expected_revision: -1,
       });
       return { agentId: created.agent.id, releaseId: release.id };
@@ -1344,13 +1345,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(created.agent.security_level).toBe("standard");
     const v1 = created.versions[0];
     if (!v1) throw new Error("no version 1");
-    const { release } = await agentsService.createRelease(
+    const { settings: release } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
     );
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: release.id,
+      settings_id: release.id,
       expected_revision: -1,
     });
     const active = await agentsService.getAgent(owner, created.agent.id);
@@ -1378,7 +1379,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await levelsOf()).toEqual(["standard", "standard"]);
     expect(raised.agent).toMatchObject({
       security_level: "highest",
-      active_release_id: active.agent.active_release_id,
+      active_settings_id: active.agent.active_settings_id,
       activation_revision: active.agent.activation_revision,
     });
     expect(raised.versions).toEqual(active.versions);
@@ -1501,13 +1502,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       const created = await newAgent(agentsService, owner);
       const v1 = created.versions[0];
       if (!v1) throw new Error("no version 1");
-      const { release } = await agentsService.createRelease(
+      const { settings: release } = await agentsService.createRelease(
         owner,
         created.agent.id,
         { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
       );
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: release.id,
+        settings_id: release.id,
         expected_revision: -1,
       });
       await agentsService.updateAgent(owner, created.agent.id, {
@@ -1642,7 +1643,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(created.agent).toMatchObject({
       workspace_id: workspaceId,
       status: "active",
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       created_by: owner.actor?.userId,
     });
@@ -1675,7 +1676,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       },
     );
     expect(released.created).toBe(true);
-    expect(released.release).toMatchObject({
+    expect(released.settings).toMatchObject({
       agent_id: created.agent.id,
       version_id: second.id,
       card_sha256: second.content_sha256,
@@ -1687,7 +1688,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       approved_by: null,
       approved_at: null,
     });
-    expect(JSON.stringify(released.release)).not.toContain(
+    expect(JSON.stringify(released.settings)).not.toContain(
       "catalog-provider-key",
     );
     const rereleased = await agentsService.createRelease(
@@ -1695,38 +1696,38 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       created.agent.id,
       { version_id: second.id, connection_id: TEST_CONNECTION_ID },
     );
-    expect(rereleased).toEqual({ release: released.release, created: false });
+    expect(rereleased).toEqual({ settings: released.settings, created: false });
 
     const before = await agentsService.getAgent(owner, created.agent.id);
-    expect(before.active_release).toBeNull();
+    expect(before.active_settings).toBeNull();
 
     const activated = await agentsService.activateAgent(
       owner,
       created.agent.id,
-      { release_id: released.release.id, expected_revision: -1 },
+      { settings_id: released.settings.id, expected_revision: -1 },
     );
     expect(activated).toMatchObject({
-      active_release_id: released.release.id,
-      previous_release_id: null,
+      active_settings_id: released.settings.id,
+      previous_settings_id: null,
       activation_revision: 0,
     });
     expect(activated.receipt_id).not.toBeNull();
     expect(
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: released.release.id,
+        settings_id: released.settings.id,
         expected_revision: -1,
       }),
     ).toEqual({
-      active_release_id: released.release.id,
-      previous_release_id: null,
+      active_settings_id: released.settings.id,
+      previous_settings_id: null,
       activation_revision: 0,
       receipt_id: null,
     });
 
     const detail = await agentsService.getAgent(owner, created.agent.id);
-    expect(detail.agent.active_release_id).toBe(released.release.id);
-    expect(detail.active_release?.approved_by).toBe(owner.actor?.userId);
-    expect(detail.releases).toHaveLength(1);
+    expect(detail.agent.active_settings_id).toBe(released.settings.id);
+    expect(detail.active_settings?.approved_by).toBe(owner.actor?.userId);
+    expect(detail.settings_history).toHaveLength(1);
     const list = await agentsService.listAgents(owner, PAGE);
     expect(list.items.map((agent) => agent.id)).toEqual([created.agent.id]);
   });
@@ -1739,7 +1740,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const created = await newAgent(agentsService, author);
     const version = created.versions[0];
     if (!version) throw new Error("no version");
-    const { release } = await agentsService.createRelease(
+    const { settings: release } = await agentsService.createRelease(
       author,
       created.agent.id,
       { version_id: version.id, connection_id: TEST_CONNECTION_ID },
@@ -1757,7 +1758,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(stored?.approvedBy).toBeNull();
 
     await agentsService.activateAgent(approver, created.agent.id, {
-      release_id: release.id,
+      settings_id: release.id,
       expected_revision: -1,
     });
     events = await db
@@ -1830,14 +1831,14 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       version_id: v1.id,
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(first.release.label).toMatch(
+    expect(first.settings.label).toMatch(
       /^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}$/,
     );
-    expect(first.release).toMatchObject({
+    expect(first.settings).toMatchObject({
       activated_at: null,
       deactivated_at: null,
     });
-    const { release: second } = await agentsService.createRelease(
+    const { settings: second } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v2.id, connection_id: TEST_CONNECTION_ID },
@@ -1845,12 +1846,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
     // Live, then replaced, then live again: the last activation counts.
     for (const [release, expected] of [
-      [first.release, -1],
+      [first.settings, -1],
       [second, 0],
-      [first.release, 1],
+      [first.settings, 1],
     ] as const) {
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: release.id,
+        settings_id: release.id,
         expected_revision: expected,
       });
     }
@@ -1891,13 +1892,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
     const detail = await agentsService.getAgent(owner, created.agent.id);
     const byId = new Map(
-      detail.releases.map((release) => [release.id, release]),
+      detail.settings_history.map((release) => [release.id, release]),
     );
     expect(byId.get(tieB)?.label).toBe("2026-10-30_14:30:28");
     expect(byId.get(tieA)?.label).toBe("2026-10-30_14:30:28-2");
     expect(byId.get(nextDay)?.label).toBe("2026-10-31_00:00:00");
-    expect(byId.get(first.release.id)).toMatchObject({
-      label: first.release.label,
+    expect(byId.get(first.settings.id)).toMatchObject({
+      label: first.settings.label,
       activated_at: at[2],
       deactivated_at: null,
     });
@@ -1909,15 +1910,15 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       activated_at: null,
       deactivated_at: null,
     });
-    expect(detail.active_release).toEqual(byId.get(first.release.id) ?? null);
+    expect(detail.active_settings).toEqual(byId.get(first.settings.id) ?? null);
     // A re-release answers with the release as it reads now.
     const again = await agentsService.createRelease(owner, created.agent.id, {
       version_id: v1.id,
       connection_id: TEST_CONNECTION_ID,
     });
-    const read = byId.get(first.release.id);
+    const read = byId.get(first.settings.id);
     if (!read) throw new Error("first release not read");
-    expect(again).toEqual({ release: read, created: false });
+    expect(again).toEqual({ settings: read, created: false });
 
     const summary = (
       await createPostgresAgentStore(db).summaries(
@@ -1926,7 +1927,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         { userId: owner.actor?.userId ?? "", apiKeyId: null, agentIds: [] },
       )
     ).get(created.agent.id);
-    expect(summary?.release_label).toBe(first.release.label);
+    expect(summary?.settings_label).toBe(first.settings.label);
   });
 
   test("releases made at the same time answer with the distinct labels they keep", async () => {
@@ -1953,12 +1954,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     );
     const detail = await agentsService.getAgent(owner, created.agent.id);
     const labels = new Map(
-      detail.releases.map((release) => [release.id, release.label]),
+      detail.settings_history.map((release) => [release.id, release.label]),
     );
-    for (const { release } of made) {
+    for (const { settings: release } of made) {
       expect(release.label).toBe(labels.get(release.id) ?? "");
     }
-    expect(new Set(made.map(({ release }) => release.label)).size).toBe(6);
+    expect(new Set(made.map(({ settings }) => settings.label)).size).toBe(6);
   });
 
   test("of ten concurrent activations one wins and nine see REVISION_CONFLICT", async () => {
@@ -1973,7 +1974,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       });
       const version = detail.versions.at(-1);
       if (!version) throw new Error("no version");
-      const { release } = await agentsService.createRelease(
+      const { settings: release } = await agentsService.createRelease(
         owner,
         created.agent.id,
         { version_id: version.id, connection_id: TEST_CONNECTION_ID },
@@ -1986,7 +1987,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       releaseIds.map((releaseId) =>
         codeOf(
           agentsService.activateAgent(owner, created.agent.id, {
-            release_id: releaseId,
+            settings_id: releaseId,
             expected_revision: -1,
           }),
         ),
@@ -2013,12 +2014,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const next = releaseIds.find((id) => id !== winner) as string;
     expect(
       await agentsService.activateAgent(owner, created.agent.id, {
-        release_id: next,
+        settings_id: next,
         expected_revision: 0,
       }),
     ).toMatchObject({
-      active_release_id: next,
-      previous_release_id: winner,
+      active_settings_id: next,
+      previous_settings_id: winner,
       activation_revision: 1,
     });
   });
@@ -2029,10 +2030,14 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const created = await newAgent(service(), owner);
     const version = created.versions[0];
     if (!version) throw new Error("no version");
-    const { release } = await service().createRelease(owner, created.agent.id, {
-      version_id: version.id,
-      connection_id: TEST_CONNECTION_ID,
-    });
+    const { settings: release } = await service().createRelease(
+      owner,
+      created.agent.id,
+      {
+        version_id: version.id,
+        connection_id: TEST_CONNECTION_ID,
+      },
+    );
 
     for (const catalog of [
       { ...CATALOG, connections: {} },
@@ -2045,7 +2050,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       expect(
         await codeOf(
           edited.activateAgent(owner, created.agent.id, {
-            release_id: release.id,
+            settings_id: release.id,
             expected_revision: -1,
           }),
         ),
@@ -2063,7 +2068,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const version = created.versions[0];
     if (!version) throw new Error("no version");
     const upper = created.agent.id.toUpperCase();
-    const { release } = await service().createRelease(owner, upper, {
+    const { settings: release } = await service().createRelease(owner, upper, {
       version_id: version.id,
       connection_id: TEST_CONNECTION_ID,
     });
@@ -2071,12 +2076,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       version_id: version.id,
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(lower).toEqual({ release, created: false });
+    expect(lower).toEqual({ settings: release, created: false });
     const activated = await service().activateAgent(owner, upper, {
-      release_id: release.id,
+      settings_id: release.id,
       expected_revision: -1,
     });
-    expect(activated.active_release_id).toBe(release.id);
+    expect(activated.active_settings_id).toBe(release.id);
   });
 
   test("a card asking for more than the runtime installs is released on the runtime's tools; an unknown connection is not", async () => {
@@ -2093,7 +2098,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       version_id: version.id,
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(made.release.effective_tools.tools).not.toContain("WebFetch");
+    expect(made.settings.effective_tools.tools).not.toContain("WebFetch");
     expect(
       await codeOf(
         service().createRelease(owner, created.agent.id, {
@@ -2128,7 +2133,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         }),
       ),
     ).toBe("NOT_FOUND");
-    const { release: releaseOfB } = await agentsService.createRelease(
+    const { settings: releaseOfB } = await agentsService.createRelease(
       owner,
       b.agent.id,
       { version_id: versionOfB.id, connection_id: TEST_CONNECTION_ID },
@@ -2136,7 +2141,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(
       await codeOf(
         agentsService.activateAgent(owner, a.agent.id, {
-          release_id: releaseOfB.id,
+          settings_id: releaseOfB.id,
           expected_revision: -1,
         }),
       ),
@@ -2179,7 +2184,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const created = await newAgent(agentsService, owner);
     const version = created.versions[0];
     if (!version) throw new Error("no version");
-    const { release } = await agentsService.createRelease(
+    const { settings: release } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: version.id, connection_id: TEST_CONNECTION_ID },
@@ -2214,13 +2219,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const created = await newAgent(agentsService, owner, cardWith("p1"));
     const v1 = created.versions[0];
     if (!v1) throw new Error("no version");
-    const { release: r1 } = await agentsService.createRelease(
+    const { settings: r1 } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
     );
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: r1.id,
+      settings_id: r1.id,
       expected_revision: -1,
     });
     // Pinning happens at session creation (94S-157); the row is what it pins.
@@ -2253,13 +2258,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       })
     ).versions[1];
     if (!v2) throw new Error("no version 2");
-    const { release: r2 } = await agentsService.createRelease(
+    const { settings: r2 } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v2.id, connection_id: TEST_CONNECTION_ID },
     );
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: r2.id,
+      settings_id: r2.id,
       expected_revision: 0,
     });
     const [session] = await db
@@ -2287,7 +2292,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const created = await newAgent(agentsService, owner, withPolicy("ask"));
     const v1 = created.versions[0];
     if (!v1) throw new Error("no version");
-    const { release: r1 } = await agentsService.createRelease(
+    const { settings: r1 } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
@@ -2306,7 +2311,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       },
     });
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: r1.id,
+      settings_id: r1.id,
       expected_revision: -1,
     });
     const sessionId = randomUUID();
@@ -2325,7 +2330,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     });
     const v2 = updated.versions[1];
     if (!v2) throw new Error("a policy change did not make a version");
-    const { release: r2 } = await agentsService.createRelease(
+    const { settings: r2 } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v2.id, connection_id: TEST_CONNECTION_ID },
@@ -2333,7 +2338,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(r2.id).not.toBe(r1.id);
     expect(r2.policy_pins.tools?.per_tool.mcp__docs__search).toBe("deny");
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: r2.id,
+      settings_id: r2.id,
       expected_revision: 0,
     });
 
@@ -2381,16 +2386,18 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     });
 
     const detail = await agentsService.getAgent(owner, created.agent.id);
-    expect(detail.releases.map((release) => release.policy_pins)).toEqual([{}]);
+    expect(
+      detail.settings_history.map((release) => release.policy_pins),
+    ).toEqual([{}]);
     expect(
       (await agentsService.resolveRelease(workspaceId, legacyId)).policy_pins,
     ).toEqual({});
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: legacyId,
+      settings_id: legacyId,
       expected_revision: -1,
     });
     // Releasing the same version now pins a policy, so it is another release.
-    const { release } = await agentsService.createRelease(
+    const { settings: release } = await agentsService.createRelease(
       owner,
       created.agent.id,
       { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
@@ -2450,7 +2457,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const v2 = detail.versions.find((version) => version.id === versionId);
     expect(v2?.card).toEqual(cardWith("with tone"));
     expect(v2?.content_sha256).toBe(storedSha);
-    expect(detail.releases.map((release) => release.id)).toEqual([legacyId]);
+    expect(detail.settings_history.map((release) => release.id)).toEqual([
+      legacyId,
+    ]);
     expect((await agentsService.resolveRelease(workspaceId, legacyId)).id).toBe(
       legacyId,
     );
@@ -2459,9 +2468,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       version_id: versionId,
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(again).toMatchObject({ created: false, release: { id: legacyId } });
+    expect(again).toMatchObject({ created: false, settings: { id: legacyId } });
     await agentsService.activateAgent(owner, created.agent.id, {
-      release_id: legacyId,
+      settings_id: legacyId,
       expected_revision: -1,
     });
   });
@@ -2524,13 +2533,15 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const stored = detail.versions.find((version) => version.id === versionId);
     expect(stored?.card.capabilities).toEqual(base.capabilities);
     expect(stored?.content_sha256).toBe(storedSha);
-    expect(detail.releases.map((release) => release.id)).toEqual([storedId]);
+    expect(detail.settings_history.map((release) => release.id)).toEqual([
+      storedId,
+    ]);
     await expect(agentsService.listAgents(owner, PAGE)).resolves.toBeDefined();
     const again = await agentsService.createRelease(owner, created.agent.id, {
       version_id: versionId,
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(again).toMatchObject({ created: false, release: { id: storedId } });
+    expect(again).toMatchObject({ created: false, settings: { id: storedId } });
   });
 
   test("members and API keys cannot manage agents; a slug is taken once", async () => {

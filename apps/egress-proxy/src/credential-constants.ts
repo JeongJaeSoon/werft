@@ -150,6 +150,11 @@ export const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
  */
 export const MAX_OBJECT_BODY_BYTES = 512 * 1024 * 1024;
 /**
+ * What Bun holds of a push the API reads slowly was 6 MiB at most: past that
+ * it leaves the body on the socket.
+ */
+export const PUSH_BODY_HELD_BYTES = 8 * 1024 * 1024;
+/**
  * Request body bytes the object store's exchanges together may hold, and as
  * many again model calls'; the other routes have their own room
  * (request-bodies.ts). Bun leaves a body on the socket until it is read, so a

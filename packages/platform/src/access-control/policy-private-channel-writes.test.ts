@@ -91,6 +91,7 @@ function sessionsSeen(): SessionAccess {
       return sessionId === PRIVATE_SESSION ? [PLACE] : [];
     },
     cleanedUp: async () => null,
+    hiddenByAdmin: async () => false,
   };
 }
 

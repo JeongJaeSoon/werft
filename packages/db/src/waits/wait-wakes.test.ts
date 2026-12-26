@@ -11,6 +11,7 @@ import type { DueWait, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresRetiredPushes } from "../action/retired-pushes.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import {
@@ -451,7 +452,7 @@ describe("what a read leaves", () => {
   });
 });
 
-describe("a wait on a push of its session", () => {
+describe("a wait an earlier version armed on a push of its session", () => {
   type Push = Awaited<ReturnType<typeof askedPush>>;
   const on = (
     { intentId, branch }: Push,
@@ -514,31 +515,38 @@ describe("a wait on a push of its session", () => {
     expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
   });
 
-  test("a push that fails wakes one turn that is told why, and the same reason three times holds it", async () => {
-    const fail = async (push: Push) =>
-      requestedPush(db, push, {
-        state: "failed",
-        pushError: { refusal: "head_moved" },
-      });
-    let push = await askedPush(db, world.sessionId);
+  test("a push that failed wakes one turn that is told why", async () => {
+    const push = await askedPush(db, world.sessionId);
     const id = await on(push);
-    for (const turn of [2, 3]) {
-      await fail(push);
+    await requestedPush(db, push, {
+      state: "failed",
+      pushError: { refusal: "head_moved" },
+    });
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await wake()).toEqual(NOTHING);
+    const woken = await lastTurn();
+    expect(woken.sequence).toBe(2);
+    expect(woken.message).toContain('"push_failure":"head_moved"');
+  });
+
+  test("one whose push or pull request the update ended wakes a turn that hears so", async () => {
+    for (const stands of [
+      null,
+      { state: "requested" },
+      { state: "pushed", prState: "due" },
+    ]) {
+      world = { ...world, sessionId: await waitSession(db, world) };
+      const push = await askedPush(db, world.sessionId);
+      if (stands !== null) await requestedPush(db, push, stands);
+      const id = await on(push);
+      await createPostgresRetiredPushes(db).endWaiting();
       await look(id);
       expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-      expect(await wake()).toEqual(NOTHING);
-      const woken = await lastTurn();
-      expect(woken.sequence).toBe(turn);
-      expect(woken.message).toContain('"push_failure":"head_moved"');
-      push = await askedPush(db, world.sessionId, { turn });
-      const place = { sessionId: world.sessionId, armedTurnSequence: turn };
-      expect(await on(push, null, { byWokenTurn: true, place })).toBe(id);
-      await endLastTurn("completed");
+      expect((await lastTurn()).message).toContain(
+        '"push_failure":"server_updated"',
+      );
     }
-    await fail(push);
-    await look(id);
-    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
-    expect((await waitOf(id)).heldReason).toBe("same_failure");
   });
 
   test("a pull request that will not open wakes it as well, and held for the budget it goes on with the same event", async () => {

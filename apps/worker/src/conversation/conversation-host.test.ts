@@ -137,6 +137,12 @@ function harness(options: {
     async waitTool() {
       return { outcome: "turn_not_held" };
     },
+    async scheduledWorkTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async handoffTool() {
+      return { outcome: "turn_not_held" };
+    },
     async beat(leases, signal) {
       const named = leases.map(({ turn_id, lease_id }) => ({
         turn_id,
@@ -789,6 +795,12 @@ describe("ConversationHost", () => {
         async waitTool() {
           return { outcome: "turn_not_held" };
         },
+        async scheduledWorkTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async handoffTool() {
+          return { outcome: "turn_not_held" };
+        },
         async beat() {
           return [];
         },
@@ -978,7 +990,7 @@ describe("the beats that keep a held turn's lease", () => {
     expect(said).toHaveLength(1);
     expect(said[0]).toMatchObject({
       level: "warn",
-      turn_id: lost.turn_id,
+      conversation_turn_id: lost.turn_id,
       fields: { lease_id: lost.lease_id, topic_id: lost.scope.topic_id },
     });
     // Not named again once lost.

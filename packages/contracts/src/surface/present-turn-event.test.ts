@@ -533,6 +533,18 @@ describe("presentTurnEvent", () => {
       ],
       error: true,
     });
+    // Held by other work: said so, with no amount though both were kept.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused({
+          budget_short: "true",
+          budget_held: "true",
+          reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        }),
+      }).summary,
+    ).toEqual([{ key: "session.event.error.budgetHeld" }]);
     // Withheld from who may not see the budget; an older image kept the cost
     // alone.
     for (const data of [
@@ -544,6 +556,30 @@ describe("presentTurnEvent", () => {
         summary: [{ key: "session.event.error.budgetShort" }],
         error: true,
       });
+    }
+    // The month's zone and the day it lifts on, where they were kept.
+    for (const [kept, summary] of [
+      [
+        { budget_time_zone: "Asia/Seoul" },
+        {
+          key: "session.event.error.budgetShortZoned",
+          params: { zone: "Asia/Seoul" },
+        },
+      ],
+      [
+        { budget_time_zone: "UTC", budget_lifts_on: "2027-02-01" },
+        {
+          key: "session.event.error.budgetShortDated",
+          params: { date: "2027-02-01", zone: "UTC" },
+        },
+      ],
+    ] as const) {
+      expect(
+        presentTurnEvent({
+          event: "error",
+          data: refused({ budget_short: "true", ...kept }),
+        }).summary,
+      ).toEqual([summary]);
     }
     // No cost kept, or one that reads as no amount: the limit's line.
     for (const data of [
@@ -816,7 +852,7 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "workspace_paths_not_restored" }] });
   });
 
-  test("a restore onto a replaced base says how many conflicts and kept files", () => {
+  test("a restore onto a replaced base says how much it merged and left behind", () => {
     expect(
       presentTurnEvent({
         event: "system",
@@ -826,15 +862,60 @@ describe("presentTurnEvent", () => {
           restored_revision: 2,
           conflicts: 3,
           kept: 1,
+          commits: 4,
+          branches: 5,
+          stashes: 6,
         },
       }).summary,
     ).toEqual([
       {
         key: "session.event.workspaceBaseMissing",
-        params: { conflicts: "3", kept: "1" },
+        params: {
+          conflicts: "3",
+          kept: "1",
+          commits: "4",
+          branches: "5",
+          stashes: "6",
+        },
       },
     ]);
   });
+
+  test.each([
+    [
+      { branches: ["a", "b"], count: 2 },
+      {
+        key: "session.event.mergedBranchesLost",
+        params: { names: "a, b" },
+      },
+    ],
+    [
+      { branches: ["a", "b", "c", "d"], count: 5 },
+      {
+        key: "session.event.mergedBranchesLost.more",
+        params: { names: "a, b, c", more: 2 },
+      },
+    ],
+    // A name that is not one to show is counted, never written.
+    [
+      { branches: ["a\nb"], count: 1 },
+      {
+        key: "session.event.mergedBranchesLost.unnamed",
+        params: { count: 1 },
+      },
+    ],
+    [{ branches: "a", count: "many" }, undefined],
+    [undefined, undefined],
+  ])(
+    "a restore names the merged branches the remote lost: %p",
+    (lost, said) => {
+      const { summary } = presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "workspace_base_missing", lost },
+      });
+      expect(summary[1]).toEqual(said as (typeof summary)[number]);
+    },
+  );
 
   test("a session moved to the next model of its series names both models", () => {
     expect(
@@ -873,7 +954,7 @@ describe("presentTurnEvent", () => {
     for (const ids of [{}, { from: null, to: null }]) {
       const data = { ...moved, ...ids };
       expect(presentTurnEvent({ event: "system", data }).summary).toEqual([
-        { key: "session.event.agentReleaseChanged" },
+        { key: "session.event.agentSettingsChanged" },
       ]);
     }
     expect(
@@ -891,7 +972,7 @@ describe("presentTurnEvent", () => {
       }).summary,
     ).toEqual([
       {
-        key: "session.event.agentReleaseChangedModel",
+        key: "session.event.agentSettingsChangedModel",
         params: { from: "claude-sonnet-5", to: "claude-opus-5" },
       },
     ]);
@@ -985,6 +1066,36 @@ describe("presentTurnEvent", () => {
     ).toEqual({
       label: { key: "session.event.kind.system" },
       summary: [{ key: "session.event.drainHeld" }],
+    });
+  });
+
+  test("a session that starts on a new workspace says its last one is gone", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_started_over",
+          attempt_id: "att-1",
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.workspaceStartedOver" }],
+    });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_started_over",
+          attempt_id: "att-1",
+          checkpoint_damaged: true,
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.workspaceStartedOver.damaged" }],
     });
   });
 

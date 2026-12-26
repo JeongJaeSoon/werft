@@ -65,7 +65,7 @@ export function wireGitHubAgentContext(deps: {
       return {
         githubEnabled: enabled,
         settings,
-        releasePin: agent.active_release?.policy_pins.github,
+        releasePin: agent.active_settings?.policy_pins.github,
         ceiling: workspace.ceiling,
         ceilingRevision: workspace.revision,
         repositoryCeiling,

@@ -60,6 +60,7 @@ import {
   type LookAroundTargetReading,
   type SecretStore,
   type SessionService,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -335,7 +336,7 @@ export async function lookAroundCardStage(
   if (claim?.run == null) throw new Error("no run");
   const runId = claim.run.id;
   await db.execute(
-    sql`UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = ${runId}::uuid`,
+    sql`UPDATE routine_runs SET state = 'ended', ended_at = now(), place_reads = '[]' WHERE id = ${runId}::uuid`,
   );
   const ids = where === "alone" ? [randomUUID()] : [randomUUID(), randomUUID()];
   for (const [n, id] of ids.entries()) {
@@ -390,6 +391,8 @@ export function wiredProposalPresses(
   const sink = new MemoryLogSink();
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
+  /** The message each key's session was made with. */
+  const askedUnder = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
   /** The name each of `ephemerals` went out under. */
   const ephemeralNames: (string | null)[] = [];
@@ -416,9 +419,24 @@ export function wiredProposalPresses(
   /** The requests of `asked` whose decision was not to be recorded. */
   const unrecorded: AuthorizationRequest[] = [];
   /** The thread's posts as Slack gives them now. */
-  const thread: { ts: string; user?: string; text: string }[] = [];
+  const thread: {
+    ts: string;
+    user?: string;
+    botId?: string;
+    text: string;
+  }[] = [];
+  /** What Slack says of a person who is no plain member of the team. */
+  const people = new Map<string, Record<string, unknown>>();
+  /** Slack's answer to every read of the thread while set. */
+  let threadRefusal: Error | null = null;
   /** What the next session to be created is refused with, once. */
   let refuseNext: Error | null = null;
+  /** The messages put into a session already there. */
+  const appended: { sessionId: string; message: string }[] = [];
+  /** Run at each read of the thread, before Slack answers it. */
+  let beforeRead: () => Promise<void> = async () => {};
+  /** Run once a session is made, before its maker is answered. */
+  let afterCreate: () => Promise<void> = async () => {};
   const sessions = {
     async createSession(caller, input) {
       if (refuseNext !== null) {
@@ -452,14 +470,21 @@ export function wiredProposalPresses(
         if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
         sessionId = accepted.response.session_id;
         byKey.set(input.idempotencyKey, sessionId);
+        askedUnder.set(input.idempotencyKey, input.body.message);
         created.push({ caller, input, sessionId });
+        await afterCreate();
+      } else if (askedUnder.get(input.idempotencyKey) !== input.body.message) {
+        // As the session service answers another body under the same key.
+        throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "differs");
       }
       return { session_id: sessionId } as Awaited<
         ReturnType<SessionService["createSession"]>
       >;
     },
-    appendMessage: async () => {
-      throw new Error("a [Start] press appends nothing");
+    listSessions: async () => ({ items: [], next_cursor: null }),
+    appendMessage: async (_caller, sessionId, input) => {
+      appended.push({ sessionId, message: input.body.message });
+      return {} as Awaited<ReturnType<SessionService["appendMessage"]>>;
     },
     continueTurn: async () => {
       throw new Error("not a turn press");
@@ -470,6 +495,7 @@ export function wiredProposalPresses(
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];
   const deps: SlackInteractionsStageDeps = {
     db,
+    startChannels: { named: async () => null, botName: async () => null },
     secrets: () =>
       ({ get: async () => "bot-token-for-tests" }) as unknown as SecretStore,
     signingSecrets: {
@@ -491,7 +517,13 @@ export function wiredProposalPresses(
         team_id: TEAM,
         is_bot: false,
         deleted: false,
+        ...people.get(id),
       }),
+      channelSharing: async () => {
+        if (sharing === null) throw new Error("no answer");
+        return sharing;
+      },
+      botUserOf: async () => "U0BOT",
       postEphemeral: async (
         _token: string,
         message: { userId: string; text: string; username?: string },
@@ -510,15 +542,31 @@ export function wiredProposalPresses(
       },
       threadReplies: async (
         _token: string,
-        ask: { oldest?: string; latest?: string },
-      ) => ({
-        messages: thread.filter(
+        ask: {
+          oldest?: string;
+          latest?: string;
+          threadTs: string;
+          limit: number;
+          cursor?: string;
+        },
+      ) => {
+        await beforeRead();
+        if (threadRefusal !== null) throw threadRefusal;
+        const from = Number(ask.cursor ?? 0);
+        // The thread's first post comes with every page, whatever the range.
+        const head = thread.filter((post) => post.ts === ask.threadTs);
+        const within = thread.filter(
           (post) =>
+            post.ts !== ask.threadTs &&
             (ask.oldest === undefined || post.ts >= ask.oldest) &&
             (ask.latest === undefined || post.ts <= ask.latest),
-        ),
-        nextCursor: null,
-      }),
+        );
+        const next = from + ask.limit;
+        return {
+          messages: [...head, ...within.slice(from, next)],
+          nextCursor: next < within.length ? String(next) : null,
+        };
+      },
     } as unknown as SlackInteractionsStageDeps["botApi"],
     answerPress: async () => {},
     authorization: {
@@ -548,6 +596,11 @@ export function wiredProposalPresses(
       }),
     } as unknown as SlackInteractionsStageDeps["agents"],
     bindings: createPostgresSurfaceBindingStore(db),
+    channelMembers: {
+      answerMembership: async () => "member",
+      cachedMembership: async () => "member",
+    },
+    githubOAuth: { client: async () => null },
     sharing: {
       sharingOf: async (...at) => {
         sharingAsks.push(at);
@@ -718,6 +771,23 @@ export function wiredProposalPresses(
     asked,
     unrecorded,
     thread,
+    /** Slack says `of` of the person from now on. */
+    personIs: (slackUserId: string, of: Record<string, unknown>) => {
+      people.set(slackUserId, of);
+    },
+    /** Slack refuses every read of the thread from now on, with `error`. */
+    refuseThreadReads: (error: Error) => {
+      threadRefusal = error;
+    },
+    appended,
+    /** Runs `run` at each read of the thread, before Slack answers it. */
+    onThreadRead: (run: () => Promise<void>) => {
+      beforeRead = run;
+    },
+    /** Runs `run` each time a session is made, before its maker is answered. */
+    onCreated: (run: () => Promise<void>) => {
+      afterCreate = run;
+    },
     /** The warnings logged, in order. */
     warnings: () => sink.records.filter((record) => record.level === "warn"),
     refuseNextSession: (error: Error) => {

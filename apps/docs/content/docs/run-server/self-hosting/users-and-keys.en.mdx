@@ -10,7 +10,7 @@ outcome: "Issue per-user authentication and execution permissions"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant, and run Slack operator CLI commands.
+Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant.
 
 <a id="준비물" />
 ## Before you begin
@@ -92,8 +92,8 @@ Make the request body as a 0600 file. `<admin-email>` is the address given to th
   --arg name '<admin-name>' \
   --arg workspace '<workspace-name>' \
   --arg slug '<workspace-slug>' \
-  '{setup_token: ($token | rtrimstr("\n")), email: $email,
-    password: ($password | rtrimstr("\n")), display_name: $name,
+  '{setup_token: [REDACTED] | rtrimstr("\n")), email: $email,
+    password: [REDACTED] | rtrimstr("\n")), display_name: $name,
     workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
 ```
 
@@ -219,8 +219,8 @@ Even for admins, a session outside its share scope does not appear in lists, det
   - `justification`: why you are reading the session, up to 1000 characters.
   - `justification_reference`: the record outside Werft that the read answers to, such as a ticket number, an incident number or a link, up to 200 characters.
 - **A turn's tool calls.** `POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls` returns the tool calls of one turn with their inputs and results, subagents' calls included. Who may call it, the three reason fields and refusals are as in Audit view. Each request adds one audit record with the turn's number (`turn_id`). The console calls it once, when you first open **Show what the tool calls hold** on a turn. Folding and opening again shows what it already received. It returns no more than the session screen receives. A turn whose instruction was deleted in Slack has tool names only. An MCP result that came through a [person's own account](/agents/permissions#workspace-mcp-personal-account) has only the reason (`result_withheld`), not what it held, and so does one with no record of whose account it came through. From the turn that received such a result on, the results of tools that answer with what the workspace holds or a command printed have only the reason too: they may hold what was received, and the results of unrelated commands are hidden along with them. The tool's name, its input, the time and whether it succeeded are still shown. What the agent copied into its answer or into the input of a later tool call is shown, and so is what it wrote somewhere outside, such as a PR body or a web page, and then read back. When there is too much, later calls are left out and `truncated` is `true`. When values are stored, [only known secret shapes and the values that run was given are masked](/run-server/self-hosting/data-locations). There is no download or search.
-- **Finding what to read.** `GET /v1/admin/audit-targets?user_id=…` is for the primary owner only. It lists the person's DM conversations, the private channel conversations they spoke in, and the sessions they made that are either outside your share scope or frozen, newest activity first. A row holds only the id, kind, agent, last activity time, and either the conversation's turn count or the session's status and share scope. It has no text, title or summary, and there is no search by content. Sessions hidden by automatic cleanup are left out. You can pick a disabled member, and `cursor` reads the next page. Opening a row is a separate read in Audit view with its own reason.
-- **Audit view of a conversation.** `POST /v1/conversations/{conversation_id}/audit-read` is for the primary owner only. It returns one page of a DM or private channel conversation's turns with their text. It takes the same three reason fields and records each read, as Audit view of a session does. Each turn's `session_ids` are the sessions its thread opened. Werft does not store what people write in Slack, so each read fetches it from Slack.
+- **Finding what to read.** `GET /v1/admin/audit-targets?user_id=…` is for the primary owner only. It lists the topics of the person's DMs, the private channel threads they spoke in, and the sessions they made that are outside your share scope, frozen or hidden by an admin, newest activity first. A conversation has one row per thread or topic (`topic_id`), and what was written in none of them is one row whose `topic_id` is `null`. A row holds only the id, kind, agent, last activity time, when it was hidden (`hidden_at`), and either the conversation's turn count or the session's status and share scope. It has no text, title or summary, and there is no search by content. Sessions hidden by automatic cleanup and deleted conversations are left out. You can pick a disabled member, and `cursor` reads the next page. Opening a row is a separate read in Audit view with its own reason.
+- **Audit view of a conversation.** `POST /v1/conversations/{conversation_id}/audit-read` is for the primary owner only. It returns, with their text, one page of the turns of one row of that list: the thread or topic `topic_id` names. `topic_id` is always sent, `null` for what was written in no thread. A hidden conversation opens too. It takes the same three reason fields and records each read, as Audit view of a session does. Each turn's `session_ids` are the sessions its thread opened. Werft does not store what people write in Slack, so each read fetches it from Slack.
 - **Hiding Slack text.** `POST /v1/workspaces/{id}/audit-slack-text` (`{"audit_slack_text_hidden": true}`) is for the primary owner only, and every change writes a `set_audit_slack_text` receipt. It is off by default. When it is on, Audit view leaves out what people wrote in Slack and keeps the Slack link. A conversation read does not fetch the message at all and reports `body_state: "hidden"`. A session read returns that turn with an empty `message` and `message_hidden: true`, and hides a session title made from a Slack message. Text written on the web, agent answers and the rest of the session record still show. The setting does not apply to tool inputs or results, so Slack text inside them shows. What a person answered to an agent's question is judged by where the answer was written, not by the turn's channel. A turn with any answer written in Slack is hidden as a whole, and answers written on the web still show. Passages that an agent answer or a channel summary repeats, and text read by Slack MCP tools your organization added, are not hidden. An older answer with no recorded place follows the turn's channel. People's own views of their conversations and sessions do not change.
 - **Admin terminate.** `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) lets admins stop a session whatever its scope. The reason becomes the stop reason and also shows on the requester's session screen. The session is closed: resume and `start_fresh` on it return `409 SESSION_CLOSED`, so the requester opens a new session to carry on. For an open session in the console's session list, **Admin stop** at the end of its row does the same.
 - **Admin recovery.** `POST /v1/admin/sessions/{id}/recovery-decisions` lets only admins decide recovery whatever the scope. The body is the recovery decision of [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구), and its `reason` is the justification.
@@ -266,55 +266,6 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 - **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
 - **Applying to keys with no expiry.** A key with no expiry gets one only when an admin applies the lifetimes. The admin first reads, under **Apply to existing keys**, how many keys of each kind would move, with the latest use among them. Applying then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, and keys that already have an expiry (however far) stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent admins and workspace admins. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both screens are for a signed-in admin only (an API key or script gets `403`).
 - **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([step 5](#5-멤버-내보내기와-인수)).
-
-<a id="9-slack-운영자-cli" />
-### 9. Slack operator CLI
-
-Create and install Slack apps and manage bot allowlists in the console ([Connect and configure Slack](/integrations/slack)). The account-linking app is also created on its own when a member first links an account. Use the operator CLI (`slack-app.ts create --kind link`) only when that creation is stuck or you want the app in place beforehand.
-
-<a id="api-컨테이너에서-실행" />
-#### Running inside the API container
-
-The Slack operator CLI is bundled inside the api image and runs inside the api container without a host checkout or Bun.
-
-On a [single-server installation](/run-server/self-hosting/single-server) (test-ops bundle), locate the api container by compose project label. Replace `werft-test-ops` if you changed `TEST_OPS_PROJECT`.
-
-```bash
-API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-On [Kubernetes](/run-server/self-hosting/kubernetes), first follow [Check the installation's context, namespace and fullname](/run-server/self-hosting/kubernetes#준비물), then run inside the api container.
-
-```bash
-kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-On a local stack from a repository checkout:
-
-```bash
-docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID"
-```
-
-<a id="멈춘-생성을-다시-시작하기" />
-#### Restarting a stuck creation
-
-`slack-app.ts` uses `DATABASE_URL`, `PLATFORM_SECRET_KEY` (or `PLATFORM_SECRET_KEY_FILE`), and `CONSOLE_ORIGIN`. After a lost link-app creation reports `uncertain: true` past 60 seconds, remove any leftover app at `api.slack.com/apps` and recreate with `--replace-uncertain`.
-
-```bash
-bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
-```
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | The app was created or already exists |
-| 1 | Unexpected error |
-| 2 | Usage error |
-| 3 | App Configuration Token missing or refused by Slack |
-| 4 | Workspace not found |
-| 6 | App is still being created (under 60 seconds) or being deleted |
-| 7 | Slack refused or could not be reached |
-| 9 | Stored secret cannot be decrypted (`master_key_mismatch`) |
 
 <a id="확인" />
 ## Verify

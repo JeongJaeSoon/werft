@@ -3,22 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
+import { messageOf } from "./message-of.ts";
 import {
   check,
   type Git,
-  type GitResult,
   redactor,
   routed,
   runGit,
   splitSecret,
 } from "./workspace.ts";
+import { isDiskFull } from "./workspace-tree.ts";
 
 /** What it takes to reach the session's repository from a repository of the worker's own. */
 export type RepositoryAccess = {
   descriptor: WorkspaceDescriptor;
   /** The worker's repository relay, as `GitWorkspace` takes it. */
   repositoryTransport: ((token: string) => string) | null;
-  egressReportToken?: string | undefined;
+  egressTraceId?: string | undefined;
 };
 
 /** The remote would not let this session read its repository. */
@@ -40,9 +41,10 @@ const NOT_BY_ID = /not our ref|unadvertised object/i;
 const REFUSED =
   /returned error: 40[134]\b|Repository not found|repository '[^']*' not found|Authentication failed|could not read Username/i;
 
-function failed(result: GitResult): Error {
-  const said = result.stderr.trim();
-  return REFUSED.test(said)
+/** A network git command's failure, as refused or as not answered. */
+export function remoteFailure(said: string): Error {
+  // A host also answers 403 for too many requests, and says so in words.
+  return REFUSED.test(said) && !/rate limit/i.test(said)
     ? new RemoteBaseRefused(said)
     : new RemoteBaseUnreachable(said);
 }
@@ -69,7 +71,7 @@ export function repositoryGit(
   const git: Git = (args, options = {}) =>
     runGit(args, {
       cwd: options.cwd ?? into,
-      egressReportToken: access.egressReportToken,
+      egressTraceId: access.egressTraceId,
       extra: { env: { GIT_DIR: into } },
       network: options.network === true ? remote : null,
       overrides: [],
@@ -116,13 +118,13 @@ async function fetchCommits(
     commits.map((commit) => `+${commit}:refs/remote-base/${commit}`),
   );
   if (byId.code === 0) return true;
-  if (!NOT_BY_ID.test(byId.stderr)) throw failed(byId);
+  if (!NOT_BY_ID.test(byId.stderr)) throw remoteFailure(byId.stderr.trim());
   // Whole history here: the commit is rarely a branch's tip.
   const branches = await fetch(
     [options.filter],
     ["+refs/heads/*:refs/remote-branches/*"],
   );
-  if (branches.code !== 0) throw failed(branches);
+  if (branches.code !== 0) throw remoteFailure(branches.stderr.trim());
   for (const commit of commits) {
     if ((await git(["cat-file", "-e", `${commit}^{commit}`])).code !== 0) {
       return false;
@@ -160,8 +162,12 @@ export async function remoteHolds(
   }
 }
 
-/** `commit` in a new bare repository at `into`; false where it is gone. */
-export async function fetchCommitAlone(
+/**
+ * `commit` and its whole history in a new bare repository at `into`; false
+ * where it is gone. All of it is downloaded: `into` borrows no object from
+ * another repository, so it neither reads one nor needs one to stay.
+ */
+export async function fetchCommitApart(
   access: RepositoryAccess,
   into: string,
   commit: string,
@@ -172,7 +178,49 @@ export async function fetchCommitAlone(
     remote.git(["init", "--quiet", "--bare", "--template=", into]),
     "init",
   );
-  return fetchCommits(remote, [commit], { depth: "--depth=1" });
+  return fetchCommits(remote, [commit]);
+}
+
+/**
+ * A new spool under `prefix` holding the base history beside the tree.
+ * Undefined when the volume cannot hold both: the tree goes first then, and
+ * the fetch follows.
+ */
+export async function fetchBesideTree(
+  access: RepositoryAccess,
+  prefix: string,
+  commits: readonly string[],
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  let spool: string | undefined;
+  try {
+    spool = await mkdtemp(prefix);
+    const into = join(spool, "checkpoint.git");
+    await check(
+      repositoryGit(access, into, signal).git(
+        ["init", "--quiet", "--bare", "--template=", into],
+        { cwd: spool },
+      ),
+      "init",
+    );
+    await fetchRemoteBase(access, into, commits, signal);
+    return spool;
+  } catch (error) {
+    if (spool) await rm(spool, { force: true, recursive: true });
+    if (isDiskFull(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Throws what a failed fresh clone is to its restore: one the repository
+ * turned down or did not answer is waited out or reported as the fetches
+ * are; anything else, a stop included, is thrown as it came.
+ */
+export function notCloned(error: unknown): never {
+  const said = messageOf(error);
+  if (!said.includes("git clone failed") || isDiskFull(error)) throw error;
+  throw remoteFailure(said);
 }
 
 /** The history a light bundle leaves out, fetched into the bare repository `into`. */

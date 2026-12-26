@@ -19,11 +19,12 @@ export {
   endWaitsOfSource,
 } from "./wait-ends.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
-export { forgetWaitNotes } from "./wait-restart.ts";
+export { forgetNotesOf, forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
   cancelSessionWaits,
   cancelWait,
+  cancelWaitsOf,
   getWait,
   isSessionWait,
   listOpenWaitsOfPlace,

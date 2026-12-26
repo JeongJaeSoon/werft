@@ -16,6 +16,10 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
+import {
+  type GitHubConversationReadGate,
+  GitHubGateError,
+} from "../github/ports/github-gate.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
@@ -126,7 +130,10 @@ function setup(
       | { id: string; repo: { owner: string; name: string } }[]
       | null,
     servers: [] as { serverId: string; name: string }[],
+    /** What GitHub's gate answers a read asked for a draft. */
+    gate: (async () => null) as GitHubConversationReadGate["conversationRead"],
     timeZone: null as string | null,
+    askedAtTop: true,
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
     withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
@@ -178,7 +185,7 @@ function setup(
       if (state.marks instanceof Error) throw state.marks;
       return state.marks;
     },
-    async deletedAmong(_workspaceId, places) {
+    async withheldAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
     },
     async endedTurns({ turn: { topicId }, topicOnly }) {
@@ -213,6 +220,9 @@ function setup(
     async recordRepositoryRead() {
       throw new Error("The read tools keep no place themselves");
     },
+    async askedAtTop() {
+      return state.askedAtTop;
+    },
     async tallyRepositoryRead() {
       throw new Error("The read tools count no repository read themselves");
     },
@@ -221,6 +231,7 @@ function setup(
     store,
     repositoriesOf: async () => state.usable,
     serversOnOf: async () => state.servers,
+    gate: { conversationRead: (read) => state.gate(read) },
     timeZoneOf: async () => {
       seen.zoneAsks += 1;
       return state.timeZone;
@@ -1973,6 +1984,40 @@ describe("a routine drafted from a person's turn", () => {
     reason: "the person asked for a report every morning",
   };
 
+  test.each([
+    ["daily at the top of the channel", true, "daily", "results_in_channel"],
+    ["daily inside a thread", false, "daily", "results_in_thread"],
+    ["once at the top of the channel", true, "once", "results_in_thread"],
+    ["once inside a thread", false, "once", "results_in_thread"],
+  ] as const)(
+    "one with no place said for its results is told where they go, and not drafted: %s",
+    async (_, atTop, kind, reason) => {
+      const s = setup(turnOf({ requester: { kind: "user", id: "U1" } }));
+      s.state.askedAtTop = atTop;
+      const schedule =
+        kind === "once"
+          ? { kind, date: "2099-01-05", time: "09:00" }
+          : { kind, time: "09:00" };
+      expect(
+        await s.decide({ ...ROUTINE, schedule, results_in: "unsaid" }),
+      ).toEqual({ outcome: "refused", reason });
+      expect(s.seen.decisions).toEqual([]);
+    },
+  );
+
+  test.each(["thread", "channel", undefined] as const)(
+    "one whose place was said, or whose runtime cannot say it, is drafted as sent: %s",
+    async (results_in) => {
+      const s = setup(turnOf({ requester: { kind: "user", id: "U1" } }));
+      const decision = {
+        ...ROUTINE,
+        ...(results_in === undefined ? {} : { results_in }),
+      };
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toMatchObject([{ decision }]);
+    },
+  );
+
   test("a person's turn in a Slack channel may draft one, written as the turn's record", async () => {
     for (const kind of ["user", "slack_user"]) {
       const s = setup(turnOf({ requester: { kind, id: "U1" } }));
@@ -2049,7 +2094,29 @@ describe("a routine drafted from a person's turn", () => {
         sources: [
           { kind: "issues", repositoryId: "repo-1", name: "acme/app" },
           { kind: "connector", serverId: "server-1", name: "sentry" },
-          { kind: "past_tasks" },
+        ],
+      },
+    ]);
+  });
+
+  test("a look-around's draft keeps which of its places GitHub does not let the agent read", async () => {
+    const s = lookAround();
+    s.state.gate = async ({ kind }) => {
+      if (kind === "issue") {
+        throw new GitHubGateError("app_permission_missing", null);
+      }
+      return null;
+    };
+    expect(await s.decide(LOOK_AROUND)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      {
+        sources: [
+          {
+            kind: "issues",
+            repositoryId: "repo-1",
+            unread: { lacks: ["Issues"] },
+          },
+          { kind: "connector" },
         ],
       },
     ]);

@@ -1,5 +1,6 @@
 import type { AcceptSessionInput } from "@werft-ai/platform";
 import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -40,13 +41,6 @@ export const sessionsJoined = () => ({
 export const sessionExecutionRevoked = () =>
   sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
 
-/**
- * The id of the outer statement's sessions row, qualified: a builder
- * statement over sessions alone leaves its columns unqualified, which a
- * subquery over another table with an `id` would take for its own.
- */
-export const sessionsRowId = () => sql.raw(`"sessions"."id"`);
-
 /** A sessions row as the outer statement names it: an alias, or the table's name. */
 export type SessionRowName = "s" | "ss" | "sessions";
 
@@ -80,27 +74,25 @@ export const joinSession = (
 export const leftJoinSession = (session: "e.session_id") =>
   sql`LEFT JOIN sessions s ON s.id = ${sql.raw(session)}`;
 
-/**
- * The share scope of the outer statement's `session` row; workspace when it
- * has no share row.
- */
+/** The share scope of the outer statement's `session` row. */
 export const shareScopeOf = (session: "sessions") =>
-  sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+  readScope(sql.raw(session));
 
 /**
  * Whether `session` is shown to its person alone, the one kind a direct
- * message goes to. No share row reads as `workspace`, so it is false.
+ * message goes to. A declaration, for turn-projections.ts: it asks while this
+ * file may still be loading.
  */
-export const privateSession = (session: SessionAlias) =>
-  condition(sql`EXISTS (SELECT 1 FROM session_shares psh
-    WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
+export function privateSession(session: SessionAlias) {
+  return condition(sql`(${readScope(session)} = 'private')`);
+}
 
 // Shown to fewer people than a channel it was asked in: any scope but the
 // workspace's and the channel's own.
 const narrowed = (sessionId: SQL) =>
-  condition(sql`EXISTS (SELECT 1 FROM session_shares nsh
-    WHERE nsh.session_id = ${sessionId}
-      AND nsh.scope NOT IN ('workspace', 'private_channel'))`);
+  condition(sql`EXISTS (SELECT 1 FROM sessions nss
+    WHERE nss.id = ${sessionId}
+      AND ${readScope(sql.raw("nss"))} NOT IN ('workspace', 'private_channel'))`);
 
 /** The latest pull request of the session `session` names, as `pr`. */
 export const joinLatestPullRequest = (session: "cc.session_id") =>

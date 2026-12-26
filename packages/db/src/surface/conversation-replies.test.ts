@@ -15,6 +15,7 @@ import {
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -313,6 +314,210 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test.each([
+    ["ko", "표 정리를 마쳤습니다. 결과는 README에 있습니다."],
+    ["en", "The table is sorted and the results are in the notes."],
+    ["ja", "表の整理が終わりました。結果はREADMEにあります。"],
+  ])(
+    "the AI line of an agent's own turn reads the answer's language: %s",
+    async (locale, answer) => {
+      const turnId = await turnOf({ threadTs: nextTs(), answer });
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'agent', requester_id = $2 WHERE id = $1",
+        [turnId, AGENT],
+      );
+      await replies().post(turnId);
+      expect((await rowsOfTurn(turnId))[0]?.body.locale).toBe(locale);
+    },
+  );
+
+  describe("the AI line of a turn no one asked now", () => {
+    /** What a wait of the person woke the turn for, delivered to it. */
+    const waited =
+      (kind: "pr_merged" | "slack_reply") =>
+      async (turnId: string, person: string) => {
+        const wait = crypto.randomUUID();
+        const [repository, number, thread] =
+          kind === "pr_merged"
+            ? ["acme/app", 7, null]
+            : [null, null, `${TEAM}:${ROOM}:${nextTs()}`];
+        await client.query(
+          `INSERT INTO agent_waits (id, workspace_id, agent_id, topic_id,
+             armed_turn_id, source_ts, target_kind, repository_id,
+             pull_request_number, slack_thread_key, note, state,
+             asked_by_kind, asked_by_id, expires_at)
+           SELECT $1, workspace_id, agent_id, topic_id, gen_random_uuid(), $2,
+             $3, $4, $5, $6, 'look again', 'waiting', 'user', $7,
+             now() + interval '9 days'
+           FROM conversation_turns WHERE id = $8`,
+          [wait, nextTs(), kind, repository, number, thread, person, turnId],
+        );
+        await client.query(
+          `INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind,
+             dedupe_key, target_kind, target_id, facts, state, settled_at,
+             conversation_turn_id)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::text, 'wait',
+             $5::uuid, '{}', 'delivered', now(), $6)`,
+          [
+            WORKSPACE,
+            AGENT,
+            kind === "pr_merged" ? "github_read" : "slack",
+            kind,
+            wait,
+            turnId,
+          ],
+        );
+      };
+
+    const reminded = (turnId: string, person: string) =>
+      client.query(
+        `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+           conversation_id, topic_id, armed_turn_id, asked_by_kind,
+           asked_by_id, source_ts, created_at, due_at, state, note,
+           woken_turn_id)
+         SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id,
+           topic_id, gen_random_uuid(), 'user', $1, $2,
+           now() - interval '2 hours', now() - interval '1 minute', 'pending',
+           'look again', id
+         FROM conversation_turns WHERE id = $3`,
+        [person, nextTs(), turnId],
+      );
+
+    /** What came back of work the person's turn handed another agent. */
+    const cameBack =
+      (state: "ended" | "asking") => async (turnId: string, person: string) => {
+        const handoff = crypto.randomUUID();
+        const message = crypto.randomUUID();
+        await client.query(
+          `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+             receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+             conversation_id, send_key, state, asked_by_user_id,
+             person_wrote_at, receiver_session_id, opened_at, ended_at,
+             end_reason)
+           SELECT $1, workspace_id, agent_id, gen_random_uuid(), topic_id,
+             gen_random_uuid(), $2, conversation_id, $6, $3, $4, now(),
+             gen_random_uuid(), now(),
+             CASE WHEN $3 = 'ended' THEN now() END,
+             CASE WHEN $3 = 'ended' THEN 'done' END
+           FROM conversation_turns WHERE id = $5`,
+          [handoff, nextTs(), state, person, turnId, handoff],
+        );
+        await client.query(
+          `INSERT INTO handoff_messages (id, handoff_id, sequence, kind,
+             written_key, body, delivered_at)
+           VALUES ($1, $2, 1, $3, 'one', 'Which table?', now())`,
+          [message, handoff, state === "ended" ? "result" : "question"],
+        );
+        await client.query(
+          `INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt,
+             told)
+           VALUES ($1, $2, gen_random_uuid(), 1, $3)`,
+          [
+            turnId,
+            handoff,
+            JSON.stringify([
+              { id: handoff, state, messageId: message, emptied: false },
+            ]),
+          ],
+        );
+      };
+
+    /** The agent spoke to a post of the person, in a thread another opened. */
+    const overheard = async (turnId: string, person: string) => {
+      const other = crypto.randomUUID();
+      await seedRequester(client, { userId: other, locale: "ja" });
+      const [opened, answered] = [nextTs(), nextTs()];
+      for (const [ts, author] of [
+        [opened, other],
+        [answered, person],
+      ] as const) {
+        const account = `U${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        await client.query(
+          `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+             external_tenant, external_user_id, verified_via, verified_at)
+           VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'slack_oidc',
+             now())`,
+          [WORKSPACE, author, TEAM, account],
+        );
+        await client.query(
+          `INSERT INTO slack_post_authors (workspace_id, team_id, channel_id,
+             ts, author_kind, author_id)
+           VALUES ($1, $2, $3, $4, 'slack_user', $5)`,
+          [WORKSPACE, TEAM, ROOM, ts, account],
+        );
+      }
+      await client.query(
+        `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+           conversation_id, grade, slack_team_id, slack_channel_id, refs,
+           prompt_version, outcome, decision, reason, judged_at, target_ts,
+           turn_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'buffer_m1', $4, $5,
+           ARRAY[$6::text, $7::text], 3, 'judged', 'speak', 'needs_agent',
+           now(), $7, $8)`,
+        [WORKSPACE, AGENT, CONVERSATION, TEAM, ROOM, opened, answered, turnId],
+      );
+    };
+
+    test.each([
+      ["whoever asked for the pull request it waited for", waited("pr_merged")],
+      ["whoever asked for the reply it waited for", waited("slack_reply")],
+      ["whoever asked for the reminder", reminded],
+      ["whoever asked for the work that came back", cameBack("ended")],
+      ["whoever is to answer what that work asks", cameBack("asking")],
+      ["whoever wrote the post it answers", overheard],
+    ])(
+      "reads the language of %s, after the agent card's and before the answer's",
+      async (_, wake) => {
+        const read: (string | undefined)[] = [];
+        try {
+          for (const one of NOTICE_LOCALE_CASES) {
+            const releaseId = `rel-${crypto.randomUUID()}`;
+            await seedCardRelease(client, {
+              releaseId,
+              agentId: AGENT,
+              card: one.card,
+            });
+            await client.query(
+              "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+              [AGENT, releaseId],
+            );
+            const person = crypto.randomUUID();
+            await seedRequester(client, {
+              userId: person,
+              locale: one.requester,
+            });
+            const turnId = await turnOf({
+              threadTs: nextTs(),
+              answer: "表の整理が終わりました。",
+            });
+            await client.query(
+              "UPDATE conversation_turns SET requester_kind = 'agent', requester_id = $2 WHERE id = $1",
+              [turnId, AGENT],
+            );
+            await wake(turnId, person);
+            await replies().post(turnId);
+            const [row] = await rowsOfTurn(turnId);
+            expect(row?.body).toMatchObject({ unasked: true });
+            // The language alone: no one is named as who asked.
+            expect(row?.body).not.toHaveProperty("requested_by");
+            read.push(row?.body.locale);
+            // Not left for a later test's claim.
+            await client.query(
+              "DELETE FROM slack_outbox WHERE conversation_turn_id = $1",
+              [turnId],
+            );
+          }
+        } finally {
+          await client.query(
+            "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+            [AGENT],
+          );
+        }
+        expect(read).toEqual(["en", "ja", "ko", "ja"]);
+      },
+    );
+  });
+
   test("posts nothing for any other decision, none, or one a delete voided", async () => {
     for (const turn of [
       { decision: "no_reply" as const },
@@ -508,6 +713,61 @@ describe("a conversation turn's reply decision", () => {
     );
     if (claimed === undefined) throw new Error("the row was not claimed");
     expect(await outbox().beginSend(claimed)).toBe("voided_by_delete");
+  });
+
+  test("[보안] an answer does not go out once its thread is hidden, even one claimed before; the line that asks for a new thread, and another thread's answer, do", async () => {
+    const said = async () => {
+      const threadTs = nextTs();
+      const turnId = await turnOf({ threadTs });
+      expect(await replies().post(turnId)).toBe("enqueued");
+      return { threadTs, turnId };
+    };
+    const hidden = await said();
+    const other = await said();
+    const lineKey = `thread_notice:hidden_thread:${crypto.randomUUID()}`;
+    await outbox().enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "notice",
+      channelId: ROOM,
+      threadTs: hidden.threadTs,
+      surfaceUserId: "U0PERSON",
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: "Write in a new thread." },
+      dedupeKey: lineKey,
+    });
+    const claimed = await outbox().claim({ limit: 100, leaseMs: 60_000 });
+    await insertHiddenConversation(db, {
+      id: crypto.randomUUID(),
+      workspaceId: WORKSPACE,
+      sessionId: null,
+      topicId: crypto.randomUUID(),
+      thread: { teamId: TEAM, channelId: ROOM, threadTs: hidden.threadTs },
+      reason: "mistake",
+      userId: null,
+      saw: false,
+      at: new Date(),
+    });
+    const begins = async (
+      of: (row: (typeof claimed)[number]) => boolean,
+    ): Promise<boolean> => {
+      const row = claimed.find(of);
+      if (row === undefined) throw new Error("the row was not claimed");
+      return (await outbox().beginSend(row)) !== false;
+    };
+    expect(
+      await begins((row) => row.conversationTurnId === hidden.turnId),
+    ).toBe(false);
+    expect(await begins((row) => row.dedupeKey === lineKey)).toBe(true);
+    expect(await begins((row) => row.conversationTurnId === other.turnId)).toBe(
+      true,
+    );
+    expect(await rowsOfTurn(hidden.turnId)).toMatchObject([
+      { status: "failed", error_code: "conversation_hidden" },
+    ]);
   });
 
   test("a turn whose sources overflowed is held to any delete in its channel since it began", async () => {

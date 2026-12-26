@@ -9,15 +9,19 @@ import type {
   IdleWorkers,
   PersonWaits,
 } from "./ports/scheduler-store.ts";
+import { giveWarmRoom } from "./warm-pass.ts";
 
 type CapacityPass = PassWith<
   | "clearCapacityWait"
+  | "confirmExecutionGone"
   | "hastenPark"
   | "idleWorkers"
   | "recordCapacityWait"
   | "recordRoomWait"
   | "requestIdleStop"
+  | "retireWarm"
   | "returnSlotAfterRoomWait"
+  | "standingWarm"
 >;
 
 /**
@@ -286,7 +290,8 @@ export async function waitForRoom(
 
 /**
  * Makes room for a launch that waits for it, called on every pass while it
- * waits: the worker idle longest is asked to go. One at a time — while
+ * waits: a worker started ahead of any session goes first (`giveWarmRoom`),
+ * and with none left the worker idle longest is asked to go. One at a time — while
  * one is on its way out nothing more is asked, and a launch still without
  * room once it has gone asks for the next. A worker with a turn open, a person's answer awaited included, is
  * never one: only a worker no turn will be cut on is idle.
@@ -296,6 +301,7 @@ async function makeRoom(
   execution: ActiveExecution,
 ): Promise<void> {
   const { lock, logger, store, summary } = ctx;
+  if (await giveWarmRoom(ctx)) return;
   lock.throwIfAborted();
   const workers = await store.idleWorkers(execution.backend);
   if (workers.stopping.length > 0) return;

@@ -51,7 +51,7 @@ export type LookAroundChannel = {
 export interface LookAroundChannelStore {
   /**
    * The run's channels in the order of `watched`, each written once. A
-   * finding that rests on a post deleted since is left out.
+   * finding that rests on a post deleted since, or hidden, is left out.
    */
   channels(
     run: { id: string; workspaceId: string; teamId: string },

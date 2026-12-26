@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { SurfaceAppCleanupStore } from "../surface/ports/surface-app-cleanup.ts";
 import type {
   SurfaceAppEvents,
   SurfaceAppLifecycle,
@@ -43,7 +44,10 @@ test("every method of a whole surface store is in one of its narrow ports", () =
   expect(
     covered<
       SurfaceAppStore,
-      SurfaceAppLookup & SurfaceAppEvents & SurfaceAppLifecycle
+      SurfaceAppLookup &
+        SurfaceAppEvents &
+        SurfaceAppLifecycle &
+        SurfaceAppCleanupStore
     >(true),
   ).toBe(true);
   expect(

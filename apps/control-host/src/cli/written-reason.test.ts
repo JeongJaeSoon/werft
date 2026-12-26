@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { generateApiKey } from "../api/keys.ts";
-import { parseBudgetUnknownCommand } from "./budget-unknown.ts";
 import { parseGrantsCommand } from "./grants.ts";
 
 const PASTED = generateApiKey();
@@ -11,17 +10,6 @@ const PARSERS: readonly [string, (reason: string) => unknown][] = [
     "grants restore",
     (reason) =>
       parseGrantsCommand(["restore", crypto.randomUUID(), "--reason", reason]),
-  ],
-  [
-    "budget-unknown resolve",
-    (reason) =>
-      parseBudgetUnknownCommand([
-        "resolve",
-        "--call",
-        "call-1",
-        "--reason",
-        reason,
-      ]),
   ],
 ];
 

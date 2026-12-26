@@ -161,6 +161,17 @@ export interface BoundReplyStore {
     surfaceRef: string,
   ): Promise<HiddenWork | null>;
   /**
+   * What names the hiding, when an admin hid the thread or the work of its
+   * last link, or `inCodeChannel` the work the channel was opened for; null
+   * when none is hidden. Nothing of a post there reaches the session or a
+   * conversation turn.
+   */
+  hiddenByAdmin(thread: {
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+  }): Promise<{ id: string; inCodeChannel: boolean } | null>;
+  /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
    * where the replies the stop leaves unheard begin (`ts`) and the session's
    * last turn then (`turns`), when the row has no mark, a mark of an earlier
@@ -190,6 +201,14 @@ export interface BoundReplyStore {
   /** Those of the channel's posts that have a delete mark, Slack's or an admin's. */
   deletedPosts(
     place: { workspaceId: string; teamId: string; channelId: string },
+    tss: readonly string[],
+  ): Promise<string[]>;
+  /**
+   * Those of the channel's posts the agent sent as its own; not a person's
+   * words its app posted for them.
+   */
+  ownPosts(
+    place: { workspaceId: string; agentId: string; channelId: string },
     tss: readonly string[],
   ): Promise<string[]>;
   /**

@@ -16,14 +16,14 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 | 개인 키 (`personal`) | 모든 구성원(본인용) | 발급자의 현재 기본 역할과 키 scope의 교집합. 발급자에게 [할당된 거부](/roles-and-permissions#assignable)도 적용되고 할당된 허용은 적용되지 않는다 |
 | 에이전트 키 (`agent`) | 워크스페이스 어드민, 해당 에이전트 관리자 | 지정한 에이전트의 세션만 |
 
-API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 수 있는 에이전트 찾기(`GET /v1/usable-agents`), 세션의 시작·상태·메시지·turn·이벤트·대기 중인 요청·비용·결과 파일, 세션 제어(`interrupt`·`pause`·`resume`·`restart`·`close`·`terminate`)와 복구 결정, push 요청과 PR, receipt다. 다만 에이전트 설정을 바꾼 receipt는 개인 키도 `403 FORBIDDEN`(`reason_code: role`)이며, 웹 콘솔에 로그인해 읽는다. 세션 목록(`GET /v1/sessions`)은 개인 키만 부른다. 그 밖의 경로는 `403 FORBIDDEN`(`reason_code: web_session_required`)이다.
+API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 수 있는 에이전트 찾기(`GET /v1/usable-agents`), 세션의 시작·상태·메시지·turn·이벤트·대기 중인 요청·비용·결과 파일, 세션 제어(`interrupt`·`pause`·`resume`·`restart`·`close`·`terminate`)와 복구 결정, push 기록과 PR, receipt다. 다만 에이전트 설정을 바꾼 receipt는 개인 키도 `403 FORBIDDEN`(`reason_code: role`)이며, 웹 콘솔에 로그인해 읽는다. 세션 목록(`GET /v1/sessions`)은 개인 키만 부른다. 그 밖의 경로는 `403 FORBIDDEN`(`reason_code: web_session_required`)이다.
 
 개인 키는 발급한 사람으로 동작하며, 발급자가 비활성화되면 `401`로 중단된다. 에이전트 키는 키 자체로 동작해 발급자가 떠나도 계속 유효하다.
 
 | scope | 허용 작업 |
 | --- | --- |
 | `sessions:read` | 세션·턴·이벤트·세션 사용량·receipt 읽기 |
-| `sessions:write` | 세션 생성, 메시지 전송, push 요청 |
+| `sessions:write` | 세션 생성, 메시지 전송, PR 열기·코멘트 |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | PR 열기·코멘트(권한 요청·질문 답변은 워크스페이스 키 불가) |
 | `sessions:recover` | 복구 결정(`write`·`control`에 미포함) |
@@ -35,6 +35,8 @@ API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 �
 ## 1. API 키 발급하기
 
 웹 콘솔의 **내 계정 › 개인 API 키**에서 API 키를 발급한다. API 키의 비밀값(`secret`)은 발급 직후 한 번만 보이므로 복사해 변수에 담고 출력하지 않는다. 발급자의 권한을 넘는 scope를 요청하면 `403 SCOPE_NOT_GRANTABLE`이다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다. 남의 개인 키를 대신 발급하는 길은 없다.
+
+새로 발급하는 키는 `werft_`로 시작한다. 전에 발급한 `csp_` 키도 만료되거나 폐기될 때까지 그대로 쓸 수 있다.
 
 ```bash
 # MY_KEY에는 화면에서 복사한 비밀값을 담아 둔다

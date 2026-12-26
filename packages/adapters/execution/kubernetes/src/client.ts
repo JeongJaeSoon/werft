@@ -218,6 +218,21 @@ export class KubernetesClient {
   }
 
   /**
+   * Adds labels and annotations to a Pod, or changes the ones it has; nothing
+   * else of it can be named here. Null when nothing is under the name.
+   */
+  async patchPodMetadata(
+    namespace: string,
+    name: string,
+    metadata: Required<Pick<ObjectMeta, "annotations" | "labels">>,
+  ): Promise<unknown | null> {
+    return this.request("PATCH", objectPath(namespace, "pods", name), {
+      absent: true,
+      body: { metadata },
+    });
+  }
+
+  /**
    * The last `tailLines` lines of one container's log, or without them the
    * log from its start, cut by the server at `limitBytes`. Null when the Pod
    * is gone.
@@ -261,7 +276,12 @@ export class KubernetesClient {
     const connection = this.connection;
     const options = this.options;
     const headers: Record<string, string> = { accept: "application/json" };
-    if (body !== undefined) headers["content-type"] = "application/json";
+    if (body !== undefined) {
+      headers["content-type"] =
+        method === "PATCH"
+          ? "application/merge-patch+json"
+          : "application/json";
+    }
     if (connection.token) {
       headers.authorization = `Bearer ${await connection.token()}`;
     }

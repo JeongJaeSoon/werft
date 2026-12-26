@@ -133,7 +133,9 @@ export function createWorkPress(
           ? CODE_CHANNEL_REFUSAL_NOTICE[asked.reason]
           : asked.outcome === "there"
             ? "codeChannelThere"
-            : "codeChannelOpening",
+            : asked.outcome === "nested"
+              ? "codeChannelNested"
+              : "codeChannelOpening",
     });
     return asked.outcome === "refused"
       ? `refused:code_channel_${asked.reason}`

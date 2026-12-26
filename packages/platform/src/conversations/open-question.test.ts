@@ -78,7 +78,7 @@ describe("openQuestionTo", () => {
   const open: OpenQuestion = { text: "Which?", answered: async () => {} };
   const asked = async (
     reply: ClaimedReplyJudgment,
-    openTo: () => Promise<OpenQuestion | null> = async () => open,
+    openTo: () => Promise<OpenQuestion> = async () => open,
   ) => {
     const warned: unknown[] = [];
     let reads = 0;
@@ -118,7 +118,7 @@ describe("openQuestionTo", () => {
     const { question, warned } = await asked(claim(), async () => {
       throw new Error("acme/web");
     });
-    expect(question).toBeNull();
+    expect(question).toBe("not_read");
     expect(warned).toHaveLength(1);
     expect(JSON.stringify(warned)).not.toContain("acme/web");
   });

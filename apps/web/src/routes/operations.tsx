@@ -853,8 +853,17 @@ export function OperationsToolsScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const filters = useUsageFilters();
-  const { agent_id: agentId } = useSearch({ from: "/authed/operations/tools" });
+  const { agent_id: agentId, tool: picked } = useSearch({
+    from: "/authed/operations/tools",
+  });
   const navigate = useNavigate();
+  const setPicked = (next: string | undefined) =>
+    void navigate({
+      to: ".",
+      search: (prev: OperationsToolsSearch) => ({ ...prev, tool: next }),
+      replace: true,
+      resetScroll: false,
+    });
   const { since, until } = usagePeriod(filters.days);
   const tools = useQuery({
     ...usageToolsQuery(client, filters.scope, since, until, agentId),
@@ -869,8 +878,11 @@ export function OperationsToolsScreen() {
   });
   const [sort, setSort] = useState<ToolSort>("calls");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string>();
-  const [callPick, setCallPick] = useState<ToolCallPick>("failed");
+  // One a link opened is looked at for the call that led here, which may have
+  // gone well.
+  const [callPick, setCallPick] = useState<ToolCallPick>(
+    picked === undefined ? "failed" : "all",
+  );
   const [callSort, setCallSort] = useState<ToolCallSort>("recent");
   const beside = useMediaQuery(APP_NAV_BESIDE, true);
   // The answer before a filter changed keeps the cards and the panel in place,
@@ -1016,6 +1028,13 @@ export function OperationsToolsScreen() {
               onCallPickChange={setCallPick}
               callSort={callSort}
               onCallSortChange={setCallSort}
+              modelCallLink={({ id, ...link }) => (
+                <Link
+                  to="/operations/model-calls"
+                  search={{ scope: filters.scope, call: id }}
+                  {...link}
+                />
+              )}
               error={
                 calls.isError ? (
                   <LoadFailure

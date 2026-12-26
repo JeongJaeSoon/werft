@@ -33,6 +33,8 @@ export const TAKEN_BACK_TURN_STOPS = {
   terminated: "none",
   closed: "none",
   agent_deleted: "none",
+  // Its waits are taken back with it.
+  conversation_hidden: "none",
   source_deleted: "none",
 } as const satisfies Record<PlatformInterruptReason, Stops> &
   Record<string, Stops>;

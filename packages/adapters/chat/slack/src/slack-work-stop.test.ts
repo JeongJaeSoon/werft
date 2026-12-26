@@ -188,6 +188,20 @@ describe("[Move to a code channel] on a progress message", () => {
     }
   });
 
+  test("work already moved, and work begun in a code channel, are told apart", async () => {
+    const channelId = "C0CODE";
+    expect(await moving({ outcome: "there", channelId }).go()).toBe(
+      "code_channel_there",
+    );
+    expect(await moving({ outcome: "nested" }).go()).toBe(
+      "code_channel_nested",
+    );
+    expect(told).toEqual([
+      { to: "U0ADA", text: words.codeChannelThere },
+      { to: "U0ADA", text: words.codeChannelNested },
+    ]);
+  });
+
   test("[보안] someone who may not ask the work for anything moves nothing", async () => {
     refused = "surface_ceiling";
     const { asks, go } = moving({ outcome: "opening" });

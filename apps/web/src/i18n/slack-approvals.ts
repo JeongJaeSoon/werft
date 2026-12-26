@@ -15,7 +15,7 @@ export const slackApprovalsKo = {
   "slackApprovals.andMore": "{names} 외 {count}개",
   "slackApprovals.feature.base": "Slack 기본 기능",
   "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
-  "slackApprovals.feature.direct_messages": "웹에서 쓴 글을 Slack DM에 남기기",
+  "slackApprovals.feature.direct_messages": "앱의 DM으로 글 보내기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
   "slackApprovals.feature.send_files": "만든 파일을 답 아래에 올리기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
@@ -27,7 +27,7 @@ export const slackApprovalsKo = {
   "slackApprovals.featureHint.reactions":
     "부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.",
   "slackApprovals.featureHint.direct_messages":
-    "웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.",
+    "알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.",
   "slackApprovals.featureHint.files":
     "사람이 글에 붙인 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
   "slackApprovals.featureHint.send_files":
@@ -125,8 +125,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.base": "Slack basics",
   "slackApprovals.feature.reactions":
     "Showing the state of the work on the message that asked",
-  "slackApprovals.feature.direct_messages":
-    "Copying messages written on the web to a Slack DM",
+  "slackApprovals.feature.direct_messages": "Sending messages in the app's DM",
   "slackApprovals.feature.files": "Reading files attached to a message",
   "slackApprovals.feature.send_files":
     "Posting the files it makes under its answer",
@@ -140,7 +139,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.reactions":
     "Shows where the work stands on the message that asked, with an emoji such as 👀 or ✅. Until approved it answers without them.",
   "slackApprovals.featureHint.direct_messages":
-    "Copies the message to the Slack DM of a person who wrote on the web first. Until approved it does so only in a DM that is already open.",
+    "Sends notices in this app's DM. Also copies the message to the Slack DM of a person who wrote on the web first. Until approved, notices arrive under Apps in Slack, and web messages are copied only to a DM that is already open.",
   "slackApprovals.featureHint.files":
     "Lets the agent read the files people attach to a message. Until approved its answer says it could not read them.",
   "slackApprovals.featureHint.send_files":
@@ -229,8 +228,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.andMore": "{names} ほか {count} 件",
   "slackApprovals.feature.base": "Slack の基本機能",
   "slackApprovals.feature.reactions": "依頼した投稿に状態の絵文字を付ける",
-  "slackApprovals.feature.direct_messages":
-    "Web で書いたメッセージを Slack の DM に残す",
+  "slackApprovals.feature.direct_messages": "アプリの DM でメッセージを送る",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
   "slackApprovals.feature.send_files": "作ったファイルを回答の下に投稿する",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
@@ -242,7 +240,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.reactions":
     "依頼した投稿に 👀 や ✅ などの絵文字で作業の状態を示します。承認するまでは絵文字なしで答えます。",
   "slackApprovals.featureHint.direct_messages":
-    "Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、すでに開いている DM にだけ残します。",
+    "通知をこのアプリの DM で送ります。Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、通知は Slack の「App」の下に届き、Web で書いたメッセージはすでに開いている DM にだけ残ります。",
   "slackApprovals.featureHint.files":
     "人が投稿に添付したファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
   "slackApprovals.featureHint.send_files":

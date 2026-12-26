@@ -73,9 +73,14 @@ export function createPostgresCodeChannelAsker(db: Database): CodeChannelAsker {
       if (asked.outcome === "refused") {
         return { refused: said[CODE_CHANNEL_REFUSAL_NOTICE[asked.reason]] };
       }
-      return asked.outcome === "there"
-        ? { refused: said.codeChannelThere }
-        : { asked: true };
+      switch (asked.outcome) {
+        case "there":
+          return { refused: said.codeChannelThere };
+        case "nested":
+          return { refused: said.codeChannelNested };
+        default:
+          return { asked: true };
+      }
     },
   };
 }

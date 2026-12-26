@@ -59,6 +59,12 @@ export const ko = {
     "기준보다 많이 쓰는 사람이나 에이전트는, 기준보다 적게 쓰는 다른 쪽이 기다리면 턴이 끝날 때 바로 자리를 내줍니다. 저장하면 10초 안에 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.share.refused":
     "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.warmSeats.title": "데운 자리",
+  "limits.warmSeats.hint":
+    "새로 온 사람이 바로 시작하도록 작업자를 미리 띄워 둡니다. 데운 자리에서 시작한 세션이 첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다.",
+  "limits.warmSeats.detail":
+    "실행 자리 수와 따로 세고, 쓰지 않는 동안에도 서버의 CPU와 메모리를 차지합니다. Docker를 쓰는 세션은 전처럼 새 작업자로 시작합니다. Kubernetes 설치에서만 씁니다. 저장하면 10초 안에 적용됩니다. 수를 줄이면 아직 세션을 받지 않은 작업자부터 내립니다.",
+  "limits.warmSeats.refused": "작업자를 미리 띄우지 않습니다.",
   "limits.hold.title": "받은 자리를 이어서 쓰는 시간",
   "limits.hold.hint":
     "자리가 모자랄 때, 일을 마쳐도 이 시간까지는 자리를 지킵니다.",
@@ -173,9 +179,9 @@ export const ko = {
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
   "limits.packageAge.hint":
-    "공개 저장소의 새 버전은 이 기간이 지나야 내려받습니다.",
+    "npm, PyPI, RubyGems, Go의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "npm·RubyGems·Go·PyPI에 적용됩니다. 기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -320,6 +326,12 @@ export const en: Record<keyof typeof ko, string> = {
     "A person or agent using more than this hands a seat over as soon as its turn ends, when another using less waits for one. A save applies within 10 seconds. A running turn is not cut.",
   "limits.share.refused":
     "no worker is started and no new turn is handed to a worker.",
+  "limits.warmSeats.title": "Warm seats",
+  "limits.warmSeats.hint":
+    "Workers started ahead, so that someone new starts at once. If a session that started in one stops suddenly before its first save, its files up to then are lost.",
+  "limits.warmSeats.detail":
+    "They are counted apart from the execution slots, and take the server's CPU and memory even while unused. A session that uses Docker starts in a new worker as before. Only Kubernetes installations use them. A save applies within 10 seconds. Lowering the number stops workers that have no session yet.",
+  "limits.warmSeats.refused": "no worker is started ahead.",
   "limits.hold.title": "Keep a seat for",
   "limits.hold.hint":
     "When seats are short, a session keeps its seat this long after finishing.",
@@ -431,9 +443,9 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
   "limits.packageAge.hint":
-    "A new public release can be downloaded only after this long.",
+    "A new npm, PyPI, RubyGems or Go version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "Applies to npm, RubyGems, Go and PyPI. A younger version is left out of listings and refused for download. 0 holds none back. A save applies within 10 seconds.",
+    "A younger version is left out of listings and refused for download. Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub. 0 holds none back. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -579,6 +591,12 @@ export const ja: Record<keyof typeof ko, string> = {
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "limits.share.refused":
     "新しい worker を起動せず、worker に新しいターンを渡しません。",
+  "limits.warmSeats.title": "ウォームシート",
+  "limits.warmSeats.hint":
+    "新しく来た人がすぐに始められるように、worker を先に起動しておきます。ウォームシートで始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+  "limits.warmSeats.detail":
+    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
+  "limits.warmSeats.refused": "worker を先に起動しません。",
   "limits.hold.title": "もらった枠を続けて使う時間",
   "limits.hold.hint":
     "枠が足りないとき、作業を終えてもこの時間までは枠を保ちます。",
@@ -693,9 +711,9 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
   "limits.packageAge.hint":
-    "公開された新しい版は、この期間の後にダウンロードできます。",
+    "npm、PyPI、RubyGems、Go の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "npm・RubyGems・Go・PyPI に適用されます。期間に満たない版は一覧から外れ、取得を拒否されます。0 なら待ちません。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",

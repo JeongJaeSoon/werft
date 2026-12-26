@@ -18,6 +18,7 @@ import {
   GITLEAKS_MAX_CONCURRENT,
   gitleaksPushScanner,
   gitleaksScanner,
+  gitleaksTextScanner,
   GITLEAKS_TEXT_PREFIX as PREFIX,
   GITLEAKS_TEXT_PREFIX_LINES as SHIFT,
 } from "./gitleaks.ts";
@@ -58,7 +59,6 @@ describe("gitleaksPushScanner", () => {
     writeFileSync(from, content);
     return from;
   };
-  const inMinute = () => Date.now() + 60_000;
 
   test("reads each file past its first bytes, also one that is not text, and says on which lines", async () => {
     const seen = join(dir, "push-seen");
@@ -73,15 +73,16 @@ describe("gitleaksPushScanner", () => {
     );
     const root = scratch();
     const zipped = Buffer.from([0x50, 0x4b, 3, 4, 0, 10, 0xff, 10, 1]);
+    // Its copies are as large as the push: they go where the push is held.
     const result = await gitleaksPushScanner({
       executable,
-      scratchRoot: root,
+      scratchRoot: join(dir, "no-such-dir"),
     }).scan(
       [
         { from: onDisk("0", zipped), path: "a/data.bin" },
         { from: onDisk("1", "one\ntwo\n"), path: "go.sum" },
       ],
-      inMinute(),
+      root,
     );
     expect(result).toEqual({
       kind: "scanned",
@@ -98,6 +99,17 @@ describe("gitleaksPushScanner", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  test("a file that is gone is a failure", async () => {
+    expect(
+      await gitleaksPushScanner({
+        executable: fake("printf '[]'"),
+        scratchRoot: scratch(),
+      }).scan([{ from: join(dir, "gone"), path: "a" }]),
+    ).toMatchObject({ reason: "tool_failed" });
+  });
+});
+
+describe("a push, a skill and a text for GitHub are read the same way", () => {
   /** Finds TOKEN in the first 100,000 bytes of each copy, as one read has them. */
   const reading = fake(
     [
@@ -112,69 +124,75 @@ describe("gitleaksPushScanner", () => {
       "printf ']'",
     ].join("\n"),
   );
-  const read = async (from: string) => {
-    const result = await gitleaksPushScanner({
-      executable: reading,
-      scratchRoot: scratch(),
-    }).scan([{ from, path: "a" }], inMinute());
-    if (result.kind === "failed") throw new Error(result.reason);
-    return [...result.findings].sort((a, b) => a.line - b.line);
+  type Options = { executable: string; timeoutMs?: number };
+  const scans = {
+    push: (options: Options, bytes: Uint8Array) => {
+      const from = join(dir, `pushed-${++made}`);
+      writeFileSync(from, bytes);
+      return gitleaksPushScanner({ ...options, scratchRoot: scratch() }).scan([
+        { path: "a", from },
+      ]);
+    },
+    skill: (options: Options, bytes: Uint8Array) =>
+      gitleaksScanner({ ...options, scratchRoot: scratch() }).scan([
+        { path: "a", bytes },
+      ]),
+    text: (options: Options, bytes: Uint8Array) =>
+      gitleaksTextScanner({ ...options, scratchRoot: scratch() }).scan([
+        { path: "a", bytes },
+      ]),
   };
-  const onLines = (...lines: number[]) =>
-    lines.map((line) => ({ at: 0, rule: "a", line, lastLine: line }));
 
-  test("a long file is read to its end, also across the ends of its pieces, each place once", async () => {
-    const bytes = Buffer.from(`${"x".repeat(99)}\n`.repeat(2_000));
-    const at = [3, 57_342, 65_534, 114_686, 122_878, 199_990];
-    for (const offset of at) bytes.write("TOKEN", offset);
-    const lines = at.map((offset) => Math.floor(offset / 100) + 1);
-    expect(await read(onDisk("long", bytes))).toEqual(onLines(...lines));
-  });
+  for (const [what, scan] of Object.entries(scans)) {
+    const linesOf = async (bytes: Uint8Array) => {
+      const result = await scan({ executable: reading }, bytes);
+      if (result.kind === "failed") throw new Error(result.reason);
+      return result.findings.map(({ line }) => line).sort((a, b) => a - b);
+    };
 
-  test("a file in UTF-16 is read as its text, with or without a mark", async () => {
-    for (const mark of ["\ufeff", ""]) {
-      const text = `${mark}one\n두 줄\nTOKEN\n`;
-      const little = Buffer.from(text, "utf16le");
-      const big = Buffer.from(text, "utf16le").swap16();
-      expect(await read(onDisk("little", little))).toEqual(onLines(3));
-      expect(await read(onDisk("big", big))).toEqual(onLines(3));
-    }
-  });
+    test(`${what}: a long one to its end, also across the ends of its pieces, each place once`, async () => {
+      const bytes = Buffer.from(`${"x".repeat(99)}\n`.repeat(2_000));
+      const at = [3, 57_342, 65_534, 114_686, 122_878, 199_990];
+      for (const offset of at) bytes.write("TOKEN", offset);
+      expect(await linesOf(bytes)).toEqual(
+        at.map((offset) => Math.floor(offset / 100) + 1),
+      );
+    });
 
-  test("answers nothing found only for a scan that ended", async () => {
-    const files = [{ from: onDisk("a", "x"), path: "a" }];
-    const scan = (body: string, deadline: number, timeoutMs?: number) =>
-      gitleaksPushScanner({
-        executable: fake(body),
-        scratchRoot: scratch(),
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      }).scan(files, deadline);
-    expect(await scan("printf '[]'", inMinute())).toEqual({
-      kind: "scanned",
-      findings: [],
+    test(`${what}: UTF-16 as its text, with or without a mark`, async () => {
+      for (const mark of ["\ufeff", ""]) {
+        const little = Buffer.from(`${mark}one\n두 줄\nTOKEN\n`, "utf16le");
+        expect(await linesOf(little)).toEqual([3]);
+        expect(await linesOf(Buffer.from(little).swap16())).toEqual([3]);
+      }
     });
-    expect(await scan("printf '[]'", Date.now())).toMatchObject({
-      kind: "failed",
-      reason: "timeout",
+
+    test(`${what}: one that is not text`, async () => {
+      const head = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xff];
+      expect(
+        await linesOf(Buffer.concat([Buffer.from(head), Buffer.from("TOKEN")])),
+      ).toEqual([3]);
+      expect(await linesOf(Uint8Array.from(head))).toEqual([]);
     });
-    expect(await scan("/bin/sleep 5", Date.now() + 300)).toMatchObject({
-      kind: "failed",
-      reason: "timeout",
+
+    test(`${what}: nothing found is answered only for a scan that ended`, async () => {
+      const x = Buffer.from("x");
+      const answer = (body: string, timeoutMs = 60_000) =>
+        scan({ executable: fake(body), timeoutMs }, x);
+      expect(await answer("printf '[]'")).toEqual({
+        kind: "scanned",
+        findings: [],
+      });
+      expect(await answer("/bin/sleep 5", 300)).toMatchObject({
+        kind: "failed",
+        reason: "timeout",
+      });
+      expect(await answer("exit 1")).toMatchObject({
+        kind: "failed",
+        reason: "tool_failed",
+      });
     });
-    expect(await scan("/bin/sleep 5", inMinute(), 300)).toMatchObject({
-      kind: "failed",
-      reason: "timeout",
-    });
-    expect(await scan("exit 1", inMinute())).toMatchObject({
-      reason: "tool_failed",
-    });
-    expect(
-      await gitleaksPushScanner({
-        executable: fake("printf '[]'"),
-        scratchRoot: scratch(),
-      }).scan([{ from: join(dir, "gone"), path: "a" }], inMinute()),
-    ).toMatchObject({ reason: "tool_failed" });
-  });
+  }
 });
 
 describe("gitleaksScanner", () => {
@@ -304,26 +322,6 @@ describe("gitleaksScanner", () => {
       kind: "scanned",
       findings: [{ rule: "a", path: "a.sh", line: 2 }],
     });
-  });
-
-  test("a file that is not rule 3's text is copied as it is, lines unshifted", async () => {
-    const seen = join(dir, "binary");
-    const bytes = [
-      Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a),
-      Uint8Array.of(0x61, 0x00, 0x62),
-    ];
-    const result = await gitleaksScanner({
-      executable: fake(
-        `/bin/cat "$PWD/tree/0/f" >${seen}.0\n/bin/cat "$PWD/tree/1/f" >${seen}.1\nprintf '[{"RuleID":"a","File":"%s/tree/1/f","StartLine":1}]' "$PWD"`,
-      ),
-      scratchRoot: scratch(),
-    }).scan(bytes.map((b, i) => ({ path: `m${i}.png`, bytes: b })));
-    expect(result).toEqual({
-      kind: "scanned",
-      findings: [{ rule: "a", path: "m1.png", line: 1 }],
-    });
-    expect(readFileSync(`${seen}.0`)).toEqual(Buffer.from(bytes[0] ?? []));
-    expect(readFileSync(`${seen}.1`)).toEqual(Buffer.from(bytes[1] ?? []));
   });
 
   test("an empty report is a scan with no findings", async () => {

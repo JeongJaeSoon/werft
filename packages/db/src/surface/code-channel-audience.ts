@@ -41,6 +41,37 @@ export const allInOriginNow = (cc: SQL) => sql<boolean>`((
             AND pr.read_at > statement_timestamp()
               - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000}))))))`;
 
+/**
+ * The other channels that everyone in `channelId` but the Slack users `bots`
+ * is in too, by lists as fresh: those that work of a private channel, which
+ * the session handed on, is read in only by people in both.
+ */
+export const alsoIn = (at: {
+  sessionId: string;
+  installationId: string;
+  channelId: string;
+  bots: readonly string[];
+}) => {
+  const other = sql`(CASE WHEN cc.channel_id = ${at.channelId}
+    THEN cc.origin_channel_id ELSE cc.channel_id END)`;
+  return sql<{ channelId: string }>`SELECT ${other} AS "channelId"
+    FROM code_channels cc
+    JOIN slack_channel_member_cache cm
+      ON ${freshList(sql.raw("cm"), sql.raw("cc"), sql`${at.channelId}::text`)}
+    JOIN slack_channel_member_cache om
+      ON ${freshList(sql.raw("om"), sql.raw("cc"), other)}
+    WHERE cc.session_id = ${at.sessionId}::uuid
+      AND cc.installation_id = ${at.installationId}::uuid
+      AND cc.link_id IS NOT NULL AND cc.state <> 'returned'
+      AND ${at.channelId} IN (cc.channel_id, cc.origin_channel_id)
+      AND ${originPrivateNow(sql.raw("cc"))}
+      AND NOT EXISTS (
+        SELECT 1 FROM unnest(cm.member_ids) AS m (id)
+        WHERE NOT m.id = ANY (om.member_ids)
+          AND m.id NOT IN (
+            SELECT jsonb_array_elements_text(${JSON.stringify(at.bots)}::jsonb)))`;
+};
+
 /** The parts of a `CodeChannelAudience`, of `cc` and a row sent to `channelId`. */
 const audience = (cc: SQL, toOrigin: SQL) => sql`json_build_object(
   'id', ${cc}.id, 'workspaceId', ${cc}.workspace_id, 'agentId', ${cc}.agent_id,
@@ -49,14 +80,28 @@ const audience = (cc: SQL, toOrigin: SQL) => sql`json_build_object(
 
 const cc = sql.raw("cc");
 
+// The session that handed on the work the row `row` is a line of; null for a
+// row of any other kind.
+const giverOfLine = (row: SQL) => sql`(SELECT hl.giver_session_id
+  FROM handoff_lines hl WHERE hl.id = CASE WHEN ${row}.kind = 'handoff_line'
+    THEN split_part(${row}.dedupe_key, ':', 2)::uuid END)`;
+
 // The code channel whose rule holds outbox row `row`: one that carries its
-// session's words to the origin thread, or to the code channel of a private
-// origin. A line of Werft's own names no session and is held by none.
+// session's words, or names whom it handed work, to the origin thread, or to
+// the code channel of a private origin. A line of Werft's own names no session
+// and is held by none.
 const ruleOf = (row: SQL) => sql`FROM code_channels cc
-  WHERE cc.link_id = ${row}.session_link_id
-    AND ${row}.session_id IS NOT NULL AND cc.state <> 'returned'
+  WHERE cc.link_id IS NOT NULL AND cc.state <> 'returned'
+    AND ((cc.link_id = ${row}.session_link_id AND ${row}.session_id IS NOT NULL)
+      OR cc.session_id = ${giverOfLine(row)})
     AND (${row}.channel_id = cc.origin_channel_id
       OR (${row}.channel_id = cc.channel_id AND ${originPrivateNow(cc)}))`;
+
+// Whether `row` edits a line of handed-on work that stands in Slack. Such an
+// edit goes even when the line may not be read there: it takes the line away.
+const editsLine = (row: SQL) => sql`(${row}.kind = 'handoff_line' AND EXISTS (
+  SELECT 1 FROM slack_outbox st
+  WHERE st.progress_key = ${row}.progress_key AND st.slack_ts IS NOT NULL))`;
 
 /** What decides whether outbox row `row` may go, null for one nothing holds. */
 export const codeChannelAudienceOf = (row: SQL) =>
@@ -64,7 +109,8 @@ export const codeChannelAudienceOf = (row: SQL) =>
 
 /** The last word on outbox row `row` as its send begins. */
 export const codeChannelMayTake = (row: SQL) =>
-  sql`NOT EXISTS (SELECT 1 ${ruleOf(row)} AND NOT ${allInOriginNow(cc)})`;
+  sql`(NOT EXISTS (SELECT 1 ${ruleOf(row)} AND NOT ${allInOriginNow(cc)})
+    OR ${editsLine(row)})`;
 
 /** The audience of the origin thread's messages to the work under `linkId`. */
 export const originAudienceOfLink = (linkId: SQL) =>

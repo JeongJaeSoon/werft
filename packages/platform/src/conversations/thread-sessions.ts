@@ -97,6 +97,29 @@ export function joinedSession(
 }
 
 /**
+ * Reads a thread's open link and its session: the one `createSession` made
+ * under the link's id when the link never learned it.
+ */
+export function threadRoutes(
+  links: Pick<SessionLinkStore, "find" | "openedSession">,
+) {
+  return async (
+    installationId: string,
+    surfaceRef: string,
+  ): Promise<ThreadRoute> => {
+    const link = await links.find(installationId, surfaceRef);
+    if (link !== null && link.revokedAt !== null) return "revoked";
+    return {
+      link,
+      sessionId:
+        link === null
+          ? null
+          : (link.sessionId ?? (await links.openedSession(link))),
+    };
+  };
+}
+
+/**
  * Which session a chat thread's message goes to, and how: the thread's link
  * is reserved before its session exists, the session is made under the
  * link's id, and a later message adds a turn to the session the link holds.
@@ -165,24 +188,7 @@ export function createThreadSessionRouter(deps: {
       return topic.id;
     },
 
-    /**
-     * The thread's open link and its session: the one `createSession` made
-     * under the link's id when the link never learned it.
-     */
-    async route(
-      installationId: string,
-      surfaceRef: string,
-    ): Promise<ThreadRoute> {
-      const link = await deps.links.find(installationId, surfaceRef);
-      if (link !== null && link.revokedAt !== null) return "revoked";
-      return {
-        link,
-        sessionId:
-          link === null
-            ? null
-            : (link.sessionId ?? (await deps.links.openedSession(link))),
-      };
-    },
+    route: threadRoutes(deps.links),
 
     /** Takes the thread's open link, this message's or another's. */
     async reserveLink(
@@ -194,6 +200,17 @@ export function createThreadSessionRouter(deps: {
     /** Fills the link's session once; the answer is the row as it stands. */
     attach(linkId: string, sessionId: string): Promise<SessionLinkRecord> {
       return deps.links.attachSession(linkId, sessionId);
+    },
+
+    /**
+     * The session already made under the link's id, the link filled with it;
+     * null when none was.
+     */
+    async made(link: SessionLinkRecord): Promise<string | null> {
+      const made = await deps.links.openedSession(link);
+      return made === null
+        ? null
+        : (await deps.links.attachSession(link.id, made)).sessionId;
     },
 
     /** Who may still be opening the link's session; see the store. */

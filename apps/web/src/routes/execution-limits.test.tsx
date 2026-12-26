@@ -265,6 +265,7 @@ describe("the page", () => {
       ["tokens", "제한 없음"],
       ["cost", "25 USD"],
       ["share", "25%"],
+      ["warmSeats", "0개"],
       ["hold", "2분"],
       ["stopped", "1일"],
       ["checkpoint", "10 GB"],
@@ -1096,6 +1097,21 @@ describe("the page's data", () => {
       expect(savedValue(seconds, { text, unit: "sec" })).toBe(null);
     }
   });
+});
+
+test("the wait for new package versions names what it applies to and what it does not, in any language", () => {
+  for (const words of [
+    executionLimitsKo,
+    executionLimitsEn,
+    executionLimitsJa,
+  ]) {
+    for (const held of ["npm", "PyPI", "RubyGems", "Go"]) {
+      expect(words["limits.packageAge.hint"]).toContain(held);
+    }
+    for (const free of ["crates.io", "Maven", "GitHub"]) {
+      expect(words["limits.packageAge.detail"]).toContain(free);
+    }
+  }
 });
 
 test("the Korean words are the glossary's, with no internal name or English term", () => {

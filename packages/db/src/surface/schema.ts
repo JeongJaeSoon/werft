@@ -1264,10 +1264,10 @@ export const slackOutbox = pgTable(
      * is known, the thread written in; left on a row closed unsent.
      */
     heldForInputId: uuid("held_for_input_id").$type<ConversationInputId>(),
-    /** The progress message a `progress` row updates; set on it alone. */
+    /** The message a `progress` or `handoff_line` row updates; set on those alone. */
     progressKey: text("progress_key"),
     /**
-     * The post a `progress` row's send edits, read as it began; null when it
+     * The post such a row's send edits, read as it began; null when it
      * posts. A sent row whose `slack_ts` differs put the message up again.
      */
     progressTs: text("progress_ts"),
@@ -1358,7 +1358,7 @@ export const slackOutbox = pgTable(
     ),
     check(
       "slack_outbox_progress_check",
-      sql`(${table.kind} = 'progress') = (${table.progressKey} IS NOT NULL) AND (${table.progressTs} IS NULL OR ${table.kind} = 'progress')`,
+      sql`(${table.kind} IN ('progress', 'handoff_line')) = (${table.progressKey} IS NOT NULL) AND (${table.progressTs} IS NULL OR ${table.progressKey} IS NOT NULL)`,
     ),
     // A progress message's rows, read whenever one of them is claimed.
     index("slack_outbox_progress_idx")

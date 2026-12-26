@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   ANSWER_TEXT_MAX_BYTES,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  HANDOFF_WRITING_MAX,
   type PendingQuestion,
   SLACK_INTERACTION_ACTIONS,
   USER_LOCALE_VALUES,
@@ -418,11 +420,104 @@ describe("Slack prompt cards", () => {
     expect(raw).not.toContain('"content"');
   });
 
+  describe("a card that asks to write to another agent", () => {
+    const written = (request: string) =>
+      permission(
+        { agent_id: "019a", title: "Sales", request },
+        {
+          tool: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+          context: { agent: "Reporter" },
+          rememberOffer: [{ toolName: CONFIRMED_HAND_OFF_REQUEST_TOOL }],
+        },
+      );
+    const drawn = (
+      prompt: SlackPrompt,
+      { locale = "en" as UserLocale, guard = (text: string) => text } = {},
+    ) => {
+      const { blocks } = slackPromptMessage(prompt, {
+        locale,
+        requesterSlackUserId: null,
+        linkUrl: LINK,
+        guard,
+      });
+      const found = <Block>(type: string) =>
+        blocks.filter(
+          (block) => (block as { type: string }).type === type,
+        ) as Block[];
+      const whole = found<{
+        child_blocks: { elements: { elements: { text: string }[] }[] }[];
+      }>("container")
+        .flatMap(({ child_blocks }) => child_blocks)
+        .map(({ elements }) => elements[0]?.elements[0]?.text)
+        .join("");
+      const buttons = found<{ elements: { action_id?: string }[] }>("actions")
+        .flatMap(({ elements }) => elements)
+        .map(({ action_id }) => action_id);
+      return { blocks, whole, buttons, said: JSON.stringify(blocks) };
+    };
+    const ANSWERS = [
+      SLACK_INTERACTION_ACTIONS.permissionAllow,
+      SLACK_INTERACTION_ACTIONS.permissionDeny,
+    ];
+
+    test.each(USER_LOCALE_VALUES.map((locale) => [locale]))(
+      "names the agent, and says before the buttons what may be in the text and how long an allow lasts, in %s",
+      (locale) => {
+        const { blocks, said, buttons } = drawn(written("Add up the sales."), {
+          locale,
+        });
+        expect(said).toContain("Reporter");
+        const types = typesOf(blocks);
+        const note = blocks.findIndex((block) =>
+          JSON.stringify(block).includes(SLACK_PROMPT_MESSAGES[locale].toAgent),
+        );
+        expect(note).toBeGreaterThan(types.indexOf("container"));
+        expect(note).toBeLessThan(types.indexOf("actions"));
+        // An allow already lasts for this agent: no other kind is offered.
+        expect(buttons).toEqual(ANSWERS);
+      },
+    );
+
+    test("holds the longest text there is, every character of it", () => {
+      const line = "각 지점의 매출을 더한다 🙂\n";
+      const request = line
+        .repeat(Math.ceil(HANDOFF_WRITING_MAX / line.length))
+        .slice(0, HANDOFF_WRITING_MAX - 4)
+        .concat("END.");
+      const { blocks, whole, buttons } = drawn(written(request));
+      expect(whole).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${request}`);
+      expect(whole).not.toContain("…");
+      expect(buttons).toEqual(ANSWERS);
+      expect(countBlocks(blocks)).toBeLessThanOrEqual(50);
+    });
+
+    test.each([
+      [
+        "hides some of the text",
+        "Add up ACME's sales.",
+        (text: string) => text.replaceAll("ACME", "[…]"),
+      ],
+      ["is too short for it", "x".repeat(26_000), (text: string) => text],
+    ])(
+      "takes no allow where it %s: the web shows it whole",
+      (_, request, guard) => {
+        const { said, buttons } = drawn(written(request), { guard });
+        expect(buttons).toEqual([SLACK_INTERACTION_ACTIONS.permissionDeny]);
+        expect(said).toContain(SLACK_PROMPT_MESSAGES.en.answerOnWeb);
+        expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+      },
+    );
+
+    test("no other tool's card says so", () => {
+      const { said } = drawn(permission({ command: "ls" }));
+      expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+    });
+  });
+
   test("an empty input still gets the folded raw input, showing it was empty", () => {
-    // E2E-1c: request_push({}) posted a card with no raw input at all.
     const rawOf = (input: unknown) => {
       const { blocks } = slackPromptMessage(
-        permission(input, { tool: "mcp__github__request_push" }),
+        permission(input, { tool: "mcp__github__list_repositories" }),
         { locale: "ko", requesterSlackUserId: null, linkUrl: LINK },
       );
       const container = blocks.find(
@@ -632,6 +727,7 @@ describe("Slack prompt cards", () => {
       "closed",
       "stopped",
       "workspaceStopped",
+      "notPushed",
     ];
     for (const locale of USER_LOCALE_VALUES) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
@@ -642,7 +738,6 @@ describe("Slack prompt cards", () => {
       for (const word of [
         copy.rawInput,
         copy.details,
-        copy.pushApprovalRemoved,
         copy.done,
         copy.answerOnWeb,
         copy.openConsole,
@@ -665,7 +760,7 @@ describe("slackCardText", () => {
         }),
         slackPromptMessage(
           permission(
-            { title: hostile, push_request_id: SESSION },
+            { title: hostile, head: hostile },
             { tool: "mcp__github__open_pull_request" },
           ),
           { locale: "en", requesterSlackUserId: null, linkUrl: LINK },
@@ -775,8 +870,8 @@ describe("slackSettledCard", () => {
           targetBranch: "agent/x",
           gitCommit: "a".repeat(40),
           state: "requested",
+          endedUnsent: false,
           decidedByUserId: null,
-          createdAt: "2026-11-03T00:00:00Z",
         }),
       ),
     ).toBeNull();
@@ -871,8 +966,8 @@ describe("slackSettledCard", () => {
             targetBranch: "agent/x",
             gitCommit: "abcdef1".padEnd(40, "0"),
             state: "rejected",
+            endedUnsent: false,
             decidedByUserId: base.decidedByUserId,
-            createdAt: "2026-11-03T00:00:00Z",
           },
           { locale, linkUrl: null, decidedVia: "web" },
         ),
@@ -930,7 +1025,10 @@ describe("slackSettledCard", () => {
   });
 
   test("a decided push names the repository, the short commit and the branch", () => {
-    const decided = (state: "approved" | "pushed" | "rejected") =>
+    const decided = (
+      state: "approved" | "pushed" | "rejected",
+      endedUnsent = false,
+    ) =>
       settledLine(
         slackSettledCard(
           card(
@@ -941,8 +1039,8 @@ describe("slackSettledCard", () => {
               targetBranch: "agent/x",
               gitCommit: "abcdef1".padEnd(40, "0"),
               state,
+              endedUnsent,
               decidedByUserId: base.decidedByUserId,
-              createdAt: "2026-11-03T00:00:00Z",
             },
             { locale: "en" },
           ),
@@ -955,6 +1053,12 @@ describe("slackSettledCard", () => {
     expect(decided("rejected")[0]).toBe(
       ":no_entry_sign: *Push rejected* · <@U0DECIDER>",
     );
+    // Ended by an update: nobody rejected it, and nobody is named.
+    for (const state of ["approved", "rejected"] as const) {
+      expect(decided(state, true)[0]).toBe(
+        `:white_circle: *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
+      );
+    }
   });
 
   test("model text in a settled line is plain text, and the card's language is its own", () => {
@@ -963,7 +1067,7 @@ describe("slackSettledCard", () => {
         card(
           askedTool({
             tool: "mcp__github__open_pull_request",
-            input: { title: "<!channel>", push_request_id: SESSION },
+            input: { title: "<!channel>", head: "fix" },
           }),
           { locale },
         ),

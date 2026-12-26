@@ -10,6 +10,7 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -19,7 +20,6 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -94,7 +94,7 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
   /**
    * The request the turn's runtime was given, in the person's words alone:
@@ -198,7 +198,7 @@ export async function routeConversationTurn(
   const route = await deps.store.pending(turnId);
   if (route === null) return "none";
   const ids = {
-    turn_id: turnId,
+    conversation_turn_id: turnId,
     agent_id: route.agentId,
     session_id: route.sessionId,
   };

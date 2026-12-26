@@ -25,8 +25,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly:
     "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
-  codeChannelOnly:
-    "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 해요. 아직이면 그 채널에 있는 사람에게 초대를 부탁해 주세요. 이미 들어가 있으면 잠시 뒤 다시 눌러 주세요.",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -393,6 +391,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again for the task's first turn.
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
+  // To its presser alone, when what was said in the thread after the card
+  // could not be read. A mention there surely reaches the work; a reply
+  // without one is judged first.
+  proposalLaterPostsUnread:
+    "카드 뒤에 스레드에서 한 말을 읽지 못해서, 제안에 있던 내용만으로 시작했어요. 바뀐 것이 있으면 이 스레드에서 멘션해 다시 써 주세요",
+  // The same where nothing said in the thread is read: another organization
+  // shares the channel.
+  proposalLaterPostsNotRead:
+    "이 채널에서는 스레드에서 한 말을 읽지 않아서, 제안에 있던 내용만으로 시작했어요. 더할 것이 있으면 이 스레드에서 멘션해 써 주세요.",
   // A look-around run's post over what it proposed, `{name}` its routine and
   // `{count}` the proposals, each a card in its thread.
   lookAroundPostHeading:
@@ -415,6 +422,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   cleanupHiddenSession:
     "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
+  // Once in a thread an admin hid, to whoever writes there next: why is not
+  // said, since all in the thread read it.
+  writeInNewThread: "새 스레드에서 말해 주세요.",
   // Once per deletion in the thread of a deleted session put back as its
   // restore days ran out, a push request or recovery decision still open.
   cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
@@ -486,6 +496,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of [Stop] on a look back alone is told.
+  followUpStopped: "한 번 다시 보기로 한 일을 멈췄어요",
+  followUpStopRefused: "권한이 없거나 이미 끝난 일이라 멈추지 못했어요",
+  followUpStopUnlinked: "Slack 계정을 연결한 사람만 멈출 수 있어요",
+  followUpStopUnavailable: "지금은 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -506,7 +521,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenMentionOnly: "이 채널에서는 부를 때만 답",
   listenUndo: "되돌리기",
   listenChanged:
-    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}으로 부르면 그대로 답할게요.",
+    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}에게 말을 걸면 그대로 답할게요.",
   listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
   listenUndoneAgentOff:
     "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
@@ -542,8 +557,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
-    codeChannelOnly:
-      "承認や回答をするには、この作業のコードチャンネルにも参加している必要があります。まだの場合は、チャンネルにいる人に招待を依頼してください。すでに参加している場合は、少し待ってからもう一度押してください。",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -803,6 +816,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
+    proposalLaterPostsUnread:
+      "カードのあとにスレッドで書かれた内容を読めなかったため、提案の内容だけで始めました。変わったことがあれば、このスレッドでメンションしてもう一度書いてください",
+    proposalLaterPostsNotRead:
+      "このチャンネルではスレッドで書かれた内容を読まないため、提案の内容だけで始めました。付け加えることがあれば、このスレッドでメンションして書いてください。",
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
     lookAroundStartPost:
@@ -815,6 +832,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業セッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
     cleanupHiddenSession:
       "このセッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+    writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
     cleanupDeferredSession:
@@ -877,6 +895,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
+    followUpStopped: "一度だけの見直しを停止しました",
+    followUpStopRefused:
+      "権限がないか、すでに終了しているため、停止できませんでした",
+    followUpStopUnlinked: "Slackアカウントを連携した人だけが停止できます",
+    followUpStopUnavailable:
+      "今は停止できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -919,8 +943,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
-    codeChannelOnly:
-      "To approve or answer, you also need to be in this work's code channel. If you aren't, ask someone in it to invite you. If you already are, try again in a moment.",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1175,6 +1197,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
+    proposalLaterPostsUnread:
+      "What was said in the thread after the card couldn't be read, so this started from the proposal alone. If anything changed, mention me in this thread and write it again",
+    proposalLaterPostsNotRead:
+      "What people say in threads isn't read in this channel, so this started from the proposal alone. If there's anything to add, mention me in this thread and write it.",
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
     lookAroundStartPost:
@@ -1187,6 +1213,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task session was deleted after going unused. An admin can restore it until {time}.",
     cleanupHiddenSession:
       "This session was deleted after going unused. An admin can restore it until {time}.",
+    writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
     cleanupDeferredSession:
@@ -1252,6 +1279,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The routine couldn't be turned back on right now. Press again in a moment",
+    followUpStopped: "The one-time follow-up is stopped",
+    followUpStopRefused:
+      "It wasn't stopped: it is over, or you don't have permission",
+    followUpStopUnlinked:
+      "Only someone who linked their Slack account can stop it",
+    followUpStopUnavailable:
+      "It couldn't be stopped right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1319,6 +1353,7 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
+  conversation_hidden: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",

@@ -261,6 +261,15 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "audit_slack_text.manage",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
+  // Hiding a conversation with its sessions, stopping what runs in them, and
+  // bringing it back. Which ones an admin finds is judged for each: it opens
+  // no content.
+  "conversation.hide",
+  // Asking the admins to hide a conversation one started.
+  "conversation.hide_request",
+  // Deleting a hidden conversation, and hiding or bringing back one nobody
+  // else may. The primary owner's alone.
+  "conversation.delete",
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",

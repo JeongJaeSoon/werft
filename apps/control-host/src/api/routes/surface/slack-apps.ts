@@ -150,6 +150,19 @@ export function registerSlackAppRoutes(
     return jsonWithSchema(context, deleteSlackAppResponseSchema, deleted);
   });
 
+  apiRoute(router, "recheckDeletedSlackApp", async (context) => {
+    const params = requireParams(context, slackAppParamsSchema);
+    return jsonWithSchema(
+      context,
+      deleteSlackAppResponseSchema,
+      await apps.recheckDeletedApp(
+        context.get("caller"),
+        params.id.toLowerCase(),
+        params.app_id.toLowerCase(),
+      ),
+    );
+  });
+
   apiRoute(router, "putSlackAppSecret", async (context) => {
     const parsed = slackAppSecretParamsSchema.safeParse(context.req.param());
     if (!parsed.success) {

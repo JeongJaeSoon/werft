@@ -29,6 +29,7 @@ import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
   type SlackBotSender,
+  type SlackDirectMessageApi,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
@@ -154,7 +155,8 @@ export type RowDeliveryDeps = {
     | "deleteMessage"
     | "addReaction"
     | "postFiles"
-  >;
+  > &
+    Partial<SlackDirectMessageApi>;
   /** Null when the app has no readable token: the row waits, unsent. */
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   consoleOrigin: string | null;
@@ -318,6 +320,28 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       : deps.slack
           .userImage(botToken, claim.body.sender.slack_user_id)
           .catch(() => null);
+  // A row for a person goes in the app's own DM with them: under a name, a post
+  // to a user id lands in Slack's DM with them instead. The row keeps the user
+  // id, so each try opens the DM again, which posts nothing. One the app may
+  // not open (no `im:write`), or Slack did not, is posted to the user id.
+  const placeOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
+    const { id, kind, channelId } = claim;
+    if (!/^[UW]/.test(channelId) || deps.slack.openDirectMessage === undefined)
+      return channelId;
+    try {
+      return await deps.slack.openDirectMessage(botToken, channelId);
+    } catch (error) {
+      const code = error instanceof SlackApiError ? error.code : null;
+      if (code !== "missing_scope") {
+        deps.logger?.warn("Slack DM not opened; posted to the user id", {
+          id,
+          kind,
+          error_code: code,
+        });
+      }
+      return channelId;
+    }
+  };
   // Read before begin as well; a post goes without the line rather than wait.
   const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
     if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
@@ -335,9 +359,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     guard: SlackTextGuard,
     postedAs: SurfaceOutboxPostedAs | null,
     label: SurfaceAiLabel | undefined,
+    channelId = claim.channelId,
   ) => {
     const target = {
-      channelId: claim.channelId,
+      channelId,
       threadTs: claim.threadTs,
       text,
     };
@@ -415,9 +440,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         text,
         ...(blocks === undefined ? {} : { blocks }),
       });
-    // An empty list takes an earlier update's blocks off a labelled post.
+    // An empty list takes an earlier update's blocks off a labelled post, and
+    // off a line of handed-on work, which may show words no longer to be read.
     const textOnly =
-      label === undefined && claim.body.progress === undefined ? undefined : [];
+      label === undefined &&
+      claim.body.progress === undefined &&
+      claim.kind !== "handoff_line"
+        ? undefined
+        : [];
     let edited = await edit(
       presentation.kind === "blocks" ? presentation.blocks : textOnly,
     );
@@ -437,7 +467,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const refused = editRefusal(edited);
     if (refused === null) return edited;
-    if (refused === "frozen" || progress.reposted) return "stopped";
+    // A line of handed-on work may show words, which go into a post known to
+    // stand alone: one that Slack lost is not put up again.
+    if (
+      refused === "frozen" ||
+      progress.reposted ||
+      claim.kind === "handoff_line"
+    ) {
+      return "stopped";
+    }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };
@@ -616,6 +654,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const iconUrl = await senderImage(botToken, claim);
     const foot = await footOf(botToken, claim);
+    const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
     const postedAs = begun === true ? null : begun;
@@ -718,6 +757,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         guard,
         postedAs,
         label,
+        place,
       );
     };
     try {
@@ -729,7 +769,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       const settle = slackOutboxSettleFor(
         attempts,
         response,
-        claim.kind === "progress",
+        claim.progressKey != null,
       );
       return outcomeOf(
         edited &&

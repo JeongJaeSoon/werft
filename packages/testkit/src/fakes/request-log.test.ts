@@ -45,9 +45,30 @@ describe("the scripted fake's request log", () => {
         carried: { signatures: [], tool_uses: [], tool_results: [] },
         tools: ["Bash"],
         found: [],
+        probed: null,
       },
     ]);
     expect(JSON.stringify(log.entries())).not.toMatch(/BODY TEXT|SYSTEM/);
+  });
+
+  test("says of a call with a probe whether it held the text, without the text", () => {
+    const log = createRequestLog(3);
+    const probe = Buffer.from("EARLIER ANSWER", "utf8").toString("base64");
+    const asked = (id: string, before: string) => {
+      const request = call(id);
+      request.body.messages = [
+        { role: "user", content: before },
+        {
+          role: "user",
+          content: `GATE-SPEC ${JSON.stringify({ id, steps: [], final: "done", probe })}`,
+        },
+      ];
+      log.reply(request);
+    };
+    asked("held", "said: EARLIER ANSWER");
+    asked("lost", "said: nothing");
+    expect(log.entries().map((entry) => entry.probed)).toEqual([true, false]);
+    expect(JSON.stringify(log.entries())).not.toContain("EARLIER ANSWER");
   });
 
   test("keeps the thinking signatures and tool calls a call sent back, without their text", () => {

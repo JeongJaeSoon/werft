@@ -89,6 +89,7 @@ function sessionsSeen(viewers: SessionViewer[] = []): SessionAccess {
       return sessionId === null || sessionId === PRIVATE_SESSION ? [PLACE] : [];
     },
     cleanedUp: async () => null,
+    hiddenByAdmin: async () => false,
   };
 }
 

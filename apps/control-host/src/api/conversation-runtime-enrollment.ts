@@ -9,9 +9,13 @@ import {
   type createPostgresConversationTurnQueue,
   type Database,
 } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  StructuredLogger,
+  TelemetryPolicy,
+} from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
@@ -19,6 +23,7 @@ import {
   createConversationRuntimeEnrollment,
   type FollowUpTool,
   liveRuntimes,
+  type ScheduledWorkTool,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
@@ -169,13 +174,19 @@ export function startConversationRuntimeEnrollment(deps: {
         readTools: Pick<ConversationReadTools, "call" | "decide">;
         followUpTool: Pick<FollowUpTool, "call">;
         waitTool: Pick<ConversationWaitTool, "call">;
+        scheduledWorkTool: Pick<ScheduledWorkTool, "call">;
+        handoffTools: Pick<ConversationHandoffTools, "call">;
       },
+      telemetry: Pick<TelemetryPolicy, "claim">,
     ) =>
       conversationRuntimeRoutes(tokens, open, logger, {
         turns,
+        telemetry,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
         waitTool: reads.waitTool,
+        scheduledWorkTool: reads.scheduledWorkTool,
+        handoffTools: reads.handoffTools,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

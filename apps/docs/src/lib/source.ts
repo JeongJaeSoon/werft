@@ -1,6 +1,7 @@
 import { type LoaderPlugin, llms, loader } from "fumadocs-core/source";
 import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
 import { defineDocs } from "fumadocs-mdx/macro";
+import { mapTagFolders } from "./api-sidebar";
 import { i18n, type Locale, messages } from "./i18n";
 import { openapi, slugifyTag } from "./openapi";
 import { withBasePath } from "./shared";
@@ -59,6 +60,11 @@ export const source = loader(
     plugins: [openapi.loaderPlugin(), pageTreeFixes],
   },
 );
+
+/** The sidebar as every page of a language shares it: tag folders are empty. */
+export function sidebarTree(lang: Locale) {
+  return mapTagFolders(source.getPageTree(lang), lang, () => []);
+}
 
 export const docsLlms = llms(source, {
   // Operation items carry a method badge as their name; the title is plain text.

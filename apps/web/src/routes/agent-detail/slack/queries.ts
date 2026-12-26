@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  queryOptions,
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
@@ -27,11 +28,9 @@ export function unverifiedApp(
 export const slackKey = (client: ApiClient, agentId: string) =>
   [...queryKeysOf(client).agent(agentId), "slack"] as const;
 
-export function useSlackState(agentId: string) {
-  const { client } = useWerft();
-  const key = slackKey(client, agentId);
-  const app = useQuery({
-    queryKey: [...key, "app"],
+export const slackAppQuery = (client: ApiClient, agentId: string) =>
+  queryOptions({
+    queryKey: [...slackKey(client, agentId), "app"],
     queryFn: () =>
       unwrap(
         client.GET("/v1/agents/{id}/slack/app", {
@@ -44,6 +43,11 @@ export function useSlackState(agentId: string) {
       unverifiedApp(query.state.data) ? UNVERIFIED_POLL_MS : false,
     retry: false,
   });
+
+export function useSlackState(agentId: string) {
+  const { client } = useWerft();
+  const key = slackKey(client, agentId);
+  const app = useQuery(slackAppQuery(client, agentId));
   const identities = useQuery(slackIdentitiesQuery(client, agentId));
   return { app, identities, key };
 }
@@ -121,22 +125,22 @@ export function useSlackJudgments(
 }
 
 /**
- * GitHub's head of the active release's repository branch, read when the
+ * GitHub's head of the active settings' repository branch, read when the
  * tab opens: never on a timer, a focus, a reconnect or a Slack refresh. Keyed
- * by the release, so a new release never shows the last one's comparison.
+ * by the settings, so new ones never show the last ones' comparison.
  */
 export function useSlackInstructionsHead(
   agentId: string,
-  releaseId: string | null,
+  settingsId: string | null,
   enabled: boolean,
 ) {
   const { client } = useWerft();
   return useQuery({
-    enabled: enabled && releaseId !== null,
+    enabled: enabled && settingsId !== null,
     queryKey: [
       ...queryKeysOf(client).agent(agentId),
       "instructions-head",
-      releaseId,
+      settingsId,
     ],
     queryFn: () =>
       unwrap(

@@ -15,7 +15,12 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import type { Agent, LookAroundUnpostedReason } from "@werft-ai/contracts";
+import type {
+  Agent,
+  LookAroundChannelSkip,
+  LookAroundUnpostedReason,
+  LookAroundUnread,
+} from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
@@ -40,6 +45,8 @@ import {
   RowLines,
   RowList,
   RowListItem,
+  RowMenu,
+  RowMenuItem,
   Section,
   Skeleton,
   StatusText,
@@ -53,14 +60,16 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
+import { channelText } from "../../components/channel-text.ts";
 import { useFoundChannels } from "../../components/found-channels.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
+import { reasonKey } from "../../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
@@ -70,11 +79,8 @@ import {
 } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
-import {
-  CHANNEL_REASON,
-  PickChannels,
-  watchedChannels,
-} from "./routine-channels.tsx";
+import { PickChannels, watchedChannels } from "./routine-channels.tsx";
+import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
@@ -97,7 +103,9 @@ import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
 type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
-type Act = "pause" | "resume" | "delete";
+type Act = "pause" | "resume" | "delete" | "run";
+
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 const RUN_STATE = {
   open: { label: "agent.routines.run.state.open", dot: "run" },
@@ -139,6 +147,15 @@ const RUN_REASON = {
   source_deleted: "agent.routines.run.reason.source_deleted",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
+/** Why a run asked for now did not open, or null for any other refusal. */
+function runBlocked(t: Translate, error: ApiError): string | null {
+  const reason = reasonKey(error, RUN_REASON);
+  if (reason === null) return null;
+  return reason === RUN_REASON.previous_run_open
+    ? t("agent.routines.runNow.running")
+    : t("agent.routines.runNow.blocked", { reason: t(reason) });
+}
+
 export function RoutineDetailScreen() {
   const { id, routineId } = useParams({
     from: "/authed/agents/$id/routines/$routineId",
@@ -173,6 +190,11 @@ function RoutinePage({
       ) as Promise<RoutineDetail>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
     retry: false,
   });
   const first = pages.data?.pages[0]?.routine;
@@ -216,17 +238,32 @@ const SOURCE_LINE = {
   ci: "agent.routines.source.ci",
 } as const satisfies Record<"code" | "issues" | "ci", MessageKey>;
 
+/** Why a run did not read a channel. */
+const RUN_CHANNEL_REASON = {
+  private_channel: "agent.routines.run.channel.private_channel",
+  external_shared: "agent.routines.run.channel.external_shared",
+  sharing_unconfirmed: "agent.routines.run.channel.sharing_unconfirmed",
+  channel_off: "agent.routines.run.channel.channel_off",
+  not_in_channel: "agent.routines.run.channel.not_in_channel",
+  outsiders_here: "agent.routines.run.channel.outsiders_here",
+  unavailable: "agent.routines.run.channel.unavailable",
+} as const satisfies Record<LookAroundChannelSkip, MessageKey>;
+
+/** Why a run did not read a place; a channel's reason is with its channel. */
+const UNREAD_REASON = {
+  refused: "agent.routines.run.unreadPlace.refused",
+  failed: "agent.routines.run.unreadPlace.failed",
+  not_read: "agent.routines.run.unreadPlace.not_read",
+  turned_off: "agent.routines.run.unreadPlace.turned_off",
+  not_yet: "agent.routines.run.unreadPlace.not_yet",
+} as const satisfies Record<
+  Exclude<LookAroundUnread, LookAroundChannelSkip>,
+  MessageKey
+>;
+
 // A workspace MCP server is named from the agent's list, which only its
 // managers and managing team read; anyone else sees the server's id.
-function SourceList({
-  agentId,
-  sources,
-  channelOf,
-}: {
-  readonly agentId: string;
-  readonly sources: readonly Source[];
-  readonly channelOf: (id: string) => string;
-}) {
+function useSourceLine(agentId: string, sources: readonly Source[]) {
   const { t } = useI18n();
   const { client } = useWerft();
   const servers = useQuery({
@@ -235,8 +272,7 @@ function SourceList({
   });
   const serverName = (id: string) =>
     servers.data?.items.find((server) => server.server_id === id)?.name ?? id;
-  const channels = sources.filter((source) => source.kind === "channel");
-  const line = (source: Exclude<Source, { kind: "channel" }>) => {
+  return (source: Exclude<Source, { kind: "channel" }>) => {
     switch (source.kind) {
       case "code":
       case "issues":
@@ -252,6 +288,20 @@ function SourceList({
         return t("agent.routines.source.past_tasks");
     }
   };
+}
+
+function SourceList({
+  agentId,
+  sources,
+  channelOf,
+}: {
+  readonly agentId: string;
+  readonly sources: readonly Source[];
+  readonly channelOf: (id: string) => string;
+}) {
+  const { t } = useI18n();
+  const line = useSourceLine(agentId, sources);
+  const channels = sources.filter((source) => source.kind === "channel");
   return (
     <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
       {sources.map((source) =>
@@ -306,6 +356,7 @@ function RoutineView({
   const [deleting, setDeleting] = useState(false);
   const names = usePeopleNames(people);
   const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
   const watchesOthers = watched.some((id) => id !== routine.channel_id);
@@ -327,6 +378,10 @@ function RoutineView({
       if (kind === "delete") {
         await unwrap(client.DELETE("/v1/routines/{id}", path));
         return "agent.routines.deleted";
+      }
+      if (kind === "run") {
+        await unwrap(client.POST("/v1/routines/{id}/run", path));
+        return "agent.routines.runNow.opened";
       }
       const moved = await unwrap(
         kind === "pause"
@@ -365,12 +420,31 @@ function RoutineView({
       ]);
     },
   });
+  // A window opens on a page that says nothing of what was pressed before.
+  const clearSaid = () => {
+    setNotice("");
+    if (act.isError) act.reset();
+  };
+  // What is shown but off, for one not known to be in its private channel.
+  const outside = allowed?.outside_channel ?? [];
+  const outsideId = useId();
+  const offFor = (act: (typeof outside)[number]) =>
+    outside.includes(act)
+      ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
+      : undefined;
+  const editOff = offFor("edit");
+  const pickOff = offFor("set_channels");
+  const resumeOff = offFor("resume");
   const toggle =
     routine.state === "on" && allowed?.pause
       ? ("pause" as const)
-      : routine.state === "paused" && allowed?.resume
+      : routine.state === "paused" && (allowed?.resume || resumeOff)
         ? ("resume" as const)
         : null;
+  const toggleOff = toggle === "resume" ? resumeOff : undefined;
+  const editable =
+    routine.state !== "ended" && (allowed?.edit === true || !!editOff);
+  const pickable = allowed?.set_channels === true || !!pickOff;
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
@@ -431,18 +505,34 @@ function RoutineView({
         </PageBreadcrumb>
       }
       actions={
-        toggle || allowed?.set_channels ? (
+        toggle || editable || pickable ? (
           <>
-            {allowed?.set_channels ? (
+            {editable ? (
               <Button
                 type="button"
                 variant="outline"
+                {...editOff}
                 onClick={() => {
-                  setNotice("");
+                  if (editOff) return;
+                  clearSaid();
+                  setEditing(true);
+                }}
+              >
+                {t("agent.routines.edit")}
+              </Button>
+            ) : null}
+            {pickable ? (
+              <Button
+                type="button"
+                variant="outline"
+                {...pickOff}
+                onClick={() => {
+                  if (pickOff) return;
+                  clearSaid();
                   setPicking(true);
                 }}
               >
-                {t("agent.routines.pick.open")}
+                {t("agent.routines.pick.title")}
               </Button>
             ) : null}
             {toggle ? (
@@ -450,9 +540,10 @@ function RoutineView({
                 type="button"
                 variant="outline"
                 aria-disabled={act.isPending || undefined}
+                {...toggleOff}
                 once={true}
                 onClick={() => {
-                  if (!act.isPending) act.mutate(toggle);
+                  if (!act.isPending && !toggleOff) act.mutate(toggle);
                 }}
               >
                 {t(
@@ -462,10 +553,46 @@ function RoutineView({
                 )}
               </Button>
             ) : null}
+            {editable ? (
+              <RowMenu
+                label={t("agent.routines.menu", { name: routine.name })}
+                disabled={act.isPending}
+              >
+                {(close) => (
+                  <RowMenuItem
+                    reason={
+                      editOff ? t("agent.routines.outsideChannel") : undefined
+                    }
+                    onSelect={() => {
+                      close();
+                      act.mutate("run");
+                    }}
+                  >
+                    {t("agent.routines.runNow")}
+                  </RowMenuItem>
+                )}
+              </RowMenu>
+            ) : null}
           </>
         ) : undefined
       }
+      stackBelow="wrap"
     >
+      {outside.length > 0 ? (
+        <Text id={outsideId} variant="sub">
+          {t("agent.routines.outsideChannel")}
+        </Text>
+      ) : null}
+      {editing ? (
+        <RoutineEditDialog
+          routine={routine}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            setNotice(t("agent.routines.edited"));
+          }}
+        />
+      ) : null}
       {picking ? (
         <PickChannels
           agentId={agent.id}
@@ -480,7 +607,10 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
+        <FieldError>
+          {(act.variables === "run" && runBlocked(t, act.error)) ||
+            routineRefusal(t, act.error, role)}
+        </FieldError>
       ) : null}
       <output
         aria-live="polite"
@@ -628,7 +758,11 @@ function RoutineView({
               title={t("agent.routines.detail.empty")}
             />
           ) : (
-            <RunTable runs={runs} />
+            <RunTable
+              runs={runs}
+              agentId={agent.id}
+              sources={routine.sources ?? []}
+            />
           )}
           {runsState.hasNextPage ? (
             <Button
@@ -792,7 +926,9 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
               {" "}
               ·{" "}
               {t("agent.routines.proposals.lookedAt", {
-                channels: lookedAt.map(watchedName).join(", "),
+                channels: lookedAt
+                  .map((channel) => watchedName(t, channel))
+                  .join(", "),
               })}
             </>
           ) : null}
@@ -810,13 +946,17 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   );
 }
 
-const watchedName = ({
-  channel_id,
-  name,
-}: {
-  readonly channel_id: string;
-  readonly name: string | null;
-}) => (name === null ? channel_id : `#${name}`);
+const watchedName = (
+  t: Translate,
+  {
+    channel_id: id,
+    ...told
+  }: {
+    readonly channel_id: string;
+    readonly name: string | null;
+    readonly is_private?: boolean | undefined;
+  },
+) => channelText(t, { id, ...told });
 
 const UNPOSTED_REASON = {
   unposted: "agent.routines.unposted.unposted",
@@ -1047,10 +1187,20 @@ const unpostedText = (
       made.unposted_sharing_unconfirmed,
     ],
     ["agent.routines.run.unposted.refused", made.unposted_refused ?? 0],
+    ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
-function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
+function RunTable({
+  runs,
+  agentId,
+  sources,
+}: {
+  readonly runs: readonly RoutineRun[];
+  readonly agentId: string;
+  readonly sources: readonly Source[];
+}) {
   const { t, locale } = useI18n();
+  const line = useSourceLine(agentId, sources);
   const column = {
     scheduled: t("agent.routines.run.column.scheduled"),
     result: t("agent.routines.run.column.result"),
@@ -1101,6 +1251,9 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
+                  {run.manual ? (
+                    <Text variant="meta">{t("agent.routines.run.manual")}</Text>
+                  ) : null}
                 </TableCell>
                 <TableCell keepOnPhone className={PHONE_LINE}>
                   <RowLines>
@@ -1130,7 +1283,7 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                       </Text>
                     ) : null}
                     {run.channels?.map((channel) => {
-                      const why = labelOf(CHANNEL_REASON, channel.reason);
+                      const why = labelOf(RUN_CHANNEL_REASON, channel.reason);
                       return why ? (
                         <Text
                           key={channel.channel_id}
@@ -1138,11 +1291,34 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                           className="whitespace-normal wrap-anywhere"
                         >
                           {t("agent.routines.run.channelSkipped", {
-                            channel: watchedName(channel),
+                            channel: watchedName(t, channel),
                           })}{" "}
                           {t(why)}
                         </Text>
                       ) : null;
+                    })}
+                    {run.unread_places?.map(({ source_id, reason }) => {
+                      const why =
+                        reason === undefined
+                          ? null
+                          : labelOf(UNREAD_REASON, reason);
+                      const place = sources.find(({ id }) => id === source_id);
+                      if (!place || place.kind === "channel") return null;
+                      // A reason a later release added is not said.
+                      if (reason !== undefined && !why) return null;
+                      return (
+                        <Text
+                          key={source_id}
+                          variant="meta"
+                          className="whitespace-normal wrap-anywhere"
+                        >
+                          {why
+                            ? `${t("agent.routines.run.unreadPlace", { place: line(place) })} ${t(why)}`
+                            : t("agent.routines.run.unreadPlace.only", {
+                                place: line(place),
+                              })}
+                        </Text>
+                      );
                     })}
                     {run.paused_for_input === true ? (
                       <Text variant="meta" className="whitespace-normal">

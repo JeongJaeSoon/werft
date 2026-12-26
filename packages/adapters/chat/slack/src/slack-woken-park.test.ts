@@ -171,6 +171,7 @@ async function mention(
       repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => parked,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],

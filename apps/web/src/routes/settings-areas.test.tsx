@@ -41,7 +41,7 @@ const SETTINGS = "/settings/workspace";
 const MENU = {
   ko: [
     ["조직 설정", "일반", "로그인", "역할과 권한", "조직 API 키"],
-    ["연결·도구", "앱 연동", "MCP 서버", "스킬 라이브러리"],
+    ["연결·도구", "앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"],
     [
       "시스템 설정",
       "AI 모델",
@@ -59,7 +59,13 @@ const MENU = {
       "Roles and permissions",
       "Organization API keys",
     ],
-    ["Connections & tools", "App integrations", "MCP servers", "Skill library"],
+    [
+      "Connections & tools",
+      "App integrations",
+      "MCP servers",
+      "Secrets",
+      "Skill library",
+    ],
     [
       "System",
       "AI models",
@@ -71,7 +77,13 @@ const MENU = {
   ],
   ja: [
     ["組織設定", "一般", "ログイン", "ロールと権限", "組織 API キー"],
-    ["連携・ツール", "アプリ連携", "MCP サーバー", "スキルライブラリ"],
+    [
+      "連携・ツール",
+      "アプリ連携",
+      "MCP サーバー",
+      "シークレット",
+      "スキルライブラリ",
+    ],
     [
       "システム設定",
       "AI モデル",
@@ -84,7 +96,7 @@ const MENU = {
 } as const;
 const PATHS = [
   ["", "/login", "/permissions", "/api-keys"],
-  ["/integrations/slack", "/mcp-servers", "/skills"],
+  ["/integrations/slack", "/mcp-servers", "/secrets", "/skills"],
   [
     "/model-connections",
     "/limits",
@@ -288,7 +300,7 @@ describe("settings in the app sidebar", () => {
     const user = await setupUser();
     for (const [item, href] of [
       ["내 계정", "/account"],
-      ["연동 계정", "/account#linked-accounts"],
+      ["내 계정 연결", "/account#linked-accounts"],
       ["개인 API 키", "/account#api-keys"],
     ] as const) {
       const region = await screen.findByRole("region", { name: "사용자 메뉴" });
@@ -316,7 +328,7 @@ describe("settings in the app sidebar", () => {
       expect(listed.map(([name]) => name)).toEqual([
         "언어·테마",
         "계정",
-        "연동 계정",
+        "내 계정 연결",
         "로그인 수단",
         "로그인한 기기",
         "개인 API 키",
@@ -346,6 +358,7 @@ describe("who each settings screen opens for", () => {
       ...self.permissions,
       "session.admin_list",
       "session.cleanup_restore",
+      "conversation.hide",
     ],
   });
   const people = {
@@ -375,6 +388,7 @@ describe("who each settings screen opens for", () => {
     missing("/audit-log"),
     missing("/agents/ownerless"),
     missing("/sessions/cleanups"),
+    missing("/sessions/hidden"),
     everyone("/achievements/rules"),
     everyone("/account"),
   ];

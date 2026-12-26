@@ -9,7 +9,7 @@ import {
   agentServer,
   CARD,
   CONNECTIONS,
-  seedRelease as releaseFixture,
+  seedSettings as settingsFixture,
   TEAM,
   TEAM_ID,
 } from "../test-support/fake-agents.ts";
@@ -155,9 +155,9 @@ function previewSession() {
     agent: {
       id: AGENT_ID,
       name: "결제 담당",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: false,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: false,
     },
     durability: {
       last_transcript_persisted_at: at,
@@ -205,11 +205,11 @@ const CARD_TAB = `${DETAIL}?tab=card`;
 async function pickLanguage(user: User, language: string) {
   await user.selectOptions(await screen.findByLabelText("답변 언어"), language);
 }
-const RELEASE_TAB = `${DETAIL}?tab=release`;
+const HISTORY_TAB = `${DETAIL}?tab=release`;
 
 const CONNECTION = "anthropic-main";
 /** The change history, a section of the settings tab. */
-const findReleaseSection = async () => {
+const findHistorySection = async () => {
   await screen.findByRole("tabpanel");
   return document.getElementById("set-release") as HTMLElement;
 };
@@ -224,8 +224,8 @@ const stateOf = (link: HTMLElement) =>
 
 const SECOND_VERSION = "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
 
-async function releasedTwice(server: ReturnType<typeof agentServer>) {
-  await seedRelease(server);
+async function savedTwice(server: ReturnType<typeof agentServer>) {
+  await saveSettings(server);
   const first = server.versions[0] as (typeof server.versions)[number];
   server.versions.push({
     ...first,
@@ -234,10 +234,10 @@ async function releasedTwice(server: ReturnType<typeof agentServer>) {
     content_sha256: "f".repeat(64),
     card: { ...CARD, instructions: "환불도 맡는다." },
   });
-  await seedRelease(server);
+  await saveSettings(server);
 }
 
-async function seedRelease(
+async function saveSettings(
   server: ReturnType<typeof agentServer>,
   options: { card?: typeof CARD; connection?: string } = {},
 ) {
@@ -377,8 +377,8 @@ function costedAgents() {
       mcp_servers: [],
     },
     connection_id: CONNECTION,
-    release_label: "2026-12-02_09:30:00",
-    release_model: "claude-sonnet-5-5",
+    settings_label: "2026-12-02_09:30:00",
+    settings_model: "claude-sonnet-5-5",
     admins: [],
     needs_input_count: 1,
     running_count: 2,
@@ -402,7 +402,7 @@ function costedAgents() {
     managing_team_id: crypto.randomUUID(),
     managing_team_name: team,
     status: "active" as const,
-    active_release_id: crypto.randomUUID(),
+    active_settings_id: crypto.randomUUID(),
     activation_revision: 0,
     activation: "active" as const,
     updated_at: "2026-12-02T00:30:00.000Z",
@@ -416,15 +416,15 @@ function costedAgents() {
   );
   const draft = {
     ...agent("ledger", "정산 도우미", null, "고객지원 팀"),
-    active_release_id: null,
+    active_settings_id: null,
     activation_revision: -1,
     activation: "draft" as const,
     summary: {
       ...summary,
       version: { ...summary.version, version_no: 1 },
       connection_id: null,
-      release_label: null,
-      release_model: null,
+      settings_label: null,
+      settings_model: null,
       draft_model: "claude-opus-5-6",
       needs_input_count: 0,
       running_count: 0,
@@ -521,7 +521,7 @@ describe("에이전트 목록", () => {
     expect(table.querySelector("tfoot")?.className).toContain(
       "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
     );
-    // A draft knows no sessions or release: each a dash read as "없음". Its
+    // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.
     expect(cellsOf("정산 도우미").slice(1)).toEqual([
@@ -834,15 +834,15 @@ describe("에이전트 목록", () => {
     const agent = (
       name: string,
       status: "active" | "paused" | "archived",
-      released: boolean,
+      published: boolean,
     ) => ({
       ...base,
       id: crypto.randomUUID(),
       slug: name,
       name,
       status,
-      active_release_id: released ? crypto.randomUUID() : null,
-      activation_revision: released ? 0 : -1,
+      active_settings_id: published ? crypto.randomUUID() : null,
+      activation_revision: published ? 0 : -1,
     });
     renderAt("/agents", {
       ...meOk,
@@ -863,7 +863,7 @@ describe("에이전트 목록", () => {
         return [state?.textContent, state?.getAttribute("data-state")];
       });
     await screen.findByRole("link", { name: "draft" });
-    // A row says a released agent that runs is "켜짐".
+    // A row says a published agent that runs is "켜짐".
     await waitFor(() =>
       expect(states()).toEqual([
         ["게시 전", "draft"],
@@ -900,7 +900,7 @@ describe("에이전트 목록", () => {
       name,
       status: "active" as const,
       // Set either way, so only activation tells the two apart.
-      active_release_id: crypto.randomUUID(),
+      active_settings_id: crypto.randomUUID(),
       activation_revision: 0,
       activation,
     });
@@ -1365,7 +1365,7 @@ describe("에이전트 목록 탭과 검색", () => {
   ) {
     return {
       ...agent,
-      active_release_id: crypto.randomUUID(),
+      active_settings_id: crypto.randomUUID(),
       activation_revision: 0,
       activation: "active" as const,
       updated_at: "2026-12-02T00:30:00.000Z",
@@ -1377,8 +1377,8 @@ describe("에이전트 목록 탭과 검색", () => {
           mcp_servers: [],
         },
         connection_id: CONNECTION,
-        release_label: "2026-12-02_09:30:00",
-        release_model: model,
+        settings_label: "2026-12-02_09:30:00",
+        settings_model: model,
         admins: [],
         needs_input_count: 0,
         parked_wait_count: 0,
@@ -1411,7 +1411,7 @@ describe("에이전트 목록 탭과 검색", () => {
     };
     const draft = {
       ...withSummary(named("draft")),
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       activation: "draft" as const,
     };
@@ -1761,8 +1761,8 @@ describe("Slack 조치 링크", () => {
           mcp_servers: [],
         },
         connection_id: null,
-        release_label: null,
-        release_model: null,
+        settings_label: null,
+        settings_model: null,
         admins: [],
         needs_input_count: 0,
         running_count: 0,
@@ -2030,11 +2030,11 @@ describe("새 에이전트", () => {
       connection_id: CONNECTION,
       activate: false,
     });
-    expect(server.releases).toHaveLength(1);
-    expect(server.detail().agent.active_release_id).toBeNull();
+    expect(server.history).toHaveLength(1);
+    expect(server.detail().agent.active_settings_id).toBeNull();
     expect(
       api.calls.some(
-        (c) => c.path.endsWith("/releases") || c.path.endsWith("/activate"),
+        (c) => c.path.endsWith("/settings") || c.path.endsWith("/activate"),
       ),
     ).toBe(false);
     expect(
@@ -2056,7 +2056,7 @@ describe("새 에이전트", () => {
     const session = await screen.findByRole("link", { name: "세션 열기" });
     expect(session.getAttribute("href")).toBe(`/sessions/${PREVIEW_SESSION}`);
     expect(posted(api, "/v1/sessions")).toEqual({
-      agent_release_id: server.releases[0]?.id ?? "missing",
+      settings_id: server.history[0]?.id ?? "missing",
       message: "환불 문의에 답해 봐",
       preview: true,
     });
@@ -2082,11 +2082,11 @@ describe("새 에이전트", () => {
     await user.click(await publishIn(within(confirm)));
     await atStep("채널 연결");
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
-      release_id: server.releases[0]?.id ?? "missing",
+      settings_id: server.history[0]?.id ?? "missing",
       expected_revision: -1,
     });
-    expect(server.detail().agent.active_release_id).toBe(
-      server.releases[0]?.id ?? "missing",
+    expect(server.detail().agent.active_settings_id).toBe(
+      server.history[0]?.id ?? "missing",
     );
     expect(
       await screen.findByText(
@@ -2133,7 +2133,7 @@ describe("새 에이전트", () => {
     expect(
       (posted(api, "/v1/agents") as { connection_id: string }).connection_id,
     ).toBe("anthropic-fast");
-    expect(server.releases[0]?.connection_id).toBe("anthropic-fast");
+    expect(server.history[0]?.connection_id).toBe("anthropic-fast");
   });
 
   test("이 탭에서 다른 사람이 로그인하면 앞사람이 적던 흐름을 이어 보이지 않고 처음부터 연다", async () => {
@@ -2418,8 +2418,8 @@ describe("새 에이전트", () => {
       connection_id: CONNECTION,
       activate: false,
     });
-    expect(server.detail().agent.active_release_id).toBeNull();
-    expect(server.releases.at(-1)?.version_id).toBe(
+    expect(server.detail().agent.active_settings_id).toBeNull();
+    expect(server.history.at(-1)?.version_id).toBe(
       server.versions[1]?.id ?? "missing",
     );
 
@@ -2458,8 +2458,8 @@ describe("새 에이전트", () => {
       api.calls.filter((c) => c.method === "POST" && c.path === "/v1/agents"),
     ).toHaveLength(1);
     expect(api.calls.some((c) => c.method === "PATCH")).toBe(true);
-    // The release goes to the version that save made, not the first one.
-    expect(server.releases.at(-1)?.version_id).toBe(
+    // The settings go to the version that save made, not the first one.
+    expect(server.history.at(-1)?.version_id).toBe(
       server.versions[1]?.id ?? "missing",
     );
   });
@@ -2692,7 +2692,7 @@ describe("새 에이전트: 첫 릴리스", () => {
       "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
     expect(currentStep()).toBe("2하는 일");
-    expect(server.detail().agent.active_release_id).toBeNull();
+    expect(server.detail().agent.active_settings_id).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
@@ -2705,8 +2705,8 @@ describe("새 에이전트: 첫 릴리스", () => {
       connection_id: CONNECTION,
       activate: false,
     });
-    expect(server.releases).toHaveLength(1);
-    expect(server.detail().agent.active_release_id).toBeNull();
+    expect(server.history).toHaveLength(1);
+    expect(server.detail().agent.active_settings_id).toBeNull();
   });
 
   test("연결 칸은 하나이고 연결마다 id와 종류로 보인다", async () => {
@@ -2747,7 +2747,7 @@ describe("게시 전 에이전트", () => {
     expect(document.activeElement === target).toBe(true);
   }
 
-  /** A saved release the agent has not turned on. */
+  /** Saved settings the agent has not turned on. */
   async function saveOnly(
     server: ReturnType<typeof agentServer>,
     card: typeof CARD,
@@ -2815,8 +2815,8 @@ describe("게시 전 에이전트", () => {
     await tabTo(user, await publishIn(within(confirm)));
     await user.keyboard("{Enter}");
     await atStep("채널 연결");
-    expect(server.detail().agent.active_release_id).toBe(
-      server.releases[0]?.id ?? "missing",
+    expect(server.detail().agent.active_settings_id).toBe(
+      server.history[0]?.id ?? "missing",
     );
   });
 
@@ -2826,10 +2826,10 @@ describe("게시 전 에이전트", () => {
   ) =>
     json(200, {
       ...server.detail(),
-      release: {
+      settings_save: {
         status: "unchanged",
         reason: null,
-        release_id: null,
+        settings_id: null,
         version_id: versionId,
       },
     });
@@ -2849,7 +2849,7 @@ describe("게시 전 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     await atStep("시험");
-    // Another admin saved, as a release of its own, what this screen saves.
+    // Another admin saved, as settings of their own, what this screen saves.
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
@@ -2857,8 +2857,8 @@ describe("게시 전 에이전트", () => {
       version_no: 2,
       content_sha256: "f".repeat(64),
     });
-    server.releases.push(
-      releaseFixture(5, { id: "rel-other", versionId: SECOND_VERSION }),
+    server.history.push(
+      settingsFixture(5, { id: "rel-other", versionId: SECOND_VERSION }),
     );
     unchanged = true;
     act(() => history.back());
@@ -2869,8 +2869,7 @@ describe("게시 전 에이전트", () => {
     await user.click(screen.getByRole("button", { name: "보내기" }));
     await screen.findByRole("link", { name: "세션 열기" });
     expect(
-      (posted(api, "/v1/sessions") as { agent_release_id: string })
-        .agent_release_id,
+      (posted(api, "/v1/sessions") as { settings_id: string }).settings_id,
     ).toBe("rel-other");
   });
 
@@ -3020,7 +3019,7 @@ describe("게시 전 에이전트", () => {
     expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
       activate: false,
     });
-    expect(server.detail().agent.active_release_id).toBeNull();
+    expect(server.detail().agent.active_settings_id).toBeNull();
   });
 
   test("게시 전 에이전트에 실패 없이 저장만 한 설정은 게시를 기다릴 뿐이라 쓰지 못한 설정으로 알리지 않는다", async () => {
@@ -3035,8 +3034,8 @@ describe("게시 전 에이전트", () => {
   test("게시 전 에이전트의 변경 이력은 저장만 한 설정을 찾으라고 하지 않고 비어 있다고만 한다", async () => {
     const server = agentServer();
     await saveOnly(server, CARD);
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
-    const tab = await findReleaseSection();
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
+    const tab = await findHistorySection();
     expect(
       await within(tab).findByText("아직 쓴 설정이 없습니다."),
     ).toBeDefined();
@@ -3044,7 +3043,7 @@ describe("게시 전 에이전트", () => {
 
   test("에이전트를 관리하지 않는 구성원은 기본 구역의 값만 읽고, 쓰지 못한 설정에도 누를 단추가 없다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     await saveOnly(server, { ...CARD, language: "en" });
     renderAt(CARD_TAB, {
       ...server.routes,
@@ -3066,9 +3065,9 @@ describe("게시 전 에이전트", () => {
 
   test("게시한 에이전트의 실패한 저장을 다시 시도하면 바로 지금 설정이 된다", async () => {
     const server = agentServer();
-    await seedRelease(server);
-    const active = server.detail().agent.active_release_id;
-    // A card saved with no release made: the save failed, and a retry can
+    await saveSettings(server);
+    const active = server.detail().agent.active_settings_id;
+    // A card saved with no settings made: the save failed, and a retry can
     // make it.
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
       new Request("https://console.test/", {
@@ -3089,11 +3088,13 @@ describe("게시 전 에이전트", () => {
     // The alert and its button are gone; the keyboard lands on the result.
     await waitFor(() => expect(document.activeElement === done).toBe(true));
     const patch = api.calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toMatchObject({ card: { ...CARD, language: "en" } });
-    expect(patch?.body).not.toHaveProperty("activate");
-    const now = server.detail().agent.active_release_id;
+    expect(patch?.body).toMatchObject({
+      card: { ...CARD, language: "en" },
+      activate: true,
+    });
+    const now = server.detail().agent.active_settings_id;
     expect(now).not.toBe(active);
-    expect(server.releases.find((r) => r.id === now)?.version_id).toBe(
+    expect(server.history.find((r) => r.id === now)?.version_id).toBe(
       server.versions.at(-1)?.id ?? "missing",
     );
     expect(server.detail().draft).toBeNull();
@@ -3106,10 +3107,10 @@ describe("게시 전 에이전트", () => {
 
   test("게시한 에이전트에 앞서 저장만 해 둔 설정은 한 줄로 알리고, 다시 시도하면 지금 설정이 된다", async () => {
     const server = agentServer();
-    await seedRelease(server);
-    const active = server.detail().agent.active_release_id;
+    await saveSettings(server);
+    const active = server.detail().agent.active_settings_id;
     await saveOnly(server, { ...CARD, language: "en" });
-    const kept = server.releases.find((r) => r.id !== active);
+    const kept = server.history.find((r) => r.id !== active);
     expect(kept?.activated_at).toBeNull();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
@@ -3122,16 +3123,16 @@ describe("게시 전 에이전트", () => {
     const basics = document.getElementById("set-basic") as HTMLElement;
     await user.click(within(basics).getByRole("button", { name: "다시 시도" }));
     await within(card).findByText("이제 이 설정을 씁니다.");
-    expect(
-      api.calls.find((c) => c.method === "PATCH")?.body,
-    ).not.toHaveProperty("activate");
-    expect(server.detail().agent.active_release_id).toBe(kept?.id ?? "");
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+      activate: true,
+    });
+    expect(server.detail().agent.active_settings_id).toBe(kept?.id ?? "");
     expect(server.detail().draft).toBeNull();
   });
 
   test("다시 시도의 답을 기다리는 사이 다른 곳으로 옮긴 포커스는 그대로 둔다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
       new Request("https://console.test/", {
         method: "PATCH",
@@ -3163,7 +3164,7 @@ describe("게시 전 에이전트", () => {
 
   test("알림의 다시 시도는 답을 기다리는 동안 꺼져 있어 두 번 눌러도 저장은 한 번만 보낸다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
       new Request("https://console.test/", {
         method: "PATCH",
@@ -3196,8 +3197,8 @@ describe("게시 전 에이전트", () => {
 
   test("알림의 버리기는 답을 기다리는 동안 꺼져 있어 두 번 눌러도 저장은 한 번만 보내고, 답이 오면 알림이 사라진다", async () => {
     const server = agentServer();
-    await seedRelease(server);
-    const active = server.detail().agent.active_release_id;
+    await saveSettings(server);
+    const active = server.detail().agent.active_settings_id;
     await saveOnly(server, { ...CARD, language: "en" });
     const held = heldSave(server);
     const { api } = renderAt(CARD_TAB, {
@@ -3221,7 +3222,7 @@ describe("게시 전 에이전트", () => {
     await waitFor(() => expect(server.detail().draft).toBeNull());
     expect(patchesOf(api)).toHaveLength(1);
     // What runs now stays; the kept save is dropped.
-    expect(server.detail().agent.active_release_id).toBe(active ?? "");
+    expect(server.detail().agent.active_settings_id).toBe(active ?? "");
     await waitFor(() =>
       expect(card.querySelector("[data-status=held]") === null).toBe(true),
     );
@@ -3231,7 +3232,7 @@ describe("게시 전 에이전트", () => {
     "알림의 버리기에 서버가 바뀐 것 없음(unchanged)으로 답하면 지금 설정을 쓴다고 말한다 (%s)",
     async (locale) => {
       const server = agentServer();
-      await seedRelease(server);
+      await saveSettings(server);
       await saveOnly(server, { ...CARD, language: "en" });
       const answers: string[] = [];
       const patch = server.routes[`PATCH /v1/agents/${AGENT_ID}`];
@@ -3243,9 +3244,9 @@ describe("게시 전 에이전트", () => {
           [`PATCH /v1/agents/${AGENT_ID}`]: async (request: Request) => {
             const answered = await patch(request);
             const body = (await answered.clone().json()) as {
-              release: { status: string };
+              settings_save: { status: string };
             };
-            answers.push(body.release.status);
+            answers.push(body.settings_save.status);
             return answered;
           },
         },
@@ -3267,7 +3268,7 @@ describe("게시 전 에이전트", () => {
 
   test("알림에서 다시 저장하는 동안에는 지금 설정을 쓴다는 말을 하지 않고, 답이 와야 말한다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
       new Request("https://console.test/", {
         method: "PATCH",
@@ -3292,7 +3293,7 @@ describe("게시 전 에이전트", () => {
 
   test("알림에서 다시 저장한 답의 상태를 모르면 지금 설정을 쓴다고 말하지 않고 쓰지 못했다고 한다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
       new Request("https://console.test/", {
         method: "PATCH",
@@ -3308,10 +3309,12 @@ describe("게시 전 에이전트", () => {
         [`PATCH /v1/agents/${AGENT_ID}`]: async (request: Request) => {
           const answered =
             await server.routes[`PATCH /v1/agents/${AGENT_ID}`](request);
-          const body = (await answered.json()) as { release: object };
+          const body = (await answered.json()) as {
+            settings_save: object;
+          };
           return json(200, {
             ...body,
-            release: { ...body.release, status: "paused" },
+            settings_save: { ...body.settings_save, status: "paused" },
           });
         },
       },
@@ -3330,7 +3333,7 @@ describe("게시 전 에이전트", () => {
 
   test("고른 값은 답을 기다리는 동안 그대로 보이고, 그사이 다시 골라도 저장은 한 번이며, 쓴다는 말은 답이 와야 한다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const held = heldSave(server);
     const { api } = renderAt(CARD_TAB, {
       ...meOk,
@@ -3361,10 +3364,10 @@ describe("게시 전 에이전트", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
         json(200, {
           ...server.detail(),
-          release: {
+          settings_save: {
             status: "superseded",
             reason: null,
-            release_id: server.releases[0]?.id ?? null,
+            settings_id: server.history[0]?.id ?? null,
             version_id: server.versions[0]?.id ?? null,
           },
         }),
@@ -3403,7 +3406,7 @@ describe("게시 전 에이전트", () => {
 
   test("거절된 저장은 고른 값을 저장된 값으로 되돌리고 그 줄에 까닭을 보인다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     renderAt(CARD_TAB, {
       ...meOk,
       ...server.routes,
@@ -3453,7 +3456,7 @@ describe("게시 전 에이전트", () => {
     // The send button is disabled while pending; focus comes back to the field.
     await waitFor(() => expect(document.activeElement === field).toBe(true));
     expect(posted(api, "/v1/sessions")).toEqual({
-      agent_release_id: server.releases[0]?.id ?? "missing",
+      settings_id: server.history[0]?.id ?? "missing",
       message: "안녕",
       preview: true,
     });
@@ -3469,7 +3472,7 @@ describe("게시 전 에이전트", () => {
       ),
     ).toBeDefined();
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
-      release_id: server.releases[0]?.id ?? "missing",
+      settings_id: server.history[0]?.id ?? "missing",
       expected_revision: -1,
     });
     await waitFor(() =>
@@ -3480,14 +3483,14 @@ describe("게시 전 에이전트", () => {
 
   test("에이전트를 맡지 않은 구성원에게는 변경 기록에 되돌리기가 없다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, {
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...server.routes,
       // The fake's own team manages the agent; this member is in none.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    const tab = await findReleaseSection();
+    const tab = await findHistorySection();
     await screen.findByText(/보기만 할 수 있습니다/);
     await within(tab).findAllByRole("row");
     expect(tab.querySelectorAll("tr[data-active]")).toHaveLength(2);
@@ -3496,14 +3499,14 @@ describe("게시 전 에이전트", () => {
 
   test("같은 분에 저장한 설정 둘은 되돌리기 줄과 창에서 초까지 말해 가른다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const labels = ["2026-11-12_03:04:23", "2026-11-12_03:04:50"];
-    server.releases.forEach((release, i) => {
-      release.label = labels[i] ?? "";
+    server.history.forEach((settings, i) => {
+      settings.label = labels[i] ?? "";
     });
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const tab = await findReleaseSection();
+    const tab = await findHistorySection();
     const older = formatSettingLabel(labels[0] ?? "", "ko", labels);
     expect(older).toEndWith(":23");
     await user.click(
@@ -3516,25 +3519,25 @@ describe("게시 전 에이전트", () => {
 
   test("변경 기록에는 쓴 적 있는 설정만 보이고, 지금 설정이 아닌 줄의 단추는 [이 설정으로 되돌리기] 하나다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    const [first, second] = server.releases;
+    await savedTwice(server);
+    const [first, second] = server.history;
     // Back to the first: the second, newer than it, is still gone back to.
     await server.routes[`POST /v1/agents/${AGENT_ID}/activate`](
       new Request("https://console.test/", {
         method: "POST",
         body: JSON.stringify({
-          release_id: first?.id,
+          settings_id: first?.id,
           expected_revision: server.detail().agent.activation_revision,
         }),
       }),
     );
     await saveOnly(server, { ...CARD, language: "en" });
-    const unused = server.releases.at(-1);
-    expect(server.releases).toHaveLength(3);
+    const unused = server.history.at(-1);
+    expect(server.history).toHaveLength(3);
     expect(unused?.activated_at).toBeNull();
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const tab = await findReleaseSection();
+    const tab = await findHistorySection();
     await within(tab).findAllByRole("row");
     const rows = [...tab.querySelectorAll("tr[data-active]")];
     expect(rows.map((row) => row.getAttribute("data-active"))).toEqual([
@@ -3576,8 +3579,8 @@ describe("게시 전 에이전트", () => {
 
   test("게시한 에이전트의 값은 고르는 대로 저장되어 지금 설정이 된다", async () => {
     const server = agentServer();
-    await seedRelease(server);
-    const on = server.detail().agent.active_release_id;
+    await saveSettings(server);
+    const on = server.detail().agent.active_settings_id;
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await pickLanguage(user, "en");
@@ -3590,8 +3593,9 @@ describe("게시 전 에이전트", () => {
     expect(patch?.body).toEqual({
       card: { ...CARD, language: "en" },
       connection_id: CONNECTION,
+      activate: true,
     });
-    expect(server.detail().agent.active_release_id).not.toBe(on);
+    expect(server.detail().agent.active_settings_id).not.toBe(on);
   });
 
   describe("게시 확인창의 관리 채널", () => {
@@ -3716,7 +3720,7 @@ describe("게시 전 에이전트", () => {
       expect(
         order.indexOf(`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`),
       ).toBeLessThan(order.indexOf(`POST /v1/agents/${AGENT_ID}/activate`));
-      expect(server.detail().agent.active_release_id).not.toBeNull();
+      expect(server.detail().agent.active_settings_id).not.toBeNull();
     });
 
     test("설치된 Slack 앱이 있으면 공개 채널을 이름으로 찾아 골라야 게시할 수 있다", async () => {
@@ -3738,7 +3742,7 @@ describe("게시 전 에이전트", () => {
       await user.click(publish);
       await atStep("채널 연결");
       expect(putOf(api)).toEqual({ channel_id: "C0PAY0001" });
-      expect(server.detail().agent.active_release_id).not.toBeNull();
+      expect(server.detail().agent.active_settings_id).not.toBeNull();
     });
 
     test("찾는 공개 채널이 없으면 까닭을 알리고 게시하지 않는다", async () => {
@@ -3769,7 +3773,7 @@ describe("게시 전 에이전트", () => {
       await user.click(publishButton(confirm));
       await confirm.findByRole("alert");
       expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
-      expect(server.detail().agent.active_release_id).toBeNull();
+      expect(server.detail().agent.active_settings_id).toBeNull();
       expect(publishButton(confirm).disabled).toBe(false);
     });
 
@@ -3970,8 +3974,8 @@ describe("에이전트 상세", () => {
 
   test("릴리스 탭은 기록과 되돌리기만 둔다: 만드는 폼도 연결·저장소·메모 칸도 없다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     expect(
       within(table)
@@ -3998,9 +4002,9 @@ describe("에이전트 상세", () => {
 
   test("지금 설정이 된 적 없는 릴리스는 변경 기록에 줄로 보이지 않는다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    server.releases.push(releaseFixture(5, { id: "rel-never" }));
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await savedTwice(server);
+    server.history.push(settingsFixture(5, { id: "rel-never" }));
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
@@ -4010,7 +4014,7 @@ describe("에이전트 상세", () => {
 
   test("지침 파일이 40,000자를 넘는 릴리스에만 비용 경고 하나가 보이고, 읽지 못하거나 거절된 파일은 그 이유가 보인다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     // Each was the current settings once; the history lists only those.
     const used = {
       activated_at: "2026-10-11T02:30:00.000Z",
@@ -4025,17 +4029,17 @@ describe("에이전트 상세", () => {
         file: "AGENTS.md",
         text: "앞부분",
         bytes: 120_000,
-        // Past the judgment's 4 KB: the release screen no longer says so.
+        // Past the judgment's 4 KB: the history no longer says so.
         truncated: true,
       },
       instructions_length: length,
     });
-    server.releases.push(
-      { ...releaseFixture(5, { id: "rel-exact" }), ...text(40_000) },
-      { ...releaseFixture(6, { id: "rel-over" }), ...text(40_001) },
-      { ...releaseFixture(7, { id: "rel-before" }), ...text(null) },
+    server.history.push(
+      { ...settingsFixture(5, { id: "rel-exact" }), ...text(40_000) },
+      { ...settingsFixture(6, { id: "rel-over" }), ...text(40_001) },
+      { ...settingsFixture(7, { id: "rel-before" }), ...text(null) },
       {
-        ...releaseFixture(8, { id: "rel-refused" }),
+        ...settingsFixture(8, { id: "rel-refused" }),
         ...used,
         instructions_snapshot: {
           kind: "refused",
@@ -4045,7 +4049,7 @@ describe("에이전트 상세", () => {
         },
       },
       {
-        ...releaseFixture(9, { id: "rel-unread" }),
+        ...settingsFixture(9, { id: "rel-unread" }),
         ...used,
         instructions_snapshot: {
           kind: "read_failed",
@@ -4054,7 +4058,7 @@ describe("에이전트 상세", () => {
         },
       },
     );
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [unread, refused, before, over, exact, ...rest] = within(table)
       .getAllByRole("row")
@@ -4076,7 +4080,7 @@ describe("에이전트 상세", () => {
     ).toBeDefined();
     // The warning replaces the 4 KB note: one line, never both.
     expect(within(over as HTMLElement).queryByText(/4KB/)).toBeNull();
-    // Exactly 40,000 is not over; a release made before the length was kept has none.
+    // Exactly 40,000 is not over; settings saved before the length was kept have none.
     for (const row of [exact, before, ...rest] as HTMLElement[]) {
       expect(within(row).queryByText(/지침/)).toBeNull();
     }
@@ -4084,7 +4088,7 @@ describe("에이전트 상세", () => {
 
   test("지침 파일에 비밀처럼 보이는 줄이 있는 릴리스에는 파일 이름과 줄 번호만 있는 경고가 보이고, 없는 릴리스에는 없다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const text = (secret_lines?: number[]) => ({
       activated_at: "2026-10-11T02:30:00.000Z",
       deactivated_at: "2026-10-11T02:31:00.000Z",
@@ -4100,12 +4104,12 @@ describe("에이전트 상세", () => {
       },
       instructions_length: 120,
     });
-    server.releases.push(
-      { ...releaseFixture(5, { id: "rel-clean" }), ...text() },
-      { ...releaseFixture(6, { id: "rel-secret" }), ...text([3, 7]) },
-      { ...releaseFixture(7, { id: "rel-empty" }), ...text([]) },
+    server.history.push(
+      { ...settingsFixture(5, { id: "rel-clean" }), ...text() },
+      { ...settingsFixture(6, { id: "rel-secret" }), ...text([3, 7]) },
+      { ...settingsFixture(7, { id: "rel-empty" }), ...text([]) },
     );
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [empty, secret, clean] = within(table).getAllByRole("row").slice(1);
     expect(within(empty as HTMLElement).queryByText(/비밀/)).toBeNull();
@@ -4119,9 +4123,9 @@ describe("에이전트 상세", () => {
 
   test("긴 지침 파일에 비밀처럼 보이는 줄도 있으면 두 경고가 함께 보인다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    server.releases.push({
-      ...releaseFixture(5, { id: "rel-both" }),
+    await savedTwice(server);
+    server.history.push({
+      ...settingsFixture(5, { id: "rel-both" }),
       activated_at: "2026-10-11T02:30:00.000Z",
       deactivated_at: "2026-10-11T02:31:00.000Z",
       instructions_snapshot: {
@@ -4136,7 +4140,7 @@ describe("에이전트 상세", () => {
       },
       instructions_length: 40_001,
     });
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [both] = within(table).getAllByRole("row").slice(1) as HTMLElement[];
     expect(
@@ -4180,10 +4184,10 @@ describe("에이전트 상세", () => {
         },
       ],
     });
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
-    // The access line comes with the activity read, after the releases.
+    // The access line comes with the activity read, after the history.
     await waitFor(() =>
       expect(within(table).getAllByRole("row").slice(1)).toHaveLength(3),
     );
@@ -4238,8 +4242,8 @@ describe("에이전트 상세", () => {
         receipt(3, "failed", {}),
       ],
     });
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const rows = () =>
       [
@@ -4265,8 +4269,8 @@ describe("에이전트 상세", () => {
 
   test("GitHub 기록을 못 읽어도 릴리스 기록은 그대로 보인다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, {
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [`GET /v1/agents/${AGENT_ID}/github/activity`]: () =>
@@ -4279,20 +4283,20 @@ describe("에이전트 상세", () => {
   test("릴리스마다 직전 릴리스 대비 바뀐 것을 보이고, 자격 증명은 값 없이 변경됨으로만 보인다", async () => {
     const user = await setupUser();
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
       id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
       version_no: 2,
       content_sha256: "f".repeat(64),
-      // A field no release change shows, so the second save makes a release.
+      // A field no settings change shows, so the second save makes new settings.
       card: { ...first.card, instructions: "환불도 맡는다." },
     });
-    await seedRelease(server);
-    const [older, newer] = server.releases as [
-      (typeof server.releases)[number],
-      (typeof server.releases)[number],
+    await saveSettings(server);
+    const [older, newer] = server.history as [
+      (typeof server.history)[number],
+      (typeof server.history)[number],
     ];
     const github = {
       push_approval: true,
@@ -4315,7 +4319,7 @@ describe("에이전트 상세", () => {
         github: { ...github, repositories: ["sample-app", "agent-skills"] },
       },
     });
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [newRow, oldRow] = within(table).getAllByRole("row").slice(1) as [
       HTMLElement,
@@ -4352,16 +4356,16 @@ describe("에이전트 상세", () => {
   });
   test("카드를 저장하면 릴리스 탭의 기록이 새 릴리스를 보인다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await pickLanguage(user, "en");
     await screen.findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
-    const table = await within(await findReleaseSection()).findByRole("table");
+    const table = await within(await findHistorySection()).findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
-    expect(server.releases).toHaveLength(2);
+    expect(server.history).toHaveLength(2);
   });
   test.each([
     [
@@ -4384,7 +4388,7 @@ describe("에이전트 상세", () => {
         capabilities: { ...first.card.capabilities, env },
       },
     };
-    await seedRelease(server);
+    await saveSettings(server);
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await pickLanguage(user, "en");
@@ -4403,16 +4407,16 @@ describe("두 탭 동시 되돌리기", () => {
 
   test("늦은 탭은 덮어쓰지 않고(409) 재조회와 차이를 안내한 뒤에야 다시 되돌린다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    const [first, second] = server.releases;
-    // The fake server makes its releases a minute apart from 10:00 in Seoul.
+    await savedTwice(server);
+    const [first, second] = server.history;
+    // The fake server makes its saves a minute apart from 10:00 in Seoul.
     const label = (no: number) => `10월 11일 10:0${no - 1} · ${CONNECTION}`;
     const rollbackTo = (no: number) => ({
       name: `${label(no)}의 설정으로 되돌리기`,
     });
 
-    const tabA = renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
-    const tabB = renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const tabA = renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
+    const tabB = renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const a = within(tabA.container);
     const b = within(tabB.container);
     const user = await setupUser();
@@ -4440,7 +4444,7 @@ describe("두 탭 동시 되돌리기", () => {
     const fromB = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(fromB).toHaveLength(1);
     expect(fromB[0]?.body).toEqual({
-      release_id: first?.id,
+      settings_id: first?.id,
       expected_revision: 1,
     });
 
@@ -4454,7 +4458,7 @@ describe("두 탭 동시 되돌리기", () => {
     ).toBeDefined();
     expect(b.getByText(`${label(2)} → ${label(1)}`)).toBeDefined();
 
-    // Release 2 is now newer than the active one, and still gone back to.
+    // The second save is now newer than the active one, and still gone back to.
     await user.click(await b.findByRole("button", rollbackTo(2)));
     await confirmRollback(user);
     expect(
@@ -4462,10 +4466,10 @@ describe("두 탭 동시 되돌리기", () => {
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({
-      release_id: second?.id,
+      settings_id: second?.id,
       expected_revision: 2,
     });
-    expect(server.detail().agent.active_release_id).toBe(second?.id ?? "");
+    expect(server.detail().agent.active_settings_id).toBe(second?.id ?? "");
   });
 });
 
@@ -4482,7 +4486,7 @@ describe("릴리스 되돌리기", () => {
 
   test("확인 창은 되돌리면 바뀌는 것을 앞과 뒤로 보이고, 저장소 설정은 되돌리지 않는다고 알린다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
@@ -4491,8 +4495,8 @@ describe("릴리스 되돌리기", () => {
       content_sha256: "f".repeat(64),
       card: { ...CARD, model: "claude-haiku-5" },
     });
-    await seedRelease(server, { connection: "anthropic-fast" });
-    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await saveSettings(server, { connection: "anthropic-fast" });
+    renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     const dialog = await openConfirm(user);
     expect(dialog.getByRole("region", { name: "모델" }).textContent).toContain(
@@ -4509,8 +4513,8 @@ describe("릴리스 되돌리기", () => {
 
   test("결과 줄은 되돌린 뒤 서버에서 다시 읽고 저장소 설정은 그대로라고 알린다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    const { api } = renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    await savedTwice(server);
+    const { api } = renderAt(HISTORY_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await user.click(await rollbackButton());
     await user.click(
@@ -4542,14 +4546,14 @@ describe("릴리스 되돌리기", () => {
 
   test("진행 중이던 상세 읽기가 있어도 결과 줄은 되돌린 뒤 새로 읽은 값으로 만든다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const read = server.routes[DETAIL_READ] as Answer;
     let hold = false;
     let open: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    const { services } = renderAt(RELEASE_TAB, {
+    const { services } = renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       // The held read answers with the state from before the rollback.
@@ -4564,12 +4568,12 @@ describe("릴리스 되돌리기", () => {
     });
     const user = await setupUser();
     await rollbackButton();
-    // The agent detail is the cached query whose answer lists releases.
+    // The agent detail is the cached query whose answer lists the history.
     const detail = services.queryClient
       .getQueryCache()
       .findAll()
       .find((query) =>
-        Array.isArray((query.state.data as AgentDetail)?.releases),
+        Array.isArray((query.state.data as AgentDetail)?.settings_history),
       );
     if (!detail) throw new Error("the agent detail is not cached");
     hold = true;
@@ -4585,9 +4589,9 @@ describe("릴리스 되돌리기", () => {
 
   test("응답이 사라져도 서버가 되돌렸으면 다시 읽어 되돌렸다고 말한다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const activate = server.routes[ACTIVATE] as Answer;
-    renderAt(RELEASE_TAB, {
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [ACTIVATE]: async (request) => {
@@ -4603,8 +4607,8 @@ describe("릴리스 되돌리기", () => {
 
   test("응답이 사라지고 서버도 되돌리지 않았으면 되돌리지 않았다고 말한다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    renderAt(RELEASE_TAB, {
+    await savedTwice(server);
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [ACTIVATE]: () => {
@@ -4618,25 +4622,25 @@ describe("릴리스 되돌리기", () => {
 
   test("응답이 사라진 사이 다른 릴리스로 또 바뀌었으면 유지됐다고 단정하지 않는다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const activate = server.routes[ACTIVATE] as Answer;
     const read = server.routes[DETAIL_READ] as Answer;
     const detailOf = async () =>
       (await (await read(new Request("https://console.test/"))).json()) as {
         agent: AgentDetail["agent"];
       };
-    renderAt(RELEASE_TAB, {
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [ACTIVATE]: async (request) => {
         const was = (await detailOf()).agent;
         await activate(request);
-        // Another admin re-activates the old release before the page re-reads.
+        // Another admin re-activates the old settings before the page re-reads.
         await activate(
           new Request("https://console.test/", {
             method: "POST",
             body: JSON.stringify({
-              release_id: was.active_release_id,
+              settings_id: was.active_settings_id,
               expected_revision: was.activation_revision + 1,
             }),
           }),
@@ -4652,11 +4656,11 @@ describe("릴리스 되돌리기", () => {
 
   test("응답이 사라진 뒤 상세 읽기가 계속 실패해도 확인하지 못했다는 안내는 화면에 남는다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const activate = server.routes[ACTIVATE] as Answer;
     const read = server.routes[DETAIL_READ] as Answer;
     let lost = false;
-    renderAt(RELEASE_TAB, {
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [ACTIVATE]: async (request) => {
@@ -4678,11 +4682,11 @@ describe("릴리스 되돌리기", () => {
 
   test("응답이 사라지고 상태도 다시 읽지 못하면 되돌렸는지 확인하지 못했다고 말한다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const activate = server.routes[ACTIVATE] as Answer;
     const read = server.routes[DETAIL_READ] as Answer;
     let failNextRead = false;
-    renderAt(RELEASE_TAB, {
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [ACTIVATE]: async (request) => {
@@ -4704,10 +4708,10 @@ describe("릴리스 되돌리기", () => {
 
   test("되돌린 뒤 다시 읽지 못하면 확인하지 못했다고 하고 값을 지어내지 않는다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
+    await savedTwice(server);
     const read = server.routes[`GET /v1/agents/${AGENT_ID}`];
     let activated = false;
-    renderAt(RELEASE_TAB, {
+    renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [`POST /v1/agents/${AGENT_ID}/activate`]: async (request: Request) => {
@@ -4735,8 +4739,8 @@ describe("릴리스 되돌리기", () => {
 
   test("거절되면 이유와 함께 지금 설정이 유지된다고 알린다", async () => {
     const server = agentServer();
-    await releasedTwice(server);
-    const { api } = renderAt(RELEASE_TAB, {
+    await savedTwice(server);
+    const { api } = renderAt(HISTORY_TAB, {
       ...meOk,
       ...server.routes,
       [`POST /v1/agents/${AGENT_ID}/activate`]: () =>
@@ -4753,7 +4757,7 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await within(await findReleaseSection()).findByRole(
+    const refusal = await within(await findHistorySection()).findByRole(
       "alert",
     );
     expect(refusal.textContent).toContain(
@@ -4763,8 +4767,8 @@ describe("릴리스 되돌리기", () => {
       "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
     );
     expect(document.body.textContent).not.toContain("is not a model of");
-    expect(server.detail().agent.active_release_id).toBe(
-      server.releases[1]?.id ?? "missing",
+    expect(server.detail().agent.active_settings_id).toBe(
+      server.history[1]?.id ?? "missing",
     );
     expect(api.calls.filter((c) => c.path.endsWith("/activate"))).toHaveLength(
       1,
@@ -4804,7 +4808,7 @@ describe("편집 중 다른 곳의 저장", () => {
 
   test("모델을 고르면 그 모델을 제공하는 연결로 함께 저장한다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     const model = (await screen.findByLabelText("모델")) as HTMLSelectElement;
@@ -4822,12 +4826,12 @@ describe("편집 중 다른 곳의 저장", () => {
       card: { model: "claude-haiku-5" },
       connection_id: "anthropic-fast",
     });
-    expect(server.releases.at(-1)?.connection_id).toBe("anthropic-fast");
+    expect(server.history.at(-1)?.connection_id).toBe("anthropic-fast");
   });
 
   test("판단 모델은 지금 연결의 모델에서 고르고, 위의 모델과 같게를 고르면 카드에서 뺀다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     const judge = (await screen.findByLabelText(
@@ -4881,7 +4885,7 @@ describe("편집 중 다른 곳의 저장", () => {
 
     test("버리기는 활성 릴리스의 연결로 지금 카드를 다시 저장한다", async () => {
       const server = agentServer();
-      await seedRelease(server);
+      await saveSettings(server);
       const withDraft = () => {
         const body = server.detail();
         return {
@@ -4921,10 +4925,10 @@ describe("편집 중 다른 곳의 저장", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
         json(200, {
           ...server.detail(),
-          release: {
+          settings_save: {
             status: "failed",
             reason: "model_not_in_connection",
-            release_id: null,
+            settings_id: null,
             version_id: null,
           },
         }),
@@ -4946,7 +4950,7 @@ describe("편집 중 다른 곳의 저장", () => {
   ] as const) {
     test(`저장된 판단 모델: ${name}`, async () => {
       const server = agentServer({ card: { ...CARD, judgment_model } });
-      await seedRelease(server);
+      await saveSettings(server);
       renderAt(CARD_TAB, {
         ...meOk,
         ...server.routes,
@@ -5032,10 +5036,10 @@ describe("편집 중 다른 곳의 저장", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
         json(200, {
           ...legacy(server.detail()),
-          release: {
+          settings_save: {
             status: "unchanged",
             reason: null,
-            release_id: null,
+            settings_id: null,
             version_id: null,
           },
         }),
@@ -5058,7 +5062,7 @@ describe("편집 중 다른 곳의 저장", () => {
 
   test("저장하는 동안 다른 화면으로 떠나도 저장은 끝나고, 돌아오면 저장된 값이다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await saveSettings(server);
     const held = heldSave(server);
     const { history } = renderAt(CARD_TAB, {
       ...meOk,

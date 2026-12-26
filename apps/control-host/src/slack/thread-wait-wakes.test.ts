@@ -83,6 +83,7 @@ const callTool = (held: HeldTurn, args: ConversationWaitToolArgs = ARGS) =>
     store: schema.createPostgresConversationReadToolStore(w.db),
     waits: schema.createPostgresConversationWaitStore(w.db),
     sharingOf: async () => sharing,
+    timeZoneOf: async () => null,
     budgets: schema.createPostgresAgentBudgetStore(w.db),
     repositories: {
       conversationRepositories: async () => ({
@@ -93,13 +94,11 @@ const callTool = (held: HeldTurn, args: ConversationWaitToolArgs = ARGS) =>
       }),
     } as never,
     reader: {
-      readToArm: async () => ({
-        answer: {
-          kind: "not_yet",
-          againInMs: MINUTE,
-          baseline: {},
-          ignored: [],
-        },
+      readToArmAsAgent: async () => ({
+        kind: "not_yet",
+        againInMs: MINUTE,
+        baseline: {},
+        ignored: [],
       }),
     } as never,
   }).call({

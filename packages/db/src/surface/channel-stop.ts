@@ -3,12 +3,13 @@ import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { asWerftNotice, type EmergencyStopCounts } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { agentIdentityOfInstall } from "../access-control/index.ts";
+import { agentIdentityOfInstall, uuidIn } from "../access-control/index.ts";
 import {
   channelConversationIds,
   dropOverheard,
@@ -18,6 +19,11 @@ import {
   stopWorkspaceConversationTurns,
   withdrawStoppedLookArounds,
 } from "../conversations/index.ts";
+import {
+  stopAgentHandoffs,
+  stopChannelHandoffs,
+  stopWorkspaceHandoffs,
+} from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   cutTurnsOf,
@@ -145,7 +151,9 @@ export async function lockStopScope(
  *   fenced out, so nothing it does after this is taken. One with a restore
  *   point is paused for `emergency_stopped`, one already paused is marked
  *   so; neither resumes, and no session takes input, while the stop holds.
- *   It goes on only when a person resumes it and continues the turn.
+ *   It goes on only when a person resumes it and continues the turn. What
+ *   the agent handed other agents from the channel is stopped with it, and
+ *   ended for good.
  * - Each running conversation turn there ends without a decision: its
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
@@ -167,6 +175,7 @@ export async function stopChannelWork(
   const team = installationTeam(place.installationId);
   const open = stoppableSessions(place.workspaceId);
   const made = sessionMadeUnderLinkKey("l");
+  const inChannel = channelConversationIds(place, team);
   const held = rowsOf<{ id: string }>(
     await tx.execute(sql`
       ${open.select}
@@ -188,14 +197,20 @@ export async function stopChannelWork(
               AND l.agent_id = ${place.agentId}::uuid
               AND l.session_id IS NULL
               AND ${made.made})
-          OR ${open.parentConversation} IN (
-            ${channelConversationIds(place, team)})
+          OR ${open.parentConversation} IN (${inChannel})
         )
       ${open.order}`),
   ).map((row) => row.id);
+  // The sessions other agents work in for one of these; what a conversation
+  // of the channel handed on is among them already.
+  const handed = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      ${open.select}
+        AND ${uuidIn(open.handedFrom, held)}`),
+  ).map((row) => row.id);
   const stopped = await stopSessionsWork(
     tx,
-    held,
+    [...new Set([...held, ...handed])],
     input,
     slackSessionStopParticipation,
   );
@@ -206,7 +221,7 @@ export async function stopChannelWork(
       AND w.agent_id = ${place.agentId}::uuid
       AND (w.session_id = ANY(${`{${held.join(",")}}`}::uuid[])
         OR w.topic_id IN (SELECT tp.id FROM conversation_topics tp
-          WHERE tp.conversation_id IN (${channelConversationIds(place, team)})))`,
+          WHERE tp.conversation_id IN (${inChannel})))`,
     () => stopChannelConversationTurns(tx, place, team),
   );
   await dropOverheard(
@@ -224,6 +239,11 @@ export async function stopChannelWork(
     sql`t.conversation_id IN (${channelConversationIds(place, team)})`,
     "channel",
   );
+  // After the turns: a turn that hands work on holds itself first.
+  await stopChannelHandoffs(tx, {
+    sessionIds: held,
+    conversationIds: inChannel,
+  });
   await withdrawStoppedLookArounds(
     tx,
     sql`p.agent_id = ${place.agentId}::uuid
@@ -247,7 +267,7 @@ const giveUpTurns = async (
  * so each turn it cut is answered in its threads as any turn a stop of one
  * session ends, on the same way and in the same words.
  */
-const agentSessionStopParts: SessionStopParticipation = {
+export const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
   queuedInputCancelled: touchSlackThreadStatus,
   // Read on use: the notices module reaches this one through the sessions
@@ -267,21 +287,32 @@ type OpenSessionsStop = Parameters<typeof stopSessionsWork>[2] & {
  * order: its running turn fails as cut off, its queued input is cancelled
  * and its worker is fenced out; one with a restore point is paused for
  * `emergency_stopped`. Answers the sessions it went through with the counts.
- * With `cause`, each ends for the deletion of the agent instead.
+ * With `cause`, each ends for the deletion of the agent instead. What the
+ * agent handed on or was handed ends with it: a stop goes through the
+ * sessions other agents work in for it too, while a deletion, which is not
+ * theirs, leaves those to the handoffs' pass.
  */
 export async function stopAgentSessions(
   tx: Database,
   place: { workspaceId: string; agentId: string },
   input: OpenSessionsStop,
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
-  return stopOpenSessions(
-    tx,
-    place.workspaceId,
-    sql`AND s.agent_release_id IN (
+  const { workspaceId, agentId } = place;
+  const deleted = input.cause === TURN_AGENT_DELETED_REASON;
+  const own = sql`s.agent_release_id IN (
           SELECT r.id FROM agent_releases r
-          WHERE r.agent_id = ${place.agentId}::uuid)`,
+          WHERE r.agent_id = ${agentId}::uuid)`;
+  const stopped = await stopOpenSessions(
+    tx,
+    workspaceId,
+    deleted
+      ? sql`AND ${own}`
+      : sql`AND (${own}
+          OR ${stoppableSessions(workspaceId).handedBy} = ${agentId}::uuid)`,
     input,
   );
+  await stopAgentHandoffs(tx, { ...place, deleted });
+  return stopped;
 }
 
 /**
@@ -293,7 +324,9 @@ export async function stopWorkspaceSessions(
   workspaceId: string,
   input: { now: Date; attempt: number; skip: readonly string[] },
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
-  return stopOpenSessions(tx, workspaceId, sql``, input);
+  const stopped = await stopOpenSessions(tx, workspaceId, sql``, input);
+  await stopWorkspaceHandoffs(tx, workspaceId);
+  return stopped;
 }
 
 async function stopOpenSessions(
@@ -390,21 +423,26 @@ async function stopPostsOf(tx: Database, covered: SQL): Promise<number> {
 
 /**
  * Cancels every post of `covered` not sent yet, and marks each send under
- * way. A line that says a stop stopped something is neither: an earlier
- * stop's still goes out when another follows it. In one statement: a row that
- * goes from one to the other meanwhile is found as either.
+ * way, for `why`. A line that says a stop stopped something is neither for
+ * another stop: an earlier stop's still goes out when another follows it. In
+ * one statement: a row that goes from one to the other meanwhile is found as
+ * either.
  */
-async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
+export async function cancelPostsOf(
+  tx: Database,
+  covered: SQL,
+  why: string = EMERGENCY_STOPPED,
+): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET error_code = ${EMERGENCY_STOPPED},
+      SET error_code = ${why},
         status = CASE status WHEN 'pending' THEN 'failed' ELSE status END,
         claim_token = CASE status WHEN 'pending' THEN NULL ELSE claim_token END,
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
-        AND kind <> 'emergency_stop_notice'
+        ${why === EMERGENCY_STOPPED ? sql`AND kind <> 'emergency_stop_notice'` : sql``}
       RETURNING input_id::text AS input_id, status`),
   ).filter((row) => row.status === "failed");
   // A mirror cancelled here never reached Slack: what it held closes too,

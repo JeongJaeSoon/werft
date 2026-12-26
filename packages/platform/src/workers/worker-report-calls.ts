@@ -1,4 +1,6 @@
 import type {
+  AttachedEnvironmentRequest,
+  AttachedEnvironmentResponse,
   ImagePackagesRequest,
   ImagePackagesResponse,
   StartupReportRequest,
@@ -21,6 +23,11 @@ export type WorkspaceSeal = {
 };
 
 export type WorkerReportDeps = {
+  // The values of the repositories attached under the fence's attempt.
+  // Absent, there are none.
+  attachedEnvironment?: (
+    fence: WorkerFence,
+  ) => Promise<AttachedEnvironmentResponse["repositories"]>;
   // Absent, `/startup` reports are answered and not recorded.
   startups?: WorkerStartupReportDeps;
   // Seals under the fence: the nonce, or null where it is refused. Absent,
@@ -32,9 +39,9 @@ export type WorkerReportDeps = {
 };
 
 /**
- * The calls a worker makes to report what it found, each fenced like every
- * post-claim call: the gateway's scope check turns the token and the body
- * into the fence, then the report is kept or recorded under it.
+ * The calls a worker makes to report what it found or ask what it is due,
+ * each fenced like every post-claim call: the gateway's scope check turns the
+ * token and the body into the fence, and the call is answered under it.
  */
 export function workerReportCalls<Principal>(
   requireScope: (principal: Principal, scope: WorkerScope) => WorkerFence,
@@ -42,9 +49,17 @@ export function workerReportCalls<Principal>(
     fence: WorkerFence,
     request: ImagePackagesRequest,
   ) => Promise<ImagePackagesResponse>,
-  { startups, workspaceStamps }: WorkerReportDeps,
+  { attachedEnvironment, startups, workspaceStamps }: WorkerReportDeps,
 ) {
   return {
+    attachedEnvironment: async (
+      principal: Principal,
+      request: AttachedEnvironmentRequest,
+    ): Promise<AttachedEnvironmentResponse> => {
+      const fence = requireScope(principal, request);
+      return { repositories: (await attachedEnvironment?.(fence)) ?? [] };
+    },
+
     imagePackages: (principal: Principal, request: ImagePackagesRequest) =>
       keepImagePackages(requireScope(principal, request), request),
 

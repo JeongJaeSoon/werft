@@ -71,6 +71,12 @@ export const apiConnections = pgTable(
     methods: text().array().$type<(typeof EGRESS_ENTRY_METHODS)[number][]>(),
     /** Regular expressions; none: every path. */
     pathPatterns: text("path_patterns").array().notNull().default([]),
+    /**
+     * Whether a key also goes with the requests an allowed address opens
+     * beyond `methods`: nobody named any for it. False on a row from before
+     * the column, which does not tell a default from a choice.
+     */
+    followsAllowed: boolean("follows_allowed").notNull().default(false),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })

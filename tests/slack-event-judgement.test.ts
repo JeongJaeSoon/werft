@@ -23,6 +23,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
     `${SLACK}/slack-decision.ts`,
   ]);
   expect(await filesWith(/\bauthorizeSlackInput\(/)).toEqual([
+    "apps/control-host/src/wiring/slack-handoff-view.ts",
     "apps/control-host/src/wiring/slack-listen-change.ts",
     "apps/control-host/src/wiring/slack-proposal-start.ts",
     "apps/control-host/src/wiring/slack-requester-check.ts",
@@ -32,6 +33,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
     "apps/control-host/src/wiring/slack-wait-turn-off.ts",
     `${SLACK}/slack-code-channel-events.ts`,
     `${SLACK}/slack-decision.ts`,
+    `${SLACK}/slack-hide-ask.ts`,
     `${SLACK}/slack-interactions.ts`,
     `${SLACK}/slack-session-handler.ts`,
     `${SLACK}/slack-session-stopped.ts`,

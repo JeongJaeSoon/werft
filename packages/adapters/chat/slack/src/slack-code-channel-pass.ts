@@ -13,8 +13,10 @@ import {
   type CodeChannelStore,
   type CodeChannelToEnd,
   type CodeChannelToOpen,
+  type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
+  type HandoffLineStore,
   messageOf,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -54,6 +56,8 @@ const OPEN_AGAIN_MS = 5_000;
 const END_LOOK_MS = 3_000;
 const END_AGAIN_MS = 30_000;
 const END_AGAIN_MAX_MS = 60 * 60_000;
+/** Some four hours. */
+const SHUT_TRIES = 10;
 const PULL_REQUEST_AGAIN_MS = 60_000;
 
 const passes = (error: unknown): boolean =>
@@ -81,6 +85,7 @@ type Row =
  */
 export function createSlackCodeChannelPass(deps: {
   store: CodeChannelStore;
+  lines: Pick<HandoffLineStore, "finish">;
   slack: SlackCodeChannelApi & Pick<SlackBotApi, "channelPlace">;
   gate: Pick<CodeChannelGate, "ofLink">;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
@@ -141,9 +146,9 @@ export function createSlackCodeChannelPass(deps: {
     linkId,
   });
 
-  const logged = (row: Row, error: unknown) => ({
+  const logged = (row: Row | CodeChannelToShut, error: unknown) => ({
     code_channel_id: row.id,
-    session_id: row.sessionId,
+    ...("sessionId" in row && { session_id: row.sessionId }),
     ...(error instanceof SlackApiError
       ? { method: error.method, code: error.code, details: error.details }
       : { error: messageOf(error) }),
@@ -224,7 +229,9 @@ export function createSlackCodeChannelPass(deps: {
             );
           });
       }
-      if ((await store.move(row.id, { originPrivate, isPrivate })) === "gone") {
+      const moved = await store.move(row.id, { originPrivate, isPrivate });
+      if (moved === "hidden") return;
+      if (moved === "gone") {
         await shut(channelId);
         return store.refuse(row.id, "ended");
       }
@@ -326,6 +333,18 @@ export function createSlackCodeChannelPass(deps: {
           : Math.min(END_AGAIN_MS * 2 ** (row.attempts - 2), END_AGAIN_MAX_MS),
       );
     }
+    // What stays readable in the archive says how handed-on work ended, and no
+    // more than who is in it may read. The archive waits for no failed edit.
+    try {
+      if ((await deps.lines.finish(row.id)) === "waiting") {
+        return store.retry(row.id, END_LOOK_MS);
+      }
+    } catch (error) {
+      deps.logger.warn(
+        "Lines of a code channel not looked at",
+        logged(row, error),
+      );
+    }
     const token = await deps.botToken(row.workspaceId, row.slackAppId);
     if (token === null) return store.retry(row.id, END_AGAIN_MAX_MS);
     try {
@@ -343,6 +362,38 @@ export function createSlackCodeChannelPass(deps: {
       }
     }
     await store.archived(row.id);
+  }
+
+  // The conversation is gone already, so what Slack answers changes only what
+  // becomes of the channel. It is logged by code alone, as nothing of the
+  // conversation is to be kept.
+  async function shutDeleted(row: CodeChannelToShut): Promise<void> {
+    let failed = "no_token";
+    let wait = 0;
+    try {
+      const token = await deps.botToken(row.workspaceId, row.slackAppId);
+      if (token !== null) {
+        await slack.archiveCodeChannel(token, row.channelId);
+        return await store.shut(row.id);
+      }
+    } catch (error) {
+      failed = error instanceof SlackApiError ? error.code : "no_answer";
+      if (ARCHIVED.has(failed) || failed === "not_in_channel") {
+        return store.shut(row.id);
+      }
+      wait = waitOf(error, 0);
+    }
+    if (row.attempts < SHUT_TRIES) {
+      return store.retry(
+        row.id,
+        wait || Math.min(END_AGAIN_MS * 2 ** row.attempts, END_AGAIN_MAX_MS),
+      );
+    }
+    deps.logger.warn("Slack code channel of a deleted conversation left open", {
+      code_channel_id: row.id,
+      code: failed,
+    });
+    await store.shut(row.id, failed);
   }
 
   async function showPullRequest(row: CodeChannelPullRequest): Promise<void> {
@@ -395,7 +446,7 @@ export function createSlackCodeChannelPass(deps: {
     deadline: number;
   }): Promise<{ opened: number; told: number; ended: number }> => {
     const { limit } = options;
-    const each = async <T extends Row>(
+    const each = async <T extends Row | CodeChannelToShut>(
       rows: readonly T[],
       run: (row: T) => Promise<void>,
     ): Promise<number> => {
@@ -419,6 +470,7 @@ export function createSlackCodeChannelPass(deps: {
     const told = await each(await store.toTell(limit), tell);
     await store.markEnded();
     const ended = await each(await store.toEnd(limit, deps.leaseMs), end);
+    await each(await store.toShut(limit, deps.leaseMs), shutDeleted);
     await each(await store.pullRequestsToShow(limit), showPullRequest);
     return { opened, told, ended };
   };

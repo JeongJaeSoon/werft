@@ -237,7 +237,7 @@ describe("scripted Messages API", () => {
     const tools = [
       { name: "Bash" },
       { name: "ToolSearch" },
-      { name: "mcp__github__request_push", defer_loading: true },
+      { name: "mcp__github__update_pull_request", defer_loading: true },
       { name: "mcp__github__open_pull_request", defer_loading: true },
     ];
     await replyFor(request([prompt], tools), recorded);
@@ -248,7 +248,10 @@ describe("scripted Messages API", () => {
           type: "tool_result",
           tool_use_id: "a",
           content: [
-            { type: "tool_reference", tool_name: "mcp__github__request_push" },
+            {
+              type: "tool_reference",
+              tool_name: "mcp__github__update_pull_request",
+            },
             { type: "text", text: "mcp__github__open_pull_request" },
           ],
         },
@@ -263,7 +266,7 @@ describe("scripted Messages API", () => {
     ]);
     expect(recorded.map((entry) => entry.found)).toEqual([
       [],
-      ["mcp__github__request_push"],
+      ["mcp__github__update_pull_request"],
     ]);
   });
 

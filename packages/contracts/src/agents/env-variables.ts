@@ -132,10 +132,12 @@ export function envNameProblem(name: string): EnvNameProblem | null {
 }
 
 /**
- * What `gh` and most scripts read a GitHub token from. Reserved, so no one
- * registers them: the platform alone sets them, to a stand-in.
+ * What `gh` and most scripts read a GitHub token from, the first for an
+ * Enterprise Server. Reserved, so no one registers them: the platform alone
+ * sets them, to a stand-in.
  */
 export const GITHUB_STAND_IN_NAMES: readonly string[] = [
+  "GH_ENTERPRISE_TOKEN",
   "GH_TOKEN",
   "GITHUB_TOKEN",
 ];

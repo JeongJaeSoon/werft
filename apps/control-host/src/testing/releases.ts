@@ -67,6 +67,27 @@ export async function releaseIn(
   ).releaseId;
 }
 
+/** The agent a release belongs to: what a session's start names. */
+export async function agentOfRelease(
+  db: Database,
+  releaseId: string,
+): Promise<string> {
+  const [release] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId));
+  if (!release) throw new Error("no such release");
+  return release.agentId;
+}
+
+/** `releaseIn`, as the id of the agent made with it. */
+export async function agentIn(
+  db: Database,
+  workspaceId: string = TEST_OWNER,
+): Promise<string> {
+  return agentOfRelease(db, await releaseIn(db, workspaceId));
+}
+
 /**
  * A release in `workspaceId`'s workspace on a connection of the caller's
  * choosing: its spec names that connection.

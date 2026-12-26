@@ -97,43 +97,6 @@ export type TeamMembershipResult =
         | "member_disabled";
     };
 
-/** A team's monthly budget limit; an unset part limits nothing. */
-export type TeamBudgetLimit = { costUsd: number | null; tokens: number | null };
-
-/** One part of the team's account this month. */
-export type TeamBudgetPartUsage = {
-  spent: number;
-  reserved: number;
-  /** The agent's own work is refused now; null: this part has no limit. */
-  agentStopped: boolean | null;
-};
-
-/** The team's account this month, as the budget ledger keeps it. */
-export type TeamBudgetUsage = {
-  /** YYYY-MM-DD, the month's first day in `timeZone`. */
-  periodStart: string;
-  /** The installation's budget time zone that cut this month. */
-  timeZone: string;
-  agentStopPercent: number;
-  estimatedCallCount: number;
-  costUsd: TeamBudgetPartUsage;
-  tokens: TeamBudgetPartUsage;
-};
-
-/** The limit and its opaque revision; null revision: no limit row. */
-export type TeamBudgetLimitRead = {
-  limit: TeamBudgetLimit;
-  revision: string | null;
-};
-
-/**
- * `unchanged`: the limit already was this; no receipt. `revision_conflict`:
- * the revision now is not the expected one; nothing is written.
- */
-export type SetTeamBudgetLimitResult =
-  | ({ outcome: "set" | "unchanged" } & TeamBudgetLimitRead)
-  | { outcome: "not_found" | "actor_inactive" | "revision_conflict" };
-
 export interface TeamStore {
   create(
     input: Write & { teamId: string; name: string },
@@ -173,25 +136,6 @@ export interface TeamStore {
     query: ListTeamsQuery,
   ): Promise<TeamPage<TeamListItem>>;
   get(workspaceId: string, teamId: string): Promise<TeamDetail | null>;
-  /**
-   * A live team's limit, both parts null when it has none, and its account
-   * this month; null: no team.
-   */
-  getBudgetLimit(
-    workspaceId: string,
-    teamId: string,
-  ): Promise<(TeamBudgetLimitRead & { usage: TeamBudgetUsage }) | null>;
-  /**
-   * Neither part set takes the team's limit off. With `expectedRevision`
-   * (null: no row was read), only that revision is replaced.
-   */
-  setBudgetLimit(
-    input: Write & {
-      teamId: string;
-      limit: TeamBudgetLimit;
-      expectedRevision?: string | null;
-    },
-  ): Promise<SetTeamBudgetLimitResult>;
   /** One page of the live teams a live member of the workspace is in now. */
   listJoined(
     workspaceId: string,

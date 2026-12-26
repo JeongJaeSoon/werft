@@ -220,9 +220,8 @@ export type CheckpointWorkspace = {
   readonly remoteBase?: CheckpointRemoteBase;
   /**
    * Local branches other than the snapshot, by short name, each with the
-   * commit it was at: what a push request may name as its source. Absent
-   * when the workspace had none, which keeps such a manifest byte for byte
-   * what a build before this field wrote.
+   * commit it was at. Absent when the workspace had none, which keeps such a
+   * manifest byte for byte what a build before this field wrote.
    */
   readonly sources?: ReadonlyArray<{
     readonly commit: string;
@@ -245,6 +244,24 @@ export type CheckpointRemoteBase = {
    * file contents.
    */
   readonly needs: readonly string[];
+  /**
+   * The newest commits of HEAD's history beyond `commits` that others pushed
+   * and the session merged, so a restore onto a replaced base does not take
+   * them for the session's own. One the session may have made is never here,
+   * pushed or not. The engine can move the refs they are read from, which
+   * only changes its own session's restore; nothing is authorized by them.
+   *
+   * One that is among `commits` too is the exception: the session may have
+   * pushed it, and it was left out because a bundle that holds it is too
+   * large. A restore that finds it gone says that branch's work is not here.
+   */
+  readonly merged?: readonly CheckpointMergedCommit[];
+};
+
+export type CheckpointMergedCommit = {
+  readonly commit: string;
+  /** The branch of origin it was on, when one was known. */
+  readonly branch?: string;
 };
 
 /**
@@ -407,10 +424,8 @@ export type CheckpointManifest = {
   /**
    * The worker's own check of the commits this session made and no remote
    * has (the range ending at the workspace commit), present only when it found
-   * some wrong, which keeps every other manifest's bytes. request_push
-   * refuses on it before a person is asked. The worker shares a container
-   * with the agent, so this is advice: the push re-checks from the values
-   * the server issued.
+   * some wrong, which keeps every other manifest's bytes. It keeps those
+   * commits open to the next turn's repair.
    */
   readonly attribution?: {
     readonly mismatches: readonly AttributionMismatch[];

@@ -366,10 +366,11 @@ export const githubWorkflowDispatches = pgTable(
 );
 
 /**
- * The branches an agent has pushed to or merged into (`pushed_at`), which run
- * no workflow for an agent, and those a run may be starting on, which take
- * neither until `run_starts_before`. Names no session and is never deleted:
- * the rule outlives both.
+ * The names an agent has pushed or merged to on GitHub, as a branch or a tag
+ * (`pushed_at`), which run no workflow for an agent, and those a run may be
+ * starting on, which take neither until `run_starts_before`. A workflow is run
+ * on a name, which GitHub reads as either, so both kinds share one row. Names
+ * no session and is never deleted: the rule outlives both.
  */
 export const agentPushedBranches = pgTable(
   "agent_pushed_branches",
@@ -378,9 +379,11 @@ export const agentPushedBranches = pgTable(
     githubRepositoryId: bigint("github_repository_id", {
       mode: "number",
     }).notNull(),
-    /** Without `refs/heads/`. */
+    /** The short name, without `refs/heads/` or `refs/tags/`. */
     branch: text().notNull(),
     pushedAt: timestamp("pushed_at", { withTimezone: true }),
+    /** Set besides `pushed_at` when what an agent pushed was a tag. */
+    taggedAt: timestamp("tagged_at", { withTimezone: true }),
     /**
      * Merges sent whose end nobody has told. One that never is told stays,
      * and the branch counts as merged into.

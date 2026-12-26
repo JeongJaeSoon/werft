@@ -66,10 +66,10 @@ export type SessionGitHubMcp = {
   /** The `mcp__github__<tool>` names the release's features expose. */
   tools: string[];
   /**
-   * The names the release pin exposed before its `actions` stopped running
-   * workflows, when they differ: checkpoints made then name them.
+   * The lists earlier versions exposed for the same release, newest first:
+   * checkpoints made then name them (`earlierGitHubTools`).
    */
-  pinTools?: string[];
+  earlierTools?: string[][];
 };
 
 /**
@@ -127,9 +127,8 @@ export type ClaimedMcpServer = {
 /**
  * The tools of the built-in server the server judges itself, which a worker
  * lets past the engine's permission stage: the classes whose every write the
- * server decides again (push approval, the release's exposure, the grant),
- * and reading CI, which writes nothing. Reviews and running workflows stay
- * with the engine.
+ * server decides again (what the session pushed, the release's exposure, the
+ * grant). Reviews, merges and running workflows stay with the engine.
  */
 export function trustedGitHubTools(tools: readonly string[]): string[] {
   const prefix = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__`;
@@ -145,9 +144,7 @@ export function trustedGitHubTools(tools: readonly string[]): string[] {
 }
 
 const TRUSTED_ACTION_CLASSES: readonly ActionClass[] = [
-  "push",
   "pull_request.write",
-  "workflow.read",
   "repository.read",
 ];
 

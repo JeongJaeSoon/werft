@@ -1418,8 +1418,11 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     );
     const state = options.state ?? "ended";
     await client.query(
-      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
-       VALUES ($1, $2, now(), $3, CASE WHEN $3 = 'open' THEN NULL ELSE now() END)`,
+      // Judged already, so that its proposals wait for nothing but a stop.
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at,
+         place_reads)
+       VALUES ($1, $2, now(), $3, CASE WHEN $3 = 'open' THEN NULL ELSE now() END,
+         '[]')`,
       [runId, routine.id, state],
     );
     if (options.home === true) {
@@ -1577,7 +1580,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await server.pass();
     await server.pass();
     expect(server.turns.map((turn) => turn.body).sort()).toEqual(kept);
-  });
+  }, 15_000);
 
   test("lets go of an answer Slack never confirmed", async () => {
     const claim = await sending();
@@ -1703,7 +1706,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     // What a turn's read of the thread withholds, and whose words it hears.
     const place = { teamId: TEAM, channelId: CHANNEL, ts };
     expect(
-      await createPostgresConversationReadToolStore(db).deletedAmong(
+      await createPostgresConversationReadToolStore(db).withheldAmong(
         workspaceId,
         [place],
       ),

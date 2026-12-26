@@ -5,6 +5,7 @@ import {
   docsPart,
   type FileSender,
   guidePart,
+  type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
@@ -20,6 +21,7 @@ import {
   threadPeoplePart,
   WAITS,
   type WaitArmStore,
+  type WaitEndText,
   type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -43,8 +45,10 @@ export type WerftMcpPartDeps = {
   authorization: AuthorizationPolicy;
   lookAroundProposals: LookAroundProposalStore;
   lookAroundTargets: LookAroundTargetReader;
+  lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
-  waitReader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
+  waitReader: Pick<WaitGitHubReader, "readToArm">;
+  waitEndTextOf: WaitEndText;
   waits?: typeof WAITS;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
@@ -89,12 +93,19 @@ export function werftMcpParts(
     lookAroundPart({
       store: deps.lookAroundProposals,
       readTarget: deps.lookAroundTargets,
+      readChange: deps.lookAroundChanges,
       logger: deps.logger,
     }),
 
     // Waiting for a pull request, once waits are on.
     ...((deps.waits ?? WAITS) === "off"
       ? []
-      : [waitPart({ store: deps.waitArms, reader: deps.waitReader })]),
+      : [
+          waitPart({
+            store: deps.waitArms,
+            reader: deps.waitReader,
+            endTextOf: deps.waitEndTextOf,
+          }),
+        ]),
   ];
 }

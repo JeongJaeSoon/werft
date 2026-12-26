@@ -60,6 +60,7 @@ Bun.serve({
   hostname: "0.0.0.0",
   port: 443,
   idleTimeout: 0,
+  maxRequestBodySize: Number.MAX_SAFE_INTEGER,
   tls,
   async fetch(request) {
     const url = new URL(request.url);

@@ -88,8 +88,8 @@ const allowed = [
 // adapter sends that list in default and in auto.
 const ROWS: [string[], Verdict, Verdict][] = [
   [edits.filter((p) => p.startsWith(".git/")), "ask", "ask"],
-  [edits.filter((p) => p === ".mcp.json"), "ask", "ask"],
-  [edits.filter((p) => /^\.(aws|ssh|docker|kube)\//.test(p)), "ask", "ask"],
+  [edits.filter((p) => /^\.(aws|ssh)\//.test(p)), "ask", "ask"],
+  [edits.filter((p) => /^\.(docker|kube)\//.test(p)), "ask", "ask"],
   [
     edits.filter(
       (p) => p.startsWith("**/") && !refusedEdit(p) && !credentialName(p),
@@ -129,6 +129,22 @@ describe("the permissions page lists the workspace policy", () => {
   });
 
   for (const locale of ["ko", "en", "ja"]) {
+    test(`${locale}: the refused secret env names and the samples are all named`, () => {
+      const file = locale === "ko" ? `${page}.mdx` : `${page}.${locale}.mdx`;
+      const text = readFileSync(file, "utf8");
+      const names = [
+        P.refused.envFile,
+        ...P.refused.envSecretNames.filter((name) => !name.includes("*")),
+        ...P.autoEnvFiles.samples,
+      ];
+      expect(names.filter((name) => !text.includes(`\`${name}\``))).toEqual([]);
+      // The one pattern among them is told in words, with an example.
+      expect(P.refused.envSecretNames.filter((n) => n.includes("*"))).toEqual([
+        ".env.*.local",
+      ]);
+      expect(text).toContain("`.env.example.local`");
+    });
+
     test(`${locale}: each group's shapes and modes match the policy`, () => {
       const [modes, shapes] = groupTables(locale);
       expect(modes?.length).toBe(ROWS.length);

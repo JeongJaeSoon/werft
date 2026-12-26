@@ -83,10 +83,7 @@ integration("budget accounts on PostgreSQL", () => {
   test("a person's reserve and a key's of one agent, 6 each against its budget of 10, at once: one gets in", async () => {
     const asked = agent("user");
     if (asked.owner?.kind !== "agent") throw new Error("agent");
-    await saveBudgetLimit(db, workspaceId, asked.owner, {
-      costUsd: 10,
-      tokens: null,
-    });
+    await saveBudgetLimit(db, workspaceId, asked.owner, { costUsd: 10 });
     // The month's row exists already, so only its lock orders the two.
     const warm = await reserveFor(asked, 1);
     if (warm.outcome !== "reserved") throw new Error(warm.outcome);
@@ -111,6 +108,37 @@ integration("budget accounts on PostgreSQL", () => {
       reservedCostUsd: 6,
     });
   });
+
+  test("six calls at once with room for two, each asking again while held: all get in, and spent and held never reach the budget", async () => {
+    const asked = agent("user");
+    if (asked.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, asked.owner, { costUsd: 20 });
+    const reached: number[] = [];
+    const run = async () => {
+      const callId = `call-${crypto.randomUUID()}`;
+      for (;;) {
+        const got = await ledger().reserve({
+          callId,
+          workspaceId,
+          choice: asked,
+          reserve: { costUsd: 6, tokens: 10 },
+          unmetered: false,
+        });
+        if (got.outcome === "reserved") {
+          const row = await accountOf(got.accountId);
+          reached.push((row?.spentCostUsd ?? 0) + (row?.reservedCostUsd ?? 0));
+          await ledger().settle({ callId, actual: { costUsd: 2, tokens: 5 } });
+          return;
+        }
+        if (got.outcome !== "refused") throw new Error(got.outcome);
+        expect(got.limitBy?.reason).toBe("held");
+        await Bun.sleep(5);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, run));
+    expect(reached).toHaveLength(6);
+    expect(Math.max(...reached)).toBeLessThan(20);
+  }, 30_000);
 
   test("settling 4 of a 6 reserve: spent +4, reserved -6, once per call id", async () => {
     const callId = `call-${crypto.randomUUID()}`;
@@ -194,10 +222,7 @@ integration("budget accounts on PostgreSQL", () => {
   test("a new month starts its own row at zero", async () => {
     const choice = agent("user");
     if (choice.owner?.kind !== "agent") throw new Error("agent");
-    await saveBudgetLimit(db, workspaceId, choice.owner, {
-      costUsd: 10,
-      tokens: null,
-    });
+    await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
     // Last month's row, spent to its limit.
     await db.insert(budgetAccounts).values({
       id: crypto.randomUUID() as never,
@@ -300,15 +325,10 @@ integration("budget accounts on PostgreSQL", () => {
     ).toBe("refused");
   });
 
-  test("a team with a limit holds a key's reserves to it too", async () => {
-    const choice = team("key");
-    if (choice.owner?.kind !== "team") throw new Error("team");
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId: choice.owner.teamId },
-      { costUsd: 10, tokens: null },
-    );
+  test("a key's reserves are held to the agent's budget too", async () => {
+    const choice = agent("key");
+    if (choice.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
     expect((await reserveFor(choice, 6)).outcome).toBe("reserved");
     expect((await reserveFor(choice, 6)).outcome).toBe("refused");
     // 6 + 3 is past 80% of 10: before the 80% mark this none reserve got in.
@@ -323,10 +343,7 @@ integration("budget accounts on PostgreSQL", () => {
   test("the same reserve twice at once: one reserves, the other replays", async () => {
     const choice = agent("user");
     if (choice.owner?.kind !== "agent") throw new Error("agent");
-    await saveBudgetLimit(db, workspaceId, choice.owner, {
-      costUsd: 10,
-      tokens: null,
-    });
+    await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
     const input = {
       callId: `call-${crypto.randomUUID()}`,
       workspaceId,
@@ -433,10 +450,7 @@ integration("budget accounts on PostgreSQL", () => {
     async function usedTo(choice: BudgetChoice, percent: number) {
       const owner = choice.owner;
       if (owner?.kind !== "agent") throw new Error("agent");
-      await saveBudgetLimit(db, workspaceId, owner, {
-        costUsd: 100,
-        tokens: null,
-      });
+      await saveBudgetLimit(db, workspaceId, owner, { costUsd: 100 });
       // A key's reserve of 10 makes the month's row and stays held.
       const warm = await reserveFor({ ...choice, rootKind: "key" }, 10);
       if (warm.outcome !== "reserved") throw new Error(warm.outcome);
@@ -459,14 +473,9 @@ integration("budget accounts on PostgreSQL", () => {
   });
 
   test("two reserves of root kind none at once across the 80% mark: both wait on the account row, one gets in", async () => {
-    const choice = team("none");
-    if (choice.owner?.kind !== "team") throw new Error("team");
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId: choice.owner.teamId },
-      { costUsd: 10, tokens: null },
-    );
+    const choice = agent("none");
+    if (choice.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
     // The month's row exists, at 2 spent, so only its lock orders the two.
     const warm = await reserveFor({ ...choice, rootKind: "key" }, 1);
     if (warm.outcome !== "reserved") throw new Error(warm.outcome);

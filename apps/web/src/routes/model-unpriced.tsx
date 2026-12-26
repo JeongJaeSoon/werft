@@ -127,7 +127,7 @@ export function UnpricedModels({
                 <AgentNames
                   agents={agents.data?.items.filter(
                     ({ summary }) =>
-                      summary?.release_model === row.entry.model &&
+                      summary?.settings_model === row.entry.model &&
                       summary.connection_id === row.connectionId,
                   )}
                 />

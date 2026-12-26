@@ -1,4 +1,8 @@
-import type { PermissionMode, RuntimeConfig } from "@werft-ai/contracts";
+import type {
+  HideAsk,
+  PermissionMode,
+  RuntimeConfig,
+} from "@werft-ai/contracts";
 
 import type { AgentRun } from "./agent-run.ts";
 import type { TranscriptMirror } from "./checkpoint-manifest.ts";
@@ -19,12 +23,12 @@ export type AgentInput = {
 
 /**
  * What people answered, before this input, about calls auto mode had refused:
- * arguments hashes (`approvalInputHash`) of the main thread's calls. Read
- * only with `classifierApproval`.
+ * arguments hashes (`approvalInputHash`). Read only with
+ * `classifierApproval`.
  */
 export type CarriedAnswers = {
   /**
-   * Allowed: the run sends the next same call to the host as a
+   * Allowed: the run sends the main thread's next same call to the host as a
    * `refusedBefore` ask instead of to auto mode, once; one the host does not
    * allow there stays refused as those below do.
    */
@@ -82,11 +86,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   shellEnvironment?: Readonly<Record<string, string>>;
   /**
-   * The claim's `egress_report` token, put into the engine's proxy
-   * variables as their userinfo (`proxyUrlWithReportToken`). Read from the
-   * claim at every start, so never part of a checkpoint's fingerprint.
+   * The claim's egress trace ID, put into the engine's proxy variables as
+   * their userinfo (`proxyUrlWithTraceId`). Read from the claim at every
+   * start, so never part of a checkpoint's fingerprint.
    */
-  egressReportToken?: string;
+  egressTraceId?: string;
   /**
    * Where the claim's inspected-HTTPS authorities were written: `authorities`
    * alone, and `bundle` with the system roots before them. Read from the
@@ -152,12 +156,23 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * The release chose to follow the person's language: the adapter says so in
+   * the system prompt. Never part of a checkpoint's fingerprint.
+   */
+  followUserLanguage?: boolean;
+  /**
    * The agent's instructions (`runtime_config.agents_md`), for the system
    * prompt between the platform's parts and the repository's file. Never
    * part of a checkpoint's fingerprint: a change reaches a live session as a
    * turn's preface, so its checkpoints still resume.
    */
   agentInstructions?: string;
+  /**
+   * How the engine tells its person to ask for the conversation to be hidden,
+   * for the system prompt. Absent: in English, with the mention a channel
+   * needs and the console's page. Never part of a checkpoint's fingerprint.
+   */
+  hideAsk?: HideAsk;
   /**
    * The workspace turned off the engine's check of a WebFetch host with
    * Anthropic (`runtime_config.skip_web_fetch_preflight`). Absent: the check
@@ -298,6 +313,17 @@ export type RuntimeStart = {
   bundle: RuntimeBundle;
   /** Told of each judgment on a tool call; absent, none is reported. */
   toolDecisions?: ToolDecisionObserver;
+  /**
+   * Asked after the agent attached a repository, before the model reads the
+   * answer: every one attached since the start, for `shellEnvironment` to be
+   * replaced by its values while it is checked out. Absent, none are set.
+   */
+  repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+};
+
+export type RepositoryEnvironment = {
+  repositoryId: string;
+  values: Readonly<Record<string, string>>;
 };
 
 export interface AgentRuntime {

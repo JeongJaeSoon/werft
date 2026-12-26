@@ -690,8 +690,8 @@ test("required check only accepts verified product or documentation results", ()
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
     [
-      "args=()",
-      '[ "$DOCS_ONLY" = true ] || args+=(--pages)',
+      'args=(--slice "$SLICE")',
+      '[ "$DOCS_ONLY" = true ] || args=(--pages)',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       'files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")',
       'mapfile -t files <<<"$files"',
@@ -2087,6 +2087,42 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
   expect(workflow.jobs["e2e-gate"]?.needs).toEqual(["changes", "e2e"]);
 });
 
+// docs-checks is a matrix: its one result is success only when every slice's is.
+test("check passes a planned docs-checks only on success", () => {
+  expect(workflow.jobs.check?.needs).toContain("docs-checks");
+  expect(
+    workflow.jobs.check?.steps.find((step) => step.id === "verdict")?.env?.DOCS,
+  ).toBe("${{ needs.docs-checks.result }}");
+  const shared = {
+    PLAN: "success",
+    STATIC: "success",
+    BASELINE: "success",
+    ORDER: "success",
+    EVENT: "pull_request",
+    DOMAINS: "[]",
+  };
+  const docsOnly = {
+    ...shared,
+    TESTS: "false",
+    DOCS_ONLY: "true",
+    RESULT: "skipped",
+  };
+  const pages = {
+    ...shared,
+    DOMAINS: '["db"]',
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    DOCS_PAGES: "true",
+    RESULT: "success",
+  };
+  for (const env of [docsOnly, pages]) {
+    expect(verdict("check", { ...env, DOCS: "success" })).toBe(0);
+    for (const DOCS of ["failure", "cancelled", "skipped", ""]) {
+      expect(verdict("check", { ...env, DOCS })).not.toBe(0);
+    }
+  }
+});
+
 test("a reused PR run passes the required gates only with its URL", () => {
   const reused = "https://github.com/o/r/actions/runs/1";
   const check = {
@@ -2420,9 +2456,9 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
         "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
       );
     } else {
-      expect(report?.needs).toBe(checked[0]);
+      expect(report?.needs).toEqual(checked);
       expect(report?.if).toBe(
-        `always() && needs.${checked[0]}.result != 'success'`,
+        `always() && (${checked.map((job) => `needs.${job}.result != 'success'`).join(" || ")})`,
       );
     }
     expect(nightly.permissions).toEqual({ contents: "read" });

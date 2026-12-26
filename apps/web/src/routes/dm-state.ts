@@ -112,7 +112,7 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   agent_paused: "dm.notStarted.agentPaused",
   dm_off: "dm.notStarted.dmOff",
   rollout_not_on: "dm.notStarted.notOn",
-  no_active_release: "dm.notStarted.noRelease",
+  no_active_release: "dm.notStarted.noSettings",
   connection_unavailable: "dm.notStarted.connection",
   too_long: "dm.notStarted.tooLong",
   can_start: "dm.notStarted.canStart",
@@ -154,6 +154,8 @@ export type Outcome =
         readonly cost: string | null;
         readonly left: string | null;
       };
+      /** A `budget` end other calls caused, holding what it needed. */
+      readonly held?: true;
     }
   | { readonly kind: "notStarted"; readonly reason: DmNotStartedReason }
   | { readonly kind: "none" };
@@ -185,6 +187,9 @@ export function outcomeOf(
     if (turn.decision === "no_reply") return { kind: "noReply" };
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
+  }
+  if (turn.end_reason === "budget" && turn.budget_held) {
+    return { kind: "ended", reason: "budget", held: true };
   }
   // An older server tells the cost alone, or neither: then the turn reads as
   // limit reached.

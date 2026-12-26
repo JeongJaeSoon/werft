@@ -14,15 +14,12 @@ const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const catalog = testCatalog();
 
 const RELEASE_TOOLS = [
-  "mcp__github__request_push",
   "mcp__github__open_pull_request",
   "mcp__github__update_pull_request",
   "mcp__github__list_repositories",
   "mcp__github__attach_repository",
   "mcp__github__submit_review",
   "mcp__github__dispatch_workflow",
-  "mcp__github__get_workflow_run",
-  "mcp__github__get_ci_status",
 ];
 
 // The schema of a worker image from before `platform` and `trusted`: the
@@ -85,30 +82,23 @@ function claimWith(capabilities?: { platform_tool_trust: true }) {
   );
 }
 
-describe("push, pull request and repository read tools, across worker versions", () => {
-  test("the trusted tools are the push, pull request, CI read and repository read classes, never running a workflow (94S-2398)", () => {
+describe("pull request and repository tools, across worker versions", () => {
+  test("the trusted tools are the pull request and repository classes, never running a workflow", () => {
     expect(trustedGitHubTools(RELEASE_TOOLS)).toEqual([
-      "mcp__github__request_push",
       "mcp__github__open_pull_request",
       "mcp__github__update_pull_request",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
-      "mcp__github__get_workflow_run",
-      "mcp__github__get_ci_status",
     ]);
+    // Not a workflow or a merge, not another server's tool of the same tool
+    // name, and not one an earlier version had.
     expect(
       trustedGitHubTools([
-        "mcp__github__get_ci_status",
         "mcp__github__dispatch_workflow",
         "mcp__github__rerun_workflow",
-      ]),
-    ).toEqual(["mcp__github__get_ci_status"]);
-    // Not another server's tool of the same tool name, and not a name that
-    // has no class.
-    expect(
-      trustedGitHubTools([
-        "mcp__other__request_push",
         "mcp__github__merge_pull_request",
+        "mcp__other__open_pull_request",
+        "mcp__github__request_push",
       ]),
     ).toEqual([]);
   });
@@ -120,16 +110,8 @@ describe("push, pull request and repository read tools, across worker versions",
     expect(server?.trusted).toEqual(trustedGitHubTools(RELEASE_TOOLS));
     expect(server?.trusted).not.toContain("mcp__github__submit_review");
     expect(server?.trusted).not.toContain("mcp__github__dispatch_workflow");
-    // What a requester's change runs through with no card: push, the pull
-    // request, and watching its CI.
-    for (const tool of [
-      "mcp__github__request_push",
-      "mcp__github__open_pull_request",
-      "mcp__github__get_workflow_run",
-      "mcp__github__get_ci_status",
-    ]) {
-      expect(server?.trusted).toContain(tool);
-    }
+    // What a requester's change runs through with no card.
+    expect(server?.trusted).toContain("mcp__github__open_pull_request");
     expect(bootstrapClaimResponseSchema.safeParse(claim).success).toBe(true);
   });
 
@@ -148,7 +130,7 @@ describe("push, pull request and repository read tools, across worker versions",
       oldServer.safeParse({
         ...servers[0],
         platform: true,
-        trusted: ["mcp__github__request_push"],
+        trusted: ["mcp__github__open_pull_request"],
       }).success,
     ).toBe(false);
   });

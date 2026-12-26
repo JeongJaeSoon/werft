@@ -1,25 +1,32 @@
 import {
   DEFAULT_USER_LOCALE,
+  lookAroundUnreadNotice,
   slackNoticeText,
   type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  asWerftNotice,
   type ConversationTaskDraft,
+  type LookAroundPlaceRead,
+  type SurfaceOutboxBody,
   type SurfaceOutboxWriter,
   storedSourceSet,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
+  deleteProposalRows,
   liveHome,
   lookAroundSources,
   lookedAtChannels,
   offered,
+  proposalOfHidden,
   watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { UNREAD_TOLD_WITHIN } from "../routines/index.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -29,6 +36,85 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
 export const lookAroundProposalKey = (proposalId: string) =>
   `look_around_proposal:${proposalId}`;
+const lookAroundUnreadKey = (runId: string) => `look_around_unread:${runId}`;
+
+/** How long a run's proposals wait to be told which places it read. */
+const JUDGED_WITHIN_SEC = 120;
+/** What a judged run has to tell its channel of its places; null for nothing. */
+function unreadNotice(
+  locale: UserLocale,
+  reads: readonly LookAroundPlaceRead[] | null,
+  routine?: string,
+) {
+  const unread = (reads ?? []).flatMap(({ kind, name, news, told }) =>
+    news === "unread" && told ? [{ kind, name, reason: told }] : [],
+  );
+  const readable = (reads ?? []).filter(({ news }) => news === "readable");
+  return unread.length + readable.length === 0
+    ? null
+    : lookAroundUnreadNotice(locale, { unread, readable }, routine);
+}
+
+/** The same as the line under what the run proposed, which reads mrkdwn. */
+function unreadFoot(
+  locale: UserLocale,
+  reads: readonly LookAroundPlaceRead[] | null,
+): Pick<SurfaceOutboxBody, "foot"> {
+  const notice = unreadNotice(locale, reads);
+  const escaped = (text: string) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return notice === null
+    ? {}
+    : {
+        foot: {
+          text: escaped(notice.text),
+          for_members: escaped(notice.forMembers),
+        },
+      };
+}
+
+/**
+ * Deletes look-around proposals, named by a subquery of their ids, with what
+ * they post or posted: each one's card, and its run's list. A list that names
+ * others still kept loses its text once it may be in Slack, as a list written
+ * again would go up twice; one that is not yet is written again without them.
+ * Messages in Slack stay. Answers how many proposals and outbox rows went.
+ */
+export async function deleteLookAroundProposals(
+  tx: Database,
+  ids: SQL,
+): Promise<{ proposals: number; posts: number }> {
+  // The posts before their proposals, as a send takes them.
+  await tx.execute(sql`
+    SELECT 1 FROM slack_outbox o WHERE o.dedupe_key IN (
+      SELECT unnest(ARRAY['look_around_proposal:' || p.id::text,
+        'look_around_post:' || p.routine_run_id::text])
+      FROM task_proposals p
+      WHERE p.source_kind = 'look_around' AND p.id IN ${ids})
+    ORDER BY o.id FOR UPDATE`);
+  const gone = await deleteProposalRows(tx, ids);
+  if (gone.length === 0) return { proposals: 0, posts: 0 };
+  const keys = (of: string[]) =>
+    sql`(${sql.join(
+      [...new Set(of)].map((key) => sql`${key}`),
+      sql`, `,
+    )})`;
+  const lists = keys(gone.map((row) => lookAroundPostKey(row.run_id)));
+  const kept = sql`EXISTS (SELECT 1 FROM task_proposals p
+    WHERE o.dedupe_key = 'look_around_post:' || p.routine_run_id::text)`;
+  const wentUp = sql`o.status IN ('sending', 'sent', 'uncertain')`;
+  await tx.execute(sql`
+    UPDATE slack_outbox o SET body = jsonb_set(o.body, '{text}', '""')
+    WHERE o.dedupe_key IN ${lists} AND ${wentUp} AND ${kept}`);
+  const posts = rowsOf(
+    await tx.execute(sql`
+      DELETE FROM slack_outbox o
+      WHERE o.dedupe_key IN ${keys(gone.map((row) => lookAroundProposalKey(row.id)))}
+        OR (o.dedupe_key IN ${lists} AND NOT (${wentUp} AND ${kept}))
+      RETURNING o.id`),
+  );
+  return { proposals: gone.length, posts: posts.length };
+}
 
 /** The language a look-around proposal's card was posted in; null for none. */
 export async function lookAroundCardLocale(
@@ -63,7 +149,22 @@ type Owed = {
   maker_locale: UserLocale | null;
   /** Its run's post in Slack; null before one is asked for. */
   post_ts: string | null;
+  place_reads: LookAroundPlaceRead[] | null;
 };
+
+type Untold = Pick<
+  Owed,
+  | "run_id"
+  | "workspace_id"
+  | "agent_id"
+  | "installation_id"
+  | "channel_id"
+  | "members_only"
+  | "routine_name"
+  | "app_id"
+  | "fixed_locale"
+  | "maker_locale"
+> & { place_reads: LookAroundPlaceRead[] };
 
 /**
  * Posts what look-around runs that are over proposed, at the top of each
@@ -73,8 +174,10 @@ type Owed = {
  * each card in its thread once the post is in Slack, in that order. A proposal
  * open past its time, of a run still open, of one whose session was cleaned up,
  * of an agent with no Slack app in the install, or whose run's post is not in
- * Slack is not posted, nor does it take one of the `limit` places. Every row is
- * keyed, so asking again writes nothing twice.
+ * Slack is not posted, nor does it take one of the `limit` places. A run's
+ * first post waits a while for what the run could not read, and says it in its
+ * last line; a run with nothing to propose tells it in a post of its own.
+ * Every row is keyed, so asking again writes nothing twice.
  */
 export function createPostgresLookAroundPosts(
   db: Database,
@@ -96,6 +199,73 @@ export function createPostgresLookAroundPosts(
       if (open.length < ids.length) return;
       await createPostgresSlackOutboxStore(tx).enqueue(row);
     });
+  // Runs whose proposals, if any, did not say it and will not: one with a
+  // proposal still to go up waits for that.
+  const postUnread = async (limit: number) => {
+    const untold = rowsOf<Untold>(
+      await db.execute(sql`
+        -- Materialized: few runs have news, which the planner does not know.
+        WITH rr AS MATERIALIZED (
+          SELECT * FROM routine_runs
+          WHERE ended_at > now() - ${UNREAD_TOLD_WITHIN}::interval
+            AND place_reads @? '$[*].news')
+        SELECT rr.id AS run_id, rr.place_reads, r.workspace_id, r.agent_id,
+          r.installation_id, r.name AS routine_name, place.channel_id,
+          place.members_only, sa.id AS app_id,
+          ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
+          (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
+            AS maker_locale
+        FROM rr JOIN routines r ON r.id = rr.routine_id
+        JOIN agents a ON a.id = r.agent_id
+        JOIN slack_installations i ON i.id = r.installation_id
+        JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = r.agent_id
+        JOIN LATERAL (SELECT watched.others AS members_only,
+            CASE WHEN watched.others THEN ${liveHome}
+              ELSE r.channel_id END AS channel_id
+          FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+          ON place.channel_id IS NOT NULL
+        WHERE r.kind = 'look_around' AND r.state <> 'deleted'
+          AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+            WHERE o.dedupe_key = 'look_around_unread:' || rr.id::text
+              OR o.dedupe_key = 'look_around_post:' || rr.id::text
+                AND o.body ? 'foot')
+          AND NOT EXISTS (SELECT 1 FROM task_proposals p
+            LEFT JOIN slack_outbox card
+              ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+            LEFT JOIN slack_outbox post
+              ON post.dedupe_key = 'look_around_post:' || rr.id::text
+            WHERE p.routine_run_id = rr.id AND (card.body ? 'foot'
+              OR card.id IS NULL AND post.id IS NULL AND p.state = 'open'
+                AND p.expires_at > now()))
+        ORDER BY rr.ended_at, rr.id LIMIT ${limit}`),
+    );
+    for (const row of untold) {
+      const locale =
+        cardLocale(row.fixed_locale, row.routine_name, row.maker_locale) ??
+        DEFAULT_USER_LOCALE;
+      const notice = unreadNotice(locale, row.place_reads, row.routine_name);
+      if (notice === null) continue;
+      await createPostgresSlackOutboxStore(db).enqueue({
+        workspaceId: row.workspace_id,
+        agentId: row.agent_id,
+        appId: row.app_id,
+        installationId: row.installation_id,
+        channelId: row.channel_id,
+        surfaceUserId: null,
+        sessionLinkId: null,
+        sessionId: null,
+        kind: "look_around_post",
+        threadTs: "",
+        body: asWerftNotice({
+          text: notice.text,
+          for_members: notice.forMembers,
+          ...(row.members_only && { members_only: true }),
+          locale,
+        }),
+        dedupeKey: lookAroundUnreadKey(row.run_id),
+      });
+    }
+  };
   return async (limit) => {
     await withdrawUnpostedLookArounds(db);
     const owed = rowsOf<Owed>(
@@ -109,7 +279,7 @@ export function createPostgresLookAroundPosts(
           ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
           (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
             AS maker_locale,
-          post.slack_ts AS post_ts
+          post.slack_ts AS post_ts, rr.place_reads
         FROM task_proposals p
         JOIN routine_runs rr ON rr.id = p.routine_run_id AND rr.state <> 'open'
         JOIN routines r ON r.id = rr.routine_id
@@ -126,9 +296,11 @@ export function createPostgresLookAroundPosts(
           FROM (SELECT ${watchedOtherChannels} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
-          AND p.expires_at > now()
+          AND p.expires_at > now() AND NOT ${proposalOfHidden()}
           AND (post.id IS NULL OR post.status = 'sent')
           AND NOT ${sessionCleanedUp(sql`rr.session_id`)}
+          AND (rr.place_reads IS NOT NULL OR rr.state = 'failed'
+            OR rr.ended_at <= now() - ${JUDGED_WITHIN_SEC} * interval '1 second')
           AND NOT EXISTS (SELECT 1 FROM slack_outbox card
             WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text)
         ORDER BY CASE p.importance WHEN 'high' THEN 0 WHEN 'low' THEN 2
@@ -151,8 +323,9 @@ export function createPostgresLookAroundPosts(
       };
       const sourcesOf = async (ids: readonly TaskProposalId[]) =>
         storedSourceSet(await lookAroundSources(db, row.run_id, ids));
-      const card = async (threadTs: string) =>
-        enqueue([row.id], {
+      const card = async (threadTs: string) => {
+        const locale = localeOf(offered(row.draft));
+        await enqueue([row.id], {
           ...place,
           sources: await sourcesOf([row.id]),
           kind: "look_around_proposal",
@@ -165,10 +338,13 @@ export function createPostgresLookAroundPosts(
               looked_at: row.looked_at.map(({ id }) => id),
             }),
             ...(row.members_only && { members_only: true }),
-            locale: localeOf(offered(row.draft)),
+            // Under a post of several, that post says it.
+            ...(threadTs === "" && unreadFoot(locale, row.place_reads)),
+            locale,
           },
           dedupeKey: lookAroundProposalKey(row.id),
         });
+      };
       if (row.post_ts !== null || row.run_count === 1) {
         // Its task opens under the channel's conversation, which the home
         // channel may not have yet; the routine's own has since its first run.
@@ -205,10 +381,12 @@ export function createPostgresLookAroundPosts(
         body: {
           text: [heading, "", ...offers].join("\n"),
           ...(row.members_only && { members_only: true }),
+          ...unreadFoot(locale, row.place_reads),
           locale,
         },
         dedupeKey: lookAroundPostKey(row.run_id),
       });
     }
+    await postUnread(limit);
   };
 }

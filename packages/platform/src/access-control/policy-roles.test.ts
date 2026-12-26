@@ -492,6 +492,7 @@ describe("role table", () => {
       "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
+      "conversation.delete",
       "primary_owner.transfer",
     ] as const) {
       const decide = async (primaryOwner: boolean) =>
@@ -697,6 +698,7 @@ describe("a service key bound to an agent", () => {
           creatorApiKeyId: startedBy,
         }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     });
     const approve = async (id: string) =>

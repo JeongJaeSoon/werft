@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
   type UserId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   type ApiConnectionStore,
@@ -22,11 +24,19 @@ import {
   putApiConnectionKey,
 } from "./api-connections.ts";
 import { listAgentApiConnections, listApiConnections } from "./list.ts";
+import {
+  type CredentialRoutes,
+  NO_CREDENTIAL_ROUTES,
+  takenByCredential,
+} from "./requests.ts";
 
 /** Stores each management change and its receipt in the same transaction. */
 export function createPostgresApiConnectionStore(
   db: Database,
   secret: SecretKey | null,
+  /** The addresses Werft carries its own credentials to for a workspace. */
+  routesOf: (workspaceId: string) => Promise<CredentialRoutes> = async () =>
+    NO_CREDENTIAL_ROUTES,
 ): ApiConnectionStore {
   // The right is read again inside the write's transaction: a person removed
   // from the agent's administrators meanwhile changes nothing.
@@ -66,7 +76,12 @@ export function createPostgresApiConnectionStore(
     lock: "share" | "update",
   ) {
     const [connection] = await tx
-      .select({ name: apiConnections.name })
+      .select({
+        name: apiConnections.name,
+        methods: apiConnections.methods,
+        pathPatterns: apiConnections.pathPatterns,
+        followsAllowed: apiConnections.followsAllowed,
+      })
       .from(apiConnections)
       .where(
         and(
@@ -87,11 +102,60 @@ export function createPostgresApiConnectionStore(
       .from(apiConnectionHosts)
       .where(eq(apiConnectionHosts.connectionId, connectionId))
       .orderBy(apiConnectionHosts.host, apiConnectionHosts.port);
-    return { name: connection.name, hosts };
+    const { name, ...rules } = connection;
+    return { named: { name, hosts }, rules };
+  }
+
+  /** Seals the connection's key, with the receipt that names no value of it. */
+  async function saveKey(
+    tx: Database,
+    caller: Caller,
+    key: SecretKey,
+    of: {
+      workspaceId: WorkspaceId;
+      agentId: string | null;
+      connectionId: string;
+      named: { name: string; hosts: { host: string; port: number }[] };
+      values: ReadonlyMap<number, string>;
+      userId: UserId;
+    },
+  ) {
+    const { workspaceId, agentId, connectionId } = of;
+    const result = await putApiConnectionKey(tx, key, {
+      workspaceId,
+      connectionId,
+      subject:
+        agentId === null
+          ? { kind: "workspace" }
+          : { kind: "agent", agentId: parseAgentId(agentId) },
+      values: of.values,
+      setByUserId: of.userId,
+    });
+    if (result.outcome === "stored") {
+      await writeSucceededReceipt(tx, caller, {
+        operation: "set_api_connection_key",
+        resource: { kind: "workspace", id: workspaceId },
+        workspaceId,
+        result: {
+          connection_id: connectionId,
+          ...(agentId === null ? {} : { agent_id: agentId }),
+          ...of.named,
+          version: result.version,
+        },
+      });
+    }
+    return result;
   }
 
   return {
-    create(caller, agentId, request, rules) {
+    async create(caller, agentId, request, rules) {
+      const values = new Map(
+        request.fields.flatMap(({ field_no, value }) =>
+          value === undefined ? [] : [[field_no, value] as const],
+        ),
+      );
+      if (values.size > 0 && !secret) return { refused: "secret_store_off" };
+      const routes = await routesOf(caller.ownerId);
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
@@ -101,6 +165,16 @@ export function createPostgresApiConnectionStore(
           host,
           port: port ?? 443,
         }));
+        for (const address of hosts) {
+          if (
+            await takenByCredential(tx, routes, {
+              workspaceId,
+              agentId,
+              address,
+            })
+          )
+            return { refused: "credential_route_host" };
+        }
         const result = await createApiConnection(tx, {
           id,
           workspaceId,
@@ -132,7 +206,60 @@ export function createPostgresApiConnectionStore(
             hosts,
           },
         });
+        if (values.size > 0 && secret) {
+          const kept = await saveKey(tx, caller, secret, {
+            workspaceId,
+            agentId,
+            connectionId: id,
+            named: { name: request.name, hosts },
+            values,
+            userId: actor.userId,
+          });
+          // Thrown, so the connection is not left behind without its key.
+          if (kept.outcome !== "stored")
+            throw new Error(`the key was not stored: ${kept.outcome}`);
+        }
         return { saved: { id } };
+      });
+    },
+
+    setRules(caller, connectionId, rules) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, caller, null);
+        if ("refused" in actor) return actor;
+        const workspaceId = parseWorkspaceId(caller.ownerId);
+        const held = await connectionAt(
+          tx,
+          workspaceId,
+          null,
+          connectionId,
+          "update",
+        );
+        if (!held) return { refused: "not_found" };
+        const { rules: before, named } = held;
+        if (isDeepStrictEqual(before, rules)) {
+          return { saved: { id: connectionId } };
+        }
+        await tx
+          .update(apiConnections)
+          .set(rules)
+          .where(eq(apiConnections.id, connectionId));
+        await writeSucceededReceipt(tx, caller, {
+          operation: "update_api_connection",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            connection_id: connectionId,
+            ...named,
+            methods: rules.methods,
+            methods_before: before.methods,
+            path_patterns: rules.pathPatterns,
+            path_patterns_before: before.pathPatterns,
+            follows_allowed: rules.followsAllowed,
+            follows_allowed_before: before.followsAllowed,
+          },
+        });
+        return { saved: { id: connectionId } };
       });
     },
 
@@ -142,25 +269,24 @@ export function createPostgresApiConnectionStore(
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
-        const named = await connectionAt(
+        const held = await connectionAt(
           tx,
           workspaceId,
           agentId,
           connectionId,
           "share",
         );
-        if (!named) return { refused: "not_found" };
-        const result = await putApiConnectionKey(tx, secret, {
+        if (!held) return { refused: "not_found" };
+        const { named } = held;
+        const result = await saveKey(tx, caller, secret, {
           workspaceId,
+          agentId,
           connectionId,
-          subject:
-            agentId === null
-              ? { kind: "workspace" }
-              : { kind: "agent", agentId: parseAgentId(agentId) },
+          named,
           values: new Map(
             request.fields.map(({ field_no, value }) => [field_no, value]),
           ),
-          setByUserId: actor.userId,
+          userId: actor.userId,
         });
         if (result.outcome !== "stored") {
           return {
@@ -171,17 +297,6 @@ export function createPostgresApiConnectionStore(
                 : "not_found",
           };
         }
-        await writeSucceededReceipt(tx, caller, {
-          operation: "set_api_connection_key",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: {
-            connection_id: connectionId,
-            ...(agentId === null ? {} : { agent_id: agentId }),
-            ...named,
-            version: result.version,
-          },
-        });
         return { saved: { version: result.version } };
       });
     },
@@ -191,14 +306,14 @@ export function createPostgresApiConnectionStore(
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
-        const named = await connectionAt(
+        const held = await connectionAt(
           tx,
           workspaceId,
           agentId,
           connectionId,
           "update",
         );
-        if (!named) return { refused: "not_found" };
+        if (!held) return { refused: "not_found" };
         await deleteApiConnection(tx, workspaceId, connectionId);
         await writeSucceededReceipt(tx, caller, {
           operation: "delete_api_connection",
@@ -207,15 +322,16 @@ export function createPostgresApiConnectionStore(
           result: {
             connection_id: connectionId,
             ...(agentId === null ? {} : { agent_id: agentId }),
-            ...named,
+            ...held.named,
           },
         });
         return { saved: { id: connectionId } };
       });
     },
 
-    list: (workspaceId) => listApiConnections(db, workspaceId),
-    listForAgent: (workspaceId, agentId) =>
-      listAgentApiConnections(db, { workspaceId, agentId }),
+    list: async (workspaceId) =>
+      listApiConnections(db, workspaceId, await routesOf(workspaceId)),
+    listForAgent: async (agent) =>
+      listAgentApiConnections(db, agent, await routesOf(agent.workspaceId)),
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { EntryRule } from "@werft-ai/system/entry-rules";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
@@ -11,6 +12,7 @@ import {
   type ApiConnectionRequestStore,
   createApiConnectionRequestService,
   githubStandIn,
+  isGitHubApi,
   type SessionGitHubIdentity,
 } from "./request-service.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";
@@ -42,8 +44,10 @@ const field = (
   connectionId: randomUUID(),
   agentId: null,
   opensAddress: true,
+  openedBy: [],
   methods: null,
   pathPatterns: [],
+  followsAllowed: false,
   fieldNo: 1,
   placement: "bearer",
   paramName: null,
@@ -51,6 +55,13 @@ const field = (
   fakeLength: null,
   ...overrides,
 });
+
+const ALLOWED: EntryRule = { kind: "allow", methods: null, pathPatterns: [] };
+const READS = {
+  kind: "allow",
+  methods: ["GET", "HEAD", "OPTIONS"],
+  pathPatterns: [],
+} satisfies EntryRule;
 
 const standInOf = (of: ApiConnectionRequestField) =>
   apiConnectionStandIn(secretKey, { sessionId: caller.sessionId, ...of }, of);
@@ -64,8 +75,8 @@ function setUp(options: {
   holds?: string;
   record?: () => Promise<string>;
   refused?: () => Promise<void>;
-  /** Whether an allowed address opens the host by itself. */
-  allowed?: boolean;
+  /** The allowed addresses that open the host by themselves. */
+  allowed?: EntryRule[];
   /** Whether a block row covers the address. */
   blocked?: () => Promise<boolean>;
   /** What asking Slack about the session's channels does. */
@@ -88,7 +99,7 @@ function setUp(options: {
         ? null
         : { ...caller, ...options.caller, ...options.callerOf?.(tokenHash) },
     fields: async () => options.fields,
-    allowedApart: async () => options.allowed ?? false,
+    allowedApart: async () => options.allowed ?? null,
     key: async ({ level }) => {
       read.push(level);
       const values = options.keys?.[level];
@@ -146,6 +157,8 @@ test("each refusal is kept for the session's list under its own word, and a sess
   const shutSent = { authorization: `Bearer ${standInOf(shut)}` };
   const limited = field({ methods: ["GET"], pathPatterns: ["^/v1/"] });
   const limitedSent = { authorization: `Bearer ${standInOf(limited)}` };
+  const follows = field({ ...READS, followsAllowed: true });
+  const followsSent = { authorization: `Bearer ${standInOf(follows)}` };
   type Case = [
     Parameters<typeof setUp>[0],
     Record<string, string>,
@@ -175,11 +188,19 @@ test("each refusal is kept for the session's list under its own word, and a sess
     [{ fields: [shut] }, {}, {}, "keyless"],
     // An address no allowed address covers, as the lists' own refusals say it.
     [{ fields: [shut] }, shutSent, {}, undefined],
-    [{ fields: [limited] }, limitedSent, {}, "method"],
+    [{ fields: [limited] }, limitedSent, {}, "key_rules"],
     [
       { fields: [limited] },
       limitedSent,
       { methods: ["GET"], path: "/v2/things" },
+      "key_rules",
+    ],
+    [{ fields: [follows], allowed: [READS] }, followsSent, {}, "method"],
+    [{ fields: [follows] }, followsSent, {}, "method"],
+    [
+      { fields: [follows], allowed: [{ ...ALLOWED, pathPatterns: ["^/v2/"] }] },
+      followsSent,
+      {},
       "path",
     ],
     [
@@ -302,7 +323,10 @@ test("[보안] an empty key header goes out only where the address is allowed ap
     });
   }
   expect(closed.rows).toEqual([]);
-  const { ask, rows, read } = setUp({ fields: [field()], allowed: true });
+  const { ask, rows, read } = setUp({
+    fields: [field()],
+    allowed: [ALLOWED],
+  });
   expect(await ask({ authorization: "" })).toEqual({
     decision: "allow",
     headers: {},
@@ -373,7 +397,7 @@ test("[보안] a connection that opens no address sends its key only where the a
     reason: "not_connected",
   });
   expect([blocked.rows, blocked.read]).toEqual([[], []]);
-  const allowed = setUp({ fields: [closed], keys, allowed: true });
+  const allowed = setUp({ fields: [closed], keys, allowed: [ALLOWED] });
   expect(await allowed.ask(sent)).toMatchObject({ decision: "allow" });
   expect(allowed.read).toEqual(["agent"]);
 });
@@ -401,10 +425,10 @@ test("a connection takes only its own level's key, methods and paths", async () 
     fields: [limited],
     keys: { agent: new Map([[1, realValue()]]) },
   });
-  expect(await ask(sent)).toEqual({ decision: "deny", reason: "method" });
+  expect(await ask(sent)).toEqual({ decision: "deny", reason: "key_rules" });
   expect(await ask(sent, { methods: ["GET"], path: "/v2/things" })).toEqual({
     decision: "deny",
-    reason: "path",
+    reason: "key_rules",
   });
   expect(await ask(sent, { methods: ["GET"], path: "/v1/../v2" })).toEqual({
     decision: "deny",
@@ -596,7 +620,8 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       fields: [],
       ...options,
       github: {
-        lends: async () => true,
+        api: async (_session, at) =>
+          isGitHubApi(at) ? { network: "public", enterpriseRoot: null } : null,
         refusal: async () => null,
         readToken: async (_, wanted) => {
           asked.push(wanted);
@@ -791,8 +816,96 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     await expect(ask(ours, { methods: ["GET"] })).rejects.toThrow("no row");
   });
 
+  describe("on an Enterprise Server its repositories are on", () => {
+    const at = { host: "github.acme.test", port: 8443 };
+    const enterprise = (github: Partial<SessionGitHubIdentity> = {}) => {
+      const tokensFor: unknown[] = [];
+      const lent = lending({
+        api: async (_session, asked) =>
+          asked.host === at.host && asked.port === at.port
+            ? { network: "private", enterpriseRoot: "/api/v3" }
+            : null,
+        readToken: async (_session, wanted, where) => {
+          tokensFor.push([wanted, where]);
+          return appToken;
+        },
+        ...github,
+      });
+      return { ...lent, tokensFor };
+    };
+
+    test("reads go out with the token of that server's App", async () => {
+      const { ask, rows, tokensFor } = enterprise();
+      for (const request of [
+        { methods: ["GET"], path: "/api/v3/repos/acme/app/pulls/7" },
+        { methods: ["POST"], path: "/api/graphql" },
+      ]) {
+        expect(await ask(ours, { ...at, ...request })).toEqual({
+          decision: "allow",
+          headers: { authorization: `Bearer ${appToken}` },
+          request_id: "row-1",
+        });
+      }
+      expect(tokensFor).toEqual([
+        [{ owner: "acme", name: "app" }, at],
+        [null, at],
+      ]);
+      expect(rows).toMatchObject([
+        {
+          identity: "github_app",
+          ...at,
+          path: "/api/v3/repos/acme/app/pulls/7",
+        },
+        { identity: "github_app", ...at, path: "/api/graphql" },
+      ]);
+    });
+
+    test.each([
+      [
+        "a write",
+        ours,
+        "POST",
+        "/api/v3/repos/acme/app/pulls",
+        "github_read_only",
+      ],
+      // The server may hold more than its API: only that is opened.
+      [
+        "another page of the server",
+        ours,
+        "GET",
+        "/acme/app/settings",
+        "github_api_only",
+      ],
+      [
+        "a request with no stand-in",
+        {},
+        "GET",
+        "/api/v3/repos/acme/app",
+        "github_api_only",
+      ],
+    ] as const)(
+      "%s is refused, and no token is asked for",
+      async (_what, headers, method, path, reason) => {
+        const { ask, rows, tokensFor } = enterprise();
+        expect(await ask(headers, { ...at, methods: [method], path })).toEqual({
+          decision: "deny",
+          reason,
+        });
+        expect([rows, tokensFor]).toEqual([[], []]);
+      },
+    );
+
+    test("with no App to serve the session, nothing goes out: a server of the company's has no public reads", async () => {
+      const { ask, rows } = enterprise({ readToken: async () => null });
+      expect(
+        await ask(ours, { ...at, methods: ["GET"], path: "/api/v3/user" }),
+      ).toEqual({ decision: "deny", reason: "github_unavailable" });
+      expect(rows).toEqual([]);
+    });
+  });
+
   test("a session that does not lend it follows its connections alone, and a connection's own key still goes there", async () => {
-    const off = lending({ lends: async () => false });
+    const off = lending({ api: async () => null });
     expect(await off.ask(ours, { methods: ["GET"] })).toEqual({
       decision: "deny",
       reason: "not_connected",

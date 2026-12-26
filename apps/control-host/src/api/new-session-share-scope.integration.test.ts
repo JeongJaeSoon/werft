@@ -60,6 +60,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  agentOfRelease,
   allowRepositories,
   releaseIn,
   sessionReleases,
@@ -240,7 +241,7 @@ for (const engine of ENGINES) {
       });
 
     /** Starts a session; `scope` undefined sends no share_scope. */
-    const start = (
+    const start = async (
       headers: Record<string, string>,
       scope: string | undefined,
       key: string = randomUUID(),
@@ -251,7 +252,9 @@ for (const engine of ENGINES) {
         "/v1/sessions",
         { ...headers, "Idempotency-Key": key },
         {
-          agent_release_id: releaseId,
+          ...(extra.preview === true
+            ? { settings_id: releaseId }
+            : { agent_id: await agentOfRelease(db, releaseId) }),
           repository_id: "sample-app",
           message: "Summarise the minutes.",
           ...(scope === undefined ? {} : { share_scope: scope }),

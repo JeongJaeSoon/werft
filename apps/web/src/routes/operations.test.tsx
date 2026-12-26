@@ -626,6 +626,36 @@ describe("사용량", () => {
     expect(toolCallReads()).toHaveLength(2);
   });
 
+  test("도구 활동 탭: 주소의 도구를 모든 호출로 열고, 모델 호출을 아는 줄에만 그 링크가 있으며, 닫으면 주소에서도 빠진다", async () => {
+    setSystemTime(NOW);
+    const page = toolCalls("Bash");
+    const [first, second] = page.calls;
+    const { api, history } = renderAt("/operations/tools?tool=Bash", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+      "GET /v1/usage/tools/Bash/calls": () =>
+        json(200, {
+          ...page,
+          calls: [{ ...first, model_call_id: "call-1" }, second],
+        }),
+    });
+    const panel = await screen.findByRole("complementary", { name: "Bash" });
+    const links = await within(panel).findAllByRole("link", {
+      name: "모델 호출 보기",
+    });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/operations/model-calls?scope=installation&call=call-1",
+    ]);
+    expect(
+      api.calls.find((call) => call.path === "/v1/usage/tools/Bash/calls")
+        ?.search,
+    ).not.toContain("outcome");
+    const user = await setupUser();
+    await user.click(within(panel).getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    expect(history.location.search).not.toContain("tool=");
+  });
+
   test("도구 활동 탭: 정렬과 검색은 다시 읽지 않고, 정렬은 실패율로도 한다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/tools", {

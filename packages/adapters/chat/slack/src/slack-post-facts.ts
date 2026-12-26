@@ -1,4 +1,5 @@
 import {
+  type BoundReplyStore,
   endsAsking,
   type LinkedAccountStore,
   type NamedAccount,
@@ -43,16 +44,26 @@ const ANSWER_LINK = /\n\n<https?:\/\/[^<>|]+\|[^<>]*>\s*$/;
 export const agentWords = (text: string) =>
   unescapeSlackText(text.replace(ANSWER_LINK, ""));
 
+/** The agent, and which posts of the thread's channel it sent. */
+export type SlackThreadAgent = {
+  botUserId: string;
+  sent(tss: readonly string[]): Promise<readonly string[]>;
+};
+
 /**
  * A thread up to its reply `ts`, that one included, oldest first. The thread's
  * first message comes whatever its age, and others may be missing after it:
  * the rest are all there from `oldest` on. Null for the thread's first message
  * itself, and when one page does not hold them.
+ *
+ * Slack names no user of a post sent under a name (`username`), as the agent's
+ * are: one the agent sent is given its user here.
  */
 export async function slackThreadUpTo(
   slack: Pick<SlackThreadApi, "threadReplies">,
   botToken: string,
   { channelId, threadTs, ts }: Record<"channelId" | "threadTs" | "ts", string>,
+  agent: SlackThreadAgent,
 ): Promise<{ posts: SlackThreadMessage[]; oldest: string } | null> {
   if (threadTs === ts) return null;
   const [seconds = "0", micros = "0"] = ts.split(".");
@@ -65,8 +76,18 @@ export async function slackThreadUpTo(
     latest: ts,
   });
   if (nextCursor !== null) return null;
+  const unnamed = messages.filter(({ user }) => user === undefined);
+  const sent =
+    unnamed.length === 0
+      ? []
+      : await agent.sent(unnamed.map((post) => post.ts));
   const posts = messages
     .filter((message) => !slackTsBefore(ts, message.ts))
+    .map((message) =>
+      message.user === undefined && sent.includes(message.ts)
+        ? { ...message, user: agent.botUserId }
+        : message,
+    )
     .sort((a, b) => (a.ts === b.ts ? 0 : slackTsBefore(a.ts, b.ts) ? -1 : 1));
   return { posts, oldest };
 }
@@ -79,13 +100,13 @@ export async function slackQuestionBefore(
   slack: Pick<SlackThreadApi, "threadReplies">,
   botToken: string,
   place: Record<"channelId" | "threadTs" | "ts", string>,
-  botUserId: string,
+  agent: SlackThreadAgent,
 ): Promise<string | null> {
-  const thread = await slackThreadUpTo(slack, botToken, place);
+  const thread = await slackThreadUpTo(slack, botToken, place, agent);
   const last = thread?.posts.filter((post) => post.ts !== place.ts).at(-1);
   if (
     thread === null ||
-    last?.user !== botUserId ||
+    last?.user !== agent.botUserId ||
     slackTsBefore(last.ts, thread.oldest)
   ) {
     return null;
@@ -103,13 +124,18 @@ export function leftToBots(
     slack: Pick<SlackBotApi, "userInfo"> &
       Pick<SlackThreadApi, "threadReplies">;
     botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+    boundReplies: Pick<BoundReplyStore, "ownPosts">;
     logger: Pick<SlackInboxLogger, "info">;
   },
   claim: Pick<
     SurfaceInboundClaim,
     "id" | "eventId" | "workspaceId" | "slackAppId"
   >,
-  agent: { botUserId: string; werftBotUserIds: readonly string[] },
+  agent: {
+    agentId: string;
+    botUserId: string;
+    werftBotUserIds: readonly string[];
+  },
   channelId: string,
   threadTs: string,
 ) {
@@ -130,7 +156,18 @@ export function leftToBots(
             deps.slack,
             token,
             { channelId, threadTs, ts },
-            agent.botUserId,
+            {
+              botUserId: agent.botUserId,
+              sent: (tss) =>
+                deps.boundReplies.ownPosts(
+                  {
+                    workspaceId: claim.workspaceId,
+                    agentId: agent.agentId,
+                    channelId,
+                  },
+                  tss,
+                ),
+            },
           ).catch(() => null),
       },
     );

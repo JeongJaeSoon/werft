@@ -23,6 +23,7 @@ import {
   handSpawnTo,
   keptTurnWords,
   lockedDeletedSource,
+  lockedTopicHidden,
   recordOpenedSession,
   recordTaskEffect,
   releaseKeptTurnRequest,
@@ -159,7 +160,7 @@ export function createPostgresConversationTasks(
             sessionId: null,
             sources: task.sources,
             throughTurn: null,
-          })) !== null,
+          })) !== null || (await lockedTopicHidden(tx, task.topicId)),
       );
     },
 

@@ -156,6 +156,43 @@ describe("the object store route's signer", () => {
     verify(grant, "PUT");
   });
 
+  const digest = createHash("sha256").update("bundle bytes").digest();
+  const bundle = `/claude-sessions/sessions/s1/checkpoints/workspace-${digest.toString("hex")}.bundle`;
+  const putBundle = (target: string, extra: Array<[string, string]>) =>
+    request("PUT", target, [
+      ["content-length", "12"],
+      ["if-none-match", "*"],
+      ...extra,
+    ]);
+
+  test("a bundle put carrying the SHA-256 its key names is signed with it", async () => {
+    const grant = await signed(
+      putBundle(bundle, [["x-amz-checksum-sha256", digest.toString("base64")]]),
+    );
+    expect(new Map(grant.headers).get("authorization")).toContain(
+      "x-amz-checksum-sha256",
+    );
+    verify(grant, "PUT");
+  });
+
+  test("a bundle put without that SHA-256, or with another, is refused and told why", async () => {
+    const other = createHash("sha256").update("other").digest("base64");
+    for (const req of [
+      putBundle(bundle, []),
+      putBundle(bundle, [["x-amz-checksum-crc32", "AAAAAA=="]]),
+      putBundle(bundle, [["x-amz-checksum-sha256", other]]),
+      putBundle("/claude-sessions/sessions/s1/checkpoints/workspace.bundle", [
+        ["x-amz-checksum-sha256", digest.toString("base64")],
+      ]),
+    ]) {
+      expect(await signer.sign(req, SCOPE)).toEqual({
+        kind: "refused",
+        reason:
+          "a bundle PUT must carry the SHA-256 its key names (x-amz-checksum-sha256)",
+      });
+    }
+  });
+
   test("a list of the session prefix is signed with its query sorted and encoded", async () => {
     const grant = await signed(
       request(

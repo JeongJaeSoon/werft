@@ -28,7 +28,7 @@ export type Inspected = InspectedAuthority & {
   rules: readonly EntryRule[];
   decision: Extract<EgressDecision, { allowed: true }>;
   opened: UnlistedOpen;
-  /** The CONNECT's `egress_report` token, for a refusal's report. */
+  /** The CONNECT's egress trace ID, for a refusal's report. */
   token: string | undefined;
   /** Its ClientHello named the authority, so the certificate was shown. */
   named: boolean;

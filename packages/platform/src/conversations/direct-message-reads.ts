@@ -17,6 +17,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ChannelNameGate,
+  channelNamesFor,
   NOT_FOUND,
   permitted,
   requireAllowed,
@@ -166,7 +168,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
     record: AgentRecord | null,
     rollout: ConversationRollout | null,
   ): Omit<WebInputTurnStanding, "tooLong"> {
-    const release = record?.active_release ?? null;
+    const release = record?.active_settings ?? null;
     return {
       agent:
         record === null || rollout === null
@@ -323,6 +325,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
       );
       return {
         next_cursor: read.nextCursor,
+        hidden_topics: read.hiddenTopics,
         open: read.open,
         ...(await described(workspaceId, agentId, posts, seesAmounts)),
       };
@@ -336,10 +339,54 @@ export function createDirectMessageReads(deps: ReadDeps) {
  * Another person's topic is not found; no key reads one.
  */
 export function createDirectMessageReadService(
-  deps: ReadDeps & { authorization: AuthorizationPolicy },
+  deps: ReadDeps & {
+    authorization: AuthorizationPolicy;
+    channelNames: ChannelNameGate;
+  },
 ) {
   const { authorization, store } = deps;
   const reads = createDirectMessageReads(deps);
+
+  // The channels an answer was made from, named as the person may see them now.
+  async function withChannelNames<
+    Message extends DmMessage,
+    Read extends { messages: Message[] },
+  >(caller: Caller, agentId: string, read: Read): Promise<Read> {
+    const toldName = await channelNamesFor(
+      deps.channelNames,
+      caller,
+      agentId,
+      read.messages.flatMap(({ turns }) =>
+        turns.flatMap(({ channels_read: from }) =>
+          from ? [...from.history, ...from.search] : [],
+        ),
+      ),
+    );
+    return {
+      ...read,
+      messages: read.messages.map((message) => ({
+        ...message,
+        turns: message.turns.map((turn) =>
+          turn.channels_read
+            ? {
+                ...turn,
+                channels_read: {
+                  ...turn.channels_read,
+                  history: turn.channels_read.history.map((channel) => ({
+                    ...channel,
+                    ...toldName(channel),
+                  })),
+                  search: turn.channels_read.search.map((channel) => ({
+                    ...channel,
+                    ...toldName(channel),
+                  })),
+                },
+              }
+            : turn,
+        ),
+      })),
+    };
+  }
 
   async function ownGrant(
     caller: Caller,
@@ -411,8 +458,16 @@ export function createDirectMessageReadService(
       const grant = await ownGrant(caller, agentId);
       return grant === null
         ? { messages: [], open: false, ...(await noDm(caller, agentId)) }
-        : reads.messages(grant, caller.ownerId, agentId, query, (agent) =>
-            seesBudgetAmounts(authorization, caller, agent),
+        : withChannelNames(
+            caller,
+            agentId,
+            await reads.messages(
+              grant,
+              caller.ownerId,
+              agentId,
+              query,
+              (agent) => seesBudgetAmounts(authorization, caller, agent),
+            ),
           );
     },
 
@@ -432,7 +487,7 @@ export function createDirectMessageReadService(
         (agent) => seesBudgetAmounts(authorization, caller, agent),
       );
       if (read === null) throw NOT_FOUND();
-      return read;
+      return withChannelNames(caller, agentId, read);
     },
   };
 }

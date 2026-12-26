@@ -15,7 +15,10 @@ import { agentNameOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import type { SessionSourceParticipation } from "../sessions/index.ts";
+import {
+  type SessionSourceParticipation,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { timestamp } from "./wait-store.ts";
@@ -30,6 +33,7 @@ type StoppedRow = {
   held_cause: WaitHeldCause | null;
   repository: string;
   pull_request_number: number | null;
+  commit_sha: string | null;
   stopped_at: Date | string;
 };
 
@@ -49,7 +53,7 @@ export function createPostgresStoppedWaitStore(
             coalesce(w.end_reason, w.held_reason) AS reason,
             ${heldCauseOfWait} AS held_cause,
             coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
-            w.pull_request_number, ${STOPPED_AT} AS stopped_at
+            w.pull_request_number, w.commit_sha, ${STOPPED_AT} AS stopped_at
           FROM agent_waits w
           JOIN ${sessions} ON ${sessions}.id = w.session_id
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
@@ -60,6 +64,7 @@ export function createPostgresStoppedWaitStore(
                 AND w.held_reason NOT IN ('work_stopped', 'emergency_stopped')))
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
             AND ${sessionVisibleTo(db, viewer)}
+            AND NOT ${sessionCleanedUp(sessions.id)}
             -- The thread the notice of a stop goes to, muted or closed too.
             AND NOT EXISTS (
               SELECT 1 FROM session_links l
@@ -89,7 +94,9 @@ export function createPostgresStoppedWaitStore(
         reason: row.reason,
         heldCause: row.held_cause,
         repository: row.repository,
-        pullRequestNumber: row.pull_request_number,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+        commitSha: row.commit_sha,
         stoppedAt: new Date(row.stopped_at),
       }));
     },

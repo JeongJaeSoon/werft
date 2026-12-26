@@ -1,4 +1,7 @@
-import { createPostgresCodeChannelStore } from "@werft-ai/db";
+import {
+  createPostgresCodeChannelStore,
+  createPostgresHandoffLineStore,
+} from "@werft-ai/db";
 import { messageOf } from "@werft-ai/platform";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireCodeChannelGate } from "../wiring/channel-reading.ts";
@@ -30,6 +33,7 @@ export async function slackCodeChannelStep(
     const { channelPlace } = createSlackBotApi(slack);
     const did = await createSlackCodeChannelPass({
       store: createPostgresCodeChannelStore(db),
+      lines: createPostgresHandoffLineStore(db),
       slack: {
         ...createSlackCodeChannelApi(slack),
         ...(channelPlace === undefined ? {} : { channelPlace }),

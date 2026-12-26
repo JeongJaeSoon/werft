@@ -42,4 +42,4 @@ export function uses(pattern: RegExp): Record<string, number> {
  * hands it a file's bytes, before a row posts them.
  */
 export const DIRECT_SLACK_WRITE =
-  /(?:(?:slack|[aA]pi|deps(?=\.upload\())\s*\.(?:postMessage|postFiles|upload|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;
+  /(?:(?:slack|[aA]pi|deps(?=\.upload\())\s*\.(?:postMessage|postFiles|upload|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|pushView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;

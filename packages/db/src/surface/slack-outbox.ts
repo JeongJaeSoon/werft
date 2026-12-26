@@ -68,6 +68,7 @@ import {
   lockedTurnReadDeleted,
   markMirrorUnconfirmed,
   outboxSources,
+  postSubject,
   proposalStateOfTurn,
   servedTitle,
   unmirroredWebInputs,
@@ -551,12 +552,11 @@ function createPostgresSlackCardSettleStore(
             FOR UPDATE OF o SKIP LOCKED
           ) pick
           WHERE st.id = pick.id
-          RETURNING st.id, st.settle_claim_token, st.workspace_id,
-            st.slack_app_id, st.session_id, st.channel_id, st.slack_ts,
-            st.kind = 'reply' AS reply,
+          RETURNING st.id, st.settle_claim_token, st.workspace_id, st.slack_app_id,
+            st.session_id, st.channel_id, st.slack_ts, st.kind = 'reply' AS reply,
+            json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
-            st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
-            pick.inherited, st.settle_attempts,
+            st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
             NOT ${stillShared(db, sql.raw("st"))} AS detached,
             ${toldPlaceOf("st")} AS told,
             ${aiLabelOf("st")} AS ai_label,
@@ -570,6 +570,7 @@ function createPostgresSlackCardSettleStore(
           appId: row.slack_app_id as string,
           sessionId: (row.session_id as string | null) ?? null,
           channelId: row.channel_id as string,
+          install: row.install as NonNullable<SurfaceCardClaim["install"]>,
           messageTs: row.slack_ts as string,
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
@@ -837,20 +838,14 @@ export function createPostgresSlackOutboxStore(
         ) {
           return "link_closed";
         }
-        // A turn deleted with its conversation's records has no more to say.
-        // Locked: a delete under way is waited for, a later one sees the row.
-        let unasked = false;
-        if (input.conversationTurnId != null) {
-          const [turn] = rowsOf<{ requester_kind: string }>(
-            await tx.execute(sql`
-              SELECT requester_kind FROM conversation_turns
-              WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
-          );
-          if (turn === undefined) return "duplicate";
-          unasked =
-            input.kind === "conversation_reply" &&
-            nobodyAsked(turn.requester_kind);
-        }
+        // Deleted with its conversation's records, it has no more to say.
+        const subject = await postSubject(tx, input);
+        if (subject === null) return "duplicate";
+        const { requesterKind } = subject;
+        let unasked =
+          input.kind === "conversation_reply" &&
+          requesterKind !== null &&
+          nobodyAsked(requesterKind);
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
           input.sources == null
@@ -2096,7 +2091,7 @@ export function createPostgresSlackOutboxStore(
           lease_expires_at = NULL
         WHERE o.id IN (
           SELECT p.id FROM slack_outbox p
-          WHERE p.kind = 'progress' AND p.status = 'pending'
+          WHERE p.progress_key IS NOT NULL AND p.status = 'pending'
             AND (p.claim_token IS NULL OR p.lease_expires_at <= now())
             AND EXISTS (
               SELECT 1 FROM slack_outbox n
@@ -2159,7 +2154,7 @@ export function createPostgresSlackOutboxStore(
               -- A progress message's newest update alone (the close's counts
               -- as newest), one send at a time, none before the interval after
               -- the last send or a Retry-After an update it overtook was told.
-              AND (c.kind <> 'progress' OR NOT EXISTS (
+              AND (c.progress_key IS NULL OR NOT EXISTS (
                 SELECT 1 FROM slack_outbox p
                 WHERE p.installation_id = c.installation_id AND p.progress_key = c.progress_key AND p.id <> c.id
                   AND ((p.seq > c.seq AND (c.dedupe_key NOT LIKE 'progress:%:closed:%'
@@ -2558,7 +2553,7 @@ export function createPostgresSlackOutboxStore(
               // have left the channel before it was posted.
               settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,
               // The next update of a progress message waits this long.
-              nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + ${ms(progressIntervalMs)} ELSE ${t.nextAttemptAt} END`,
+              nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + ${ms(progressIntervalMs)} ELSE ${t.nextAttemptAt} END`,
             }
           : outcome.status === "pending"
             ? {
@@ -2566,14 +2561,14 @@ export function createPostgresSlackOutboxStore(
                 errorCode: outcome.errorCode,
                 // A progress message's next call, a retry too, waits the
                 // interval at least.
-                nextAttemptAt: sql`now() + CASE WHEN ${t.kind} = 'progress' THEN greatest(${ms(outcome.retryInMs)}, ${ms(progressIntervalMs)}) ELSE ${ms(outcome.retryInMs)} END`,
+                nextAttemptAt: sql`now() + CASE WHEN ${t.progressKey} IS NOT NULL THEN greatest(${ms(outcome.retryInMs)}, ${ms(progressIntervalMs)}) ELSE ${ms(outcome.retryInMs)} END`,
               }
             : {
                 status: outcome.status,
                 errorCode: outcome.errorCode,
                 // A call that ended a progress row still spaces the next, by
                 // the Retry-After it was given up on too.
-                nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
+                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
       return db.transaction(async (tx) => {
         // A retry put back while the channel's agent is emergency-stopped

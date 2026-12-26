@@ -7,6 +7,8 @@ import {
   MemoryLogSink,
   setLogIdentity,
 } from "@werft-ai/observability";
+import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
+import { Glob } from "bun";
 
 import { LOG_SERVICES } from "../apps/control-host/src/role-start.ts";
 import {
@@ -34,6 +36,22 @@ const SERVICES = {
   "egress-proxy": "werft-egress-proxy",
   migrate: "werft-migrate",
 };
+
+const ROOT = join(import.meta.dir, "..");
+
+/** Each call of a logger in `source`, from its name to its closing bracket. */
+function logCallsIn(source: string): string[] {
+  return [
+    ...source.matchAll(/\blogger\??\.(?:debug|info|warn|error|withContext)\(/g),
+  ].map(({ 0: head, index }) => {
+    let end = index + head.length;
+    for (let depth = 1; depth > 0 && end < source.length; end += 1) {
+      if (source[end] === "(") depth += 1;
+      else if (source[end] === ")") depth -= 1;
+    }
+    return source.slice(index, end);
+  });
+}
 
 afterEach(() => setLogIdentity(undefined));
 
@@ -263,6 +281,63 @@ describe("one log record shape for every process", () => {
     expect(Object.keys(proxy)).toEqual(Object.keys(platform));
   });
 
+  test("every logger lifts the ids LOG_IDS names, in its order, and leaves any other under fields", () => {
+    const ids = Object.fromEntries(LOG_IDS.map((name, at) => [name, `n${at}`]));
+    const others = { exchange_id: "ex_1", conversation_id: "c_1", turnId: 3 };
+    const sink = new MemoryLogSink();
+    createLogger({ sinks: [sink] }).info("probe", { ...others, ...ids });
+    const lines: Record<string, unknown>[] = [
+      JSON.parse(JSON.stringify(sink.records[0])),
+    ];
+    const write = (line: string) => lines.push(JSON.parse(line));
+    createConsoleLogger({ write }).info("probe", { ...others, ...ids });
+    createProxyLogger("info", write).info("probe", { ...others, ...ids });
+
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).toMatchObject({
+        ...ids,
+        // Its name says "token", so a call's own value is masked.
+        runtime_token_id: expect.any(String),
+        fields: others,
+      });
+      expect(
+        Object.keys(line).filter(
+          (key) =>
+            !["timestamp", "level", "event", "message", "fields"].includes(key),
+        ),
+      ).toEqual([...LOG_IDS]);
+    }
+  });
+
+  test("a log call names an HTTP request's number and a session's turn only: an approval, an MCP call and a conversation's turn have their own names", async () => {
+    const misnamed: string[] = [];
+    for await (const path of new Glob("{apps,packages}/*/src/**/*.ts").scan(
+      ROOT,
+    )) {
+      if (/\.test\.ts$|\/testing\//.test(path)) continue;
+      const source = await Bun.file(join(ROOT, path)).text();
+      // A folder whose turns are conversation turns.
+      const conversations = /\/conversations?\//.test(path);
+      for (const call of logCallsIn(source)) {
+        const wrong =
+          /\brequest_id: (?!requestId\b|input\.requestId\b)/.test(call) ||
+          (conversations && /\bturn_id:/.test(call));
+        if (wrong) misnamed.push(`${path}: ${call.slice(0, 80)}`);
+      }
+    }
+    expect(misnamed).toEqual([]);
+  });
+
+  test("the scan of log calls sees a wrong name, and not one beside the call", () => {
+    const [call, ...rest] = logCallsIn(
+      'send({ request_id: a.id }); deps.logger?.warn("x (y)", {\n request_id: allow.requestId,\n}); reply({ turn_id: 1 });',
+    );
+    expect(call).toContain("request_id: allow.requestId");
+    expect(call).not.toContain("turn_id: 1");
+    expect(rest).toEqual([]);
+  });
+
   test("the image's version, and a local build's", () => {
     expect(imageVersion({ WERFT_VERSION: " v0.9.0 " })).toBe("v0.9.0");
     expect(imageVersion({ WERFT_VERSION: "" })).toBe("0.0.0-unknown");
@@ -278,22 +353,20 @@ describe("the Datadog definitions read the record the loggers write", () => {
         "utf8",
       ),
     );
-  const IDENTITY = ["session_id", "turn_id", "attempt_id", "request_id"];
+  // A workspace is one of few, and a runtime token's id is one of its seats'.
+  const MANY = [
+    "session_id",
+    "turn_id",
+    "conversation_turn_id",
+    "attempt_id",
+    "request_id",
+  ] as const satisfies readonly LogIdName[];
 
-  test("the identity keys are kept out of facets at the top, never under fields", () => {
-    const sink = new MemoryLogSink();
-    createLogger({ sinks: [sink] }).info("probe", {
-      session_id: "ses_1",
-      turn_id: 1,
-      attempt_id: "att_1",
-      request_id: "req_1",
-    });
-    const written = Object.keys(sink.records[0] ?? {});
+  test("the ids of many values are kept out of facets at the top, never under fields", () => {
     const excluded: string[] =
       definition("log-facets.json").excluded_high_cardinality_attributes;
 
-    for (const key of IDENTITY) {
-      expect(written).toContain(key);
+    for (const key of MANY) {
       expect(excluded).toContain(`@${key}`);
       expect(excluded).not.toContain(`@fields.${key}`);
     }
@@ -377,11 +450,7 @@ describe("the Datadog definitions read the record the loggers write", () => {
       "version",
       "event",
       "message",
-      "request_id",
-      "session_id",
-      "turn_id",
-      "attempt_id",
-      "workspace_id",
+      ...LOG_IDS,
       "trace_id",
       "span_id",
       "error",

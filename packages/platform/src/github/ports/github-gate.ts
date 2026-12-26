@@ -42,11 +42,10 @@ export type GitHubWork = {
   /** rerun only: the gate finds its workflow and ref in github_workflow_dispatches. */
   runId?: number;
   /**
-   * merge only: the session's push request, and the URL of the pull request
-   * of it that is merged. In a repository besides the session's own the gate
-   * merges only a pull request the platform opened for it (`ownPullRequest`).
+   * merge, or a pull_request that closes: the URL of the one merged or
+   * closed. In any repository the gate lets only a pull request the platform
+   * opened for the session through (`ownPullRequest`).
    */
-  pushRequestId?: string;
   pullRequestUrl?: string;
   /** review only: what a refusal's receipt names. */
   review?: { number: number; commitId: string; event: GitHubReviewEvent };
@@ -66,8 +65,8 @@ export type GitHubFailure =
   | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
 
 /**
- * A failed call to GitHub. Carries GitHub's status and request id only:
- * never its message, which may echo what the request sent (dispatch inputs).
+ * A failed call to GitHub. Carries GitHub's status and request id. Its message
+ * may echo what the request sent (dispatch inputs), so only a merge's is kept.
  */
 export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
@@ -81,6 +80,8 @@ export class GitHubCallError extends OutsideError {
     readonly retryAt: Date | null = null,
     /** Its turn came after the time it had to be sent by: GitHub got nothing. */
     readonly unsent = false,
+    /** GitHub's own words, only for a request that carries no caller value. */
+    readonly said: string | null = null,
   ) {
     super(
       "github",
@@ -142,12 +143,17 @@ export type GitHubWorkContext = {
 export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
-export const githubRefusalMessage = (reason: GitHubRefusal): string => {
-  if (reason === "agent_deleted") return AGENT_DELETED_REFUSAL;
-  return reason === "pushed_ref_refused"
-    ? "An agent has pushed to this branch or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
-    : `GitHub work refused: ${reason}`;
+/** The refusals whose message says what happened and who can do it instead. */
+const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
+  agent_deleted: AGENT_DELETED_REFUSAL,
+  pushed_ref_refused:
+    "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
+  not_own_pull_request:
+    "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
 };
+
+export const githubRefusalMessage = (reason: GitHubRefusal): string =>
+  REFUSAL_MESSAGES[reason] ?? `GitHub work refused: ${reason}`;
 
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {
@@ -197,11 +203,13 @@ export interface GitHubGate {
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
   /**
-   * The read-only token the session's own requests to api.github.com carry:
-   * for the installation of `wanted` when the session may work on it, else of
-   * the first repository an App reaches, its own first. It covers every
-   * repository of the session under that installation. Null when no
-   * github.com App serves the session's repositories. Unreadable settings are
+   * The read-only token the session's own requests to a GitHub API carry,
+   * api.github.com unless `at` names an Enterprise Server's: for the
+   * installation of `wanted` when the session may work on it, else of the
+   * first repository an App reaches, its own first. It covers every
+   * repository of the session under that installation, and reads issues
+   * where the App may. Null when no App of that API serves the session's
+   * repositories. Unreadable settings are
    * refused with GitHubGateError and no receipt. Choosing and asking an App
    * leave a failed receipt as `grant` does: an ambiguous or removed App is
    * the GitHubGateError of its reason, an App no connection reaches and a
@@ -212,6 +220,7 @@ export interface GitHubGate {
   sessionGrant?(
     sessionId: string,
     wanted: RepoRef | null,
+    at?: { host: string; port: number },
   ): Promise<GitHubSessionGrant | null>;
 }
 
@@ -425,15 +434,12 @@ export interface GitHubGateStore
   ): Promise<GitHubDispatchRecord | null>;
   recordReceipt(receipt: GitHubGateReceipt): Promise<string>;
   /**
-   * The pull request at `url` recorded for this session's push request (its
-   * own, or one on its branch): its repository, and whether the platform
-   * opened it on GitHub rather than adopting one it found there. Null when
-   * the push request is another session's or no such pull request is
-   * recorded for it.
+   * The pull request at `url` recorded for this session: its repository, and
+   * whether the platform opened it on GitHub rather than adopting one it
+   * found there. Null when the session has none there.
    */
   ownPullRequest(
     sessionId: string,
-    pushRequestId: string,
     url: string,
   ): Promise<{ repositoryId: string; opened: boolean } | null>;
 }

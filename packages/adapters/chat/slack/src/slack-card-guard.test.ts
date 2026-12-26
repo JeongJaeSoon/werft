@@ -353,13 +353,13 @@ describe("a link a cut runs into", () => {
     ).not.toContain("T0OTHER001");
   });
 
-  test("in a push tool's branch, first drawn and settled", () => {
-    const branch = `${"x".repeat(199 - u.length)}/${u.slice(8)}/tail`;
+  test("in a repository's name, first drawn and settled", () => {
+    const repository = `${"x".repeat(199 - u.length)}/${u.slice(8)}/tail`;
     const asked = {
       ...permission,
-      tool: "mcp__github__request_push",
+      tool: "mcp__github__attach_repository",
       input: {},
-      context: { branch } as never,
+      context: { repository },
     };
     expect(said(slackPromptMessage(asked, options))).toContain("T0OTHER001");
     expect(
@@ -368,9 +368,9 @@ describe("a link a cut runs into", () => {
     const settled = slackSettledCard(
       promptCard({
         kind: "permission",
-        tool: "mcp__github__request_push",
+        tool: "mcp__github__attach_repository",
         input: {},
-        context: { branch },
+        context: { repository },
         state: "answered",
         decision: "allow",
         decidedByUserId: "019a0000-0000-7000-8000-00000000d0e1",
@@ -425,8 +425,8 @@ describe("a card redrawn", () => {
         targetBranch: "agent/x",
         gitCommit: "a".repeat(40),
         state: "rejected",
+        endedUnsent: false,
         decidedByUserId: null,
-        createdAt: "2026-11-03T00:00:00Z",
       }),
       guard,
     );

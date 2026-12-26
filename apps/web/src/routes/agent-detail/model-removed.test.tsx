@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   AGENT_ID,
   agentServer,
-  seedRelease,
+  seedSettings,
 } from "../../test-support/fake-agents.ts";
 import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -19,20 +19,20 @@ const CONNECTION = {
   model_successors: {},
 };
 
-/** An agent whose active release runs `model` on the connection above. */
+/** An agent whose active settings run `model` on the connection above. */
 function agentRunning(
   model: string,
   listed: () => Response = () => json(200, { items: [CONNECTION] }),
 ) {
   const server = agentServer();
-  const release = seedRelease(1, { connection: CONNECTION.id, model });
+  const settings = seedSettings(1, { connection: CONNECTION.id, model });
   const detail = () => {
     const base = server.detail();
     return {
       ...base,
-      agent: { ...base.agent, active_release_id: release.id },
-      releases: [release],
-      active_release: release,
+      agent: { ...base.agent, active_settings_id: settings.id },
+      settings_history: [settings],
+      active_settings: settings,
     };
   };
   return {
@@ -47,7 +47,7 @@ const TITLE =
   "claude-opus-5-5이(가) 연결 anthropic-main의 사용할 모델에서 빠졌습니다";
 
 describe("에이전트 상세의 빠진 모델 경고", () => {
-  test("활성 릴리스의 모델이 연결의 모델 목록에서 빠졌으면 어느 모델인지와 할 일을 보인다", async () => {
+  test("지금 설정의 모델이 연결의 모델 목록에서 빠졌으면 어느 모델인지와 할 일을 보인다", async () => {
     renderAt(DETAIL, agentRunning("claude-opus-5-5"));
     const title = await screen.findByText(`모델 ${TITLE}`);
     const text = title.parentElement?.textContent ?? "";

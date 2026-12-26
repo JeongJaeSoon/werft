@@ -24,6 +24,7 @@ import {
   handOffClosing,
   keptTurnWords,
   lockedDeletedSource,
+  lockedTopicHidden,
   recordRouteEffect,
   releaseKeptTurnRequest,
   standaloneTaskOf,
@@ -338,7 +339,7 @@ export function createPostgresConversationRoutes(
             sessionId: null,
             sources: route.sources,
             throughTurn: null,
-          })) !== null,
+          })) !== null || (await lockedTopicHidden(tx, route.topicId)),
       );
     },
 

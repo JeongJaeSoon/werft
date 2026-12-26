@@ -6,9 +6,16 @@ import {
   type WaitNotice,
   waitNoticeText,
 } from "@werft-ai/contracts";
+import type { WaitAskerOfAgent } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { linkedAccounts, slackOutbox, turns } from "../schema.ts";
+import {
+  linkedAccounts,
+  slackApps,
+  slackInstallations,
+  slackOutbox,
+  turns,
+} from "../schema.ts";
 import { requesterSlackKindOf } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -65,6 +72,20 @@ async function threadOf(tx: Database, wait: PlacedWait, told: boolean) {
     const { sessionId } = wait.place;
     return sessionNoticeThread(tx, sessionId, told ? "any" : "reporting");
   }
+  return topicNoticeThread(tx, wait.place.topicId, wait.askedBy.id, told);
+}
+
+/**
+ * Where a line on a conversation's topic goes, in the language of `personId`:
+ * undefined with no Slack thread, or one muted unless `throughMute`. An
+ * agent's DMs are one binding, which names no channel.
+ */
+export async function topicNoticeThread(
+  tx: Database,
+  topicId: string,
+  personId: string,
+  throughMute: boolean,
+) {
   const [thread] = rowsOf<{
     id: null;
     workspaceId: string;
@@ -82,18 +103,20 @@ async function threadOf(tx: Database, wait: PlacedWait, told: boolean) {
         tp.slack_channel_id AS "channelId", tp.slack_thread_ts AS "threadTs",
         ${noticeLocale(
           sql`a.active_release_id`,
-          sql`(SELECT u.locale FROM users u WHERE u.id::text = ${wait.askedBy.id})`,
+          sql`(SELECT u.locale FROM users u WHERE u.id::text = ${personId})`,
         )} AS locale
       FROM conversation_topics tp
       JOIN agents a ON a.id = tp.agent_id
-      JOIN surface_bindings b ON b.external_surface_id = tp.slack_channel_id
+      JOIN surface_bindings b ON (CASE WHEN tp.conversation_kind = 'dm'
+          THEN b.surface_kind = 'dm'
+          ELSE b.external_surface_id = tp.slack_channel_id END)
         AND b.agent_id = tp.agent_id
         AND b.surface = 'slack' AND b.revoked_at IS NULL
       JOIN slack_installations i ON i.id = b.installation_id
         AND i.team_id = tp.slack_team_id
       JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = tp.agent_id
-      WHERE tp.id = ${wait.place.topicId}::uuid
-        AND (${told} OR tp.muted_at IS NULL)`),
+      WHERE tp.id = ${topicId}::uuid AND tp.slack_thread_ts IS NOT NULL
+        AND (${throughMute} OR tp.muted_at IS NULL)`),
   );
   return thread;
 }
@@ -141,6 +164,26 @@ export async function slackUserOf(
       ),
     );
   return account?.slackUserId ?? null;
+}
+
+/** The same in the team the agent's own app is installed in. */
+export async function slackIdOfWaitAsker(
+  db: Database,
+  asker: WaitAskerOfAgent,
+): Promise<string | null> {
+  const [install] = await db
+    .select({ id: slackInstallations.id })
+    .from(slackInstallations)
+    .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+    .where(
+      and(
+        eq(slackApps.agentId, asker.agentId),
+        eq(slackInstallations.workspaceId, asker.workspaceId),
+        eq(slackInstallations.status, "verified"),
+      ),
+    )
+    .limit(1);
+  return install === undefined ? null : slackUserOf(db, asker, install.id);
 }
 
 /** What `judge` says of the thread and the person who asked there. */
@@ -220,10 +263,12 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       locale,
       {
         kind: wait.target.kind,
-        pullRequestNumber:
-          wait.target.kind === "slack_reply"
-            ? null
-            : wait.target.pullRequestNumber,
+        ...(wait.target.kind === "slack_reply"
+          ? { pullRequestNumber: null }
+          : {
+              pullRequestNumber: wait.target.pullRequestNumber,
+              commitSha: wait.target.commitSha,
+            }),
         expiresAt: wait.expiresAt,
       },
       said,

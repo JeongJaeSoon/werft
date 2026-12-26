@@ -5,7 +5,7 @@ import type { MakeForgeSubject } from "./forge-contract-subject.ts";
 
 /**
  * What every `PullRequestReadable` promises. A lookup that finds nothing is
- * `null` or an empty list, a failed one throws `ForgeCredentialError`;
+ * `null`, a failed one throws `ForgeCredentialError`;
  * `getPullRequest` is one request that is never retried and throws
  * `GitHubCallError` carrying the status; `isAncestor` throws on a commit the
  * forge does not know, for the caller to read as "no".
@@ -16,10 +16,9 @@ export function describePullRequestReadableContract(make: MakeForgeSubject) {
       const { api, newBranch } = await make();
       const branch = await newBranch();
       expect(await api.findPullRequestForBranch(branch)).toBeNull();
-      expect(await api.findPullRequestsForBranch(branch)).toEqual([]);
     });
 
-    test("finds the open pull request of a branch, and lists it with its body and head repository", async () => {
+    test("finds the open pull request of a branch", async () => {
       const { api, newBranch, openPullRequest, repository } = await make();
       const branch = await newBranch();
       const number = await openPullRequest(branch);
@@ -32,24 +31,14 @@ export function describePullRequestReadableContract(make: MakeForgeSubject) {
         mergedAt: null,
         closedAt: null,
       });
-      const [listed, ...rest] = await api.findPullRequestsForBranch(branch);
-      expect(rest).toEqual([]);
-      expect(listed).toMatchObject({
-        number,
-        body: "What the session did.",
-      });
-      expect(listed?.headRepository).toMatch(/^[^/]+\/[^/]+$/);
     });
 
-    test("lists a closed pull request of the branch, which the open lookup does not find", async () => {
+    test("does not find a closed pull request of the branch", async () => {
       const { api, newBranch, openPullRequest, settleOnForge } = await make();
       const branch = await newBranch();
       const number = await openPullRequest(branch);
       settleOnForge(number, "closed");
       expect(await api.findPullRequestForBranch(branch)).toBeNull();
-      expect(await api.findPullRequestsForBranch(branch)).toEqual([
-        expect.objectContaining({ number, state: "closed" }),
-      ]);
     });
 
     test("reads one pull request by number, with the rate limit the answer named", async () => {
@@ -96,12 +85,6 @@ export function describePullRequestReadableContract(make: MakeForgeSubject) {
       expect(
         await api
           .findPullRequestForBranch(branch)
-          .catch((error: unknown) => error),
-      ).toBeInstanceOf(ForgeCredentialError);
-      failNext(404);
-      expect(
-        await api
-          .findPullRequestsForBranch(branch)
           .catch((error: unknown) => error),
       ).toBeInstanceOf(ForgeCredentialError);
     });

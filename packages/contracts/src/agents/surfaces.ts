@@ -36,6 +36,12 @@ export const slackStartChannelSchema = z
   .strict();
 export type SlackStartChannel = z.infer<typeof slackStartChannelSchema>;
 
+/** Beside a channel's `name` kept from when it was read, null when withheld. */
+export const channelNameWithheldSchema = z.boolean().optional().meta({
+  description:
+    "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+});
+
 /**
  * The Slack message an input came from. Only where it is, never its text:
  * the permalink opens it for whoever may read it in Slack.
@@ -90,7 +96,8 @@ export const m1JudgmentsPerHourSchema = z
 /**
  * The agent's switch for the conversation layer. `off`: input takes the
  * path it always took. `shadow`: the same path, the layer's answer only
- * recorded. `on`: the layer decides.
+ * recorded. `on`: the layer decides, and an agent is raised to it once a
+ * response server is there.
  */
 export const CONVERSATION_ROLLOUT_VALUES = ["off", "shadow", "on"] as const;
 export const conversationRolloutSchema = z.enum(CONVERSATION_ROLLOUT_VALUES);

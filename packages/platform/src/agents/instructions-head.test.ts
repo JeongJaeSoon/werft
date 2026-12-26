@@ -55,7 +55,7 @@ function service(options: {
         options.noAgent
           ? null
           : ({
-              active_release: options.noRelease
+              active_settings: options.noRelease
                 ? null
                 : {
                     instructions_snapshot:

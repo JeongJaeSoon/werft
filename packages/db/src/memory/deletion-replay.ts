@@ -7,9 +7,10 @@ import { rowsOf } from "../statement-rows.ts";
  * point-in-time restore or a failover is served by a process of its own, and
  * a copy made inside one server has an oid of its own.
  */
+const DATABASE_OID = sql`(SELECT d.oid::text FROM pg_database d
+    WHERE d.datname = current_database())`;
 const SERVED_BY = sql`(extract(epoch FROM pg_postmaster_start_time())::text
-  || '/' || (SELECT d.oid::text FROM pg_database d
-    WHERE d.datname = current_database()))`;
+  || '/' || ${DATABASE_OID})`;
 
 /** What `markDeletionsReplayed` takes, read before the records are listed. */
 export async function servedBy(db: Database): Promise<string> {
@@ -53,4 +54,38 @@ export async function deletionsReplayed(db: Database): Promise<boolean> {
       WHERE r.served_by = ${SERVED_BY} AND r.written_in = r.xmin::text`),
   );
   return rows.length > 0;
+}
+
+/**
+ * How this database stands to the one last marked: the `same`, one whose
+ * server was started again or a copy of its disk (`restarted`: nothing in it
+ * tells the two apart), or one that is `restored`: loaded from a dump, or not
+ * looked at by a reconciler for a day before its server started.
+ */
+export async function databaseSinceReplay(
+  db: Database,
+): Promise<"same" | "restarted" | "restored"> {
+  const [row] = rowsOf<{ since: "same" | "restarted" | "restored" }>(
+    await db.execute(sql`
+      SELECT CASE
+        WHEN r.written_in <> r.xmin::text
+          OR split_part(r.served_by, '/', 2) <> ${DATABASE_OID} THEN 'restored'
+        WHEN r.served_by = ${SERVED_BY} THEN 'same'
+        WHEN r.replayed_at < now() - interval '1 day' THEN 'restored'
+        ELSE 'restarted' END AS since
+      FROM deletion_replay r`),
+  );
+  return row?.since ?? "restored";
+}
+
+/**
+ * Notes, every few minutes, that the marked database is still in use. In no
+ * transaction of the caller's, as `markDeletionsReplayed`.
+ */
+export async function noteDatabaseInUse(db: Database): Promise<void> {
+  await db.execute(sql`
+    UPDATE deletion_replay r
+    SET written_in = pg_current_xact_id()::xid::text, replayed_at = now()
+    WHERE r.served_by = ${SERVED_BY} AND r.written_in = r.xmin::text
+      AND r.replayed_at < now() - interval '10 minutes'`);
 }

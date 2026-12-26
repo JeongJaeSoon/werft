@@ -26,10 +26,15 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { leftJoinSession, sessionAlias } from "../sessions/index.ts";
+import {
+  leftJoinSession,
+  sessionAlias,
+  sessionHiddenByAdmin,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -283,6 +288,8 @@ export function createPostgresContextFragmentSource(
               AND (c.kind = 'dm'
                 OR (e.team_id = c.team_id AND e.channel_id = c.channel_id
                   AND NOT ${leftItsThread(sessionAlias("s"))}))
+              AND NOT ${topicIdHidden(sql`ct.topic_id`)}
+              AND NOT ${sessionHiddenByAdmin(sql`e.session_id`)}
             ORDER BY e.created_at, e.ts`),
         );
         for (const row of engagements) {
@@ -427,6 +434,7 @@ export function createPostgresContextFragmentSource(
             WHERE c.id = ${conversation.id}::uuid
               AND i.agent_id = c.agent_id
               AND i.buffer_expires_at > now()
+              AND NOT ${topicHidden("t")}
             ORDER BY i.received_at, i.id`),
         );
         const texts = await inputTexts(

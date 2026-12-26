@@ -30,7 +30,7 @@ export const rateBlocks = (row: SQL) => sql`
     AND b.scope IN (
       CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
         ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
+      CASE WHEN ${row}.progress_key IS NOT NULL THEN 'chat.update' END)
     AND b.blocked_until > now()`;
 
 /**
@@ -94,14 +94,14 @@ export const triesSettled = (
 /**
  * Whether neither a rate limit holds row `row` nor an earlier row of its
  * thread that is to be tried again after working on it threw, so the thread
- * reads in order. A progress update or a reaction holds nothing back.
+ * reads in order. An update of a message or a reaction holds nothing back.
  */
 export const nothingHoldsBack = (row: SQL) => sql`(
   NOT EXISTS (${rateBlocks(row)})
   AND (${row}.thread_ts = '' OR ${row}.kind = 'reaction' OR NOT EXISTS (
     SELECT 1 FROM slack_outbox e
     WHERE ${isRowError(sql.raw("e"))} AND e.status IN ('pending', 'sending')
-      AND e.kind NOT IN ('progress', 'reaction')
+      AND e.progress_key IS NULL AND e.kind <> 'reaction'
       AND e.installation_id = ${row}.installation_id
       AND e.channel_id = ${row}.channel_id
       AND e.thread_ts = ${row}.thread_ts AND e.seq < ${row}.seq)))`;

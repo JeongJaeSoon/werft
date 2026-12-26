@@ -105,13 +105,17 @@ const pushed = [...planted, ...others.map(([path, bytes]) => ({ path, bytes }))]
   writeFileSync(`${dir}/${at}`, bytes);
   return { from: `${dir}/${at}`, path };
 });
-const push = await gitleaksPushScanner().scan(pushed, Date.now() + 60_000);
-if (JSON.stringify(push).includes(value)) throw new Error("the answer to a push carries the token");
-const holding = push.kind === "scanned" ? [...new Set(push.findings.map((f) => pushed[f.at].path))].sort() : [];
-if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
-  throw new Error(`token in a push: ${push.kind} ${holding.join(", ")}`);
+const push = await gitleaksPushScanner().scan(pushed);
+// A skill of the same files is answered the same.
+const skill = await scanner.scan([...planted, ...others.map(([path, bytes]) => ({ path, bytes }))]);
+for (const [what, scan, pathOf] of [["a push", push, (f) => pushed[f.at].path], ["a skill", skill, (f) => f.path]]) {
+  if (JSON.stringify(scan).includes(value)) throw new Error(`the answer to ${what} carries the token`);
+  const holding = scan.kind === "scanned" ? [...new Set(scan.findings.map(pathOf))].sort() : [];
+  if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
+    throw new Error(`token in ${what}: ${scan.kind} ${holding.join(", ")}`);
+  }
+  console.log(`the scan of ${what} finds it in ${holding.join(", ")}`);
 }
-console.log(`the scan of a push finds it in ${holding.join(", ")}`);
 '
 
 # The skill gate in its child process (apps/control-host/src/wiring/skill-gate.ts)
@@ -168,7 +172,7 @@ const list = JSON.parse(read.text);
 const missing = [
   ...["pypdf", "reportlab", "openpyxl", "pdfplumber"].filter((name) => !(name in list.python)),
   ...["git", "poppler-utils", "python3"].filter((name) => !(name in list.system)),
-  ...["bun", "claude", "gh", "git", "pdftotext", "python3"].filter((name) => !list.commands.includes(name)),
+  ...["bun", "claude", "curl", "g++", "gcc", "gh", "git", "go", "jq", "make", "node", "npm", "npx", "pdftotext", "pip", "python3"].filter((name) => !list.commands.includes(name)),
   ...["os", "sys", "pypdf", "reportlab", "openpyxl", "pdfplumber", "docx", "pptx", "PIL"].filter((name) => !(list.python_modules ?? []).includes(name)),
 ];
 if (missing.length > 0) throw new Error("the list leaves out " + missing.join(", "));
@@ -221,6 +225,85 @@ for (const name of ["plain.pdf", "carries.pdf", "book.xlsx", "text.docx", "slide
 const expected = "secret clear unchecked unchecked secret clear secret clear secret clear";
 if (seen.join(" ") !== expected) throw new Error(`sent files: ${seen.join(" ")}, expected ${expected}`);
 console.log(`sent files: ${seen.join(" ")}`);
+'
+
+# The tools a session runs, in the environment the engine gives them, each
+# sending one request: the egress proxy never answers 407, so every request
+# has to carry the egress trace ID unasked. The proxy here records and
+# refuses. The tools after `optional` are not in the shipped image; an
+# image built from it may add them, and the probe says which it did not find.
+egress_trace_probe='
+const { mint } = await import("/app/packages/system/src/index.ts");
+const { runtimeEnvironment } = await import("/app/packages/adapters/runtimes/claude/src/profile.ts");
+const { mkdtempSync } = await import("node:fs");
+const heads = [];
+const proxy = Bun.listen({
+  hostname: "127.0.0.1",
+  port: 0,
+  socket: {
+    open(socket) { socket.data = ""; },
+    data(socket, chunk) {
+      socket.data += new TextDecoder().decode(chunk);
+      if (!socket.data.includes("\r\n\r\n")) return;
+      heads.push(socket.data);
+      socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+    },
+  },
+});
+const trace = mint("egressTraceId");
+const address = `http://127.0.0.1:${proxy.port}`;
+const home = mkdtempSync("/tmp/egress-trace-");
+const env = {
+  ...runtimeEnvironment(
+    {
+      claudeConfigDir: `${home}/.claude`,
+      home,
+      egressTraceId: trace,
+      profile: { kind: "anthropic", endpoint: "https://api.anthropic.com", auth: { kind: "api_key", value: "none" }, principal: { ownerScope: "smoke" } },
+    },
+    { PATH: process.env.PATH, HTTP_PROXY: address, HTTPS_PROXY: address, http_proxy: address, https_proxy: address, NODE_USE_ENV_PROXY: "1" },
+  ),
+  GIT_TERMINAL_PROMPT: "0",
+  GH_TOKEN: crypto.randomUUID(),
+};
+const url = "https://listed.example.com/x";
+const shipped = {
+  git: ["git", "ls-remote", `${url}.git`],
+  "git-lfs": ["sh", "-c", `git init -q lfs && cd lfs && git remote add origin ${url}.git && git lfs locks`],
+  gh: ["gh", "api", "user"],
+  python3: ["python3", "-c", `import urllib.request; urllib.request.urlopen("${url}")`],
+  bun: ["bun", "-e", `await fetch("${url}")`],
+  node: ["node", "-e", `require("https").get("${url}", () => {})`],
+};
+const optional = {
+  curl: ["curl", "-sS", url],
+  wget: ["wget", "-q", "-t", "1", "-O", "/dev/null", url],
+  npm: ["npm", "view", "left-pad", "--fetch-retries=0"],
+  pnpm: ["pnpm", "view", "left-pad", "--fetch-retries=0"],
+  pip: ["pip", "download", "--retries", "0", "--no-deps", "-d", "pip", "six"],
+  uv: ["uv", "pip", "install", "--target", "uv", "six"],
+  cargo: ["cargo", "search", "serde"],
+  go: ["go", "list", "-m", "golang.org/x/text@latest"],
+};
+const expected = `basic ${btoa(`${trace}:none`)}`.toLowerCase();
+const failed = [];
+const absent = [];
+for (const [tool, command] of [...Object.entries(shipped), ...Object.entries(optional)]) {
+  if (tool in optional && Bun.which(tool) === null) {
+    absent.push(tool);
+    continue;
+  }
+  heads.length = 0;
+  const child = Bun.spawn(command, { cwd: home, env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 30000 });
+  await child.exited;
+  const sent = heads.map((head) => /^proxy-authorization: *(.*?)\r$/im.exec(head)?.[1]?.toLowerCase());
+  const carried = sent.filter((field) => field === expected).length;
+  console.log(`egress trace ID, ${tool}: ${carried} of ${sent.length} requests`);
+  if (sent.length === 0 || carried !== sent.length) failed.push(tool);
+}
+console.log(`egress trace ID, not in this image: ${absent.join(", ") || "none"}`);
+proxy.stop(true);
+if (failed.length > 0) throw new Error("no egress trace ID from " + failed.join(", "));
 '
 
 skill_gate_probe='
@@ -484,9 +567,11 @@ case "$app" in
     [ "${gh_version%%$'\n'*}" = "gh version 2.107.0" ] || { echo "expected gh version 2.107.0" >&2; exit 1; }
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
-    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
+    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v'
+    "$(dirname "$0")/image-tools.sh" "$image"
     docker run --rm "$image" bun -e "$image_packages_probe"
     docker run --rm "$image" sh -c 'python3 -c "$1" && bun -e "$2"' sh "$sent_files_make" "$sent_files_probe"
+    docker run --rm --network none "$image" bun -e "$egress_trace_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched
     # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.

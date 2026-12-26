@@ -145,6 +145,24 @@ describe("세션을 새로 시작한 자리", () => {
     ]);
   });
 
+  test("PR 없는 commit의 CI를 기다리던 것은 그 commit으로 부른다", async () => {
+    const commit_sha = "abcdef1".padEnd(40, "0");
+    const target = {
+      kind: "pr_checks" as const,
+      repository: "acme/api",
+      pull_request_number: null,
+      commit_sha,
+      branch: null,
+    };
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      shown([restart({ items: [wait({ target })] })]),
+    );
+    within(await line()).getByRole("button", {
+      name: "commit abcdef1 · CI가 끝나면, 다시 걸기",
+    });
+  });
+
   test("[다시 걸기]는 누른 것 하나만 걸고, 그 자리의 말이 초점을 받는다", async () => {
     const user = await setupUser();
     const items = [wait(), look()];

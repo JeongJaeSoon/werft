@@ -1,26 +1,100 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import {
+  githubApiAddress,
+  isGitHubApi,
+  type SessionGitHubApi,
+} from "@werft-ai/platform";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { agentBudgetSpent } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
   agentReleases,
   agents,
+  catalogRepositories,
   sessions,
 } from "../schema.ts";
-import {
-  attemptAskerStands,
-  privateSession,
-  sessionAlias,
-} from "../sessions/index.ts";
+import { attemptAskerStands } from "../sessions/index.ts";
 import { githubPolicyColumns, githubPolicyOfRow } from "./github-settings.ts";
 
 // What a session's own `gh`, scripts and `git push` need before they go to
 // GitHub in the App's name, beside the gate's judgement of the repository.
 
 /**
- * Whether the App's name is there to lend: the session is shared, not one
- * person's alone, and its agent works with GitHub. Without it the session's
- * requests to GitHub follow the allowed addresses alone.
+ * The GitHub API at `at` that an agent with GitHub on goes to in the App's
+ * name; null when there is none. An Enterprise Server is known by the
+ * repositories with an App of their own there, whichever agent they are for:
+ * which of them a session may read is the gate's to say at each request.
+ */
+export async function githubApiAt(
+  db: Database,
+  at: { host: string; port: number },
+): Promise<SessionGitHubApi | null> {
+  if (isGitHubApi(at)) return { network: "public", enterpriseRoot: null };
+  const base = sql<string>`${catalogRepositories.auth} ->> 'api_base'`;
+  const rows = await db
+    .selectDistinct({ base, network: catalogRepositories.network })
+    .from(catalogRepositories)
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        eq(catalogRepositories.authKind, "github_app_explicit"),
+        sql`starts_with(lower(${base}), ${`https://${at.host}`})`,
+      ),
+    );
+  const there = rows.flatMap(({ base, network }) => {
+    const address = githubApiAddress(base);
+    return address?.host === at.host && address.port === at.port
+      ? { network, root: address.root }
+      : [];
+  });
+  const [first] = there;
+  if (first === undefined) return null;
+  return {
+    network: there.some(({ network }) => network === "private")
+      ? "private"
+      : "public",
+    enterpriseRoot: first.root,
+  };
+}
+
+/** `githubApiAt` for a session: null as well when its agent has GitHub off. */
+export async function sessionGitHubApi(
+  db: Database,
+  sessionId: string,
+  at: { host: string; port: number },
+): Promise<SessionGitHubApi | null> {
+  const api = await githubApiAt(db, at);
+  return api !== null && (await sessionLendsGitHub(db, sessionId)) ? api : null;
+}
+
+/**
+ * `sessionGitHubApi` where no session asks: for one the agent starts now. A
+ * session that started with GitHub off keeps it off.
+ */
+export async function agentGitHubApi(
+  db: Database,
+  agentId: string,
+  at: { host: string; port: number },
+): Promise<SessionGitHubApi | null> {
+  const api = await githubApiAt(db, at);
+  if (api === null) return null;
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.id, agentId),
+        eq(agents.githubEnabled, true),
+        ne(agents.status, "archived"),
+      ),
+    );
+  return agent === undefined ? null : api;
+}
+
+/**
+ * Whether the App's name is there to lend: the session's agent works with
+ * GitHub. Without it the session's requests to GitHub follow the allowed
+ * addresses alone.
  */
 export async function sessionLendsGitHub(
   db: Database,
@@ -37,7 +111,6 @@ export async function sessionLendsGitHub(
         eq(sessions.id, sessionId),
         eq(agents.githubEnabled, true),
         ne(agents.status, "archived"),
-        sql`NOT ${privateSession(sessionAlias("sessions"))}`,
       ),
     );
   return row !== undefined && githubPolicyOfRow(row).enabledAtStart;

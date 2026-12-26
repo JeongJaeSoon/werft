@@ -71,12 +71,13 @@ const pendingRequestBase = {
       "agent_emergency_stopped",
       "workspace_emergency_stopped",
       "agent_deleted",
+      "conversation_hidden",
       "managing_team_changed",
     ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -174,8 +175,10 @@ export const stoppedWaitItemSchema = z.object({
   reason: z.string(),
   held_cause: z.string().optional(),
   repository: z.string(),
-  // Null where the session's own pull request was never opened.
+  // Null where the commit has none, or it was never opened.
   pull_request_number: z.number().int().positive().nullable(),
+  // The commit whose checks it waited for; absent from an older server.
+  commit_sha: z.string().nullable().optional(),
   stopped_at: timestampSchema,
 });
 export const endingNoticeItemSchema = z.object({

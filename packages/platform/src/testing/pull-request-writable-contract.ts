@@ -5,9 +5,10 @@ import type { MakeForgeSubject } from "./forge-contract-subject.ts";
 /**
  * What every `PullRequestWritable` promises: creating for a head that already
  * has an open pull request answers that one with `created: false` and makes no
- * second; `updatePullRequestBody` hands the current body to `edit` and writes
- * back what it returns; a failed call throws `ForgeCredentialError`, never a
- * made-up value.
+ * second; `updatePullRequest` hands the current body to `edit`, writes back
+ * what it returns with the title and state given, and answers the pull request
+ * as it then is; a failed call throws `ForgeCredentialError`, never a made-up
+ * value.
  */
 export function describePullRequestWritableContract(make: MakeForgeSubject) {
   describe("PullRequestWritable", () => {
@@ -68,7 +69,7 @@ export function describePullRequestWritableContract(make: MakeForgeSubject) {
         await make();
       const number = await openPullRequest(await newBranch());
       const seen: string[] = [];
-      await api.updatePullRequestBody(number, (current) => {
+      await api.updatePullRequest(number, {}, (current) => {
         seen.push(current);
         return `${current}\n\ntail`;
       });
@@ -77,28 +78,17 @@ export function describePullRequestWritableContract(make: MakeForgeSubject) {
         title: "Agent result",
         body: "What the session did.\n\ntail",
       });
-      await api.updatePullRequestBody(number, (current) => current, "Retitled");
+      await api.updatePullRequest(number, { title: "Retitled" });
       expect(pullRequestOnForge(number)).toMatchObject({
         title: "Retitled",
         body: "What the session did.\n\ntail",
       });
     });
 
-    test("an edit that answers null writes nothing, the title included", async () => {
-      const { api, newBranch, openPullRequest, pullRequestOnForge } =
-        await make();
-      const number = await openPullRequest(await newBranch());
-      await api.updatePullRequestBody(number, () => null, "Stopped");
-      expect(pullRequestOnForge(number)).toMatchObject({
-        title: "Agent result",
-        body: "What the session did.",
-      });
-    });
-
     test("an update of a pull request the forge does not have throws", async () => {
       const { api } = await make();
       await expect(
-        api.updatePullRequestBody(999, (current) => current),
+        api.updatePullRequest(999, { title: "Retitled" }),
       ).rejects.toThrow();
     });
 
@@ -106,24 +96,22 @@ export function describePullRequestWritableContract(make: MakeForgeSubject) {
       const { api, newBranch, openPullRequest, pullRequestOnForge } =
         await make();
       const number = await openPullRequest(await newBranch());
-      const closed = await api.setPullRequestState(number, "closed");
+      const closed = await api.updatePullRequest(number, { state: "closed" });
       expect(closed).toMatchObject({ number, state: "closed" });
       expect(closed.closedAt).not.toBeNull();
       expect(pullRequestOnForge(number)?.state).toBe("closed");
-      expect(await api.setPullRequestState(number, "open")).toMatchObject({
-        number,
-        state: "open",
-        closedAt: null,
-      });
+      expect(
+        await api.updatePullRequest(number, { state: "open" }),
+      ).toMatchObject({ number, state: "open", closedAt: null });
     });
 
-    test("a merged pull request is not closed, and the refusal throws ForgeCredentialError", async () => {
+    test("a merged pull request does not reopen, and the refusal throws ForgeCredentialError", async () => {
       const { api, newBranch, openPullRequest, settleOnForge } = await make();
       const number = await openPullRequest(await newBranch());
       settleOnForge(number, "merged");
       expect(
         await api
-          .setPullRequestState(number, "closed")
+          .updatePullRequest(number, { state: "open" })
           .catch((error: unknown) => error),
       ).toBeInstanceOf(ForgeCredentialError);
     });

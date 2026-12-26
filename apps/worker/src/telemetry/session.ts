@@ -110,10 +110,11 @@ export interface IngestOptions {
   readonly eventCodecFor?: (kind: string) => EventCodec | undefined;
 }
 
-function ingestSender(
+/** `credentials` are the headers that say who sends the spans. */
+export function ingestSender(
   ingestUrl: string,
-  credential: () => string,
-  options: IngestOptions,
+  credentials: () => Record<string, string>,
+  options: Pick<IngestOptions, "fetch" | "requestTimeoutMs">,
 ): (body: Uint8Array) => Promise<void> {
   const endpoint = `${ingestUrl.replace(/\/$/, "")}/v1/traces`;
   const call: FetchLike =
@@ -121,10 +122,7 @@ function ingestSender(
   return async (body) => {
     const response = await call(endpoint, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${credential()}`,
-      },
+      headers: { "content-type": "application/json", ...credentials() },
       body: new TextDecoder().decode(body),
       signal: AbortSignal.timeout(options.requestTimeoutMs),
     });
@@ -141,7 +139,7 @@ export function createIngestTelemetry(
     const exporter: BoundedSpanExporter = createBoundedSpanExporter({
       send: ingestSender(
         telemetry.ingest_url,
-        () => claim.session_credential,
+        () => ({ authorization: `Bearer ${claim.session_credential}` }),
         options,
       ),
       ...options.queue,

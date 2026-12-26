@@ -23,7 +23,7 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
   renamed_extension_plugins_unsupported:
     "The session's skills need a plugin renamed and this worker does not rename plugins yet",
   workspace_restore_unsupported:
-    "The session's context was restarted and this worker does not bring a workspace back without its conversation yet",
+    "The session goes on without its earlier conversation and this worker does not bring its workspace back, or start it over, without one yet",
   remote_base_restore_unsupported:
     "The session's checkpoint leaves out history its remote has and this worker does not fetch a remote base yet",
 };
@@ -42,9 +42,11 @@ export function claimCapabilitiesOf(
   | "qualifiedExtensionNames"
   | "renamedExtensionPlugins"
   | "workspaceRestore"
+  | "workspaceStale"
   | "workspaceReuse"
   | "remoteBaseRestore"
   | "sessionEnvironment"
+  | "attachedEnvironment"
   | "reportsRepositoryCommands"
   | "checksFiles"
 > {
@@ -52,6 +54,7 @@ export function claimCapabilitiesOf(
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
   return {
     ...on("sessionEnvironment", capabilities?.session_shell_environment),
+    ...on("attachedEnvironment", capabilities?.attached_environment),
     // The report tool is the built-in `werft` server's.
     ...on(
       "reportsRepositoryCommands",
@@ -64,6 +67,7 @@ export function claimCapabilitiesOf(
     ...on("qualifiedExtensionNames", capabilities?.qualified_extension_names),
     ...on("renamedExtensionPlugins", capabilities?.renamed_extension_plugins),
     ...on("workspaceRestore", capabilities?.workspace_restore),
+    ...on("workspaceStale", capabilities?.workspace_stale),
     ...on("workspaceReuse", capabilities?.workspace_reuse),
     ...on("remoteBaseRestore", capabilities?.remote_base_restore),
   };

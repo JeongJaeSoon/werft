@@ -35,7 +35,7 @@ export const messages: Record<Locale, Messages> = {
     siteTitle: "Werft 문서",
     siteDescription: "Werft 개발자 문서",
     homeLead:
-      "격리된 worker에서 Claude Agent SDK 세션을 실행하는 플랫폼입니다. 세션의 시작·이벤트·승인·제어를 HTTP API로 다룹니다.",
+      "Werft는 회사가 스스로 일하는 AI 에이전트를 쉽게 만들고 관리하고 운영하는 셀프 호스팅 플랫폼입니다. 세션의 시작·이벤트·승인·제어를 HTTP API로 다룹니다.",
     untranslated: "",
     moved: "이 페이지는 옮겼습니다. 새 위치로 이동합니다.",
   },
@@ -43,7 +43,7 @@ export const messages: Record<Locale, Messages> = {
     siteTitle: "Werft ドキュメント",
     siteDescription: "Werft 開発者ドキュメント",
     homeLead:
-      "隔離された worker で Claude Agent SDK のセッションを実行するプラットフォームです。セッションの開始・イベント・承認・制御を HTTP API で扱います。",
+      "Werftは、企業が自ら働くAIエージェントを簡単に作成・管理・運用できるセルフホスト型プラットフォームです。セッションの開始・イベント・承認・制御を HTTP API で扱います。",
     untranslated:
       "このページはまだ日本語に翻訳されていません。韓国語の原文を表示しています。",
     moved: "このページは移動しました。新しい場所へ移ります。",
@@ -52,7 +52,7 @@ export const messages: Record<Locale, Messages> = {
     siteTitle: "Werft Docs",
     siteDescription: "Werft developer documentation",
     homeLead:
-      "A platform that runs Claude Agent SDK sessions in isolated workers. You start sessions, read their events, answer approvals and control them with the HTTP API.",
+      "Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. You start sessions, read their events, answer approvals and control them with the HTTP API.",
     untranslated:
       "This page has not been translated into English yet. It is shown in the original Korean.",
     moved: "This page has moved. Taking you to its new place.",

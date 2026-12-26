@@ -9,7 +9,7 @@ description: Drive the Werft stack the way a user does — launch it locally wit
 
 | 표면 | 무엇 | 몰기 |
 |---|---|---|
-| web API (cookie) | `/v1/auth/**`(bootstrap·login-methods·login·me·logout, 로그인 공급자), 초대·구성원·팀·에이전트·권한별 key·연동 계정·공유·감사 열람·워크스페이스 설정 | `ap_web` (curl + CSRF 헤더 + cookie), 자격 값이 본문에 드는 요청은 `web-user.mjs` |
+| web API (cookie) | `/v1/auth/**`(bootstrap·login-methods·login·me·logout, 로그인 공급자), 초대·구성원·팀·에이전트·권한별 key·내 계정 연결·공유·감사 열람·워크스페이스 설정 | `ap_web` (curl + CSRF 헤더 + cookie), 자격 값이 본문에 드는 요청은 `web-user.mjs` |
 | 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite#token=…`·`/sessions`·`/members/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless ego lite(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl |
 | API | `/v1/sessions/**`, `/v1/receipts/{id}`, `/docs`, `/readyz` (`/v1/limits`·`/v1/usage/*`·`/v1/teams`·`/v1/achievement-*`·`/v1/sessions/counts`·세션 이름 바꾸기·`github/workflow-*`·`/achievements`는 owner cookie로 `ap_web`) | `ap_get`·`ap_post` (Bearer key) |
 | 실제 GitHub | `JeongJaeSoon/werft-sandbox`와 App `werft-sandbox-agent`: App 등록, 상한, 에이전트 GitHub 설정, clone·push·PR, workflow dispatch·run·rerun, 게이트 receipt | `scripts/verify/github-sandbox/overlay.yml`로 띄운 run에서 `web-user.mjs github-app`·`ap_web`·`ap_post`, GitHub 쪽은 `gh`. [github-sandbox.md](features/github-sandbox.md) |
@@ -217,7 +217,7 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분
 - 행동과 결과를 같이 남긴다: 요청(메서드·경로), 응답 본문, 상태 코드. 바뀐 상태는 다른 경로로 다시 읽어 확인한다(로그인 뒤 `GET /v1/auth/me`, key 폐기 뒤 같은 key로 401, 세션 생성 뒤 `GET /v1/sessions/{id}`).
 - 사용자 경로만 쓴다. `/internal/**`나 DB 직접 쓰기로 상태를 만들지 않는다. DB는 읽기 확인에만 쓴다(`ap_compose exec -T postgres psql -U postgres -d sessions -c '…'`).
 - 기본 mock은 fake model이다. Slack 절차는 명시적으로 `infra/compose.mock-slack.yml`을 더해 외부 Slack 경계도 대체한다.
-- key·cookie 값은 증거에 넣지 않는다. 남기기 전에 `sed -E 's/(csp_[A-Za-z0-9_]{2})[A-Za-z0-9_-]+/\1…/g'`처럼 가린다.
+- key·cookie 값은 증거에 넣지 않는다. 남기기 전에 `sed -E 's/((werft|csp)_[A-Za-z0-9_-]{2})[A-Za-z0-9_-]{38,}/\1…/g'`처럼 가린다. 새 key는 `werft_`, 옛 릴리스가 만든 key는 `csp_`로 시작하고 둘 다 된다.
 
 ## Cleanup
 

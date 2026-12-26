@@ -10,6 +10,7 @@ import {
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresCodeChannelStore,
+  createPostgresHideAsks,
   createPostgresLinkedAccountStore,
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
@@ -40,6 +41,7 @@ import {
   type ChannelMemberStore,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  channelNameGate,
   createSessionStop,
   createSurfaceBindingService,
   createTaskClose,
@@ -69,6 +71,7 @@ import {
   consolePostTexts,
 } from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
+import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
@@ -79,7 +82,6 @@ import {
   createSlackAudienceCache,
   createSlackAuditThreadReader,
   createSlackBotApi,
-  createSlackBotNames,
   createSlackChannelGuests,
   createSlackChannelJoiner,
   createSlackChannelKinds,
@@ -99,7 +101,7 @@ import {
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
-  createSlackStartChannels,
+  type createSlackStartChannels,
   createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
@@ -112,6 +114,8 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHandoffViewer } from "./slack-handoff-view.ts";
+import { slackHome } from "./slack-home.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
@@ -120,6 +124,7 @@ import {
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+import { slackStartChannels } from "./slack-start-channels.ts";
 import { slackWaitRearmer } from "./slack-wait-rearm.ts";
 import { slackWaitTurner } from "./slack-wait-turn-off.ts";
 
@@ -196,21 +201,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     api,
     join,
     welcome,
-    startChannels: {
-      ...createSlackStartChannels({
-        apps: appStore,
-        secrets: secrets(),
-        slack: api,
-        members: deps.members,
-        logger: deps.logger,
-      }),
-      ...createSlackBotNames({
-        apps: appStore,
-        secrets: secrets(),
-        slack: api,
-        logger: deps.logger,
-      }),
-    },
+    startChannels: slackStartChannels({ ...deps, api }),
     threads,
     postTexts: consolePostTexts({
       threads,
@@ -485,7 +476,10 @@ export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
 }
 
 export interface SlackServicesStageDeps {
-  authorization: Param<typeof createSlackSecretService>["authorization"];
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "authorization" | "channelMembers"
+  >;
   appStore: SlackBotStageDeps["appStore"];
   secrets: SlackBotStageDeps["secrets"];
   config: SlackConfigStage;
@@ -565,7 +559,7 @@ export const slackActiveReleaseWarning =
     catalog: SessionCatalogView,
   ): SlackServicesStageDeps["activeReleaseWarning"] =>
   async (workspaceId, agentId) => {
-    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    const release = (await agents.get(workspaceId, agentId))?.active_settings;
     if (!release) return { code: "no_active_release" };
     try {
       await resolveAgentRelease(
@@ -578,14 +572,14 @@ export const slackActiveReleaseWarning =
         error instanceof SessionServiceError &&
         error.code === "RELEASE_SPEC_UNAVAILABLE"
       ) {
-        return { code: "release_unavailable", release_id: release.id };
+        return { code: "release_unavailable", settings_id: release.id };
       }
       throw error;
     }
     // Missing and dropped from the catalog take the same fix: a new release.
     return (await releaseStartableIn(db, catalog, workspaceId, release))
       ? null
-      : { code: "repository_required", release_id: release.id };
+      : { code: "repository_required", settings_id: release.id };
   };
 
 /** The binding service, with the introductions store that only closes over `db`. */
@@ -637,7 +631,8 @@ export function inboxWithRequestTrace(
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
-  const { appStore, secrets, config, authorization } = deps;
+  const { appStore, secrets, config } = deps;
+  const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
     store: secrets(),
@@ -656,6 +651,7 @@ export function wireSlackServices(
     apps: appStore,
     secrets: secrets(),
     api: deps.botApi,
+    members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
   const lastNotice = createSlackLastNotice({
@@ -749,7 +745,10 @@ export interface SlackInteractionsStageDeps {
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
-    Pick<SessionService, "createSession" | "appendMessage">;
+    Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
+  channelMembers: Param<typeof slackHome>["channelMembers"];
+  startChannels: SessionStartChannels;
+  githubOAuth: Param<typeof slackHome>["githubOAuth"];
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   stops: NonNullable<Param<typeof createSlackInteractionService>["stops"]>;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
@@ -785,7 +784,10 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
+    home: slackHome(deps),
+    handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
       inbox: inboxWithRequestTrace(
@@ -823,6 +825,7 @@ export function wireSlackPresses(
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
+    channelNames: channelNameGate(deps.startChannels),
   });
   return {
     interactions: wireSlackInteractions({

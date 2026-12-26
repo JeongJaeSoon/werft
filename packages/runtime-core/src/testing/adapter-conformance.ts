@@ -149,7 +149,7 @@ export const ADAPTER_CONFORMANCE: readonly AdapterConformanceItem[] = [
         deepStrictEqual(await harness.mcpBundle(), "refused");
         return;
       }
-      const trusted = "mcp__github__request_push";
+      const trusted = "mcp__github__open_pull_request";
       const other = "mcp__github__submit_review";
       const allowlist = ["Bash", trusted, other];
       const judged = async (

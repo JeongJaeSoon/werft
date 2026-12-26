@@ -13,9 +13,9 @@ export type ProactiveState =
   | { state: "on" };
 
 /**
- * Reads the state from the agent's own switch and its conversation layer.
- * The first day lives in the conversation layer alone, so a switch a person
- * set to `off` or `shadow` reads `off` here too.
+ * Reads the state from the agent's own switch, its first day and its
+ * conversation layer: a layer a person set to `off` or `shadow` in an older
+ * version reads `off` here too.
  */
 export function proactiveStateOf(agent: {
   proactiveEnabled: boolean;
@@ -24,7 +24,6 @@ export function proactiveStateOf(agent: {
   since: Date | null;
 }): ProactiveState {
   if (!agent.proactiveEnabled) return { state: "off" };
-  if (agent.rollout === "on") return { state: "on" };
   if (agent.shadowDay === "awaits_invite") return { state: "waiting" };
   if (agent.shadowDay === "listening" && agent.since !== null) {
     return {
@@ -32,7 +31,7 @@ export function proactiveStateOf(agent: {
       listeningUntil: new Date(agent.since.getTime() + SHADOW_DAY_MS),
     };
   }
-  return { state: "off" };
+  return { state: agent.rollout === "on" ? "on" : "off" };
 }
 
 /**

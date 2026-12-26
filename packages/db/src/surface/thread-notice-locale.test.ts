@@ -124,7 +124,7 @@ describe("the language of a session thread's lines", () => {
     for (const thread of threads) {
       const attempt = `att-${crypto.randomUUID()}`;
       await client.query(
-        "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 0, 'running', 'running')",
+        "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 1, 'running', 'running')",
         [thread.executionId, thread.sessionId],
       );
       await client.query(
@@ -154,7 +154,7 @@ describe("the language of a session thread's lines", () => {
   test("the line that a worker waits for room", async () => {
     for (const thread of threads) {
       await client.query(
-        "INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since) VALUES ($1, 0, $2, 'local_docker', now() - interval '1 hour')",
+        "INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since) VALUES ($1, 1, $2, 'local_docker', now() - interval '1 hour')",
         [thread.executionId, thread.sessionId],
       );
     }
@@ -212,7 +212,29 @@ describe("the language of a session thread's lines", () => {
     const rows = await createPostgresSlackOutboxStore(db).afterTurnReplies(100);
     expect(await localesOf(async () => rows)).toEqual(EXPECTED());
   });
+
+  test("the answer of a turn something the session waited for woke", async () => {
+    for (const thread of threads) await wokenAnswer(thread.sessionId, 4);
+    const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+    const woken = rows.filter((row) => row.turnId === 4);
+    expect(await localesOf(async () => woken)).toEqual(EXPECTED());
+  });
 });
+
+/** A finished turn of the agent's own that a wait of the session woke. */
+const wokenAnswer = (sessionId: string, sequence: number) =>
+  client.query(
+    `INSERT INTO turns (session_id, sequence, message, status, attempt_id,
+       requester_kind, requester_id, requester_auth, ended_at)
+     VALUES ($1, $2, 'merged', 'completed', $3, 'agent', $4, $5::jsonb, now())`,
+    [
+      sessionId,
+      sequence,
+      `att-woken-${crypto.randomUUID()}`,
+      AGENT,
+      JSON.stringify({ method: "wait", wait_id: crypto.randomUUID() }),
+    ],
+  );
 
 describe("the language of a thread a routine's run opened", () => {
   // No person asked its first turn and no person's message opened its
@@ -275,6 +297,24 @@ describe("the language of a thread a routine's run opened", () => {
     );
     return sessionId;
   }
+
+  test("a run's answer, and that of a turn a wait of it woke, are in the language of the routine's maker", async () => {
+    const sessionId = await routineThread("ko");
+    await client.query(
+      "UPDATE turns SET status = 'completed' WHERE session_id = $1",
+      [sessionId],
+    );
+    await wokenAnswer(sessionId, 2);
+    const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+    expect(
+      rows
+        .filter((row) => row.sessionId === sessionId)
+        .map((row) => [row.turnId, row.locale]),
+    ).toEqual([
+      [1, "ko"],
+      [2, "ko"],
+    ]);
+  });
 
   test("the budget notice and an approval's notice are in the language of the routine's maker, as its run's line is", async () => {
     const ko = await routineThread("ko");

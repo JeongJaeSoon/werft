@@ -24,6 +24,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
+  GITHUB_FEATURES_NONE,
   type RoutineLocalTime,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -52,7 +53,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   type Database,
   linkedAccounts,
   memberships,
@@ -91,6 +91,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { allowRepositories } from "../testing/releases.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -147,6 +148,12 @@ const SETTINGS = settingsDocument(
       kind: api_key
       stored: true
 `,
+  `repositories:
+  notes-repo:
+    url: https://github.com/acme/notes
+    branch: main
+    auth: {kind: github_app}
+`,
 );
 
 afterAll(() => {
@@ -192,7 +199,7 @@ async function agentInSlack(
   options: {
     /** 100 by default; `spent`: a budget already used up this month. */
     budgetUsd?: number | "spent";
-    /** A budget on the agent's managing team as well; none by default. */
+    /** A budget an older release kept on the managing team; none by default. */
     teamBudgetUsd?: number;
     /**
      * A private channel, approved, in place of the public one: Slack lists
@@ -258,12 +265,16 @@ async function agentInSlack(
     }),
   });
   const agentId = created.agent.id;
-  const { release } = await agentsService.createRelease(owner, agentId, {
-    version_id: created.versions[0]?.id ?? "",
-    connection_id: "main",
-  });
+  const { settings: release } = await agentsService.createRelease(
+    owner,
+    agentId,
+    {
+      version_id: created.versions[0]?.id ?? "",
+      connection_id: "main",
+    },
+  );
   await agentsService.activateAgent(owner, agentId, {
-    release_id: release.id,
+    settings_id: release.id,
     expected_revision: -1,
   });
 
@@ -346,13 +357,12 @@ async function agentInSlack(
     });
   }
   if (options.teamBudgetUsd !== undefined) {
-    const set = await createPostgresTeamStore(db).setBudgetLimit({
-      actor: { principal: owner, workspaceId, userId: ownerId },
-      receiptId: randomUUID(),
-      teamId,
-      limit: { costUsd: options.teamBudgetUsd, tokens: null },
+    await db.insert(schema.budgetLimits).values({
+      workspaceId,
+      subject: "team",
+      subjectId: teamId,
+      costUsd: options.teamBudgetUsd,
     });
-    if (set.outcome !== "set") throw new Error(set.outcome);
   }
   await db.insert(linkedAccounts).values({
     id: randomUUID(),
@@ -806,6 +816,10 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         .set({ status: "completed" })
         .where(eq(schema.turns.requesterId, routine.id));
       expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      // What the run read is judged already: its proposals wait for nothing.
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE id = ${run?.id ?? ""}::uuid`,
+      );
       return {
         /** Heard as internal, longer ago than that holds: Slack is asked. */
         askAgain: () =>
@@ -1474,6 +1488,91 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(
       slack.messages.filter((message) => message.threadTs === null).length,
     ).toBe(2);
+  });
+
+  test("a look-around's time is skipped as unchanged while its repository's mark is the one its last run kept; it opens once the mark is another, or could not be read", async () => {
+    const fixture = await agentInSlack();
+    await allowRepositories(db, fixture.workspaceId, ["notes-repo"]);
+    await db.insert(schema.agentGitHubSettings).values({
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      repositories: ["notes-repo"],
+      pushApproval: false,
+      features: GITHUB_FEATURES_NONE,
+      actionsAllow: [],
+    });
+    const routine = await routineOf(fixture, {
+      kind: "look_around",
+      sources: [{ id: randomUUID(), kind: "code", repositoryId: "notes-repo" }],
+    });
+    const endsHavingRead = async () => {
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE state = 'ended'`,
+      );
+    };
+    const marks = schema.createPostgresLookAroundMarks(db);
+    const code = {
+      workspaceId: fixture.workspaceId,
+      repositoryId: "notes-repo",
+      kind: "code",
+    } as const;
+    expect(await marks.claim(code)).toBe(true);
+    for (const [mark, opens] of [
+      ["one", true],
+      ["one", false],
+      ["one", false],
+      ["two", true],
+      ["two", false],
+      [null, true],
+      ["two", true],
+      ["two", false],
+    ] as const) {
+      await marks.record(code, mark);
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({
+        ...NOTHING,
+        ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
+      });
+      if (!opens) continue;
+      await endsHavingRead();
+    }
+    const ran = ["ended" as const, null];
+    const skipped = ["skipped" as const, "unchanged" as const];
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: [ran, skipped, skipped, ran, skipped, ran, ran, skipped],
+    });
+
+    // Saved instructions that differ are looked at once, though nothing
+    // changed; the same ones saved again are not.
+    const save = (instructions: string) =>
+      createPostgresRoutineStore(db).saveAudited(
+        fixture.workspaceId,
+        routine.id,
+        { instructions },
+        {
+          principal: fixture.owner,
+          receiptId: randomUUID(),
+          operation: "save_routine_instructions",
+          teamChangedAt: null,
+        },
+      );
+    for (const [instructions, opens] of [
+      [INSTRUCTIONS, false],
+      ["look for flaky tests alone", true],
+      ["look for flaky tests alone", false],
+    ] as const) {
+      expect(await save(instructions)).not.toBeNull();
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({
+        ...NOTHING,
+        ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
+      });
+      if (!opens) continue;
+      await endsHavingRead();
+    }
   });
 
   test("a run whose turn failed is recorded failed, for that reason, and counts as a miss", async () => {
@@ -2275,23 +2374,28 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   );
 
   describe("[Pause] on a run's line", () => {
-    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) =>
-      slackRoutinePauser({
+    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) => {
+      const { authorization, channelMembers } = wireAuthorization({
+        db,
+        apiUrl: slack.url,
+        appStore: createPostgresSlackAppStore(db, key),
+        secrets: () => createPostgresSecretStore(db, key),
+        logger,
+      });
+      return slackRoutinePauser({
         db,
         secrets: () => createPostgresSecretStore(db, key),
         botApi: createSlackBotApi({ apiUrl: slack.url }),
-        authorization: wireAuthorization({
-          db,
-          apiUrl: slack.url,
-          appStore: createPostgresSlackAppStore(db, key),
-          secrets: () => createPostgresSecretStore(db, key),
-          logger,
-        }).authorization,
+        authorization,
+        channelMembers,
+        startChannels: { named: async () => null, botName: async () => null },
+        logger,
         agents: createPostgresAgentIdentityStore(db),
         links: createPostgresLinkedAccountStore(db),
         bindings,
         consoleOrigin: null,
       });
+    };
     const press = (
       fixture: Fixture,
       routineId: string,
@@ -2305,6 +2409,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         teamId: TEAM,
         slackUserId: PERSON,
         channelId: CHANNEL,
+        threadTs: "1792800000.000100",
         messageTs: "1792800000.000100",
         routineId,
         ...more,
@@ -2350,11 +2455,14 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await pauseReceipts(routine.id)).toEqual([]);
     });
 
-    test("a press from another channel, on another agent's app, or naming no routine of the workspace reaches none", async () => {
+    test("a press from another channel by one linked to no one, on another agent's app, or naming no routine of the workspace reaches none", async () => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect([
-        await press(fixture, routine.id, { channelId: "C0ELSE" }),
+        await press(fixture, routine.id, {
+          channelId: "C0ELSE",
+          slackUserId: STRANGER,
+        }),
         await press(fixture, routine.id, { agentId: randomUUID() }),
         await press(fixture, randomUUID()),
         await press(fixture, routine.id, { workspaceId: randomUUID() }),
@@ -2376,6 +2484,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         teamId: TEAM,
         slackUserId: PERSON,
         channelId: CHANNEL,
+        threadTs: "1792800000.000200",
         messageTs: "1792800000.000200",
         routineId,
         ...more,
@@ -2400,7 +2509,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           sql`${schema.receipts.targetRef} -> 'resource' ->> 'id' = ${routine.id} AND ${schema.receipts.operation} = 'resume_routine'`,
         );
       expect(resumed?.actor).toMatchObject({
-        principal: { kind: "installation" },
+        principal: { kind: "user" },
         actor_user_id: fixture.ownerId,
       });
     });
@@ -2504,12 +2613,15 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await resume(fixture, routine.id)).toBe("resumed");
     });
 
-    test("[Turn back on] from another channel or another agent's app reaches none; a deleted routine says so", async () => {
+    test("[Turn back on] from another channel by one linked to no one, or on another agent's app, reaches none; a deleted routine says so", async () => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect(await press(fixture, routine.id)).toBe("paused");
       expect([
-        await resume(fixture, routine.id, { channelId: "C0ELSE" }),
+        await resume(fixture, routine.id, {
+          channelId: "C0ELSE",
+          slackUserId: STRANGER,
+        }),
         await resume(fixture, routine.id, { agentId: randomUUID() }),
       ]).toEqual(["unavailable", "unavailable"]);
       await createPostgresRoutineStore(db).remove(routine.id);

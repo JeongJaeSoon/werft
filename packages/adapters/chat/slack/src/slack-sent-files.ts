@@ -8,6 +8,7 @@ import {
 import {
   CHANNEL_READ_WITHHELD_REASON,
   CHANNEL_SHARED_CODE,
+  CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type SentFile,
   type SentFilesDue,
@@ -18,10 +19,7 @@ import {
   sentFilesPostKey,
 } from "@werft-ai/platform";
 import { SlackApiError, SlackRateLimitedError } from "./slack-api-error.ts";
-import {
-  CODE_CHANNEL_AUDIENCE_CODE,
-  type CodeChannelGate,
-} from "./slack-code-channel-gate.ts";
+import type { CodeChannelGate } from "./slack-code-channel-gate.ts";
 import type { createSlackFileUploader } from "./slack-file-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {

@@ -16,9 +16,11 @@ import {
   type ConversationTurnResult,
   type ConversationTurnState,
   type ConversationTurnTake,
+  type HideAsk,
   type JudgmentAnswer,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
+import { dataBlock } from "../data-block.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationTurnOutcome,
@@ -30,7 +32,6 @@ import type {
   ConversationTaskOutcome,
   ConversationTurnSurfaceSubject,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./data-block.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
@@ -272,7 +273,9 @@ export function createUnsolicitedTurnSpeaker(deps: {
         judgment_id: spoken.judgmentId,
         agent_id: spoken.agentId,
         start_outcome: started.outcome,
-        ...(started.outcome === "queued" ? { turn_id: started.turnId } : {}),
+        ...(started.outcome === "queued"
+          ? { conversation_turn_id: started.turnId }
+          : {}),
       });
       switch (started.outcome) {
         case "queued":
@@ -759,13 +762,13 @@ export async function endMentionTurns(deps: {
         await deps.retries.tell(turnId, "retrying");
       } catch (error) {
         deps.logger.warn("Mention turn retry line not written", {
-          turn_id: turnId,
+          conversation_turn_id: turnId,
           error: error instanceof Error ? error.message : String(error),
         });
       }
     });
     deps.logger.info("Mention turn tried again", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
       retry_outcome: started.outcome,
     });
@@ -843,7 +846,7 @@ export async function endMentionTurns(deps: {
     const started = await deps.retryUnasked(turnId);
     if (started.outcome !== "queued") return "none";
     deps.logger.info("Unasked turn placed again", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
     });
     result.placedAgain += 1;
@@ -855,7 +858,7 @@ export async function endMentionTurns(deps: {
     // The pass's own time, whatever clock the turns are judged by.
     if (Date.now() >= deps.deadline) break;
     const at = now();
-    const ids = { turn_id: turn.turnId, agent_id: turn.agentId };
+    const ids = { conversation_turn_id: turn.turnId, agent_id: turn.agentId };
     try {
       const age = at.getTime() - turn.createdAt.getTime();
       const queued = await deps.queue.outcome(turn.turnId, at);
@@ -1040,7 +1043,7 @@ export async function endMentionTurns(deps: {
       } catch (error) {
         result.failed += 1;
         deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
-          turn_id: turnId,
+          conversation_turn_id: turnId,
           error_name: error instanceof Error ? error.name : "UnknownError",
         });
       }
@@ -1132,6 +1135,8 @@ export function createConversationRuntimeTurns(deps: {
    * runtime that takes them to read again first. Absent, no turn carries any.
    */
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
+  /** Absent, or null for a turn, the engine's own words on hiding stand. */
+  hideAsk?: (turnId: ConversationTurnId) => Promise<HideAsk | null>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1207,36 +1212,18 @@ export function createConversationRuntimeTurns(deps: {
     leased: ConversationRuntimeTurn,
     input: Asked,
   ): Promise<ConversationRuntimeTurn> => {
-    const takesReadsFirst =
-      input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
-      true;
-    const takesRepositoryReadTools =
-      input.takes?.includes(
-        "repository_read_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesFollowUpTools =
-      input.takes?.includes(
-        "follow_up_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesWaitTools =
-      input.takes?.includes("wait_tools" satisfies ConversationTurnTake) ===
-      true;
-    const takesChannelReadTools =
-      input.takes?.includes(
-        "channel_read_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesTasksReadFiles =
-      input.takes?.includes(
-        "tasks_read_files" satisfies ConversationTurnTake,
-      ) === true;
-    const takesInstructionsNotice =
-      input.takes?.includes(
-        "instructions_notice" satisfies ConversationTurnTake,
-      ) === true;
-    const takesInstructionsBytes =
-      input.takes?.includes(
-        "instructions_bytes" satisfies ConversationTurnTake,
-      ) === true;
+    const takes = (what: ConversationTurnTake) =>
+      input.takes?.includes(what) === true;
+    const takesReadsFirst = takes("reads_first");
+    const takesRepositoryReadTools = takes("repository_read_tools");
+    const takesFollowUpTools = takes("follow_up_tools");
+    const takesWaitTools = takes("wait_tools");
+    const takesScheduledWorkTools = takes("scheduled_work_tools");
+    const takesHandoffTools = takes("handoff_tools");
+    const takesChannelReadTools = takes("channel_read_tools");
+    const takesTasksReadFiles = takes("tasks_read_files");
+    const takesInstructionsNotice = takes("instructions_notice");
+    const takesInstructionsBytes = takes("instructions_bytes");
     // A folder that cannot be read is left out: the turn is leased
     // already, and runs without it rather than not at all. Read first:
     // the topic's session is checked against what the turn carries.
@@ -1253,13 +1240,15 @@ export function createConversationRuntimeTurns(deps: {
             },
           }),
     };
-    // Checked with the repository read, follow-up, wait and channel read
-    // tools the turn was queued with; a runtime that did not say it
-    // takes them is handed none.
+    // Checked with the repository read, follow-up, wait, scheduled work, handoff
+    // and channel read tools the turn was queued with; a runtime that did not
+    // say it takes them is handed none.
     const {
       repository_read_tools: repositoryReadTools,
       follow_up_tools: followUpTools,
       wait_tools: waitTools,
+      scheduled_work_tools: scheduledWorkTools,
+      handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
       ...checked
@@ -1282,6 +1271,12 @@ export function createConversationRuntimeTurns(deps: {
       ...(takesWaitTools && waitTools !== undefined
         ? { wait_tools: waitTools }
         : {}),
+      ...(takesScheduledWorkTools && scheduledWorkTools !== undefined
+        ? { scheduled_work_tools: scheduledWorkTools }
+        : {}),
+      ...(takesHandoffTools && handoffTools !== undefined
+        ? { handoff_tools: handoffTools }
+        : {}),
       ...(takesChannelReadTools && channelReadTools !== undefined
         ? { channel_read_tools: channelReadTools }
         : {}),
@@ -1295,8 +1290,14 @@ export function createConversationRuntimeTurns(deps: {
       ? ((await deps.earlierReads?.(handed.turn_id).catch(() => undefined)) ??
         [])
       : [];
+    const hideAsk = input.takes?.includes(
+      "hide_ask" satisfies ConversationTurnTake,
+    )
+      ? await deps.hideAsk?.(handed.turn_id).catch(() => null)
+      : null;
     const carried: ConversationRuntimeTurn = {
       ...handed,
+      ...(hideAsk == null ? {} : { hide_ask: hideAsk }),
       ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
     };
     await deps.leased?.(carried);

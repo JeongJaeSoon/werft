@@ -22,10 +22,10 @@ export type E2eEnv = {
   approveCookie?: string;
   apiUrl: string;
   messagesUrl: string;
-  /** The agent release every session of the suite runs; see e2eStack. */
-  releaseId?: string;
-  /** The release a session without a repository runs; see e2eStack. */
-  noRepositoryReleaseId?: string;
+  /** The agent every session of the suite runs; see e2eStack. */
+  agentId?: string;
+  /** The agent a session without a repository runs; see e2eStack. */
+  noRepositoryAgentId?: string;
 };
 
 /** Where the stack listens, before anyone has signed in to it. */
@@ -190,11 +190,11 @@ export async function e2eStack({
 }: {
   needsMessages?: boolean;
   connectionId?: string | undefined;
-  /** The repository the release names. */
+  /** The repository the agent's settings name. */
   repositoryId?: string;
   /** Whether the key carries `sessions:recover`. */
   recover?: boolean;
-} = {}): Promise<E2eEnv & { releaseId: string }> {
+} = {}): Promise<E2eEnv & { agentId: string }> {
   const env = e2eEnv({ needsMessages });
   const cookie = await e2eOwnerCookie(env.apiUrl);
   const web = async <T>(
@@ -235,23 +235,23 @@ export async function e2eStack({
     throw new Error("the stack offers no connection with a model");
   }
   // One agent per connection a suite asks for, and a second one whose
-  // release names no repository: a session's repository is its release's.
+  // settings name no repository: a session's repository is its settings'.
   const baseSlug =
     connectionId === undefined ? E2E_AGENT_SLUG : `e2e-${connectionId}`;
   const agents = await web<{
-    items: { id: string; slug: string; active_release_id: string | null }[];
+    items: { id: string; slug: string; activation_revision: number }[];
   }>(200, "GET", "/v1/agents?limit=100");
-  const releaseOf = async (
+  const publishedAgent = async (
     slug: string,
     repository: string | null,
   ): Promise<string> => {
     const existing = agents.items.find((agent) => agent.slug === slug);
-    if (existing?.active_release_id) return existing.active_release_id;
+    if (existing && existing.activation_revision >= 0) return existing.id;
     type Made = {
       agent: { id: string; activation_revision: number };
       versions: { id: string }[];
     };
-    // An agent an earlier suite made but could not release is released now,
+    // An agent an earlier suite made but could not publish is published now,
     // not made again (its slug is taken).
     const made: Made = existing
       ? await web<Made>(200, "GET", `/v1/agents/${existing.id}`)
@@ -264,21 +264,34 @@ export async function e2eStack({
     await budget({ cost_usd: E2E_BUDGET_USD }).catch(() =>
       budget({ cost_usd: E2E_BUDGET_USD, tokens: null }),
     );
-    const { release } = await web<{ release: { id: string } }>(
+    const path = `/v1/agents/${made.agent.id}`;
+    const settings = {
+      version_id: made.versions[0]?.id,
+      connection_id: connection.id,
+      ...(repository === null ? {} : { repository_id: repository }),
+    };
+    type Saved = { id: string };
+    // v0.6.18, which the upgrade suite starts from, knows the settings only
+    // as a release.
+    const saved = await web<{ settings: Saved }>(
       200,
       "POST",
-      `/v1/agents/${made.agent.id}/releases`,
-      {
-        version_id: made.versions[0]?.id,
-        connection_id: connection.id,
-        ...(repository === null ? {} : { repository_id: repository }),
-      },
+      `${path}/settings`,
+      settings,
+    ).catch(async () => ({
+      settings: (
+        await web<{ release: Saved }>(200, "POST", `${path}/releases`, settings)
+      ).release,
+    }));
+    const activate = (named: object) =>
+      web(200, "POST", `${path}/activate`, {
+        ...named,
+        expected_revision: made.agent.activation_revision,
+      });
+    await activate({ settings_id: saved.settings.id }).catch(() =>
+      activate({ release_id: saved.settings.id }),
     );
-    await web(200, "POST", `/v1/agents/${made.agent.id}/activate`, {
-      release_id: release.id,
-      expected_revision: made.agent.activation_revision,
-    });
-    return release.id;
+    return made.agent.id;
   };
   const makeAgent = async (slug: string, repository: string | null) => {
     const { team } = await web<{ team: { id: string } }>(
@@ -309,8 +322,8 @@ export async function e2eStack({
       },
     });
   };
-  const releaseId = await releaseOf(baseSlug, repositoryId);
-  const noRepositoryReleaseId = await releaseOf(`${baseSlug}-norepo`, null);
+  const agentId = await publishedAgent(baseSlug, repositoryId);
+  const noRepositoryAgentId = await publishedAgent(`${baseSlug}-norepo`, null);
   const key = await web<{ secret: string }>(201, "POST", "/v1/api-keys", {
     kind: "personal",
     scopes: [
@@ -330,8 +343,8 @@ export async function e2eStack({
     apiKey: key.secret,
     approveKey: approver.secret,
     approveCookie: cookie,
-    releaseId,
-    noRepositoryReleaseId,
+    agentId,
+    noRepositoryAgentId,
   };
 }
 
@@ -506,7 +519,7 @@ export class Api {
   }
 
   /**
-   * A session on the stack's release (e2eStack); `repositoryId: null`
+   * A session of the stack's agent (e2eStack); `repositoryId: null`
    * leaves `repository_id` out of the body.
    */
   createSession(
@@ -514,8 +527,8 @@ export class Api {
     idempotencyKey?: string,
     repositoryId: string | null = REPOSITORY_ID,
   ) {
-    if (this.env.releaseId === undefined) {
-      throw new Error("this Api names no release: build it from e2eStack()");
+    if (this.env.agentId === undefined) {
+      throw new Error("this Api names no agent: build it from e2eStack()");
     }
     return this.request<{
       receipt_id: string;
@@ -526,10 +539,10 @@ export class Api {
       "POST",
       "/v1/sessions",
       {
-        agent_release_id:
+        agent_id:
           repositoryId === null
-            ? (this.env.noRepositoryReleaseId ?? this.env.releaseId)
-            : this.env.releaseId,
+            ? (this.env.noRepositoryAgentId ?? this.env.agentId)
+            : this.env.agentId,
         ...(repositoryId === null ? {} : { repository_id: repositoryId }),
         message,
       },

@@ -17,6 +17,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   type CleanupFacts,
@@ -68,6 +69,8 @@ export type SessionCleanupNotices = {
     tx: Database,
     notice: { sessionId: string; noticeId: string; task: boolean },
   ): Promise<boolean>;
+  /** The session is deleted: what shows its words elsewhere is to drop them. */
+  deleted(tx: Database, sessionId: string): Promise<void>;
   /**
    * What became of the line of the notice `noticeId` names, as SQL: 'sent',
    * 'failed' once it can no longer go, null while it still may.
@@ -83,6 +86,7 @@ export const cleanupWithoutSurface: SessionCleanupNotices = {
   async deferred() {
     return false;
   },
+  async deleted() {},
   outcome() {
     return sql`'failed'`;
   },
@@ -303,6 +307,7 @@ export function createPostgresSessionCleanup(
             purge_after`),
       );
       if (!row) return null;
+      await notices.deleted(tx, sessionId);
       await insertSystemReceipt(tx, {
         id: randomUUID(),
         ownerId: session.ownerId,
@@ -350,7 +355,8 @@ export function createPostgresSessionCleanup(
             deferred_at = now(), deferred_reason = d.reason
           FROM (SELECT s.id, s.task_closing IS NOT NULL AS task,
               ${deferReason} AS reason
-            FROM ${sessions} s WHERE s.id = ${sessionId}::uuid) d
+            FROM ${sessions} s WHERE s.id = ${sessionId}::uuid
+              AND NOT ${sessionHiddenByAdmin(sql`s.id`)}) d
           WHERE c.session_id = d.id AND d.reason IS NOT NULL
             AND c.state = 'deleted' AND c.purge_after <= now()
           RETURNING c.notice_id, d.task, d.reason, c.deleted_at,

@@ -203,7 +203,7 @@ describe("ahead of the other handlers", () => {
   let stopped: Awaited<ReturnType<SessionStop["stop"]>>;
 
   beforeEach(() => {
-    at = { openedAt: OPENED_AT, open: true };
+    at = { openedAt: OPENED_AT, open: true, hidden: false };
     back = true;
     allowed = new Set(["U0ADA", "U0ASKER"]);
     stops = [];
@@ -355,7 +355,7 @@ describe("ahead of the other handlers", () => {
     const ask = emoji("robot_face");
     await handle(claimOf(ask));
     expect(passed).toEqual([ask]);
-    at = { openedAt: OPENED_AT, open: false };
+    at = { openedAt: OPENED_AT, open: false, hidden: false };
     // One that asks for no work goes on as before.
     await handle(claimOf(emoji("bell")));
     expect(passed).toHaveLength(2);
@@ -372,8 +372,23 @@ describe("ahead of the other handlers", () => {
     ]);
   });
 
+  test("of work an admin hid, over or not, whoever asks there is heard by what says so", async () => {
+    const asks = [
+      said({ text: "<@U0BOT> one more" }),
+      {
+        type: "reaction_added",
+        user: "U0ADA",
+        reaction: "robot_face",
+        item: { type: "message", channel: "C0CODE", ts: "960.1" },
+      },
+    ];
+    at = { openedAt: OPENED_AT, open: false, hidden: true };
+    for (const event of asks) await handle(claimOf(event));
+    expect([passed, told]).toEqual([asks, []]);
+  });
+
   test("once the work is over, a writer is told so and nothing is started", async () => {
-    at = { openedAt: OPENED_AT, open: false };
+    at = { openedAt: OPENED_AT, open: false, hidden: false };
     await handle(claimOf(said({ text: "<@U0BOT> one more" })));
     await handle(claimOf(said({ user: "U0OTHERBOT", bot_id: "B1" })));
     await handle(claimOf(said({ user: "U0BOT" })));

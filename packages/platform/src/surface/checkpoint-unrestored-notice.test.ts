@@ -24,7 +24,7 @@ test("says what a merge onto a replaced base left, only the counts there are, in
     stashes: 0,
   };
   expect(workspaceReplacedNoticeText("en", none)).toBe(
-    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. The earlier checkpoint is kept.",
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now.",
   );
   expect(
     workspaceReplacedNoticeText(null, {
@@ -34,9 +34,11 @@ test("says what a merge onto a replaced base left, only the counts there are, in
       commits: 4,
       branches: 5,
       stashes: 6,
+      // For the session's page, not the thread.
+      lost: { branches: ["side"], count: 1 },
     }),
   ).toBe(
-    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits not pushed, now uncommitted changes: 4. Other branches whose commits were not carried: 5. Stash entries not carried: 6. The earlier checkpoint is kept.",
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits not on the branch now, left as uncommitted changes: 4. Other branches whose commits were not carried: 5. Stash entries not carried: 6.",
   );
   for (const locale of ["ko", "ja"] as const) {
     expect(

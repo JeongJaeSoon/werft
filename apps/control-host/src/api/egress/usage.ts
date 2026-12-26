@@ -92,7 +92,6 @@ export function endedCallOf(
 export async function recordUsage(
   deps: Pick<EgressAuthorizerDeps, "gateway" | "logger">,
   report: z.infer<typeof usageReportSchema>,
-  firstHeaderMs: number | undefined,
 ) {
   const { usage } = report;
   const counted = countedOf(usage);
@@ -129,7 +128,6 @@ export async function recordUsage(
     sessionId: report.session_id,
     attemptId: report.attempt_id,
     usage: counted,
-    firstHeaderMs,
   });
   if (priced.pricedBy === "unknown") {
     deps.logger.warn("Provider usage has no known price", {

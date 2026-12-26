@@ -456,12 +456,12 @@ describe("resolveReleaseContent", () => {
         }),
         run,
       );
-    const refused = withPerTool({ mcp__github__request_push: "allow" });
+    const refused = withPerTool({ mcp__github__open_pull_request: "allow" });
     expect(!refused.ok && refused.error.field).toBe(
       "card.capabilities.tool_policy.per_tool",
     );
     expect(!refused.ok && refused.error.message).toContain(
-      "mcp__github__request_push",
+      "mcp__github__open_pull_request",
     );
     // Any tool under the server's prefix, listed or not.
     expect(withPerTool({ mcp__github__made_up: "deny" }).ok).toBe(false);

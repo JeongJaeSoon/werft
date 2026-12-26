@@ -3,7 +3,7 @@ import { parsePermissionRules } from "@werft-ai/contracts";
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   assertGitEnvironment,
-  proxyUrlWithReportToken,
+  proxyUrlWithTraceId,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
 
@@ -178,7 +178,7 @@ export function runtimeEnvironment(
     | "claudeConfigDir"
     | "combinedCaBundle"
     | "compactionOff"
-    | "egressReportToken"
+    | "egressTraceId"
     | "gitEnvironment"
     | "sessionEnvironment"
     | "home"
@@ -208,7 +208,11 @@ export function runtimeEnvironment(
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
     LANG: host.LANG ?? "en_US.UTF-8",
-    PATH: host.PATH,
+    // Last, so what a session installs for its user hides no command of the
+    // image: pip's and Go's own directories for commands.
+    PATH: [host.PATH, `${config.home}/.local/bin`, `${config.home}/go/bin`]
+      .filter((directory) => directory !== undefined)
+      .join(":"),
     TMPDIR: config.tmpDir ?? host.TMPDIR ?? tmpdir(),
   };
   for (const name of HOST_PROXY_VARIABLES) {
@@ -216,19 +220,25 @@ export function runtimeEnvironment(
     if (value === undefined) continue;
     environment[name] = name.toLowerCase().startsWith("no_")
       ? value
-      : proxyUrlWithReportToken(value, config.egressReportToken);
+      : proxyUrlWithTraceId(value, config.egressTraceId);
   }
   // git lets libcurl pick any proxy auth method, and libcurl then sends no
   // credentials until a 407 names one. The egress proxy never answers 407,
-  // so git's requests would carry no token; told Basic, it sends the
+  // so git's requests would carry no trace ID; told Basic, it sends the
   // userinfo with the first request, as curl and node do.
-  if (config.egressReportToken !== undefined) {
+  if (config.egressTraceId !== undefined) {
     environment.GIT_HTTP_PROXY_AUTHMETHOD = "basic";
   }
   // What makes a `bun` or `node` script a tool runs follow those variables:
   // without it their node:http looks its destination up itself.
   if (host.NODE_USE_ENV_PROXY !== undefined) {
     environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
+  }
+  // Where the image keeps Node's headers: without it node-gyp would download
+  // them (apps/worker/Dockerfile).
+  if (host.npm_package_config_node_gyp_nodedir !== undefined) {
+    environment.npm_package_config_node_gyp_nodedir =
+      host.npm_package_config_node_gyp_nodedir;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

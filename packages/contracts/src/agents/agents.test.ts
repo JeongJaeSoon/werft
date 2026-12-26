@@ -604,7 +604,7 @@ describe("agent, version and release", () => {
       managing_team_id: TEAM,
       managing_team_name: "Finance",
       status: "active",
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       auto_model_migration: false,
       packages_enabled: false,
@@ -958,17 +958,17 @@ describe("agent, version and release", () => {
   test("activation is a compare-and-swap on the agent's revision", () => {
     expect(
       activateAgentRequestSchema.parse({
-        release_id: "sha256:abc",
+        settings_id: "sha256:abc",
         expected_revision: -1,
       }).expected_revision,
     ).toBe(-1);
     expect(
-      activateAgentRequestSchema.safeParse({ release_id: "sha256:abc" })
+      activateAgentRequestSchema.safeParse({ settings_id: "sha256:abc" })
         .success,
     ).toBe(false);
     expect(
       activateAgentRequestSchema.safeParse({
-        release_id: "sha256:abc",
+        settings_id: "sha256:abc",
         expected_revision: -2,
       }).success,
     ).toBe(false);
@@ -1026,7 +1026,7 @@ describe("agent, version and release", () => {
       managing_team_id: TEAM,
       managing_team_name: "Finance",
       status: "active",
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       auto_model_migration: false,
       packages_enabled: false,
@@ -1156,7 +1156,7 @@ describe("agent list summary", () => {
     managing_team_id: TEAM,
     managing_team_name: "Finance",
     status: "active",
-    active_release_id: null,
+    active_settings_id: null,
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -1179,8 +1179,8 @@ describe("agent list summary", () => {
       mcp_servers: [],
     },
     connection_id: null,
-    release_label: null,
-    release_model: null,
+    settings_label: null,
+    settings_model: null,
     admins: ["Kim"],
     needs_input_count: 1,
     running_count: 2,
@@ -1200,9 +1200,16 @@ describe("agent list summary", () => {
       listAgentsQuerySchema.safeParse({ limit: 50, include: "detail" }).success,
     ).toBe(false);
     const page = { items: [agent], next_cursor: null };
-    expect(listAgentsResponseSchema.parse(page)).toEqual(page);
+    expect(listAgentsResponseSchema.parse(page)).toMatchObject(page);
     const { activation: _, ...row } = agent;
-    expect(agentSchema.parse(row)).toEqual(row);
+    // The former name goes out beside the new one for one release.
+    expect(
+      agentSchema.parse({ ...row, active_settings_id: "sha256:a" }),
+    ).toEqual({
+      ...row,
+      active_settings_id: "sha256:a",
+      active_release_id: "sha256:a",
+    });
     expect(agentListItemSchema.safeParse(row).success).toBe(false);
     expect(
       agentListItemSchema.safeParse({ ...agent, activation: "on" }).success,
@@ -1212,8 +1219,8 @@ describe("agent list summary", () => {
   test("activation is the counts bucket the agent falls in", () => {
     const of = (
       status: "active" | "paused" | "archived",
-      active_release_id: string | null,
-    ) => agentActivationOf({ status, active_release_id });
+      active_settings_id: string | null,
+    ) => agentActivationOf({ status, active_settings_id });
     expect([
       of("active", null),
       of("active", "sha256:a"),
@@ -1277,7 +1284,7 @@ describe("agent list summary", () => {
   });
 
   test("carries a clipped card, never the whole one", () => {
-    expect(agentListItemSchema.parse({ ...agent, summary })).toEqual({
+    expect(agentListItemSchema.parse({ ...agent, summary })).toMatchObject({
       ...agent,
       summary,
     });

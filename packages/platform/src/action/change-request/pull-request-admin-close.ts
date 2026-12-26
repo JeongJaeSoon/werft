@@ -13,11 +13,9 @@ import type {
   PullRequestReadable,
   PullRequestWritable,
 } from "../ports/capabilities.ts";
-import { ForgeCredentialError, type ForgePullRequest } from "../ports/forge.ts";
-import type {
-  PullRequestSource,
-  PullRequestStore,
-} from "../ports/pull-requests.ts";
+import { ForgeCredentialError } from "../ports/forge.ts";
+import type { PullRequestStore } from "../ports/pull-requests.ts";
+import { readRecorded } from "./pull-request-read.ts";
 import { type PushActor, receiptBy } from "./push-decision.ts";
 
 /** Thrown after the receipt of a pull request that stays open. */
@@ -31,26 +29,22 @@ const LEFT_OPEN = Symbol("left open");
 export function createAdminClose({
   authorization,
   store,
-  pullRequestOf,
   forgeFor,
 }: {
   readonly authorization: AuthorizationPolicy;
   readonly store: PullRequestStore;
-  readonly pullRequestOf: (
-    ownerId: string,
-    source: PullRequestSource,
-  ) => Promise<{
-    pullRequest: { number: number; url: string; head: string } | null;
-    fields: Partial<PullRequestReceiptResult>;
-  }>;
   readonly forgeFor: (
     actor: PushActor,
-    source: PullRequestSource,
+    sessionId: string,
+    repositoryId: string,
     refuse: (
       refusal: PullRequestRefusal,
       fields?: Partial<PullRequestReceiptResult>,
     ) => Promise<never>,
-  ) => Promise<{ forge: PullRequestReadable & PullRequestWritable }>;
+  ) => Promise<{
+    forge: PullRequestReadable & PullRequestWritable;
+    url: string;
+  }>;
 }) {
   return async function closeForAdmin(
     actor: PushActor,
@@ -71,37 +65,17 @@ export function createAdminClose({
     if (!(await store.isFrozenSession(actor.ownerId, sessionId))) {
       throw NOT_FOUND();
     }
-    const closed = new Map<string, "closed" | "merged" | "open">();
-    const numbers = new Map<string, number>();
-    for (const id of await store.listPullRequestSources(
-      actor.ownerId,
-      sessionId,
-    )) {
-      const source = await store.findSource(actor.ownerId, sessionId, id);
-      if (source === null) continue;
-      const { pullRequest, fields } = await pullRequestOf(
-        actor.ownerId,
-        source,
-      );
-      // A later push of the branch names the same pull request.
-      if (pullRequest === null || closed.has(pullRequest.url)) continue;
-      numbers.set(pullRequest.url, pullRequest.number);
+    const closed: AdminClosePullRequestsResponse["pull_requests"] = [];
+    const recorded = await store.listPullRequests(actor.ownerId, sessionId);
+    for (const pullRequest of [...recorded].reverse()) {
+      const { number, url, head, base, repository_id } = pullRequest;
       const receipt = {
         ownerId: actor.ownerId,
         sessionId,
-        pushRequestId: source.id,
         ...receiptBy(actor),
         operation: "close_pull_request" as const,
       };
-      const result = {
-        push_request_id: source.id,
-        created: false,
-        repository_id: source.repositoryId,
-        number: pullRequest.number,
-        url: pullRequest.url,
-        head: pullRequest.head,
-        base: fields.base ?? null,
-      };
+      const result = { created: false, repository_id, number, url, head, base };
       const failed = async (
         refusal: PullRequestRefusal,
         extra: Partial<PullRequestReceiptResult> = {},
@@ -113,63 +87,56 @@ export function createAdminClose({
         throw LEFT_OPEN;
       };
       try {
-        const { forge } = await forgeFor(actor, source, failed);
-        let pr: ForgePullRequest;
-        try {
-          pr = (await forge.getPullRequest(pullRequest.number)).pullRequest;
-          if (pr.head !== pullRequest.head) await failed("no_pull_request");
-          const open = pr.mergedAt === null && pr.state === "open";
-          // Read again just before the write: a requester enabled meanwhile
-          // keeps this pull request and the rest.
-          if (
-            open &&
-            !(await store.isFrozenSession(actor.ownerId, sessionId))
-          ) {
-            closed.set(pullRequest.url, "open");
-            break;
-          }
-          const state = open
-            ? (await forge.setPullRequestState(pullRequest.number, "closed"))
-                .state
-            : pr.state;
-          const outcome =
-            pr.mergedAt !== null
-              ? "merged"
-              : state === "closed"
-                ? "closed"
-                : undefined;
-          await store.recordStateChange({
-            ...receipt,
-            url: pullRequest.url,
-            ...(outcome && { outcome }),
-            result: {
-              ...result,
-              verdict: "allow" as const,
-              refusal: null,
-              state,
-              changed: open,
-            },
-          });
-          closed.set(pullRequest.url, outcome ?? "open");
-        } catch (error) {
-          if (
-            error instanceof GitHubCallError ||
-            error instanceof ForgeCredentialError
-          ) {
-            await failed("forge_failed");
-          }
-          throw error;
+        const { forge, url: repositoryUrl } = await forgeFor(
+          actor,
+          sessionId,
+          repository_id,
+          failed,
+        );
+        const pr =
+          (await readRecorded(forge, pullRequest, repositoryUrl)) ??
+          (await failed("no_pull_request"));
+        const open = pr.mergedAt === null && pr.state === "open";
+        // Read again just before the write: a requester enabled meanwhile
+        // keeps this pull request and the rest.
+        if (open && !(await store.isFrozenSession(actor.ownerId, sessionId))) {
+          closed.push({ number, state: "open" });
+          break;
         }
+        const state = open
+          ? (await forge.updatePullRequest(number, { state: "closed" })).state
+          : pr.state;
+        const outcome =
+          pr.mergedAt !== null
+            ? "merged"
+            : state === "closed"
+              ? "closed"
+              : undefined;
+        await store.recordStateChange({
+          ...receipt,
+          url,
+          ...(outcome && { outcome }),
+          result: {
+            ...result,
+            verdict: "allow",
+            refusal: null,
+            state,
+            changed: open,
+          },
+        });
+        closed.push({ number, state: outcome ?? "open" });
       } catch (error) {
-        if (error !== LEFT_OPEN) throw error;
-        closed.set(pullRequest.url, "open");
+        if (
+          error instanceof GitHubCallError ||
+          error instanceof ForgeCredentialError
+        ) {
+          await failed("forge_failed").catch((left: unknown) => {
+            if (left !== LEFT_OPEN) throw left;
+          });
+        } else if (error !== LEFT_OPEN) throw error;
+        closed.push({ number, state: "open" });
       }
     }
-    return {
-      pull_requests: [...closed].map(([url, state]) => ({
-        number: numbers.get(url) as number,
-        state,
-      })),
-    };
+    return { pull_requests: closed };
   };
 }

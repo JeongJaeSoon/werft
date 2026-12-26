@@ -287,29 +287,25 @@ async function makeAgent() {
     },
   });
   agentId = made.agent.id;
-  const release = (
-    await must(200, `/v1/agents/${made.agent.id}/releases`, {
-      ...web,
-      body: {
-        version_id: made.versions[0].id,
-        connection_id: "fake-messages",
-        repository_id: "sample-app",
-      },
-    })
-  ).release.id;
+  const { settings } = await must(200, `/v1/agents/${made.agent.id}/settings`, {
+    ...web,
+    body: {
+      version_id: made.versions[0].id,
+      connection_id: "fake-messages",
+      repository_id: "sample-app",
+    },
+  });
   await must(200, `/v1/agents/${made.agent.id}/activate`, {
     ...web,
-    body: { release_id: release, expected_revision: -1 },
+    body: { settings_id: settings.id, expected_revision: -1 },
   });
-  return release;
 }
 
-let release;
 let agentId;
 async function createSession(message) {
   const made = await must(201, "/v1/sessions", {
     method: "POST",
-    body: { agent_release_id: release, repository_id: "sample-app", message },
+    body: { agent_id: agentId, repository_id: "sample-app", message },
   });
   return { sid: made.session_id, tid: made.turn_id };
 }
@@ -1437,7 +1433,7 @@ await sleep(1000);
 const results = [];
 let failed = false;
 try {
-  release = await makeAgent();
+  await makeAgent();
   for (const name of scenes) {
     const started = Date.now();
     let result;

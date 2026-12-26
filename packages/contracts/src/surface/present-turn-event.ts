@@ -15,12 +15,15 @@ import {
   eventToolCall,
   eventToolResult,
   eventTurnEnd,
+  type LostBranches,
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   unrestoredPathsOf,
+  unsavedWorkOf,
+  WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
@@ -68,6 +71,9 @@ export type TurnEventMessageKey =
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
   | "session.event.error.budgetShort"
+  | "session.event.error.budgetShortZoned"
+  | "session.event.error.budgetShortDated"
+  | "session.event.error.budgetHeld"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
@@ -78,8 +84,8 @@ export type TurnEventMessageKey =
   | "session.event.cutTurnGaveUp"
   | "session.event.drainHeld"
   | "session.event.modelMigrated"
-  | "session.event.agentReleaseChanged"
-  | "session.event.agentReleaseChangedModel"
+  | "session.event.agentSettingsChanged"
+  | "session.event.agentSettingsChangedModel"
   | "session.event.mcpToolsChanged"
   | "session.event.workerImageReplaced"
   | "session.event.isolationLowered"
@@ -98,6 +104,13 @@ export type TurnEventMessageKey =
   | "session.event.workspacePathsNotRestoredUnnamed.one"
   | "session.event.workspaceStashNotRestored"
   | "session.event.workspaceBaseMissing"
+  | "session.event.mergedBranchesLost"
+  | "session.event.mergedBranchesLost.more"
+  | "session.event.mergedBranchesLost.unnamed"
+  | "session.event.workspaceStartedOver"
+  | "session.event.workspaceStartedOver.damaged"
+  | "session.event.unsavedWorkDropped"
+  | "session.event.unsavedWorkDropped.neverSaved"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -109,12 +122,14 @@ export type TurnEventMessageKey =
   | "session.event.noApproverChannel"
   | `session.event.githubFailed.${GitHubActionFailure}`
   | `session.githubFailure.${GitHubFailureWhy}`
+  | "session.githubFailure.files"
   | "session.event.inputWaitParked"
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
   | "session.event.inputWaitEnded"
   | "session.event.inputWaitTeamChanged"
   | "session.event.agentDeleted"
+  | "session.event.conversationHidden"
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
   | "session.event.codeChannelArchived"
@@ -179,19 +194,18 @@ const GENERIC: TurnEventPresentation = {
   summary: [],
 };
 
+type BudgetLiftMessages = {
+  plain: TurnEventMessageKey;
+  zoned: TurnEventMessageKey;
+  dated: TurnEventMessageKey;
+};
+
 /**
  * A budget account refusal's words per owner; `zoned` names the month's zone,
  * `dated` also the day it lifts on.
  */
 export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
-  Record<
-    BudgetOwnerKind,
-    {
-      plain: TurnEventMessageKey;
-      zoned: TurnEventMessageKey;
-      dated: TurnEventMessageKey;
-    }
-  >
+  Record<BudgetOwnerKind, BudgetLiftMessages>
 > = {
   user: {
     plain: "session.event.error.budgetAccountUser",
@@ -208,6 +222,13 @@ export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
     zoned: "session.event.error.budgetAccountAgentZoned",
     dated: "session.event.error.budgetAccountAgentDated",
   },
+};
+
+/** And of a call that costs more than is left, to who may not see amounts. */
+export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
+  plain: "session.event.error.budgetShort",
+  zoned: "session.event.error.budgetShortZoned",
+  dated: "session.event.error.budgetShortDated",
 };
 
 const SUMMARY_MAX = 200;
@@ -246,6 +267,20 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+function lostBranchesMessage({
+  branches,
+  count,
+}: LostBranches): TurnEventMessage {
+  if (branches.length === 0) {
+    return message("session.event.mergedBranchesLost.unnamed", { count });
+  }
+  const names = clip(branches.join(", "));
+  const more = count - branches.length;
+  return more > 0
+    ? message("session.event.mergedBranchesLost.more", { names, more })
+    : message("session.event.mergedBranchesLost", { names });
 }
 
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
@@ -456,12 +491,16 @@ export function githubActionFailureOf(
     return null;
   }
   const why = githubFailureWhy(typeof reason === "string" ? reason : null);
+  const files = Array.isArray(data.files) ? data.files.join(", ") : "";
   return [
     message(`session.event.githubFailed.${result as GitHubActionFailure}`, {
       repository: clip(repository),
       branch: clip(branch),
     }),
     message(`session.githubFailure.${why}`),
+    ...(files === ""
+      ? []
+      : [message("session.githubFailure.files", { files })]),
   ];
 }
 
@@ -489,6 +528,18 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     if (data.subtype === "turn_drain_held") {
       return { label, summary: [message("session.event.drainHeld")] };
     }
+    if (data.subtype === WORKSPACE_STARTED_OVER_SUBTYPE) {
+      return {
+        label,
+        summary: [
+          message(
+            data.checkpoint_damaged === true
+              ? "session.event.workspaceStartedOver.damaged"
+              : "session.event.workspaceStartedOver",
+          ),
+        ],
+      };
+    }
     // The release ids it carries name nothing to a reader, and are null to one
     // who is not told of the agent; the models do, and an event from before
     // they were recorded has none.
@@ -502,7 +553,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         summary: [
           typeof data.from_model === "string" &&
           typeof data.to_model === "string"
-            ? message("session.event.agentReleaseChangedModel", {
+            ? message("session.event.agentSettingsChangedModel", {
                 from: clip(data.from_model),
                 to: clip(data.to_model),
               })
@@ -510,7 +561,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 // No setting need have moved: another account's tools do.
                 data.only === "mcp"
                   ? "session.event.mcpToolsChanged"
-                  : "session.event.agentReleaseChanged",
+                  : "session.event.agentSettingsChanged",
               ),
         ],
       };
@@ -624,7 +675,13 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           message("session.event.workspaceBaseMissing", {
             conflicts: String(replaced.conflicts),
             kept: String(replaced.kept),
+            commits: String(replaced.commits),
+            branches: String(replaced.branches),
+            stashes: String(replaced.stashes),
           }),
+          ...(replaced.lost === undefined
+            ? []
+            : [lostBranchesMessage(replaced.lost)]),
         ],
       };
     }
@@ -639,6 +696,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             overLimit: String(stash.overLimit),
             skipped: String(stash.skipped),
           }),
+        ],
+      };
+    }
+    const unsaved = unsavedWorkOf(data);
+    if (unsaved !== null) {
+      return {
+        label,
+        summary: [
+          unsaved.savedAt === null
+            ? message("session.event.unsavedWorkDropped.neverSaved")
+            : message("session.event.unsavedWorkDropped", {
+                savedAt: unsaved.savedAt,
+              }),
         ],
       };
     }
@@ -902,21 +972,28 @@ function present(
             error: true,
           };
         }
+        // Other calls held what it needed: raising the budget is not what
+        // lifts it, so no amount is told.
+        if (data.budget_held === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [message("session.event.error.budgetHeld")],
+            error: true,
+          };
+        }
         // Only the call's reserve took the account over its line. A reader
         // who may not see the budget gets no amount, and an event an older
         // image wrote keeps the cost alone.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
         const left = costUsdSchema.safeParse(data.budget_left_usd);
-        if (reserve.success || data.budget_short === "true") {
+        if (reserve.success && left.success) {
           return {
             label: message("session.event.kind.error"),
             summary: [
-              reserve.success && left.success
-                ? message("session.event.error.budgetReserve", {
-                    cost: noticeUsd(Number(reserve.data)),
-                    left: noticeUsd(Number(left.data)),
-                  })
-                : message("session.event.error.budgetShort"),
+              message("session.event.error.budgetReserve", {
+                cost: noticeUsd(Number(reserve.data)),
+                left: noticeUsd(Number(left.data)),
+              }),
             ],
             error: true,
           };
@@ -933,7 +1010,11 @@ function present(
             ? clip(data.budget_lifts_on)
             : null;
         const words =
-          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
+          reserve.success || data.budget_short === "true"
+            ? BUDGET_SHORT_EVENT_MESSAGES
+            : BUDGET_ACCOUNT_EVENT_MESSAGES[
+                data.budget_owner as BudgetOwnerKind
+              ];
         return {
           label: message("session.event.kind.error"),
           summary: [

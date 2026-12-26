@@ -490,6 +490,13 @@ describe("an enrolled runtime's bearer", () => {
               args: { action: "cancel" },
             }
           : {}),
+        ...(path === "/scheduled-work-tool"
+          ? {
+              turn_id: crypto.randomUUID(),
+              lease_id: crypto.randomUUID(),
+              args: { action: "list" },
+            }
+          : {}),
         ...(path === "/wait-tool"
           ? {
               turn_id: crypto.randomUUID(),
@@ -499,6 +506,14 @@ describe("an enrolled runtime's bearer", () => {
                 for: "pr_checks",
                 pull_request_number: 1,
               },
+            }
+          : {}),
+        ...(path === "/handoff-tool"
+          ? {
+              turn_id: crypto.randomUUID(),
+              lease_id: crypto.randomUUID(),
+              tool: "read_handoffs",
+              args: {},
             }
           : {}),
       },

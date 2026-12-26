@@ -102,9 +102,9 @@ export function slackInstructionSender(
  * escaped, cut to fit with its link kept whole after it.
  */
 function outboxLink(body: SurfaceOutboxEntry["body"]): string {
-  return body.link_url !== undefined && isSafeLink(body.link_url)
-    ? `<${body.link_url}|${SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE].link}>`
-    : "";
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
+  const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
+  return `<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */
@@ -359,18 +359,24 @@ export function slackOutboxPresentation(
     }
     return { kind: "text" };
   }
-  // A run's first line with its [Pause], or a paused one's [Turn back on].
-  const routineId = claim.body.routine_id ?? claim.body.resume_routine_id;
-  if (claim.kind === "routine_notice" && routineId !== undefined) {
+  // A run's first line with its [Pause], a paused one's [Turn back on], or a
+  // look back's [Stop].
+  const [action, id] =
+    claim.body.routine_id !== undefined
+      ? (["pause", claim.body.routine_id] as const)
+      : claim.body.resume_routine_id !== undefined
+        ? (["resume", claim.body.resume_routine_id] as const)
+        : (["stop", claim.body.stop_follow_up_id] as const);
+  if (claim.kind === "routine_notice" && id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
     const line = slackWerftNoticeLine(text, locale, guard);
     const said = line === null ? slackTextSections(text) : [line];
     if (said !== null) {
       const blocks = slackRoutineRunBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
-        routineId,
+        id,
         said,
-        action: claim.body.routine_id === undefined ? "resume" : "pause",
+        action,
       });
       return { kind: "blocks", blocks, fallback: false };
     }
@@ -412,7 +418,7 @@ export function slackOutboxPresentation(
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(card, locale, label, foot),
-      fallback: false,
+      fallback: claim.kind === "handoff_line",
     };
   }
   if (slackNoticeLook(claim)) {

@@ -367,7 +367,7 @@ describe("GET /v1/admin/sessions", () => {
     session_id: SESSION,
     created_by_user_id: USER,
     created_by_api_key_id: null,
-    agent_release_id: null,
+    agent_settings_id: null,
     status: "running",
     admission_state: "active",
     share_scope: "private",
@@ -384,7 +384,7 @@ describe("GET /v1/admin/sessions", () => {
     expect(listed.status).toBe(200);
     expect(
       listAdminSessionsResponseSchema.parse(await listed.json()).items,
-    ).toEqual([ROW]);
+    ).toMatchObject([ROW]);
     expect(
       (
         await call(
@@ -405,9 +405,11 @@ describe("GET /v1/admin/audit-targets", () => {
         {
           kind: "conversation",
           id: SESSION,
+          topic_id: null,
           conversation_kind: "dm",
           agent_id: TEAM,
           last_activity_at: "2026-10-11T00:00:00.000000Z",
+          hidden_at: null,
           turn_count: 2,
         },
       ],

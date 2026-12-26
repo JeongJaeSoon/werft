@@ -318,14 +318,14 @@ async function work(told?: readonly string[], channel = HERE): Promise<Work> {
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation,
        desired_state, observed_state)
-     VALUES ($2, $1, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($2, $1, 'local_docker', 1, 'running', 'running')`,
     [session, `exec-${link}`],
   );
   await client.query(
     `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
        execution_generation, auth_revision, state, lease_expires_at,
        checks_files)
-     VALUES ($3, $1, $2, 0, 0, 0, 'running', now() + interval '1 hour', true)`,
+     VALUES ($3, $1, $2, 0, 1, 0, 'running', now() + interval '1 hour', true)`,
     [session, `exec-${link}`, attempt],
   );
   const at = {

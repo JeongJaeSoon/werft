@@ -6,6 +6,7 @@ export {
   createChannelSummaryFoldStore,
   deleteChannelSummary,
   dropChannelSummaryLinesOf,
+  dropSummaryLinesOfHidden,
   holdChannelSummary,
 } from "./channel-summaries.ts";
 export {
@@ -17,6 +18,7 @@ export {
   type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
@@ -40,7 +42,7 @@ export {
   createPostgresConversationStore,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
-export { listedTurns } from "./conversation-turn-list.ts";
+export { auditRowHiddenAt, listedTurns } from "./conversation-turn-list.ts";
 export {
   clearInstallTurnInputs,
   conversationRuntimeReport,
@@ -95,6 +97,7 @@ export {
   deleteChannelEngagements,
   deleteInstallEngagements,
   postEngaged,
+  turnAskedTs,
 } from "./engagements.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
@@ -103,6 +106,7 @@ export {
   bindingInChannel,
   boundOf,
   CANCELLED_TRY,
+  cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
   dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
@@ -118,6 +122,28 @@ export {
   createPostgresFollowUpStore,
   heldNow,
 } from "./follow-ups.ts";
+export {
+  advanceHiddenDeletion,
+  clearHiddenDeletion,
+  deleteHiddenConversation,
+  insertHiddenConversation,
+  insertHideRequest,
+  releaseHiddenDeletions,
+  setHiddenDeletion,
+  settleHideRequests,
+} from "./hidden-conversation-rows.ts";
+export {
+  codeChannelHidingOf,
+  hiddenExchanges,
+  judgmentHidden,
+  lockedThreadHiding,
+  lockedTopicHidden,
+  lockThreadHiding,
+  proposalOfHidden,
+  threadHidden,
+  threadHidingOf,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
 export { inputTexts, leftForLaterTurns } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
@@ -137,7 +163,9 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  deleteProposalRows,
   liveHome,
+  lookAroundProposalsIn,
   lookAroundSources,
   lookedAtChannels,
   offered,
@@ -146,6 +174,7 @@ export {
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
@@ -183,6 +212,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
+export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,
@@ -191,6 +221,7 @@ export {
   taskOpenerOf,
   turnOfTaskOpener,
   wokenTurnSource,
+  wokenTurns,
 } from "./turn-asks.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";

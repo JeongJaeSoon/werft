@@ -2,6 +2,7 @@ import {
   canonicalJsonOfJson,
   GITHUB_MCP_SERVER,
   MAX_RESTORE_CONFIGS,
+  MCP_TOOL_PREFIX,
   type RuntimeConfig,
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
@@ -209,6 +210,27 @@ export function servedLegacyConfig(
       ...config.provider,
       auth: { kind: "egress_token", token: providerToken },
     },
+  };
+}
+
+/**
+ * A kept config with another list of the built-in `github` server's tools:
+ * one kept without that server stays as it is.
+ */
+export function withGitHubTools(
+  config: RuntimeConfig,
+  tools: readonly string[],
+): RuntimeConfig {
+  if (!config.mcp_servers?.some(({ name }) => name === GITHUB_MCP_SERVER)) {
+    return config;
+  }
+  const prefix = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__`;
+  return {
+    ...config,
+    tools: [
+      ...config.tools.filter((tool) => !tool.startsWith(prefix)),
+      ...tools,
+    ],
   };
 }
 

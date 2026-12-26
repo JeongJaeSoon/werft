@@ -75,6 +75,7 @@ function harness(
     boundReplies: {
       stoppedWork: () => null,
       hiddenWork: () => null,
+      hiddenByAdmin: () => null,
       heldSince: () => null,
       holdFrom: () => undefined,
       deletedPosts: () => [],

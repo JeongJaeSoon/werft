@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -160,6 +161,38 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
         WHERE r.agent_id = ${s.agentId}::uuid`),
     );
     expect(made?.n).toBe(0);
+  }, 30_000);
+
+  test("[보안] a start in a topic waits for a hide that holds it, and is refused once the hide commits", async () => {
+    const s = await slackAcceptanceStage(db);
+    await elsewhere(async ({ client, pid, begun }) => {
+      await client.query(
+        "SELECT 1 FROM conversation_topics WHERE id = $1 FOR UPDATE",
+        [s.topicId],
+      );
+      await client.query(
+        `INSERT INTO hidden_conversations
+           (id, workspace_id, topic_id, state, reason, hider_saw, hidden_at)
+         SELECT $1::uuid, workspace_id, id, 'hidden', 'sensitive', true, now()
+         FROM conversation_topics WHERE id = $2`,
+        [randomUUID(), s.topicId],
+      );
+      const starting = begun(
+        uow().acceptInputAtomic(
+          slackStart(s, {
+            origin: slackOriginAt(FIRST_TS, {
+              topic: { topicId: s.topicId, engagement: "mention" },
+              sources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] },
+              standings: [],
+            }),
+            task: slackTask(),
+          }),
+        ),
+      );
+      expect(await waitsOn(db, pid, starting.settled)).toBe(true);
+      await client.query("COMMIT");
+      expect(await starting.result).toEqual({ outcome: "emergency_stopped" });
+    });
   }, 30_000);
 
   test("a judged reply takes its channel's bindings before its session's row, as an emergency stop does", async () => {

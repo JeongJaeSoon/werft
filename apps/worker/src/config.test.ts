@@ -33,7 +33,6 @@ const REQUIRED = [
   "WORKER_EXECUTION_ID",
   "WORKER_WORKSPACE_DIR",
   "S3_BUCKET",
-  "WORKER_OBJECT_PREFIX",
   // An installation limit with no code default.
   "WORKER_PROVIDER_MAX_RETRIES",
 ] as const;
@@ -114,9 +113,10 @@ describe("workerConfigFromEnv", () => {
       requestTimeoutMs: 30_000,
       startupTimeoutMs: 3_600_000,
     });
+    // A repository is attached as long as it fits in the workspace.
     expect(workerConfigFromEnv(launched).attachLimits).toEqual({
-      maxBytes: 2_147_483_648,
-      timeoutMs: 300_000,
+      silentMs: 300_000,
+      workspaceBytes: 4096 * 1024 * 1024,
     });
   });
 
@@ -190,7 +190,6 @@ describe("workerConfigFromEnv", () => {
           [[{ name: "WORKER_EXECUTION_ID", as: "undefined" }]],
           [[{ name: "WORKER_WORKSPACE_DIR", as: "undefined" }]],
           [[{ name: "S3_BUCKET", as: "undefined" }]],
-          [[{ name: "WORKER_OBJECT_PREFIX", as: "undefined" }]],
           [[{ name: "WORKER_PROVIDER_MAX_RETRIES", as: "undefined" }]],
         ],
       },

@@ -17,36 +17,47 @@ const RUN_STARTS_WITHIN = sql`interval '1 minute'`;
 export function createPostgresAgentPushedBranches(
   db: Database,
 ): AgentPushedBranches {
-  const { githubRepositoryId, branch, pushedAt, mergesOpen, runStartsBefore } =
-    agentPushedBranches;
+  const {
+    githubRepositoryId,
+    branch,
+    pushedAt,
+    taggedAt,
+    mergesOpen,
+    runStartsBefore,
+  } = agentPushedBranches;
   const target = [githubRepositoryId, branch];
   const noRunStarting = sql`${runStartsBefore} IS NULL OR ${runStartsBefore} < now()`;
   return {
-    async markPushed(repository, name) {
+    async markPushed(repository, { name, kind }) {
+      const tag = kind === "tag";
       const marked = await db
         .insert(agentPushedBranches)
         .values({
           githubRepositoryId: repository,
           branch: name,
           pushedAt: sql`now()`,
+          ...(tag ? { taggedAt: sql`now()` } : {}),
         })
         .onConflictDoUpdate({
           target,
-          set: { pushedAt: sql`coalesce(${pushedAt}, now())` },
-          setWhere: noRunStarting,
+          set: {
+            pushedAt: sql`coalesce(${pushedAt}, now())`,
+            ...(tag ? { taggedAt: sql`coalesce(${taggedAt}, now())` } : {}),
+          },
+          ...(kind === "default_branch" ? {} : { setWhere: noRunStarting }),
         })
         .returning({ branch });
       return marked.length > 0;
     },
 
-    async startMerge(repository, name) {
+    async startMerge(repository, { name, kind }) {
       const started = await db
         .insert(agentPushedBranches)
         .values({ githubRepositoryId: repository, branch: name, mergesOpen: 1 })
         .onConflictDoUpdate({
           target,
           set: { mergesOpen: sql`${mergesOpen} + 1` },
-          setWhere: noRunStarting,
+          ...(kind === "default_branch" ? {} : { setWhere: noRunStarting }),
         })
         .returning({ branch });
       return started.length > 0;
@@ -64,7 +75,7 @@ export function createPostgresAgentPushedBranches(
         .where(and(eq(githubRepositoryId, repository), eq(branch, name)));
     },
 
-    async holdForRun(repository, name) {
+    async holdForRun(repository, { name, kind }) {
       const held = await db
         .insert(agentPushedBranches)
         .values({
@@ -75,7 +86,10 @@ export function createPostgresAgentPushedBranches(
         .onConflictDoUpdate({
           target,
           set: { runStartsBefore: sql`now() + ${RUN_STARTS_WITHIN}` },
-          setWhere: sql`${pushedAt} IS NULL AND ${mergesOpen} = 0`,
+          setWhere:
+            kind === "default_branch"
+              ? sql`${taggedAt} IS NULL`
+              : sql`${pushedAt} IS NULL AND ${mergesOpen} = 0`,
         })
         .returning({ branch });
       return held.length > 0;

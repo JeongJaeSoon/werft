@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
-import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 
 function logger() {
   const lines: { level: string; message: string; fields: unknown }[] = [];
@@ -13,8 +13,8 @@ function logger() {
   };
 }
 
-describe("the Slack pass's wiring of the step ending shadow days", () => {
-  test("main runs it once, ending the days at the pass's own time, after the channel introductions and before the routines", async () => {
+describe("the Slack pass's wiring of the steps on agents' days", () => {
+  test("main runs each once, at the pass's own time: the agents answer when called, then the days end, after the channel introductions and before the routines", async () => {
     const source = ts.createSourceFile(
       "main.ts",
       await Bun.file(new URL("./main.ts", import.meta.url)).text(),
@@ -39,23 +39,35 @@ describe("the Slack pass's wiring of the step ending shadow days", () => {
     expect(step?.firstArgument).toBe(
       "() => endShadowDays(db, new Date(), settings.batchSize)",
     );
+    const answering = named("slackAnsweringStep");
+    expect(answering.map((call) => call.firstArgument)).toEqual([
+      "() => raiseToAnswering(db, new Date(), settings.batchSize)",
+    ]);
     const [introductions] = named("slackChannelIntroductionStep");
     const [routines] = named("slackRoutinesThenOutbox");
-    expect(introductions?.at).toBeLessThan(step?.at ?? Number.NaN);
+    expect(introductions?.at).toBeLessThan(answering[0]?.at ?? Number.NaN);
+    expect(answering[0]?.at).toBeLessThan(step?.at ?? Number.NaN);
     expect(step?.at).toBeLessThan(routines?.at ?? Number.NaN);
   });
 });
 
-describe("the Slack pass's step ending shadow days", () => {
-  test("says how many agents it turned on, and nothing when none", async () => {
+describe("the Slack pass's steps on agents' days", () => {
+  test("say how many agents each moved, and nothing when none", async () => {
     const log = logger();
+    await slackAnsweringStep(async () => 3, log);
+    await slackAnsweringStep(async () => 0, log);
     await slackShadowDayStep(async () => 2, log);
     await slackShadowDayStep(async () => 0, log);
     expect(log.lines).toEqual([
       {
         level: "info",
+        message: "Slack agents answer when called",
+        fields: { agents: 3 },
+      },
+      {
+        level: "info",
         message: "Slack shadow days ended",
-        fields: { turnedOn: 2 },
+        fields: { agents: 2 },
       },
     ]);
   });

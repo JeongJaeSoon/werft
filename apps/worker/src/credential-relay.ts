@@ -55,6 +55,8 @@ export class CredentialRelay {
       hostname: "127.0.0.1",
       port: 0,
       idleTimeout: 0,
+      // A push may be of any size and is passed on as it is read.
+      maxRequestBodySize: Number.MAX_SAFE_INTEGER,
       fetch: (request, server) => this.forward(request, server.url),
     });
     this.server.unref();

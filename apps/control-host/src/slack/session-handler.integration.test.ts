@@ -381,14 +381,18 @@ async function agentInSlack(
     }),
   });
   const agentId = created.agent.id;
-  const { release } = await agentsService.createRelease(owner, agentId, {
-    version_id: created.versions[0]?.id ?? "",
-    connection_id: connectionId,
-    ...(options.repositoryId ? { repository_id: options.repositoryId } : {}),
-  });
+  const { settings: release } = await agentsService.createRelease(
+    owner,
+    agentId,
+    {
+      version_id: created.versions[0]?.id ?? "",
+      connection_id: connectionId,
+      ...(options.repositoryId ? { repository_id: options.repositoryId } : {}),
+    },
+  );
   if (options.activate !== false) {
     await agentsService.activateAgent(owner, agentId, {
-      release_id: release.id,
+      settings_id: release.id,
       expected_revision: -1,
     });
   }
@@ -448,9 +452,13 @@ async function agentInSlack(
       .where(eq(agents.id, agentId));
   }
   if (options.rollout !== undefined) {
+    // An agent whose first day is over.
     await db
       .update(agents)
-      .set({ conversationRollout: options.rollout })
+      .set({
+        conversationRollout: options.rollout,
+        conversationShadowAwaitsInvite: false,
+      })
       .where(eq(agents.id, agentId));
   }
   if (options.listen !== undefined) {
@@ -4168,6 +4176,26 @@ describe.each(ENGINES)(
       return fixture;
     }
 
+    test("a new agent holds no unmentioned post until its first day begins, and holds them through the day", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const day = (awaitsInvite: boolean, since: Date | null) =>
+        db
+          .update(agents)
+          .set({
+            conversationShadowAwaitsInvite: awaitsInvite,
+            conversationShadowSince: since,
+          })
+          .where(eq(agents.id, fixture.agentId));
+      await day(true, null);
+      await deliver(fixture, message("100.000100"));
+      await drain(handler().handle);
+      expect(await heldTs(fixture)).toEqual([]);
+      await day(false, new Date());
+      await deliver(fixture, message("100.000200"));
+      await drain(handler().handle);
+      expect(await heldTs(fixture)).toEqual(["100.000200"]);
+    });
+
     test("an agent its shadow day turned on still holds no unmentioned post of a channel another organization shares", async () => {
       const fixture = await onByItsDay();
       slack.channels.set(CHANNEL, { isExtShared: true });
@@ -4319,6 +4347,26 @@ describe.each(ENGINES)(
         expect(await toldAlone()).toEqual([taskShared("100.000100")]);
       },
     );
+
+    // The line of a proposal started in a shared channel asks for a mention.
+    test("with the rollout on, a mention in a shared channel's thread goes into the task open there", async () => {
+      const fixture = await agentInSlack();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await db
+        .update(agents)
+        .set({ conversationRollout: "on" })
+        .where(eq(agents.id, fixture.agentId));
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      await drain(handler().handle);
+      const [session, ...others] = await sessionsOf(fixture);
+      expect(others).toEqual([]);
+      expect(await turnsOf(session?.id)).toHaveLength(2);
+    });
 
     test("no one is told of a task that ended or left its thread before the share, or began after it, nor while Slack does not say", async () => {
       const fixture = await agentInSlack();

@@ -1,0 +1,334 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { releasedDeletions } from "../conversations/hidden-conversations.ts";
+import { storePendingRecords } from "../deletion-records.ts";
+import {
+  databaseSinceReplay,
+  markDeletionsReplayed,
+  servedBy,
+} from "../memory/deletion-replay.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { deletionBucket } from "../testing/deletion-bucket.ts";
+import {
+  actIn,
+  type HidingWorld,
+  hidingThread,
+  hidingWorld,
+} from "../testing/hiding.ts";
+import { idOf } from "../testing/people.ts";
+import { releaseBookedDeletions } from "./booked-deletions.ts";
+import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+
+const HOUR = 60 * 60_000;
+
+let client: PGlite;
+let db: Database;
+let world: HidingWorld;
+let tick = 0;
+
+const thread = () => {
+  tick += 1;
+  return `17200000${String(tick).padStart(2, "0")}.000100`;
+};
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 120_000);
+afterAll(() => client.close());
+beforeEach(async () => {
+  await db.execute(sql`DELETE FROM hidden_conversations`);
+  world = await hidingWorld(db);
+  await markDeletionsReplayed(db, await servedBy(db));
+});
+
+type Records = Parameters<typeof createPostgresConversationHiding>[1];
+
+const storeOf = (records: Records) =>
+  createPostgresConversationHiding(db, records);
+const act = (hiddenId: string) => ({
+  ...actIn(world, world.primaryOwner),
+  hiddenId,
+});
+
+async function hidden(sessionId: string, records: Records) {
+  const done = await storeOf(records).hide({
+    ...actIn(world, world.primaryOwner),
+    ref: { by: "id", id: sessionId },
+    reason: "sensitive",
+    keep: [],
+  });
+  if (done.outcome !== "hidden") throw new Error(done.outcome);
+  return done.hiddenId;
+}
+
+async function book(hiddenId: string, records: Records) {
+  const [user] = rowsOf<{ hash: string }>(
+    await db.execute(sql`
+      SELECT password_hash AS hash FROM users
+      WHERE id = ${idOf(world.primaryOwner)}::uuid`),
+  );
+  expect(
+    await storeOf(records).scheduleDeletion({
+      ...act(hiddenId),
+      reason: "personal_data",
+      sessionCount: 1,
+      proof: { kind: "password", passwordHash: user?.hash ?? "" },
+    }),
+  ).toEqual({ outcome: "done" });
+}
+
+async function booked(records: Records) {
+  const topic = await hidingThread(db, world, thread());
+  const id = await hidden(topic.sessionId, records);
+  await book(id, records);
+  return { ...topic, id };
+}
+
+/** What the API does before it takes a request. */
+async function start(of: Database, records: Records): Promise<number> {
+  const since = await servedBy(of);
+  const keys = records === "disabled" ? [] : await records.list();
+  if (records !== "disabled") {
+    await applyDeletionRecords(of, records, keys, (key, why) => {
+      throw new Error(`${key}: ${why}`);
+    });
+  }
+  const released = await releaseBookedDeletions(of, keys);
+  await markDeletionsReplayed(of, since);
+  return released;
+}
+
+const bookingsIn = async (of: Database) =>
+  Object.fromEntries(
+    rowsOf<{ id: string; state: string }>(
+      await of.execute(
+        sql`SELECT id::text AS id, state FROM hidden_conversations`,
+      ),
+    ).map(({ id, state }) => [id, state]),
+  );
+
+describe("a deletion called off after the backup", () => {
+  test.each([
+    ["called off", true, "hidden"],
+    ["called off and brought back", true, undefined],
+    ["called off", false, "hidden"],
+    ["called off and brought back", false, "hidden"],
+  ] as const)(
+    "%s, with an object store: %p, is not carried out in the restored database",
+    async (how, stored, state) => {
+      const bucket = deletionBucket();
+      const records = stored ? bucket.store : "disabled";
+      const mine = await booked(records);
+      const beside = await booked(records);
+      const backup = await client.dumpDataDir("none");
+      expect(await storeOf(records).cancelDeletion(act(mine.id))).toEqual({
+        outcome: "done",
+      });
+      if (how !== "called off") {
+        expect(await storeOf(records).restore(act(mine.id))).toEqual({
+          outcome: "done",
+        });
+      }
+
+      const older = await PGlite.create({ loadDataDir: backup });
+      try {
+        const back = drizzle(older, { schema }) as unknown as Database;
+        // The bucket says which was called off, so the other stays booked.
+        expect(await start(back, records)).toBe(stored ? 0 : 2);
+        const bookings = await bookingsIn(back);
+        expect(bookings[mine.id]).toBe(state as string);
+        expect(bookings[beside.id]).toBe(
+          stored ? "delete_scheduled" : "hidden",
+        );
+        await back.execute(sql`
+          UPDATE hidden_conversations SET delete_after = now()
+          WHERE state = 'delete_scheduled'`);
+        await createPostgresConversationDeletion(back, records).run((error) => {
+          throw error;
+        });
+        const left = rowsOf<{ id: string }>(
+          await back.execute(sql`
+            SELECT id::text AS id FROM conversation_turns
+            WHERE id IN (${mine.turnId}::uuid, ${beside.turnId}::uuid)`),
+        ).map(({ id }) => id);
+        expect(left.sort()).toEqual(
+          (stored ? [mine.turnId] : [mine.turnId, beside.turnId]).sort(),
+        );
+      } finally {
+        await older.close();
+      }
+    },
+    60_000,
+  );
+
+  test("is recorded once the object store is back", async () => {
+    const bucket = deletionBucket();
+    const { id } = await booked(bucket.store);
+    bucket.state.down = true;
+    expect(await storeOf(bucket.store).cancelDeletion(act(id))).toEqual({
+      outcome: "done",
+    });
+    const waiting = () =>
+      db.execute(sql`SELECT body FROM pending_deletion_records`);
+    const bodies = async () =>
+      rowsOf<{ body: string }>(await waiting()).map(
+        ({ body }) => JSON.parse(body).kind,
+      );
+    expect(await bodies()).toEqual(["conversation_deletion_cancelled"]);
+
+    bucket.state.down = false;
+    await storePendingRecords(db, bucket.store);
+    expect(await bodies()).toEqual([]);
+    expect(
+      [...bucket.objects.values()].map((body) => JSON.parse(body).kind),
+    ).toContain("conversation_deletion_cancelled");
+  });
+});
+
+/** As if another server process had marked it; `loaded` from a dump. */
+const markedBy = (how: { loaded?: boolean; unusedFor?: string } = {}) => sql`
+  UPDATE deletion_replay SET
+    served_by = 'before/' || split_part(served_by, '/', 2),
+    written_in = ${how.loaded ? sql`'0'` : sql`pg_current_xact_id()::xid::text`},
+    replayed_at = now() - ${how.unusedFor ?? "1 hour"}::interval`;
+
+describe("a booked deletion when the database server is another", () => {
+  test.each([
+    ["is kept where the bucket has the record of its hiding", {}, true, 0],
+    ["is let go where the bucket lost it", {}, "lost", 2],
+    ["is let go without an object store", {}, false, 2],
+    ["is let go in a database loaded from a dump", { loaded: true }, true, 2],
+    [
+      "is let go in one unused for more than a day",
+      { unusedFor: "25 hours" },
+      true,
+      2,
+    ],
+  ] as const)("%s", async (_name, how, stored, count) => {
+    const bucket = deletionBucket();
+    const records = stored === false ? "disabled" : bucket.store;
+    const ids = [(await booked(records)).id, (await booked(records)).id];
+    if (stored === "lost") bucket.objects.clear();
+    await db.execute(markedBy(how));
+    expect(await start(db, records)).toBe(count);
+    expect(await start(db, records)).toBe(0);
+    expect(await bookingsIn(db)).toEqual(
+      Object.fromEntries(
+        ids.map((id) => [id, count === 0 ? "delete_scheduled" : "hidden"]),
+      ),
+    );
+    const receipts = rowsOf<{ result: unknown }>(
+      await db.execute(sql`
+        SELECT result FROM receipts
+        WHERE owner_id = ${world.workspaceId}
+          AND operation = 'release_conversation_deletions'`),
+    );
+    const at = new Date(Date.now() - HOUR);
+    const released = await releasedDeletions(db, world.workspaceId, at);
+    if (count === 0) {
+      expect([receipts, released]).toEqual([[], null]);
+      return;
+    }
+    expect(receipts).toEqual([
+      {
+        result: {
+          count,
+          hidden_ids: ids.sort(),
+          released_at: expect.any(String),
+        },
+      },
+    ]);
+    expect(released?.count).toBe(count);
+    const other = await hidingWorld(db);
+    expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
+
+    // Booked again, it is no longer among those let go.
+    await book(ids[0] as string, records);
+    expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
+  });
+
+  test("does not begin until the recorded deletions are applied there", async () => {
+    const bucket = deletionBucket();
+    const { id } = await booked(bucket.store);
+    await db.execute(sql`
+      UPDATE hidden_conversations SET delete_after = now()
+      WHERE id = ${id}::uuid`);
+    const pass = () =>
+      createPostgresConversationDeletion(db, bucket.store).run((error) => {
+        throw error;
+      });
+    await db.execute(markedBy());
+    expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
+    expect(await bookingsIn(db)).toEqual({ [id]: "delete_scheduled" });
+    await start(db, bucket.store);
+    expect(await pass()).toEqual({ finished: 0, waiting: 1, failed: 0 });
+    expect(await bookingsIn(db)).toEqual({ [id]: "deleting" });
+  });
+
+  test("is left as it is by a start on the same server, however long unused", async () => {
+    const { id } = await booked("disabled");
+    await db.execute(sql`
+      UPDATE deletion_replay SET written_in = pg_current_xact_id()::xid::text,
+        replayed_at = now() - interval '3 days'`);
+    expect(await databaseSinceReplay(db)).toBe("same");
+    expect(await start(db, "disabled")).toBe(0);
+    expect(await bookingsIn(db)).toEqual({ [id]: "delete_scheduled" });
+  });
+
+  test("has a day left from then, once; one whose days are over is not put off", async () => {
+    const bucket = deletionBucket();
+    const [soon, over] = [
+      (await booked(bucket.store)).id,
+      (await booked(bucket.store)).id,
+    ];
+    const dueIn = async (id: string) => {
+      const [row] = rowsOf<{ hours: number }>(
+        await db.execute(sql`
+          SELECT round(extract(epoch FROM delete_after - now()) / 3600)::int
+            AS hours
+          FROM hidden_conversations WHERE id = ${id}::uuid`),
+      );
+      return row?.hours;
+    };
+    // The days since it was booked go by, for the audit log as well.
+    const pass = async (id: string, hoursLeft: number) => {
+      const after = new Date(Date.now() + hoursLeft * HOUR).toISOString();
+      await db.execute(sql`
+        UPDATE hidden_conversations SET delete_after = ${after}::timestamptz
+        WHERE id = ${id}::uuid`);
+      await db.execute(sql`
+        UPDATE receipts SET result
+          = result || jsonb_build_object('delete_after', ${after}::text)
+        WHERE operation = 'schedule_conversation_deletion'
+          AND result ->> 'hidden_id' = ${id}`);
+    };
+    await pass(soon, 3);
+    await pass(over, -2);
+    await db.execute(markedBy());
+    expect(await start(db, bucket.store)).toBe(0);
+    expect([await dueIn(soon), await dueIn(over)]).toEqual([24, -2]);
+
+    await db.execute(sql`
+      UPDATE hidden_conversations
+      SET delete_after = delete_after - interval '20 hours'
+      WHERE id = ${soon}::uuid`);
+    await db.execute(markedBy());
+    expect(await start(db, bucket.store)).toBe(0);
+    expect(await dueIn(soon)).toBe(4);
+  });
+});

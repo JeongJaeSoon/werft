@@ -33,7 +33,15 @@ export const EGRESS_CONNECTION_DENIAL_REASONS = [
   "foreign_key",
   /** The address opens only to a request carrying the session's key. */
   "keyless",
-  /** No key is used in a look-around run. */
+  /**
+   * The connection's key is not to go with this method or path. Allowing the
+   * address changes nothing.
+   */
+  "key_rules",
+  /**
+   * No key is used in a look-around run; or, of a request to any allowed
+   * address, the run only reads and the request's method may write.
+   */
   "look_around",
   "two_connections",
   /** No key is used where guests or other organizations take part. */
@@ -42,6 +50,11 @@ export const EGRESS_CONNECTION_DENIAL_REASONS = [
   "key_unusable",
   /** A request that writes carried the session's GitHub token, which reads. */
   "github_read_only",
+  /**
+   * A GitHub Enterprise Server takes API requests with the session's GitHub
+   * token alone. Allowing the address changes nothing.
+   */
+  "github_api_only",
   /** No GitHub App token could be issued for the session's repositories. */
   "github_unavailable",
   /** Whoever asked for the work can no longer use the session. */
@@ -121,6 +134,8 @@ export const egressDenialSummarySchema = z.object({
    * all three out.
    */
   reasons: z.array(egressDenialReasonSchema).optional(),
+  /** Why the latest of them was refused. An older API leaves it out. */
+  last_reason: egressDenialReasonSchema.optional(),
   methods: z.array(egressDenialMethodSchema).optional(),
   hints: z.array(egressDenialHintSchema).optional(),
 });

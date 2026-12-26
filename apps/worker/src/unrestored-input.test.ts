@@ -1,5 +1,82 @@
 import { expect, test } from "bun:test";
-import { unrestoredInputLine } from "./unrestored-input.ts";
+import {
+  replacedBaseInputLine,
+  unrestoredInputLine,
+} from "./unrestored-input.ts";
+
+test("names at most twenty of each kind, and cuts a long one short", () => {
+  const many = (kind: string) =>
+    Array.from({ length: 22 }, (_, at) => `${kind}-${at}`);
+  const line = replacedBaseInputLine({
+    conflicts: 0,
+    kept: many("kept"),
+    staged: many("staged"),
+    commits: ["s".repeat(500), ...many("commit")],
+    branches: many("branch"),
+    stashes: 0,
+  });
+  expect(line).toContain("kept-19 and 2 more.");
+  expect(line).toContain("staged-19 and 2 more.");
+  expect(line).toContain(`${"s".repeat(200)}…, commit-0`);
+  expect(line).toContain("commit-18 and 3 more.");
+  expect(line).toContain("branch-19 and 2 more.");
+  expect(line).not.toContain("kept-20");
+  expect(line).not.toContain("s".repeat(201));
+  expect(line).not.toContain("local branch");
+});
+
+test("names the local branch the session was on", () => {
+  const line = replacedBaseInputLine({
+    head: "feature",
+    conflicts: 0,
+    kept: [],
+    staged: [],
+    commits: [],
+    branches: [],
+    stashes: 0,
+  });
+  expect(line).toContain("You were on the local branch feature,");
+});
+
+test("names the merged branches the remote no longer has", () => {
+  const line = (lost?: { branches: string[]; count: number }) =>
+    replacedBaseInputLine({
+      conflicts: 0,
+      kept: [],
+      staged: [],
+      commits: [],
+      branches: [],
+      stashes: 0,
+      ...(lost && { lost }),
+    });
+  expect(line({ branches: ["a", "b"], count: 2 })).toEndWith(
+    "\nRemote branches you had merged, pushed to or built on whose commits are gone from the repository, so what they held is not here: a, b.",
+  );
+  expect(line({ branches: ["a", "b", "c"], count: 5 })).toEndWith(
+    ": a, b, c and 2 more.",
+  );
+  expect(line({ branches: [], count: 1 })).toEndWith(
+    ": 1 with a name that cannot be shown.",
+  );
+  expect(line()).not.toContain("Remote branches");
+});
+
+test("names the merged branches the remote has and this branch does not", () => {
+  const line = replacedBaseInputLine({
+    conflicts: 0,
+    kept: [],
+    staged: [],
+    commits: [],
+    branches: [],
+    stashes: 0,
+    lost: { branches: ["gone"], count: 1 },
+    elsewhere: { branches: ["side"], count: 2 },
+  });
+  expect(line).toContain("is not here: gone.\n");
+  expect(line).toEndWith(
+    "\nRemote branches you had merged or built on that the repository still has but this branch does not, so what they brought is not all here; merge them again if you need it: side and 1 more.",
+  );
+});
 
 test("with no name to show, says only how many files", () => {
   expect(unrestoredInputLine({ count: 3, paths: [] })).toBe(

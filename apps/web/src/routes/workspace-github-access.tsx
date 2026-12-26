@@ -89,7 +89,7 @@ export const featureName = (t: Translate, feature: Feature) =>
 
 /**
  * What agents may turn on beyond writing a PR: the workspace's one ceiling.
- * A switch saves at once; a lowering asks first, since a running release
+ * A switch saves at once; a lowering asks first, since a running agent
  * loses the feature at its next token.
  */
 export function FeatureList({
@@ -204,7 +204,7 @@ export function FeatureList({
     data &&
     namedConnections(data).find((connection) => connection.role === "reviewer");
 
-  // The workspace alone sets merge; no release holds it, so nothing counts it.
+  // The workspace alone sets merge; no agent's settings hold it, so nothing counts it.
   const agentsUsing = (feature: OfferedFeature) =>
     feature === "merge" ? null : (data?.agents_using[feature] ?? 0);
 

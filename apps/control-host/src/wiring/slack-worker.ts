@@ -93,6 +93,7 @@ export interface SlackInboundDeps {
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
+  hides: Param<typeof createSlackSessionHandler>["hides"];
   stops: Param<typeof createSlackSessionHandler>["stops"] &
     Param<typeof createSlackCodeChannelEvents>["stops"];
   restarts: Param<typeof createSlackSessionHandler>["restarts"];
@@ -107,6 +108,7 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
   homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
+  home: Param<typeof createSlackAppHomeHandler>["home"];
   introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
   emojiAsks: Param<typeof createSlackReactionHandler>["asks"];
   buffer: JudgmentBufferStore;
@@ -121,9 +123,6 @@ export interface SlackInboundDeps {
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
-  trialConfig: NonNullable<
-    Param<typeof createSlackSessionHandler>["trialConfig"]
-  >;
   logger: StructuredLogger;
 }
 
@@ -165,6 +164,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
     threadConversations: deps.threadConversations,
+    hides: deps.hides,
     threadSessions,
     buffer: deps.buffer,
     boundReplies: deps.boundReplies,
@@ -189,7 +189,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     consoleOrigin: deps.consoleOrigin,
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
     githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
-    trialConfig: deps.trialConfig,
   });
   const memberJoined = createSlackMemberJoinedHandler({
     agents: deps.identities,
@@ -210,11 +209,15 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       agents: deps.identities,
       apps: deps.homeAgents,
       bindings: deps.bindings,
+      links: deps.links,
       readers: deps.homeReaders,
+      home: deps.home,
       slack: slackApi,
       botToken,
       settingsUrl: (agentId) =>
         slackAgentSettingsUrl(deps.consoleOrigin, agentId),
+      connectUrl: slackConnectUrl(deps.consoleOrigin),
+      logger: deps.logger,
       next: createSlackSessionStoppedHandler({
         authorization: deps.authorization,
         agents: deps.identities,

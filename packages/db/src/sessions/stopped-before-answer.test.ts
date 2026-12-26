@@ -342,7 +342,7 @@ describe("a stopped session that its next message does not start over", () => {
         tx,
         workspaceId ?? "",
         { kind: "agent", agentId: lifecycle.agentId },
-        { costUsd: 0, tokens: null },
+        { costUsd: 0 },
       ),
     "a stopped workspace": (tx, { workspaceId }) =>
       setWorkspaceStopped(tx, workspaceId ?? "", true),

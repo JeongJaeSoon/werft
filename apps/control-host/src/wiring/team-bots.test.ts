@@ -16,6 +16,7 @@ function team(scene: { hasToken?: boolean; teamId?: string } = {}) {
     user: { is_bot: true } as Record<string, unknown> | "refused",
     asked: [] as string[],
     reads: [] as unknown[],
+    places: [] as unknown[],
     warned: 0,
   };
   const bots = createTeamBots({
@@ -34,10 +35,14 @@ function team(scene: { hasToken?: boolean; teamId?: string } = {}) {
         state.reads.push(input);
         if (state.user === "refused") throw new Error("refused");
         return {
-          messages: [{ ts: "1.5", user: "U0BOT", text: "Which bot?" }],
+          messages: [{ ts: "1.5", botId: "B0BOT", text: "Which bot?" }],
           nextCursor: null,
         };
       },
+    },
+    ownPosts: async (place, tss) => {
+      state.places.push(place);
+      return [...tss];
     },
     logger: {
       warn: () => {
@@ -101,6 +106,9 @@ describe("whom an agent's Slack team has, for its judgments", () => {
       "Which bot?",
     );
     expect(state.reads).toMatchObject([{ channelId: "C1", threadTs: "1.0" }]);
+    expect(state.places).toEqual([
+      { workspaceId: "ws", agentId: "agent", channelId: "C1" },
+    ]);
     const { threadTs: _, ...batch } = SUBJECT;
     expect(await (await bots(batch)).questionBefore("2.0")).toBeNull();
     const other = team({ teamId: "T2" });

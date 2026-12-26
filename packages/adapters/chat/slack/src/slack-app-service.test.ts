@@ -439,6 +439,69 @@ function authTests(installBot: { calls(): { method: string }[] }) {
     .length;
 }
 
+describe("an agent's introduction sent as it changes", () => {
+  const questions = [1, 2, 3].map((n) => ({
+    title: `t${n}`,
+    message: `m${n}`,
+  }));
+  const appOf = async (ctx: Awaited<ReturnType<typeof subscribedApp>>) => {
+    const record = await ctx.apps.store.findForAgent(WORKSPACE, AGENT);
+    if (!record) throw new Error("no app");
+    return { slackAppId: record.id, workspaceId: WORKSPACE, agentId: AGENT };
+  };
+
+  test("goes with its questions, and with the scopes and events Slack has", async () => {
+    const ctx = await subscribedApp();
+    // As a build before it left it: nothing here is asked for anew.
+    dropEvent(ctx.slack, ctx.appId);
+    const held = manifestOf(ctx.slack, ctx.appId);
+    held.oauth_config.scopes.bot = held.oauth_config.scopes.bot.slice(1);
+    const before = structuredClone(held);
+    const agent = ctx.agents.get(AGENT);
+    if (!agent) throw new Error("no agent");
+    agent.role = "Reviews pull requests";
+    agent.questions = questions;
+
+    expect(await ctx.service.sendAgentIntroduction(await appOf(ctx))).toBe(
+      true,
+    );
+    const sent = manifestOf(ctx.slack, ctx.appId);
+    expect(sent).toMatchObject({
+      features: {
+        agent_view: {
+          agent_description: "Reviews pull requests",
+          suggested_prompts: questions,
+        },
+      },
+    });
+    expect(sent.oauth_config.scopes.bot).toEqual(
+      before.oauth_config.scopes.bot,
+    );
+    expect(sent.settings.event_subscriptions?.bot_events).toEqual(
+      before.settings.event_subscriptions?.bot_events as string[],
+    );
+  });
+
+  test("names no questions where there are none", async () => {
+    const ctx = await subscribedApp();
+    await ctx.service.sendAgentIntroduction(await appOf(ctx));
+    expect(JSON.stringify(manifestOf(ctx.slack, ctx.appId))).not.toContain(
+      "suggested_prompts",
+    );
+  });
+
+  test("waits for a person where the app has no events yet", async () => {
+    const ctx = await subscribedApp();
+    const { settings } = manifestOf(ctx.slack, ctx.appId);
+    delete settings.event_subscriptions;
+    const updates = ctx.calls("apps.manifest.update");
+    expect(await ctx.service.sendAgentIntroduction(await appOf(ctx))).toBe(
+      false,
+    );
+    expect(ctx.calls("apps.manifest.update")).toBe(updates);
+  });
+});
+
 describe("manifest check at a start of the API", () => {
   test("an app whose manifest lacks only events is sent the whole manifest", async () => {
     const { service, slack, appId, calls, sync } = await subscribedApp();
@@ -952,10 +1015,8 @@ async function setup(
   const secrets = createMemorySecretStore();
   const tokenStore = createMemoryConfigTokenStore(secrets);
   const slack = createFakeSlackConfigApi({ now: () => clock });
-  const apps = createMemorySlackAppStore({
-    secrets,
-    now: () => clock,
-    agents: new Map([
+  const agents: Parameters<typeof createMemorySlackAppStore>[0]["agents"] =
+    new Map([
       [
         AGENT,
         {
@@ -978,7 +1039,11 @@ async function setup(
           active: false,
         },
       ],
-    ]),
+    ]);
+  const apps = createMemorySlackAppStore({
+    secrets,
+    now: () => clock,
+    agents,
   });
   const tokens = createSlackConfigTokens({
     store: tokenStore.store,
@@ -1021,6 +1086,7 @@ async function setup(
   return {
     service,
     slack,
+    agents,
     apps,
     secrets,
     tokenStore,
@@ -1127,28 +1193,174 @@ describe("Slack app service", () => {
     ]);
   });
 
-  test("an answer that cannot be written leaves the row creating, never a second app", async () => {
-    const { service, apps, creates } = await setup();
+  const cuts: [
+    string,
+    (it: Awaited<ReturnType<typeof setup>>) => Promise<unknown>,
+  ][] = [
+    [
+      "before Slack was asked",
+      (it) =>
+        it.apps.store.beginAgentApp({
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          actor: null,
+          redirectUrl: `${ORIGIN}/agents/${AGENT}/slack/callback`,
+          newId: crypto.randomUUID(),
+          staleBefore: new Date(0),
+          replaceUncertain: false,
+        }),
+    ],
+    [
+      "with Slack's answer lost",
+      (it) => {
+        it.slack.state.next.create = () =>
+          Promise.reject(
+            new SlackApiError("apps.manifest.create", "timeout", false),
+          );
+        return refusal(
+          it.service.createAgentApp(user("admin"), AGENT, {
+            replace_uncertain: false,
+          }),
+        );
+      },
+    ],
+  ];
+  test.each(cuts)(
+    "a creation cut short %s reads as uncertain once it cannot still be under way, and only an admin makes it again",
+    async (_name, cut) => {
+      const it = await setup();
+      await cut(it);
+      const agentAdmin = user("member", { id: AGENT_ADMIN });
+      const read = async () => [
+        (await it.service.getAgentApp(agentAdmin, AGENT)).slack_app?.uncertain,
+        (await it.service.listMadeApps(user("admin"), WORKSPACE)).items[0]
+          ?.slack_app.uncertain,
+      ];
+      it.advance(SLACK_APP_CREATE_STALE_MS);
+      expect(await read()).toEqual([undefined, undefined]);
+      it.advance(1);
+      expect(await read()).toEqual([true, true]);
+
+      const again = (caller: Caller) =>
+        it.service.createAgentApp(caller, AGENT, { replace_uncertain: true });
+      const asked = it.creates();
+      expect((await refusal(again(agentAdmin))).code).toBe("FORBIDDEN");
+      expect(it.creates()).toBe(asked);
+      expect(await read()).toEqual([true, true]);
+      expect((await again(user("admin"))).slack_app.state).toBe("created");
+      expect(await read()).toEqual([undefined, undefined]);
+      // Not a second one from a second click.
+      expect((await again(user("admin"))).created).toBe(false);
+    },
+  );
+
+  test("an app that cannot be recorded is taken out of Slack, so the next creation leaves one", async () => {
+    const { service, apps, slack } = await setup();
     apps.faults.finishCreate = 3;
+    const create = () =>
+      service.createAgentApp(user("admin"), AGENT, {
+        replace_uncertain: false,
+      });
+    expect((await refusal(create())).code).toBe("BACKEND_UNAVAILABLE");
+    expect([...slack.state.apps.keys()]).toEqual([]);
+    expect(apps.cleanups.size).toBe(0);
+    expect((await create()).slack_app.app_id).toBe("A0FAKE2");
+    expect([...slack.state.apps.keys()]).toEqual(["A0FAKE2"]);
+  });
+
+  test("an app that cannot be recorded with the database away is still taken out of Slack, and its row stays uncertain", async () => {
+    const { service, apps, slack, advance } = await setup();
+    apps.faults.finishCreate = 3;
+    apps.store.bookUnkeptApp = () => Promise.reject(new Error("no database"));
+    const create = () =>
+      service.createAgentApp(user("admin"), AGENT, {
+        replace_uncertain: false,
+      });
+    expect((await refusal(create())).code).toBe("BACKEND_UNAVAILABLE");
+    expect([...slack.state.apps.keys()]).toEqual([]);
+    advance(SLACK_APP_CREATE_STALE_MS + 1);
+    expect(await refusal(create())).toMatchObject({
+      code: "SLACK_APP_CREATING",
+      details: { uncertain: true },
+    });
+  });
+
+  test("an app whose creation was recorded after all is kept", async () => {
+    const { service, apps, slack } = await setup();
+    // The commits land, their answers do not.
+    const finish = apps.store.finishCreate;
+    apps.store.finishCreate = async (input) => {
+      await finish(input);
+      throw new Error("connection lost");
+    };
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    expect(made.slack_app).toMatchObject({
+      state: "created",
+      app_id: "A0FAKE1",
+    });
+    expect([...slack.state.apps.keys()]).toEqual(["A0FAKE1"]);
+  });
+
+  test("an app the cleanup could not take out of Slack is listed for the admins until they check it again", async () => {
+    const { service, slack } = await setup();
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    const id = made.slack_app.id;
+    slack.state.next.delete = () =>
+      Promise.reject(
+        new SlackApiError("apps.manifest.delete", "no_permission", true),
+      );
+    const left = async () =>
+      (await service.listMadeApps(user("admin"), WORKSPACE)).left_in_slack?.map(
+        (item) => item.slack_app.id,
+      );
+    expect(await left()).toEqual([]);
     expect(
-      (
-        await refusal(
-          service.createAgentApp(user("admin"), AGENT, {
-            replace_uncertain: false,
-          }),
-        )
-      ).code,
-    ).toBe("BACKEND_UNAVAILABLE");
+      (await service.deleteApp(user("admin"), WORKSPACE, id)).slack_cleanup,
+    ).toMatchObject({ outcome: "failed", retrying: false });
+    expect(await left()).toEqual([id]);
+    for (const caller of [
+      user("member", { id: AGENT_ADMIN }),
+      user("admin", { surface: "api" }),
+    ]) {
+      expect(
+        (await refusal(service.recheckDeletedApp(caller, WORKSPACE, id))).code,
+      ).toBe("FORBIDDEN");
+    }
+    expect(await left()).toEqual([id]);
+    const recheck = () =>
+      service.recheckDeletedApp(user("admin"), WORKSPACE, id);
+    expect((await recheck()).slack_cleanup).toMatchObject({ outcome: "done" });
+    expect(await left()).toEqual([]);
+    // A second click finds nothing left to do.
+    expect((await recheck()).slack_cleanup).toBeNull();
+  });
+
+  test("an admin's check believes another user's token that the app is out of Slack", async () => {
+    const { service, slack, tokenStore } = await setup();
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    slack.state.userId = "U0SECOND";
+    const meta = tokenStore.meta.get(WORKSPACE);
+    if (meta) meta.accessExpiresAt = new Date(0);
+    // As Slack answers for an app deleted by hand.
+    slack.state.apps.clear();
+    slack.api.deleteApp = () =>
+      Promise.reject(
+        new SlackApiError("apps.manifest.delete", "no_permission", true),
+      );
+    const id = made.slack_app.id;
     expect(
-      (
-        await refusal(
-          service.createAgentApp(user("admin"), AGENT, {
-            replace_uncertain: false,
-          }),
-        )
-      ).code,
-    ).toBe("SLACK_APP_CREATING");
-    expect(creates()).toBe(1);
+      (await service.deleteApp(user("admin"), WORKSPACE, id)).slack_cleanup,
+    ).toMatchObject({ outcome: "failed", retrying: false });
+    expect(
+      (await service.recheckDeletedApp(user("admin"), WORKSPACE, id))
+        .slack_cleanup,
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("Slack refusing the manifest marks the row failed so a retry can create", async () => {
@@ -1299,13 +1511,13 @@ describe("Slack app service", () => {
       activeReleaseWarning: async (workspaceId, agentId) => {
         asked.push(`${workspaceId}/${agentId}`);
         return agentId === AGENT
-          ? { code: "repository_required", release_id: "rel-1" }
+          ? { code: "repository_required", settings_id: "rel-1" }
           : null;
       },
     });
     const warning = {
       code: "repository_required",
-      release_id: "rel-1",
+      settings_id: "rel-1",
     } as const;
     expect((await service.getAgentApp(user("admin"), AGENT)).warnings).toEqual([
       warning,
@@ -1376,6 +1588,7 @@ describe("Slack app service", () => {
     const { service } = await setup();
     expect(await service.listMadeApps(user("admin"), WORKSPACE)).toEqual({
       items: [],
+      left_in_slack: [],
     });
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
@@ -1586,8 +1799,9 @@ describe("Slack app service", () => {
     expect(deleted.slack_cleanup).toEqual({
       outcome: "failed",
       failed_steps: ["auth.revoke"],
-      message: expect.stringContaining("api.slack.com/apps"),
+      message: expect.stringContaining("tries again on its own"),
       bot_token_unreadable: false,
+      retrying: true,
     });
     expect(deleted.slack_cleanup?.message).not.toContain("revoke it yourself");
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
@@ -1626,11 +1840,23 @@ describe("Slack app service", () => {
       failed_steps: ["auth.revoke"],
       message: expect.stringContaining("the stored value is damaged"),
       bot_token_unreadable: true,
+      retrying: false,
     });
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
     expect(
       slack.state.calls.filter((c) => c.method === "apps.manifest.delete"),
     ).toHaveLength(1);
+    // Listed until an admin has seen to it.
+    expect([...apps.cleanups.values()]).toMatchObject([{ nextAt: null }]);
+    expect(
+      (
+        await service.recheckDeletedApp(
+          user("admin"),
+          WORKSPACE,
+          made.slack_app.id,
+        )
+      ).slack_cleanup,
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("a bot token Slack already revoked counts as done", async () => {
@@ -1659,6 +1885,7 @@ describe("Slack app service", () => {
       failed_steps: [],
       message: null,
       bot_token_unreadable: false,
+      retrying: false,
     });
   });
 

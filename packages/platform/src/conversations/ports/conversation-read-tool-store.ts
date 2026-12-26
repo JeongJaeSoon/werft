@@ -9,6 +9,7 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
   GitHubPullRequestOutcomeState,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -17,6 +18,7 @@ import type {
   RepositoryReadLocation,
   RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
+import type { GivingToolName } from "../../handoffs/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
@@ -173,8 +175,9 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool or the wait tool: each counts the same. Only a read tool's name is
-       * kept as what the turn read.
+       * follow-up tool, the wait tool, the scheduled work tool or one that
+       * hands work on: each counts the same. Only a read tool's name is kept as
+       * what the turn read.
        */
       tool:
         | ConversationReadTool
@@ -182,7 +185,9 @@ export interface ConversationReadToolStore {
         | ChannelReadTool
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL
-        | typeof CONVERSATION_WAIT_TOOL;
+        | typeof CONVERSATION_WAIT_TOOL
+        | typeof SCHEDULED_WORK_TOOL
+        | GivingToolName;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;
@@ -204,6 +209,11 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     place: RepositoryReadLocation,
   ): Promise<"recorded" | "turn_ended">;
+  /**
+   * Whether what the turn answers was asked at the top of its channel, not
+   * inside a thread; of an answer to a question back, the request it goes on.
+   */
+  askedAtTop(turnId: ConversationTurnId): Promise<boolean>;
   /** Counts one repository read, every agent's alike, for the metrics. */
   tallyRepositoryRead(
     tool: ConversationRepositoryReadTool,
@@ -252,10 +262,13 @@ export interface ConversationReadToolStore {
    * before it is handed on; false when the turn is no longer running.
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
-  /** The places among `places` Slack or an admin deleted. */
-  deletedAmong(
+  /**
+   * The places among `places` no agent reads any more: Slack or an admin
+   * deleted the post, or an admin hid the thread it is in.
+   */
+  withheldAmong(
     workspaceId: string,
-    places: readonly SourcePlace[],
+    places: readonly PostPlace[],
   ): Promise<SourcePlace[]>;
   /**
    * The conversation's ended turns, newest first, or with `topicOnly` those of
@@ -327,8 +340,13 @@ export interface ConversationReadToolStore {
 }
 
 /** One message of a thread, its author judged where it may be heard. */
+/** Where a post is, with the thread it is in when that is known. */
+export type PostPlace = SourcePlace & { threadTs?: string | undefined };
+
 export type ConversationThreadMessage = {
   ts: string;
+  /** Its thread's ts, where Slack said it. */
+  threadTs?: string | undefined;
   author:
     | { kind: "person"; slackUserId: string }
     /** Its Slack bot id and its own user, as far as Slack gave them. */

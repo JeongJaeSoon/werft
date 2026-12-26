@@ -55,7 +55,7 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 | `title` | No | Session title (derived from the first `message` if omitted) |
 | `preview` | No | Set `true` to start a pre-publish preview session (web login only) |
 
-Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.release_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
 ## Start without a repository [#without-repository]
 
@@ -75,11 +75,11 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 {"repository_id":null,"repository":null}
 ```
 
-Without a starting repository, no repository `CLAUDE.md` is read, and sending a [push request](/approvals/request) before attaching a repository returns `409 PUSH_SOURCE_MISSING`. Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. A checkpoint of a session without a repository leaves out dependency and cache folders (`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`) at any depth, and build output folders (`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`) only at the top of the workspace. A restore on another worker does not have these folders, so dependencies have to be installed and the build run again. A deeper folder of the same name, such as `src/build/`, is kept. Only an agent with no GitHub settings whose settings pin a repository starts on that repository when `repository_id` is omitted.
+Without a starting repository, no repository `CLAUDE.md` is read, and a repository has to be attached before anything can be pushed ([Attaching a repository](/integrations/github#attaching-a-repository-mid-session)). Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. A checkpoint of a session without a repository leaves out dependency and cache folders (`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`) at any depth, and build output folders (`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`) only at the top of the workspace. A restore on another worker does not have these folders, so dependencies have to be installed and the build run again. A deeper folder of the same name, such as `src/build/`, is kept. Only an agent with no GitHub settings whose settings pin a repository starts on that repository when `repository_id` is omitted.
 
 ## Preview
 
-An agent administrator can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `agent_release_id` instead of `agent_id`.
+An agent administrator can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `settings_id` instead of `agent_id`.
 
 - **Before publishing only**: A published agent uses saved settings at once, so the request is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Leave out `preview` and start a regular session.
 - **Pinned to the settings sent**: Starts on settings saved before publishing, and unlike regular sessions, does not follow changes to the current settings across turn boundaries.

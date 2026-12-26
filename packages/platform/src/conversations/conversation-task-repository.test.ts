@@ -174,7 +174,7 @@ describe("a spawn_task's task", () => {
     expect(opening?.titleFrom).toBe("the build is red");
   });
 
-  test("where a search was part of the reading, it is told when and in which channels, and keeps that; asked in the person's words alone, neither", async () => {
+  test("where a search was part of the reading, it is told when and in which channels, by id and never by name, and keeps that; asked in the person's words alone, neither", async () => {
     const found = {
       history: [],
       search: [
@@ -193,11 +193,11 @@ describe("a spawn_task's task", () => {
     expect(
       (await openedWith(true, { in_conversation: true }))?.message,
     ).toContain(
-      "The conversation behind the reading above holds what was found by Slack search in #product, #C0NEWS at",
+      "The conversation behind the reading above holds what was found by Slack search in <#C0PRODUCT>, <#C0NEWS> at",
     );
     const opening = await openedWith(true);
     expect(opening?.message).toEndWith(
-      "\nDATA>>>\n\nPart of the reading above was found by Slack search in #product, #C0NEWS at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",
+      "\nDATA>>>\n\nPart of the reading above was found by Slack search in <#C0PRODUCT>, <#C0NEWS> at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",
     );
     expect(opening?.foundBySearch).toEqual(found);
     const alone = await openedWith(false);
@@ -333,6 +333,14 @@ describe("a spawn_task's task", () => {
       FOLLOW_UP,
     );
     expect(opening?.message).toStartWith("Your task. No one asked just now");
+    // As a proposal's task is told: `git push` reaches any branch.
+    for (const told of [
+      "push your commits to its own branch",
+      "to one somebody else opened only when the task below names it",
+      "Where that branch does not take your push, open a new pull request instead",
+    ]) {
+      expect(opening?.message).toContain(told);
+    }
     expect(opening?.message).toEndWith(
       "<<<DATA\n| Goal: fix the build\n| Done when: it passes\nDATA>>>",
     );

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { expectStackGap } from "../test-support/stack-gap.ts";
@@ -284,6 +285,135 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     } finally {
       Element.prototype.scrollIntoView = original;
     }
+  });
+
+  test("만들다가 끊긴 앱은 확인 필요로 보이고, 그 에이전트의 Slack 탭으로 잇는다", async () => {
+    harness.renderAt(SLACK, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${APPS}`]: () =>
+        json(200, {
+          items: [
+            {
+              slack_app: { ...app("agent", "creating", null), uncertain: true },
+              agent: agent(false),
+            },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("확인 필요")).toBeTruthy();
+    expect(within(table).queryByText("만드는 중")).toBeNull();
+    expect(within(table).getByRole("link", { name: /^자세히/ })).toBeTruthy();
+  });
+
+  const LEFT = app("agent", "deleting", "A0TRANS01");
+  const left = {
+    slack_app: { ...LEFT, state: "deleted" },
+    agent: agent(false, "번역 도우미"),
+  };
+  const cleanup = (
+    outcome: "done" | "failed",
+    retrying: boolean,
+  ): { slack_app: unknown; slack_cleanup: unknown } => ({
+    slack_app: left.slack_app,
+    slack_cleanup: {
+      outcome,
+      failed_steps: outcome === "done" ? [] : ["apps.manifest.delete"],
+      message: null,
+      bot_token_unreadable: false,
+      retrying,
+    },
+  });
+  test.each([
+    [
+      "Slack에 없으면 목록에서 빠진다",
+      cleanup("done", false),
+      "Slack에 번역 도우미 앱이 남아 있지 않습니다.",
+      false,
+    ],
+    [
+      "Slack이 답하지 않으면 Werft가 이어 간다고 알린다",
+      cleanup("failed", true),
+      "Slack이 답하지 않았습니다. 번역 도우미 앱의 Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
+      false,
+    ],
+    [
+      "Werft가 더 시도하지 않으면 그대로 남는다",
+      cleanup("failed", false),
+      "번역 도우미 앱이 Slack에서 삭제됐는지 확인하지 못했습니다. Slack에서 앱을 삭제했는지 보고 다시 확인하세요.",
+      true,
+    ],
+  ])(
+    "Slack에 남은 앱을 다시 확인한다: %s",
+    async (_name, answer, said, stays) => {
+      const user = await setupUser();
+      let asked = false;
+      harness.renderAt(SLACK, {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${APPS}`]: () =>
+          json(200, {
+            items: [],
+            left_in_slack: asked && !stays ? [] : [left],
+          }),
+        [`POST ${APPS}/${LEFT.id}/cleanup`]: () => {
+          asked = true;
+          return json(200, answer);
+        },
+      });
+      const row = await screen.findByText("A0TRANS01");
+      expect(row.closest("li")?.textContent).toContain(
+        "앱을 삭제했지만 Slack에 남아 있습니다. Slack에서 삭제한 뒤 [다시 확인]을 누르세요.",
+      );
+      expect(screen.queryByText(EMPTY)).toBeNull();
+      await user.click(
+        within(row.closest("li") as HTMLElement).getByRole("button", {
+          name: "다시 확인",
+        }),
+      );
+      expect(await screen.findByText(said)).toBeTruthy();
+      expect(screen.queryByText("A0TRANS01") !== null).toBe(stays);
+    },
+  );
+
+  test("봇 토큰의 철회를 확인하지 못했으면 아직 살아 있을 수 있다는 것과 Slack에서 앱을 지우는 방법을 알린다", async () => {
+    const { secrets } = LEFT;
+    const kept = {
+      ...left,
+      slack_app: {
+        ...left.slack_app,
+        secrets: {
+          ...secrets,
+          slack_bot_token: { ...secrets.slack_bot_token, configured: true },
+        },
+      },
+    };
+    harness.renderAt(SLACK, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [kept] }),
+    });
+    const row = (await screen.findByText("A0TRANS01")).closest("li");
+    expect(row?.textContent).toContain("토큰이 아직 살아 있을 수 있습니다");
+    expect(row?.textContent).toContain("Delete App으로 삭제하면");
+    expect(
+      within(row as HTMLElement)
+        .getByRole("link", { name: /Slack 앱 목록 열기/ })
+        .getAttribute("href"),
+    ).toBe("https://api.slack.com/apps");
+  });
+
+  test("Slack에 남은 Werft 앱은 Slack에 보이는 이름으로 부른다", async () => {
+    const link = {
+      slack_app: { ...app("link", "deleting", "A0LINK01"), state: "deleted" },
+      agent: null,
+    };
+    harness.renderAt(SLACK, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${APPS}`]: () => json(200, { items: [], left_in_slack: [link] }),
+    });
+    const row = await screen.findByText("A0LINK01");
+    expect(row.closest("li")?.textContent).toContain(
+      `Werft · ${me().workspace?.name}`,
+    );
   });
 
   test("구성원은 목록을 부르지 않는다", async () => {

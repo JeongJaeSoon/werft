@@ -60,6 +60,7 @@
 | `web_search` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_search` | ○ |
 | `web_search_domains` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_search` | ○ |
 | `public_web_read` | `workspaces.settings` | `workspace.manage` | `now` | `set_public_web_read` | ○ |
+| `new_agent_packages` | `workspaces.settings` | `workspace.manage` | `now` | `set_new_agent_packages` | ○ |
 | `web_fetch_preflight` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_fetch_preflight` | ○ |
 | `personal_mcp_review_all` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_personal_mcp_review_all` | ○ |
 | `channel_history_days` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_channel_reading` | ○ |
@@ -121,6 +122,7 @@
 | `turn_stall_after_sec` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `queue_owner_share_percent` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
+| `warm_seats` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_turn_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_session_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `turn_yield_enabled` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |

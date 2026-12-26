@@ -1,5 +1,9 @@
 import { OutsideError } from "@werft-ai/runtime-core";
-import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
+import {
+  type EntryRule,
+  type EntryVerdict,
+  judgeEntryRequest,
+} from "@werft-ai/system/entry-rules";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import type { SecretKey } from "../../secrets/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
@@ -21,14 +25,26 @@ import { apiConnectionStandIn } from "./stand-in.ts";
 
 export type ApiConnectionKeyLevel = "agent" | "workspace";
 
+type RequestRules = { methods: string[] | null; pathPatterns: string[] };
+
 export type ApiConnectionRequestField = {
   connectionId: string;
   /** Null: the workspace's connection, sent with its key; else the agent's. */
   agentId: string | null;
   /** False: its key goes only to an address allowed apart. */
   opensAddress: boolean;
+  /**
+   * What opens the address when a workspace's connection it replaces does:
+   * that one's requests, and its own if it opens the address too.
+   */
+  openedBy: RequestRules[];
   methods: string[] | null;
   pathPatterns: string[];
+  /**
+   * True: its key also goes with every request that an allowed address, or a
+   * connection it replaces, opens.
+   */
+  followsAllowed: boolean;
   fieldNo: number;
   placement: "header" | "bearer" | "basic_password" | "query";
   paramName: string | null;
@@ -83,12 +99,15 @@ export type ApiConnectionRequestStore = {
     connectionId: string;
     level: ApiConnectionKeyLevel;
   }): Promise<{ version: number; values: Map<number, string> } | null>;
-  /** Whether an allowed address opens `host:port` without any connection. */
+  /**
+   * The entries that open `host:port` without any connection; null when no
+   * allowed address does.
+   */
   allowedApart(of: {
     tokenHash: Uint8Array;
     host: string;
     port: number;
-  }): Promise<boolean>;
+  }): Promise<EntryRule[] | null>;
   /** Whether a block row placed on the agent covers `host:port`. */
   blocked(of: {
     workspaceId: string;
@@ -107,6 +126,7 @@ export type ApiConnectionRequestStore = {
       method: string;
       /** Left out for an address no allowed address covers. */
       reason: ApiConnectionDenialReason | undefined;
+      hint?: "git_fetch";
     },
   ): Promise<void>;
 };
@@ -121,6 +141,8 @@ export type ApiConnectionRefusal =
   | "not_connected"
   | "foreign_key"
   | "keyless"
+  /** The key is not to go with this request; allowing the address is no help. */
+  | "key_rules"
   | "look_around"
   | "two_connections"
   | "method"
@@ -130,14 +152,29 @@ export type ApiConnectionRefusal =
   | "no_key"
   | "key_unusable"
   | "github_read_only"
+  | "github_api_only"
   | "github_unavailable"
   | "access_lost"
   | "budget_spent";
 
+/** A GitHub API a session goes to in the App's name. */
+export type SessionGitHubApi = {
+  network: "public" | "private";
+  /**
+   * Null for api.github.com. An Enterprise Server's API stands under this
+   * path of a host that also serves git and people, so there nothing else is
+   * asked for, and nothing without the App's token.
+   */
+  enterpriseRoot: string | null;
+};
+
 /** What lends the App's name to a session's own requests to GitHub. */
 export type SessionGitHubIdentity = {
-  /** Whether the session may go there in the App's name at all. */
-  lends(sessionId: string): Promise<boolean>;
+  /** Null when the address is no GitHub API the session may go to so. */
+  api(
+    sessionId: string,
+    at: { host: string; port: number },
+  ): Promise<SessionGitHubApi | null>;
   /** Why not for what the attempt does now; null when it may. */
   refusal(
     caller: ApiConnectionCaller,
@@ -146,6 +183,7 @@ export type SessionGitHubIdentity = {
   readToken(
     sessionId: string,
     wanted: { owner: string; name: string } | null,
+    at: { host: string; port: number },
   ): Promise<string | null>;
 };
 
@@ -165,6 +203,17 @@ const onlyReads = (methods: readonly string[], path: string): boolean =>
   // Every GraphQL query is a POST; the token refuses its mutations.
   (methods.every((method) => method === "POST") && path === "/graphql");
 
+/**
+ * The path as api.github.com would have it; null for one outside the API. A
+ * server's GraphQL stands beside its REST root, `/api/graphql` by `/api/v3`.
+ */
+function pathOnGitHubCom(root: string, path: string): string | null {
+  if (root !== "" && path === root.replace(/\/v3$/, "/graphql")) {
+    return "/graphql";
+  }
+  return path.startsWith(`${root}/`) ? path.slice(root.length) : null;
+}
+
 export type ApiConnectionAnswer =
   /** `request_id` names the row the proxy tells the request's end for. */
   | { decision: "allow"; headers: Record<string, string>; request_id: string }
@@ -182,7 +231,18 @@ type Question = {
   recordedPath: string;
   /** The values of the headers a connection to the address names. */
   headers: Record<string, string>;
+  /**
+   * The address's entries refuse it, as the proxy judged: only a connection
+   * that opens the address itself lets it out.
+   */
+  beyondRules?: boolean;
 };
+
+const allowOf = ({ methods, pathPatterns }: RequestRules): EntryRule => ({
+  kind: "allow",
+  methods,
+  pathPatterns,
+});
 
 /** Refuses the caller's request, and keeps the refusal on its session's list. */
 type Refuse = (
@@ -268,16 +328,26 @@ export function createApiConnectionRequestService(deps: {
    */
   async function askGitHub(
     github: SessionGitHubIdentity,
+    { enterpriseRoot }: SessionGitHubApi,
     caller: ApiConnectionCaller,
-    { host, port, methods, path, recordedPath, headers }: Question,
+    question: Question,
     refuse: Refuse,
   ): Promise<ApiConnectionAnswer> {
+    const { host, port, methods, recordedPath, headers } = question;
     const { workspaceId, agentId, sessionId } = caller;
     if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
       return refuse("not_connected", { reason: "blocked" });
     }
+    const path =
+      enterpriseRoot === null
+        ? question.path
+        : pathOnGitHubCom(enterpriseRoot, question.path);
+    if (path === null) return refuse("github_api_only");
     const standIn = githubStandIn(deps.secretKey(), sessionId);
     const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
+    if (enterpriseRoot !== null && sent !== standIn) {
+      return refuse("github_api_only");
+    }
     let token: string | null = null;
     if (sent === standIn) {
       if (!onlyReads(methods, path)) return refuse("github_read_only");
@@ -291,6 +361,7 @@ export function createApiConnectionRequestService(deps: {
         token = await github.readToken(
           sessionId,
           owner && name ? { owner, name } : null,
+          { host, port },
         );
       } catch (error) {
         // The gate left the receipt that says why.
@@ -298,6 +369,9 @@ export function createApiConnectionRequestService(deps: {
           return refuse("github_unavailable");
         }
         throw error;
+      }
+      if (token === null && enterpriseRoot !== null) {
+        return refuse("github_unavailable");
       }
     }
     const requestId = await deps.store.record({
@@ -328,24 +402,34 @@ export function createApiConnectionRequestService(deps: {
     if (caller === null) return deny("stale");
     const { workspaceId, agentId } = caller;
     const refuse: Refuse = async (reason, kept = { reason }) => {
+      // A git fetch's second request, as the proxy tells it of its own refusals.
+      const fetching =
+        methods[0] === "POST" &&
+        path.endsWith("/git-upload-pack") &&
+        (reason === "method" || reason === "path");
       await deps.store
-        .refused(caller, { host, port, method: methods[0] ?? "", ...kept })
+        .refused(caller, {
+          host,
+          port,
+          method: methods[0] ?? "",
+          ...kept,
+          ...(fetching ? { hint: "git_fetch" } : {}),
+        })
         .catch(deps.refusalNotKept);
       return deny(reason);
     };
+    const { github } = deps;
+    const lent = await github?.api(caller.sessionId, { host, port });
+    if (github !== undefined && lent != null && lent.enterpriseRoot !== null) {
+      return askGitHub(github, lent, caller, question, refuse);
+    }
     const fields = await deps.store.fields({
       workspaceId,
       agentId,
       host,
       port,
     });
-    const github =
-      deps.github !== undefined &&
-      isGitHubApi(question) &&
-      (await deps.github.lends(caller.sessionId))
-        ? deps.github
-        : undefined;
-    if (fields.length === 0 && github === undefined) {
+    if (fields.length === 0 && lent == null) {
       return refuse("not_connected");
     }
 
@@ -372,8 +456,28 @@ export function createApiConnectionRequestService(deps: {
         matched.set(header, field);
       }
     }
-    if (github !== undefined && matched.size === 0) {
-      return askGitHub(github, caller, { ...question, recordedPath }, refuse);
+    const judge = (rules: readonly EntryRule[]) =>
+      judgeEntryRequest(rules, { methods, path, rawPath });
+    /** Refuses for the first verdict that did, in the lists' own words. */
+    const refuseBy = (verdicts: ReadonlyArray<EntryVerdict | null>) => {
+      const by = verdicts.find((verdict) => verdict?.pass === false);
+      const reason = by?.pass === false ? by.reason : "method";
+      if (reason === "blocked") return refuse("not_connected", { reason });
+      return refuse(
+        reason === "path" || reason === "traversal" ? reason : "method",
+      );
+    };
+    if (github !== undefined && lent != null && matched.size === 0) {
+      if (question.beyondRules === true) {
+        const entries = await deps.store.allowedApart({
+          tokenHash,
+          host,
+          port,
+        });
+        return refuseBy([judge(entries ?? [])]);
+      }
+      const asked = { ...question, recordedPath };
+      return askGitHub(github, lent, caller, asked, refuse);
     }
     for (const header of slots.keys()) {
       if ((question.headers[header] ?? "") !== "" && !matched.has(header)) {
@@ -382,43 +486,47 @@ export function createApiConnectionRequestService(deps: {
     }
     const named = new Set([...matched.values()].map((f) => f.connectionId));
     if (named.size > 1) return refuse("two_connections");
-    // A connection opens its address to its own key only, and one that opens
-    // none sends its key only where the address is allowed apart.
     const [sent] = matched.values();
+    const own = sent === undefined ? null : judge([allowOf(sent)]);
+    // A connection opens its address to its own key only, within what it and
+    // the workspace's it replaces open.
+    let opened: EntryVerdict | null = null;
     if (sent?.opensAddress === true) {
       // An open tunnel is rejudged only every 30 s; a block stops the key now.
       if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
         return refuse("not_connected", { reason: "blocked" });
       }
-    } else if (!(await deps.store.allowedApart({ tokenHash, host, port }))) {
-      return sent === undefined
-        ? refuse("keyless")
-        : refuse("not_connected", { reason: undefined });
+      const rules = sent.openedBy.map(allowOf);
+      // Each alone first: one's paths refuse a traversal for all judged with it.
+      opened =
+        rules.length === 0
+          ? own
+          : (rules.map((rule) => judge([rule])).find(({ pass }) => pass) ??
+            judge(rules));
+    }
+    if (own?.pass === false && sent?.followsAllowed === false) {
+      return refuse(own.reason === "traversal" ? own.reason : "key_rules");
+    }
+    if (opened?.pass !== true) {
+      const entries = await deps.store.allowedApart({ tokenHash, host, port });
+      if (entries === null && opened === null) {
+        return sent === undefined
+          ? refuse("keyless")
+          : refuse("not_connected", { reason: undefined });
+      }
+      const allowed = entries === null ? null : judge(entries);
+      // The proxy may hold the address to fewer entries than these: a model's
+      // endpoint only to the ones that name it, not to a wildcard's.
+      if (allowed?.pass !== true || question.beyondRules === true) {
+        return refuseBy([allowed, opened]);
+      }
     }
 
     // A request that names no connection goes out keyless as the first one
-    // whose methods and paths take it.
-    let refusal: ApiConnectionRefusal = "method";
-    const chosen = fields.find((field) => {
-      if (named.size > 0 && !named.has(field.connectionId)) return false;
-      const verdict = judgeEntryRequest(
-        [
-          {
-            kind: "allow",
-            methods: field.methods,
-            pathPatterns: field.pathPatterns,
-          },
-        ],
-        { methods, path, rawPath },
-      );
-      if (verdict.pass) return true;
-      refusal =
-        verdict.reason === "path" || verdict.reason === "traversal"
-          ? verdict.reason
-          : "method";
-      return false;
-    });
-    if (chosen === undefined) return refuse(refusal);
+    // whose methods and paths take it, or else as the first.
+    const chosen =
+      sent ?? fields.find((field) => judge([allowOf(field)]).pass) ?? fields[0];
+    if (chosen === undefined) return refuse("not_connected");
 
     const headers: Record<string, string> = {};
     let key: ApiConnectionRequestRecord["key"] = null;

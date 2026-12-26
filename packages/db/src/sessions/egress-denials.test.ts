@@ -529,19 +529,23 @@ describe("a refusal the proxy reports", () => {
     });
     expect(
       (lines?.items ?? [])
-        .map(({ host, denied_turns, reasons, methods, hints }) => ({
-          host,
-          denied_turns,
-          reasons,
-          methods,
-          hints,
-        }))
+        .map(
+          ({ host, denied_turns, reasons, last_reason, methods, hints }) => ({
+            host,
+            denied_turns,
+            reasons,
+            last_reason,
+            methods,
+            hints,
+          }),
+        )
         .sort((a, b) => a.host.localeCompare(b.host)),
     ).toEqual([
       {
         host: "git.example.com",
         denied_turns: 2,
         reasons: ["blocked", "method", "path"],
+        last_reason: "blocked",
         methods: ["DELETE", "GET", "POST"],
         hints: ["git_fetch"],
       },
@@ -549,6 +553,7 @@ describe("a refusal the proxy reports", () => {
         host: "off.example.com",
         denied_turns: 1,
         reasons: ["not_listed"],
+        last_reason: "not_listed",
         methods: [],
         hints: [],
       },

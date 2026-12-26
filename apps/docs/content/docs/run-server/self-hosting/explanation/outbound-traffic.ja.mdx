@@ -9,7 +9,9 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 
 ## 原則 [#principle]
 
-エージェントの外向き通信は、既定ではすべて遮断です。開くのは管理者が登録したもの（組み込み連携、モデル接続、許可するアドレス、MCP サーバーなど）だけです。遮断したいものは登録しません。
+エージェントの外向き通信は、既定では遮断です。開くのは管理者が登録したかオンにしたもの（組み込み連携、モデル接続、許可するアドレス、MCP サーバーなど）だけです。遮断したいものは登録しません。
+
+例外は公開パッケージの取得一つです。新しくインストールした Werft で作ったエージェントは、決められた[公開パッケージレジストリ](/agents/network-access#package-registries)からの取得だけを最初から行えます。エージェントごとのオフはエージェント管理者かワークスペースの管理者が、新しく作るエージェントの既定値のオフはワークスペースの管理者が行います。
 
 アプリはサービス名を選んで個別に拒否することはしません。知られている LLM サービスのアドレスや `api.github.com` も、管理者が[許可するアドレス](/agents/network-access)に追加すると開きます。登録しても開かないのは次のものです。
 
@@ -40,11 +42,11 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | 既定のオン・オフ | オフです。登録した接続先がなければ外へ出られません。 |
 | 管理者が止める方法 | **設定 > システム設定 > 外部サイトへのアクセス**で行を削除します。 |
 
-コンソールで接続先を追加するときの既定は読み取り専用（`GET`、`HEAD`、`OPTIONS`）です。管理者が書き込みを開くと（すべてのメソッド、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。読み取り専用でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。API で許可申請を承認するときにメソッドを選ばないと、すべてのメソッドが開きます。コンソールの許可ダイアログは読み取り専用から始まります。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
+コンソールで接続先を追加するときの既定は**読み取りのみ**（`GET`、`HEAD`、`OPTIONS`）です。管理者が書き込みを開くと（**すべてのリクエスト**、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。**読み取りのみ**でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。許可申請を承認するときも、メソッドを選ばなければ読み取りだけが開きます。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
 
 ワークスペースの管理者が[公開 Web の読み取り](/agents/network-access#public-web-read)をオンにすると、表にない公開アドレスも、名前で接続する場合は読み取り専用（`GET`、`HEAD`、`OPTIONS`）で開きます。この場合もリクエストの URL とヘッダーに値を載せて外へ送ることができ、その経路はすべての公開アドレスに開きます。既定はオフです。
 
-許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、個人セッションと、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しには Werft の push ポリシーとブランチ制限が適用されません。GitHub をオンにしたエージェントの共有セッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。
+許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github#session-github) で呼び出し、自分の token は外して送ります。
 
 ## システムがエージェントの代わりに中継する通信 [#brokered]
 
@@ -52,7 +54,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 
 | 項目 | GitHub ツール | MCP サーバー | Slack | リポジトリの取得と checkpoint |
 | --- | --- | --- | --- | --- |
-| 誰が始めるか | エージェントの `mcp__github__` ツール呼び出しと、共有セッション内の `git push` です。 | エージェントの MCP ツール呼び出しです。 | セッションの回答と通知です。 | worker です（clone、fetch、LFS、checkpoint の保存と復元）。 |
+| 誰が始めるか | エージェントの `mcp__github__` ツール呼び出しと、セッション内の `git push` です。 | エージェントの MCP ツール呼び出しです。 | セッションの回答と通知です。 | worker です（clone、fetch、LFS、checkpoint の保存と復元）。 |
 | どこへ | `api.github.com`、`github.com`（GitHub Enterprise は登録したアドレス） | ワークスペースに登録したサーバー URL | `slack.com`、`files.slack.com`、`hooks.slack.com` | 登録したリポジトリの Git ホストと object store の bucket |
 | どの経路 | egress proxy `3129` → Werft サーバー → GitHub | egress proxy `3129` → MCP サーバー | サーバーが直接送ります。 | egress proxy `3129` → 接続先 |
 | キーは誰が付けるか | サーバーが GitHub App の installation token を付け、App の名前で動作します。 | egress proxy が登録した認証情報を付けます。 | サーバーが Slack token を付けます。 | リポジトリのログインは egress proxy が付け、object store のリクエストは api が 1 件ずつ署名します。 |
@@ -60,7 +62,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | 既定のオン・オフ | オフです。App を接続し、エージェントの **GitHub** タブでリポジトリをオンにします。 | オフです。登録したサーバーがありません。 | オフです。Slack アプリのインストールが必要です。 | 登録したリポジトリと設定した object store だけです。 |
 | エージェント管理者か管理者が止める方法 | **GitHub** タブのリポジトリスイッチをオフにします。push だけを止めるには、GitHub のリポジトリルールを使います。 | サーバーを削除するか、[ツール権限](/agents/permissions)で遮断します。 | Slack アプリをインストールしないか、削除します。 | エージェントからリポジトリを外します。 |
 
-GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub 連携](/integrations/github)）。共有セッション内の `git push` は Werft サーバーが受け取り、[検査してから](/integrations/github#git-push) App の名前で送ります。登録したリポジトリの Git ホストへセッションが直接 push する経路はありません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
+GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub 連携](/integrations/github)）。セッション内の `git push` は Werft サーバーが受け取り、[検査してから](/integrations/github#git-push) App の名前で送ります。登録したリポジトリの Git ホストへセッションが直接 push する経路はありません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
 
 ワークスペースの admin が [API 接続](/agents/network-access#api-connections)を登録すると、そのアドレスが開きます。ワークスペースの接続はすべてのエージェントに、エージェントの接続はそのエージェントだけに適用されます。エージェント管理者が登録した接続は[新しいアドレスを開きません](/agents/network-access#api-connection-addresses)。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。
 
@@ -89,10 +91,10 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | どの経路 | egress proxy `3129` の packages 経路（`GET`、`HEAD`） | egress proxy `3129` の packages 経路 | ノードから直接です。egress proxy は通りません。 |
 | キーは誰が付けるか | キーはありません。 | egress proxy が登録した bot classic PAT を付けます。 | `images.pullSecrets` |
 | 何が記録されるか（どこで見るか） | 接続記録（`route: packages`）、失敗した `fetch_package` receipt、egress proxy ログです。 | `fetch_github_package` receipt（成功と拒否）です。 | Werft には残りません。クラスターや daemon の記録は未確認です。 |
-| 既定のオン・オフ | エージェントごとにオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
+| 既定のオン・オフ | エージェントごとに設定します。新しく作るエージェントの値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。新しいインストールではオン、以前の版から上げたインストールではオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
 | エージェント管理者か管理者が止める方法 | エージェントの**設定**で「パッケージレジストリ」をオフにします。 | token か許可リストを削除します。 | 止めずに社内ミラーへ切り替えます。 |
 
-公開レジストリの新しいバージョンは、既定で `7` 日が経過してから取得できます。レジストリの redirect は[パッケージダウンロード先](/run-server/self-hosting/reference/configuration)に書いた場所にだけ従い、既定の一覧は空です。
+公開レジストリの新しいバージョンは、既定で `7` 日が経過してから取得できます。この期間は、公開レジストリのアドレスを許可アドレスに入れてもそのまま適用されます。crates.io、Maven Central、GitHub など、ほかの場所からの取得には適用されません。レジストリの redirect は[パッケージダウンロード先](/run-server/self-hosting/reference/configuration)に書いた場所にだけ従い、既定の一覧は空です。
 
 **社内ミラーを使うインストール**
 

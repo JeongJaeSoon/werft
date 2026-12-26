@@ -56,6 +56,7 @@ import {
   lockWritePermission,
   managingTeamAllowed,
   namedPeople,
+  newAgentPackages,
   ownerlessNow,
   revokeAgentIdentities,
   teamKeepsAdmin,
@@ -90,6 +91,7 @@ import {
   apiKeys,
   extensionAttachments,
   surfaceBindings,
+  workspaces,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -313,15 +315,15 @@ async function detailOf(
       row.awaitingBudget,
     ),
     versions: versions.map(versionOf),
-    releases,
+    settings_history: releases,
     people: await namedPeople(
       db,
       workspaceId,
       releases.map((release) => release.created_by),
     ),
-    active_release:
+    active_settings:
       releases.find((release) => release.id === agent.activeReleaseId) ?? null,
-    unreadable_releases: read.flatMap((release) =>
+    unreadable_settings: read.flatMap((release) =>
       "unreadable" in release ? [release.unreadable] : [],
     ),
     behavior_revision: agent.behaviorRevision,
@@ -747,6 +749,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
           return { outcome: "team_empty" };
         }
+        const [workspace] = await tx
+          .select({ packages: newAgentPackages })
+          .from(workspaces)
+          .where(eq(workspaces.id, input.workspaceId));
+        const packagesEnabled = workspace?.packages ?? false;
         const agentId = randomUUID();
         const inserted = await tx
           .insert(agents)
@@ -757,6 +764,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             name: input.name,
             description: input.description ?? null,
             managingTeamId: input.managingTeam.id.toLowerCase(),
+            packagesEnabled,
+            conversationShadowAwaitsInvite: true,
             createdBy: input.createdBy,
           })
           .onConflictDoNothing({
@@ -807,6 +816,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           result: {
             managing_team_id: input.managingTeam.id.toLowerCase(),
             monthly_budget_usd: budgetUsd,
+            packages_enabled: packagesEnabled,
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },

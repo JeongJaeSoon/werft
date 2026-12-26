@@ -32,6 +32,8 @@ function snapshot(
     settledTurns: [],
     outcomeUnknownTurns: 0,
     waitingForCapacity: 0,
+    warmSeats: { starting: 0, ready: 0, failed: 0 },
+    unsavedSessions: [{ reason: "publish_failed", count: 1 }],
     heldRepliesUnanswered: 0,
     answersResumed: {
       judged_again: 2,
@@ -220,9 +222,11 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   worker_startups_total: ["start_kind"],
   worker_startup_duration_seconds: ["phase", "start_kind", "le"],
   sessions_waiting_for_capacity: [],
+  warm_seats: ["state"],
   seat_handover_requested_total: [],
   seat_handover_duration_seconds: ["le"],
   seat_handover_late_total: [],
+  sessions_unsaved: ["reason"],
   held_replies_unanswered: [],
   unasked_answers_resumed: ["result"],
   slack_uninstall_purges_overdue: [],
@@ -481,6 +485,20 @@ describe("exposition", () => {
         `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
       );
     }
+  });
+
+  test("warm seats are a sample per state, zeros included", () => {
+    const lines = renderMetrics(
+      snapshot({ warmSeats: { starting: 1, ready: 2, failed: 0 } }),
+    ).split("\n");
+    expect(lines).toContain("# TYPE werft_warm_seats gauge");
+    expect(lines.filter((line) => line.startsWith("werft_warm_seats"))).toEqual(
+      [
+        'werft_warm_seats{state="starting"} 1',
+        'werft_warm_seats{state="ready"} 2',
+        'werft_warm_seats{state="failed"} 0',
+      ],
+    );
   });
 
   test("seat handovers are a counter of the workers told, a histogram of the slots that came back and a counter of those that came back late, zeros included", () => {

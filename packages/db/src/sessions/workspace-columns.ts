@@ -1,4 +1,4 @@
-import { jsonb, timestamp } from "drizzle-orm/pg-core";
+import { jsonb, text, timestamp } from "drizzle-orm/pg-core";
 
 /** The `sessions` columns about the volume its workspace is on. */
 export const sessionWorkspaceColumns = {
@@ -28,4 +28,8 @@ export const sessionWorkspaceColumns = {
     /** The attempt that sealed it; a claim in between leaves it behind. */
     attemptId: string;
   }>(),
+  // Set while the session's own volume is behind its workspace, which was
+  // last on a warm launch's: that launch's attempt, then each attempt opened
+  // since that has not started (workspace-volume.ts).
+  workspaceAwayAttemptId: text("workspace_away_attempt_id"),
 };

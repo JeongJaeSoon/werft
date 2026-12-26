@@ -87,6 +87,7 @@ test("a refusal only the call's reserve made says the budget is short, with no a
     locale: "ko" | "en" | "ja",
     reserveCost?: string,
     budgetTellable: boolean | null = true,
+    held = false,
   ) =>
     turn(1, {
       locale,
@@ -96,24 +97,37 @@ test("a refusal only the call's reserve made says the budget is short, with no a
         owner: "team",
         first: true,
         ...(reserveCost === undefined ? {} : { reserveCost }),
+        ...(held ? { held } : {}),
       },
     });
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+    "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀려요",
   ]);
   expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+    "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the monthly budget",
   ]);
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
+    "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に月間予算を上げてもらってください",
+  ]);
+  // The day and the zone the refusal kept.
+  const zoned = reserved("ko", "2.867200");
+  Object.assign(zoned.budgetRefusal ?? {}, {
+    timeZone: "Asia/Seoul",
+    liftsOn: "2027-01-01",
+  });
+  expect((await textOf(zoned))[0]).toContain("2027-01-01(Asia/Seoul)에 풀리고");
+  expect(await textOf(reserved("ko", "2.867200", true, true))).toEqual([
+    "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
   ]);
   // Not said whether it may be is as told it may not.
   for (const tellable of [false, null]) {
-    expect(await textOf(reserved("ko", "2.867200", tellable))).toEqual([
-      "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
-    ]);
+    for (const held of [false, true]) {
+      expect(await textOf(reserved("ko", "2.867200", tellable, held))).toEqual([
+        "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+      ]);
+    }
   }
   // A session's notice names no mention: its task is already someone's request.
   expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(

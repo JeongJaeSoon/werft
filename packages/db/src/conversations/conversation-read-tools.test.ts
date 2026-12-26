@@ -482,6 +482,7 @@ describe("the read tools' store on PostgreSQL", () => {
         schedule: { kind: "weekly", days: [1, 3], time: "09:00" },
         time_zone: "Asia/Seoul",
         run_token_max: 50_000,
+        results_in: "thread",
         reason: "asked for a report twice a week",
       };
       expect(await decide(turn, decision)).toEqual({
@@ -507,6 +508,7 @@ describe("the read tools' store on PostgreSQL", () => {
             schedule: decision.schedule,
             timeZone: "Asia/Seoul",
             runTokenMax: 50_000,
+            resultsIn: "thread",
           },
           task_draft: null,
           task_effect: null,
@@ -1570,7 +1572,7 @@ describe("the read tools' store on PostgreSQL", () => {
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
     expect(
-      await store().deletedAmong(ws, [
+      await store().withheldAmong(ws, [
         { teamId: TEAM, channelId: "C0LIST", ts: "9.0" },
         { teamId: TEAM, channelId: "C0LIST", ts: "8.0" },
       ]),
