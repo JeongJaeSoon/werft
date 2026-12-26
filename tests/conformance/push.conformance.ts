@@ -35,7 +35,7 @@ describe(`git push on ${engine.runtimeKind}`, () => {
         "POST",
         "/v1/sessions",
         {
-          agent_release_id: agent.releaseId,
+          agent_id: agent.agentId,
           message: engine.prompt({
             id,
             commands: [

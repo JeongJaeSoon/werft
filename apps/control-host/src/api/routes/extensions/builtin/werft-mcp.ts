@@ -2,6 +2,7 @@ import {
   type AuthorizationPolicy,
   docsPart,
   guidePart,
+  type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
@@ -33,6 +34,7 @@ export type WerftMcpPartDeps = {
   authorization: AuthorizationPolicy;
   lookAroundProposals: LookAroundProposalStore;
   lookAroundTargets: LookAroundTargetReader;
+  lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
   waits?: typeof WAITS;
@@ -72,6 +74,7 @@ export function werftMcpParts(
     lookAroundPart({
       store: deps.lookAroundProposals,
       readTarget: deps.lookAroundTargets,
+      readChange: deps.lookAroundChanges,
       logger: deps.logger,
     }),
 

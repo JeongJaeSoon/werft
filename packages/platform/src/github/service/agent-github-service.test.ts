@@ -136,7 +136,7 @@ function serviceWith(input: {
     ...(input.selection === undefined ? {} : { selection: input.selection }),
     agents: {
       async get() {
-        return { active_release: release } as unknown as AgentDetail;
+        return { active_settings: release } as unknown as AgentDetail;
       },
     },
     store,

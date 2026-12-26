@@ -18,8 +18,6 @@ import {
   listTeamsResponseSchema,
   managingTeamChangePreviewSchema,
   previewManagingTeamChangeQuerySchema,
-  putTeamBudgetLimitRequestSchema,
-  putTeamBudgetLimitResponseSchema,
   reviewManagingTeamChangeRequestSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
@@ -27,7 +25,6 @@ import {
   setAgentManagingTeamResponseSchema,
   setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
-  teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
   teamIdParamsSchema,
   teamMemberParamsSchema,
@@ -164,26 +161,6 @@ export function registerTeamRoutes(
       body,
     );
     return jsonWithSchema(context, teamChangeResponseSchema, changed);
-  });
-
-  apiRoute(router, "getTeamBudgetLimit", async (context) => {
-    const params = requireParams(context, teamIdParamsSchema);
-    const read = await teams.getTeamBudgetLimit(
-      context.get("caller"),
-      params.team_id,
-    );
-    return jsonWithSchema(context, teamBudgetLimitResponseSchema, read);
-  });
-
-  apiRoute(router, "putTeamBudgetLimit", async (context) => {
-    const params = requireParams(context, teamIdParamsSchema);
-    const body = await parseJsonBody(context, putTeamBudgetLimitRequestSchema);
-    const saved = await teams.putTeamBudgetLimit(
-      context.get("caller"),
-      params.team_id,
-      body,
-    );
-    return jsonWithSchema(context, putTeamBudgetLimitResponseSchema, saved);
   });
 
   apiRoute(router, "setAgentManagingTeam", async (context) => {

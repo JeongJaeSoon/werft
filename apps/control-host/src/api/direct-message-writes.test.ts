@@ -185,7 +185,7 @@ function world(
             ? { admins: [], more_admins: 0 }
             : null,
         },
-        active_release:
+        active_settings:
           row.release_id === null
             ? null
             : {

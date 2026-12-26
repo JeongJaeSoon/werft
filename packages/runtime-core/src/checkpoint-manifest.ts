@@ -244,6 +244,24 @@ export type CheckpointRemoteBase = {
    * file contents.
    */
   readonly needs: readonly string[];
+  /**
+   * The newest commits of HEAD's history beyond `commits` that others pushed
+   * and the session merged, so a restore onto a replaced base does not take
+   * them for the session's own. One the session may have made is never here,
+   * pushed or not. The engine can move the refs they are read from, which
+   * only changes its own session's restore; nothing is authorized by them.
+   *
+   * One that is among `commits` too is the exception: the session may have
+   * pushed it, and it was left out because a bundle that holds it is too
+   * large. A restore that finds it gone says that branch's work is not here.
+   */
+  readonly merged?: readonly CheckpointMergedCommit[];
+};
+
+export type CheckpointMergedCommit = {
+  readonly commit: string;
+  /** The branch of origin it was on, when one was known. */
+  readonly branch?: string;
 };
 
 /**

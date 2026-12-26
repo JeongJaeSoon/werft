@@ -1,6 +1,6 @@
-import type { AgentCard, AgentRelease } from "@werft-ai/contracts";
+import type { AgentCard, SavedSettings } from "@werft-ai/contracts";
 
-export const RELEASE_AREAS = [
+export const SETTINGS_AREAS = [
   "repositories",
   "model",
   "instructions",
@@ -8,14 +8,16 @@ export const RELEASE_AREAS = [
   "settings",
   "secrets",
 ] as const;
-export type ReleaseArea = (typeof RELEASE_AREAS)[number];
+export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 
-/** A field named by its `agent.releases.field.*` key, or a config path. */
-export type ReleaseField = { readonly key: string } | { readonly path: string };
+/** A field named by its `agent.settingsHistory.field.*` key, or a config path. */
+export type SettingsField =
+  | { readonly key: string }
+  | { readonly path: string };
 
-export type ReleaseChange = {
-  readonly area: ReleaseArea;
-  readonly field: ReleaseField;
+export type SettingsChange = {
+  readonly area: SettingsArea;
+  readonly field: SettingsField;
 } & (
   | {
       readonly kind: "list";
@@ -24,7 +26,7 @@ export type ReleaseChange = {
     }
   | {
       readonly kind: "value";
-      /** Null is the field's absence: see `agent.releases.absent.*`. */
+      /** Null is the field's absence: see `agent.settingsHistory.absent.*`. */
       readonly before: string | null;
       readonly after: string | null;
     }
@@ -33,22 +35,22 @@ export type ReleaseChange = {
   | { readonly kind: "changed" }
 );
 
-/** The same agent's release made just before this one, by creation. */
-export function previousRelease(
-  releases: readonly AgentRelease[],
-  release: AgentRelease,
-): AgentRelease | undefined {
-  const ordered = [...releases].sort(
+/** The same agent's settings made just before these, by creation. */
+export function previousSettings(
+  history: readonly SavedSettings[],
+  settings: SavedSettings,
+): SavedSettings | undefined {
+  const ordered = [...history].sort(
     (a, b) =>
       a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
   );
-  const at = ordered.findIndex((item) => item.id === release.id);
+  const at = ordered.findIndex((item) => item.id === settings.id);
   return at > 0 ? ordered[at - 1] : undefined;
 }
 
 // A snapshot's credentials travel only by reference (`*_ref`), but its key
 // check cannot see a credential under a name that says nothing, so only the
-// paths the release builder writes show their values.
+// paths a settings save writes show their values.
 const READABLE_CONFIG =
   /^(permission_mode|provider\.(kind|endpoint)|project_settings(\..+)?)$/;
 // The contracts' key words (`apiKeyRef` → api Key Ref, `API_KEY_REF` → API
@@ -102,11 +104,11 @@ function leaves(value: unknown, prefix = ""): Map<string, unknown> {
 }
 
 function listChange(
-  area: ReleaseArea,
+  area: SettingsArea,
   key: string,
   before: readonly string[],
   after: readonly string[],
-): ReleaseChange[] {
+): SettingsChange[] {
   const added = after.filter((item) => !before.includes(item));
   const removed = before.filter((item) => !after.includes(item));
   return added.length === 0 && removed.length === 0
@@ -119,11 +121,11 @@ function listChange(
  * a list change while both are present, else a value change from or to null.
  */
 function optionalListChange(
-  area: ReleaseArea,
+  area: SettingsArea,
   key: string,
   before: readonly string[] | null,
   after: readonly string[] | null,
-): ReleaseChange[] {
+): SettingsChange[] {
   if (before !== null && after !== null)
     return listChange(area, key, before, after);
   return before === after
@@ -140,27 +142,27 @@ function optionalListChange(
 }
 
 function valueChange(
-  area: ReleaseArea,
-  field: ReleaseField,
+  area: SettingsArea,
+  field: SettingsField,
   before: unknown,
   after: unknown,
-): ReleaseChange[] {
+): SettingsChange[] {
   const a = before === undefined || before === null ? null : shown(before);
   const b = after === undefined || after === null ? null : shown(after);
   return a === b ? [] : [{ area, field, kind: "value", before: a, after: b }];
 }
 
 function leafChanges(
-  area: ReleaseArea,
+  area: SettingsArea,
   prefix: string,
   before: unknown,
   after: unknown,
   readable: (path: string) => boolean,
-): ReleaseChange[] {
+): SettingsChange[] {
   const a = leaves(before ?? {});
   const b = leaves(after ?? {});
   const paths = [...new Set([...a.keys(), ...b.keys()])].sort();
-  return paths.flatMap((path): ReleaseChange[] => {
+  return paths.flatMap((path): SettingsChange[] => {
     if (
       a.has(path) === b.has(path) &&
       shown(a.get(path)) === shown(b.get(path))
@@ -179,31 +181,31 @@ function leafChanges(
 }
 
 /**
- * What going back from `current` to `target` changes. A release pins the
- * GitHub settings of its day, but a session reads the agent's own, so a
+ * What going back from `current` to `target` changes. Saved settings pin the
+ * GitHub settings of their day, but a session reads the agent's own, so a
  * rollback leaves them and they are not listed.
  */
 export const rollbackChanges = (
-  current: AgentRelease,
-  target: AgentRelease,
+  current: SavedSettings,
+  target: SavedSettings,
   cardOf: (versionId: string) => AgentCard | undefined,
-): ReleaseChange[] =>
-  releaseChanges(current, target, cardOf).filter(({ area, field }) =>
+): SettingsChange[] =>
+  settingsChanges(current, target, cardOf).filter(({ area, field }) =>
     "path" in field
       ? !field.path.startsWith("github.")
       : area !== "repositories" && field.key !== "actionsAllow",
   );
 
 /**
- * What `after` changed against `before`, in RELEASE_AREAS order. Each
- * release is read with the card of its own version; a release whose version
- * is missing compares without its card.
+ * What `after` changed against `before`, in SETTINGS_AREAS order. Each
+ * is read with the card of its own version; one whose version is missing
+ * compares without its card.
  */
-export function releaseChanges(
-  before: AgentRelease,
-  after: AgentRelease,
+export function settingsChanges(
+  before: SavedSettings,
+  after: SavedSettings,
   cardOf: (versionId: string) => AgentCard | undefined,
-): ReleaseChange[] {
+): SettingsChange[] {
   const cardA = cardOf(before.version_id);
   const cardB = cardOf(after.version_id);
   const githubA = before.policy_pins.github;
@@ -236,7 +238,7 @@ export function releaseChanges(
   // No instructions compare as an empty text, so the diff shows every line.
   const agentsMdA = cardA?.agents_md ?? "";
   const agentsMdB = cardB?.agents_md ?? "";
-  const changes: ReleaseChange[] = [
+  const changes: SettingsChange[] = [
     // No GitHub pin is every repository the workspace allows, not none.
     ...optionalListChange(
       "repositories",
@@ -291,7 +293,7 @@ export function releaseChanges(
     ...leafChanges("settings", "", configA, configB, (path) =>
       READABLE_CONFIG.test(path),
     ),
-    // A release without the pin runs with no optional permission
+    // An agent without the pin runs with no optional permission
     // (policyPinsSchema).
     ...leafChanges(
       "settings",
@@ -315,7 +317,7 @@ export function releaseChanges(
     ...valueChange(
       "settings",
       { key: "language" },
-      // A release from before the snapshot held it ran by its card's.
+      // Settings from before the snapshot held it ran by their card's.
       cardA?.language ?? languageA,
       cardB?.language ?? languageB,
     ),
@@ -323,7 +325,7 @@ export function releaseChanges(
   // A card field no row above reads, such as a legacy `instructions`.
   if (changes.length === 0 && before.card_sha256 !== after.card_sha256)
     changes.push({ area: "settings", field: { key: "card" }, kind: "changed" });
-  return RELEASE_AREAS.flatMap((area) =>
+  return SETTINGS_AREAS.flatMap((area) =>
     changes.filter((change) => change.area === area),
   );
 }

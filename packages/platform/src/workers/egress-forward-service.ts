@@ -34,6 +34,8 @@ export type EgressForwardAnswer =
       recheck?: true;
       /** Public web read opened it: the proxy dials no cloud-internal address. */
       web_read?: true;
+      /** The attempt only reads: the proxy lets out no request that writes. */
+      reads_only?: true;
       /**
        * The agent's API connections have keys for this address: each request
        * is asked about, with the values of these headers.
@@ -83,8 +85,8 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-/** A token shown from an address it is not held to; that ask is refused. */
-export type EgressTokenElsewhere = {
+/** A trace ID shown from an address it is not held to; that ask is refused. */
+export type EgressTraceElsewhere = {
   attemptId: string;
   boundAddress: EgressClientAddress;
   askingAddress: EgressClientAddress;
@@ -113,7 +115,7 @@ export type EgressForwardServiceDeps = {
     allowedBy?: string;
   }) => Promise<unknown>;
   /** The operator's warning; once per attempt and asking address. */
-  shownElsewhere: (shown: EgressTokenElsewhere) => void;
+  shownElsewhere: (shown: EgressTraceElsewhere) => void;
   /** Whether a credential is carried to host:port for the workspace. */
   credentialRoute: (
     workspaceId: string,
@@ -203,7 +205,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   // The worker's own bind says which address is the attempt's. An ask from
   // another one is told to the operator, not on the session's list.
   const told = new Set<string>();
-  function tellElsewhere(shown: EgressTokenElsewhere): void {
+  function tellElsewhere(shown: EgressTraceElsewhere): void {
     const pair = `${shown.attemptId} ${shown.askingAddress}`;
     if (told.has(pair)) return;
     if (told.size >= TOLD_ELSEWHERE_MAX) {
@@ -244,6 +246,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       entryRules: boolean;
       /** The proxy asks about each request to an API connection's address. */
       apiConnections?: boolean;
+      /** The proxy holds an attempt that only reads to such requests. */
+      readsOnly?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -257,6 +261,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         port,
         entryRules: question.entryRules,
         apiConnections: question.apiConnections === true,
+        readsOnly: question.readsOnly === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
@@ -359,6 +364,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
+          ...(found.readsOnly ? { reads_only: true as const } : {}),
           ...(found.connectionHeaders === undefined
             ? {}
             : { connection: { headers: found.connectionHeaders } }),

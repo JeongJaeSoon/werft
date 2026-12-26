@@ -1465,12 +1465,19 @@ describe("Claude SDK adapter options", () => {
         unknown
       >;
       expect(file.autoMode).toEqual(inline.autoMode);
-      // The workspace policy's deny rules, then the settings file's own,
-      // then the folder of mods the engine writes during a session.
+      // The workspace policy's deny rules, then the settings file's own and
+      // the shell values', then the folder of mods the engine writes during a
+      // session.
       expect(file.permissions.deny).toEqual([
         ...(inline.permissions as { deny: string[] }).deny,
-        "Edit(~/.claude/launcher-settings.json)",
-        `Edit(/${path})`,
+        ...[
+          "launcher-settings.json",
+          "shell-environment-loader.sh",
+          "shell-environment.sh",
+        ].flatMap((name) => [
+          `Edit(~/.claude/${name})`,
+          `Edit(/${join(home, ".claude", name)})`,
+        ]),
         ...devModsDenyRules(local),
       ]);
 

@@ -33,7 +33,6 @@ const REQUIRED = [
   "WORKER_EXECUTION_ID",
   "WORKER_WORKSPACE_DIR",
   "S3_BUCKET",
-  "WORKER_OBJECT_PREFIX",
   // An installation limit with no code default.
   "WORKER_PROVIDER_MAX_RETRIES",
 ] as const;
@@ -191,7 +190,6 @@ describe("workerConfigFromEnv", () => {
           [[{ name: "WORKER_EXECUTION_ID", as: "undefined" }]],
           [[{ name: "WORKER_WORKSPACE_DIR", as: "undefined" }]],
           [[{ name: "S3_BUCKET", as: "undefined" }]],
-          [[{ name: "WORKER_OBJECT_PREFIX", as: "undefined" }]],
           [[{ name: "WORKER_PROVIDER_MAX_RETRIES", as: "undefined" }]],
         ],
       },

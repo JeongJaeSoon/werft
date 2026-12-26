@@ -19,9 +19,9 @@ export type WorkspacePolicy = {
    */
   secretNameParts: string[];
   /**
-   * Edits under the workspace that still go to a person. `.claude/` is left
-   * to the engine's own check, as `.vscode/` is: it asks a person, and in
-   * auto its classifier judges the write.
+   * Edits under the workspace that still go to a person. `.claude/` and
+   * `.mcp.json` are left to the engine's own check, as `.vscode/` is: it
+   * asks a person, and in auto its classifier judges the write.
    */
   sensitiveEditPaths: string[];
   git: {
@@ -152,6 +152,31 @@ export type WorkspacePolicy = {
    */
   autoShellAllow: string[];
   /**
+   * How the Claude adapter reads `refused.envFile*` in auto mode, where a
+   * sample is no reason to ask a person. Outside auto the whole pattern asks.
+   */
+  autoEnvFiles: {
+    /**
+     * Names that ask nothing by themselves. A longer one that ends as one
+     * does is a sample too (`.env.prod.example`): the last word decides.
+     */
+    samples: string[];
+    /** Names that start so ask, whatever their last word is. */
+    starts: string[];
+    /**
+     * What joins a refused name's word (`heldEnvWords`) to one before it: a
+     * name that ends in both asks (`.env.acme-prod`).
+     */
+    joiners: string[];
+    /** The other ends that ask, in a shell line and of the Read tool. */
+    ends: string[];
+    /**
+     * What the shell completes a line with (`\*` is a literal star). A line
+     * with one anywhere asks as it does outside auto, whatever name it holds.
+     */
+    expansions: string[];
+  };
+  /**
    * What the Claude adapter refuses outright instead of asking: a key or
    * certificate written, a secret read or copied by its name, git's config
    * changed, and `gh`'s credential, extension and download commands. Every
@@ -164,9 +189,9 @@ export type WorkspacePolicy = {
     editPaths: string[];
     /**
      * The one secret name part whose sample files (`.env.example`) share
-     * its spelling. The rule syntax has no "but not", so only the exact name
-     * and the exact `envSecretNames` are refused; any other name that starts
-     * with it (`.env.local.example`, `.env.testing`) still asks.
+     * its spelling. The shell rule syntax has no "but not", so only the
+     * exact name and the exact `envSecretNames` are refused; any other name
+     * that starts with it asks, or in auto goes by `autoEnvFiles`.
      */
     envFile: string;
     envSecretNames: string[];
@@ -200,6 +225,13 @@ const SHAPE = {
   dev: { commands: "list", ask: "list" },
   shellWrappers: "list",
   autoShellAllow: "list",
+  autoEnvFiles: {
+    samples: "list",
+    starts: "list",
+    joiners: "list",
+    ends: "list",
+    expansions: "list",
+  },
   refused: {
     gitShapes: "list",
     editPaths: "list",
@@ -253,6 +285,17 @@ export function parseWorkspacePolicy(value: unknown): WorkspacePolicy {
 
 export const WORKSPACE_POLICY: WorkspacePolicy =
   parseWorkspacePolicy(policyFile);
+
+/**
+ * The word after `refused.envFile` in each refused name (`prod`). A longer
+ * name that ends in one (`.env.acme-prod`) is a person's to open.
+ */
+export function heldEnvWords(): string[] {
+  const { envFile, envSecretNames } = WORKSPACE_POLICY.refused;
+  return envSecretNames
+    .filter((name) => !name.includes("*"))
+    .map((name) => name.slice(`${envFile}.`.length));
+}
 
 /**
  * The names a session never reads a file by, in whatever directory; `*` is

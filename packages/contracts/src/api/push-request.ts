@@ -106,16 +106,18 @@ export function additionalRepositoryIdUsable(id: string): boolean {
  * settings that decided. Absent on deciders written before them. The release
  * is null in an answer to someone who is not told of its agent.
  */
+const policyDeciderSchema = z
+  .object({
+    kind: z.literal("policy"),
+    agent_release_id: agentReleaseIdSchema.nullable(),
+    policy_source: z.enum(GITHUB_POLICY_SOURCE_VALUES).optional(),
+    agent_settings_revision: z.number().int().nullable().optional(),
+  })
+  .strict();
+
 export const pushDeciderSchema = z.union([
   receiptActorSchema,
-  z
-    .object({
-      kind: z.literal("policy"),
-      agent_release_id: agentReleaseIdSchema.nullable(),
-      policy_source: z.enum(GITHUB_POLICY_SOURCE_VALUES).optional(),
-      agent_settings_revision: z.number().int().nullable().optional(),
-    })
-    .strict(),
+  policyDeciderSchema,
 ]);
 
 // A `resolve_push` receipt's action: a policy's approval, or a person's

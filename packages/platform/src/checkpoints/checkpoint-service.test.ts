@@ -2861,6 +2861,43 @@ describe("finalize", () => {
     });
   });
 
+  // A rollback past a manifest field: nothing earlier stands in for it.
+  test("does not fall back past a checkpoint its build cannot decode", async () => {
+    for (const [revision, resume] of ["older", "newer"].entries()) {
+      await finalizeWith(service, {
+        ...(await upload(manifest({ revision, resume }))),
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId: `${revision + 1}`,
+      });
+    }
+    expect(checkpoints.pointer()).toMatchObject({ revision: 1 });
+    const older = createCheckpointService({
+      codecs: {
+        [runtime.engine]: {
+          ...codec,
+          decode: (bytes) => {
+            const read = codec.decode(bytes);
+            if (read.resume === "newer") throw new Error("unrecognized key");
+            return read;
+          },
+        },
+      },
+      objectProtection: "unversioned",
+      newPublishId: () => PUBLISH_ID,
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: structuralBundleVerifier,
+    });
+
+    expect(await older.getRestorePlan({ runtime, sessionId })).toEqual({
+      status: "unavailable",
+      code: "CHECKPOINT_UNAVAILABLE",
+      reason: "unrecognized key",
+    });
+  });
+
   test("answers a conflict when the pointer has already moved past this revision", async () => {
     const zero = await upload(manifest());
     await finalizeWith(service, {
@@ -3647,7 +3684,44 @@ describe("getRestorePlan falls back to an earlier revision", () => {
         sessionId,
         workspaceOnly: true,
       }),
-    ).toMatchObject({ status: "unavailable" });
+    ).toMatchObject({ status: "unavailable", damaged: true });
+  });
+
+  test("for a workspace alone, a setting that refuses the checkpoint does not make it damaged", async () => {
+    await commitRevisions(1);
+    const stricter = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      maxManifestBytes: 10,
+      objectProtection: "unversioned",
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: structuralBundleVerifier,
+    });
+
+    const result = await stricter.getRestorePlan({
+      runtime,
+      sessionId,
+      workspaceOnly: true,
+    });
+    expect(result).toMatchObject({ status: "unavailable" });
+    expect(result).not.toHaveProperty("damaged");
+  });
+
+  test("for a workspace alone, what is gone of the conversation is no reason to refuse it", async () => {
+    await commitRevisions(1);
+    objects.remove(ROOT_PART);
+    objects.remove(LATER_PART);
+
+    expect(await service.getRestorePlan({ runtime, sessionId })).toMatchObject({
+      status: "unavailable",
+    });
+    expect(
+      await service.getRestorePlan({
+        runtime,
+        sessionId,
+        workspaceOnly: true,
+      }),
+    ).toMatchObject({ status: "ready", plan: { revision: 1 } });
   });
 
   test("an object store that throws is an outage, not a reason to restore something older", async () => {

@@ -95,7 +95,7 @@ export function createLookAroundChannelWakes(deps: {
   return async ({ routine, conversationId }, channel, text) => {
     const { workspaceId, agentId, installationId } = routine;
     const release = (await deps.agents.get(workspaceId, agentId))
-      ?.active_release;
+      ?.active_settings;
     if (release == null) return "wait";
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;

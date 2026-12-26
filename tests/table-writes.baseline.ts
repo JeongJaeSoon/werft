@@ -21,10 +21,13 @@ export const tableWritesBaseline = {
     "packages/db/src/scheduler/launch-quarantine.ts -> turns": 1,
     "packages/db/src/scheduler/launch-quarantine.ts -> unassigned_sessions": 2,
     "packages/db/src/scheduler/launch-quarantine.ts -> worker_launches": 1,
+    "packages/db/src/scheduler/reservations.ts -> executions": 1,
+    "packages/db/src/scheduler/reservations.ts -> sessions": 1,
+    "packages/db/src/scheduler/reservations.ts -> worker_launches": 1,
     "packages/db/src/scheduler/scheduler-store.ts -> attempts": 1,
-    "packages/db/src/scheduler/scheduler-store.ts -> executions": 3,
-    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 4,
-    "packages/db/src/scheduler/scheduler-store.ts -> worker_launches": 11,
+    "packages/db/src/scheduler/scheduler-store.ts -> executions": 2,
+    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 3,
+    "packages/db/src/scheduler/scheduler-store.ts -> worker_launches": 10,
   },
 
   /** To be moved, each into its table's owner folder. */

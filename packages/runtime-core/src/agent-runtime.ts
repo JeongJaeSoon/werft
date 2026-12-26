@@ -23,12 +23,12 @@ export type AgentInput = {
 
 /**
  * What people answered, before this input, about calls auto mode had refused:
- * arguments hashes (`approvalInputHash`) of the main thread's calls. Read
- * only with `classifierApproval`.
+ * arguments hashes (`approvalInputHash`). Read only with
+ * `classifierApproval`.
  */
 export type CarriedAnswers = {
   /**
-   * Allowed: the run sends the next same call to the host as a
+   * Allowed: the run sends the main thread's next same call to the host as a
    * `refusedBefore` ask instead of to auto mode, once; one the host does not
    * allow there stays refused as those below do.
    */
@@ -86,11 +86,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   shellEnvironment?: Readonly<Record<string, string>>;
   /**
-   * The claim's `egress_report` token, put into the engine's proxy
-   * variables as their userinfo (`proxyUrlWithReportToken`). Read from the
-   * claim at every start, so never part of a checkpoint's fingerprint.
+   * The claim's egress trace ID, put into the engine's proxy variables as
+   * their userinfo (`proxyUrlWithTraceId`). Read from the claim at every
+   * start, so never part of a checkpoint's fingerprint.
    */
-  egressReportToken?: string;
+  egressTraceId?: string;
   /**
    * Where the claim's inspected-HTTPS authorities were written: `authorities`
    * alone, and `bundle` with the system roots before them. Read from the
@@ -155,6 +155,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    * checkpoint's fingerprint, so a session resumes on any worker.
    */
   responseLanguage?: "ko" | "en" | "ja";
+  /**
+   * The release chose to follow the person's language: the adapter says so in
+   * the system prompt. Never part of a checkpoint's fingerprint.
+   */
+  followUserLanguage?: boolean;
   /**
    * The agent's instructions (`runtime_config.agents_md`), for the system
    * prompt between the platform's parts and the repository's file. Never
@@ -308,6 +313,17 @@ export type RuntimeStart = {
   bundle: RuntimeBundle;
   /** Told of each judgment on a tool call; absent, none is reported. */
   toolDecisions?: ToolDecisionObserver;
+  /**
+   * Asked after the agent attached a repository, before the model reads the
+   * answer: every one attached since the start, for `shellEnvironment` to be
+   * replaced by its values while it is checked out. Absent, none are set.
+   */
+  repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+};
+
+export type RepositoryEnvironment = {
+  repositoryId: string;
+  values: Readonly<Record<string, string>>;
 };
 
 export interface AgentRuntime {

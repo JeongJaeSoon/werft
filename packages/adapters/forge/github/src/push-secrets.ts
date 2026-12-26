@@ -6,6 +6,7 @@ import {
   type PushScanFile,
   type PushScanner,
   type PushScanResult,
+  secretFilePlace,
 } from "@werft-ai/platform";
 import type { GitCommandResult } from "@werft-ai/system";
 
@@ -99,9 +100,7 @@ export async function pushSecrets(input: {
         places.add(`the name of a file (${rule}, commit ${short(commit)})`);
       }
       if (isSecretFileName(path)) {
-        places.add(
-          `${shown(path)} (secret file name, commit ${short(commit)})`,
-        );
+        places.add(secretFilePlace(shown(path), short(commit)));
       }
     }
 

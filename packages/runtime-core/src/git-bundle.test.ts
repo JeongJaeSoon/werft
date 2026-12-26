@@ -7,6 +7,7 @@ import {
   gitBundleOffers,
   gitBundleOffersFrom,
   readGitBundleHeader,
+  readGitBundleHeaderFrom,
 } from "./git-bundle.ts";
 
 /**
@@ -344,6 +345,28 @@ describe.each([
       await offers(new TextEncoder().encode("hello"), "a".repeat(40)),
     ).toEqual({ status: "unusable", reason: "not a git bundle" });
   });
+});
+
+test("readGitBundleHeaderFrom reads the header alone, however it arrives", async () => {
+  const { directory } = await repository(2);
+  const bytes = await bundle(directory, ["main"]);
+  const header = readGitBundleHeader(bytes);
+  expect(header).toBeDefined();
+  for (const size of [1, 7, bytes.byteLength]) {
+    let read = 0;
+    async function* counted() {
+      for await (const chunk of refilled(bytes, size)) {
+        read += chunk.byteLength;
+        yield chunk;
+      }
+    }
+
+    expect(await readGitBundleHeaderFrom(counted())).toEqual(header);
+    if (size < 10) expect(read).toBeLessThan(bytes.byteLength / 2);
+  }
+  expect(
+    await readGitBundleHeaderFrom(refilled(bytes.subarray(0, 40), 7)),
+  ).toBeUndefined();
 });
 
 describe("gitBundleOffersFrom", () => {

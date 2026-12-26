@@ -1,6 +1,22 @@
 import { z } from "zod";
 import { userLocaleSchema } from "../access-control/auth.ts";
 
+/**
+ * `details.reason_code` of the claim's 404 to a worker started ahead of any
+ * session that was given none yet: it keeps asking, where any other worker
+ * told there is no session gives up and exits.
+ */
+export const WAITS_FOR_SESSION_REASON = "waits_for_session";
+
+// A capability for one of the egress proxy's credential routes,
+// never an upstream credential: the proxy asks the gateway what it stands
+// for on every request and injects the provider key or repository
+// credential itself. It lives exactly as long as the attempt's session
+// credential and authorizes nothing on the gateway.
+export const egressTokenAuthSchema = z
+  .object({ kind: z.literal("egress_token"), token: z.string().min(1) })
+  .strict();
+
 // Who the session acts for: its owner partition (`AuthorizationContext.
 // owner_scope`), copied from the session row. The worker hashes it into the
 // checkpoint fingerprint, which is what keeps two partitions on one

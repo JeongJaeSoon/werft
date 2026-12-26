@@ -10,18 +10,18 @@ export interface AgentRefPaths {
 }
 
 /**
- * Where an answer names an agent, or a release of one, to callers who may
+ * Where an answer names an agent, or settings of one, to callers who may
  * read the answer but not every agent in it. `agent-refs.test.ts` fails for a
  * field of the API that is neither here nor behind a permission on the agent.
  */
 export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listSessionAchievements: {
     agents: ["items.*.agent_id"],
-    releases: ["items.*.agent_release_id"],
+    releases: ["items.*.agent_settings_id", "items.*.agent_release_id"],
   },
   reviewAchievement: {
     agents: ["achievement.agent_id"],
-    releases: ["achievement.agent_release_id"],
+    releases: ["achievement.agent_settings_id", "achievement.agent_release_id"],
   },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },

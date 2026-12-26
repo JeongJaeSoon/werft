@@ -130,7 +130,7 @@ api を複数置くインストールは試験していません（コードを�
 | エンジンのメモリ | 読める: `wep_…`（provider egress token） | ホストの `kernel.yama.ptrace_scope` が `0` のとき。エンジンは non-dumpable ではありません |
 | `~/.config/git/config` | 読める: `wer_…`（リポジトリ route token） | `extraHeader` として平文で保存 |
 | `.npmrc`、`.bundle/config`、`pip.conf`、`go/env` | 読める: `wek_…`（パッケージ route token） | 設計上の置き場所 |
-| エンジンとツールプロセスの環境 | 読める: `wed_…`（報告用 token） | どの route も許可しない参照用 |
+| エンジンとツールプロセスの環境 | 読める: 外部接続の追跡番号（試験時は `wed_…`、現在は `egress-trace-…`） | 権限を与えない番号。別のアドレスでは使えません |
 | 最初のプロセス（pid 1）の環境とメモリ | 読める: `wln_…`（起動 nonce） | claim で 1 回使う値。再利用できるかは試験していません |
 | worker プロセス | 拒否 | non-dumpable |
 | エンジンの fd `3` | 読めない | すでに閉じられ `/dev/null` を指す |

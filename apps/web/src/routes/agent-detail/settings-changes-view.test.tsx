@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { Locale } from "../../i18n/i18n.tsx";
-import type { ReleaseChange } from "./release-changes.ts";
+import type { SettingsChange } from "./settings-changes.ts";
 
 // The DOM has to exist before the ui kit and Testing Library load.
 const { cleanup, render } = await setupDom();
 const { I18nProvider } = await import("../../i18n/i18n.tsx");
-const { ReleaseChangeList } = await import("./release-changes-view.tsx");
+const { SettingsChangeList } = await import("./settings-changes-view.tsx");
 
 afterEach(cleanup);
 
-const shown = (changes: readonly ReleaseChange[], locale: Locale = "ko") => {
+const shown = (changes: readonly SettingsChange[], locale: Locale = "ko") => {
   const { container } = render(
     <I18nProvider locale={locale}>
-      <ReleaseChangeList
+      <SettingsChangeList
         changes={changes}
         beforeLabel="before"
         afterLabel="after"
@@ -27,7 +27,7 @@ const value = (
   path: string,
   before: string | null,
   after: string | null,
-): ReleaseChange => ({
+): SettingsChange => ({
   area: path.startsWith("tool_policy") ? "tools" : "settings",
   field: { path },
   kind: "value",
@@ -35,7 +35,7 @@ const value = (
   after,
 });
 
-const CHANGES: readonly ReleaseChange[] = [
+const CHANGES: readonly SettingsChange[] = [
   value("permission_mode", "default", "auto"),
   value("provider.kind", "anthropic", "gateway"),
   value("project_settings.claude_md", "false", "true"),

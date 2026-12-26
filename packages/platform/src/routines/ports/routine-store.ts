@@ -141,10 +141,12 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel and those Slack did not take; all 0 on a `task` one's.
+   * the channel and those Slack did not take; and beside them, how many
+   * targets it left to the next run as `unread`. All 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
+    | "unread"
     | "unposted"
     | "unposted_channel_shared"
     | "unposted_sharing_unconfirmed"
@@ -226,7 +228,7 @@ export type ClaimedRoutine = {
   previousRunOpen: boolean;
 };
 
-/** A watched place's mark of change, as a look-around run keeps it. */
+/** A mark `lookAroundShouldOpen` compares, as a look-around run keeps it. */
 export type LookAroundRunMark = { sourceId: string; mark: string | null };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
@@ -326,7 +328,8 @@ export interface RoutineStore {
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
-   * of that latest run: nobody saw it, so the next run looks again.
+   * of that latest run: nobody saw it, so the next run looks again. Null too
+   * when that run left a target to the next one.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**

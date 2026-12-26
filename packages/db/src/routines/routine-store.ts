@@ -532,6 +532,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               SELECT 1 FROM task_proposals p
               WHERE p.routine_run_id = u.id
                 AND p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL}))
+              AND u.unread_targets = '[]'
             THEN u.marks END AS marks
           FROM routine_runs u
           WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
@@ -792,7 +793,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                     p.withdrawn_reason = 'unposted'
                     -- Closed by Werft, never offered to Slack.
                     AND coalesce(card.error_code, post.error_code, '')
-                      NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')))
+                      NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')),
+                  'unread', jsonb_array_length(u.unread_targets))
                 FROM task_proposals p
                 LEFT JOIN slack_outbox card
                   ON card.dedupe_key = 'look_around_proposal:' || p.id::text

@@ -10,6 +10,7 @@ import type {
 import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
 import {
   type AgentRun,
+  type RuntimeStart,
   type RuntimeStartConfig,
   runtimeRequirementsOf,
   unmetFeatures,
@@ -21,7 +22,14 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
-import { sessionEnvironments } from "./session-environment.ts";
+import {
+  attachedEnvironments,
+  sessionEnvironments,
+} from "./session-environment.ts";
+import {
+  STARTED_OVER_DAMAGED_INPUT_LINE,
+  STARTED_OVER_INPUT_LINE,
+} from "./unrestored-input.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import {
@@ -74,6 +82,8 @@ export class WorkerStartup {
   earlierDropped: MemoryDropped | undefined;
   /** The disk holds what this attempt did not put there. */
   leftoverDisk = false;
+  /** The last workspace is gone and this attempt prepared a new one. */
+  private startedOver = false;
   // What the startup report says, on the monotonic clock.
   private startKind: WorkerStartKind | undefined;
   private workspaceDone: { at: number; ms: number } | undefined;
@@ -145,8 +155,9 @@ export class WorkerStartup {
 
   /**
    * What the engine is handed from the claim besides its plan: the git
-   * settings, the authorities its tools trust (written first), and how its
-   * person asks for a hide.
+   * settings, the authorities its tools trust (written first), how its person
+   * asks for a hide, and the variables, those of a repository attached later
+   * through a call.
    */
   async engineEnvironment(
     claim: BootstrapClaimResponse,
@@ -158,12 +169,21 @@ export class WorkerStartup {
       | "hideAsk"
       | "sessionEnvironment"
       | "shellEnvironment"
-    >
+    > &
+      Pick<RuntimeStart, "repositoryEnvironments">
   > {
+    const { gateway } = this.deps.options;
+    const attached = gateway.attachedEnvironment?.bind(gateway);
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     return {
       ...sessionEnvironments(claim.session_environment),
+      ...(attached === undefined
+        ? {}
+        : {
+            repositoryEnvironments: () =>
+              attachedEnvironments(() => attached({ ...this.deps.scope })),
+          }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
       ...(claim.hide_ask === undefined ? {} : { hideAsk: claim.hide_ask }),
@@ -332,6 +352,18 @@ export class WorkerStartup {
     // checkpoint's workspace is brought back in the preparer's place.
     const workspaceRestore =
       (await this.deps.checkpoints.workspaceRestore?.(claim)) ?? null;
+    const signal = this.deps.preparation.signal;
+    const cleared = await this.deps.untilStopped(
+      (async () => this.deps.checkpoints.clearStale?.(claim, signal))().then(
+        (did) => did === true,
+        (error: unknown) => {
+          if (signal.aborted) return undefined;
+          throw error;
+        },
+      ),
+    );
+    if (cleared === undefined || this.deps.stopping !== undefined) return;
+    this.startedOver = cleared;
     const prepared = await this.deps.untilStopped(
       this.deps.options.workspace
         .prepare({
@@ -544,6 +576,16 @@ export class WorkerStartup {
     }
     this.reportStartup();
     this.unrestoredLine = absentServersInputLine(claim.runtime_config);
+    if (this.startedOver) {
+      this.unrestoredLine = [
+        this.unrestoredLine,
+        claim.workspace_damaged
+          ? STARTED_OVER_DAMAGED_INPUT_LINE
+          : STARTED_OVER_INPUT_LINE,
+      ]
+        .filter((line) => line !== undefined)
+        .join("\n\n");
+    }
     // Set for a workspace brought back alone too, which has no `restore`.
     const replaced = plan.replacedBase;
     if (claim.restore === null && replaced === undefined) return true;
@@ -569,6 +611,7 @@ export class WorkerStartup {
       commits: replaced.commits.length,
       branches: replaced.branches.length,
       stashes: replaced.stashes,
+      ...(replaced.lost === undefined ? {} : { lost: replaced.lost }),
     };
     const ready = (paths: typeof unrestored, left: typeof stash) =>
       this.deps.options.gateway.ready({
@@ -604,7 +647,8 @@ export class WorkerStartup {
         }
         // The newest field goes first.
         if (base !== undefined) {
-          base = undefined;
+          const { lost, ...known } = base;
+          base = lost === undefined ? undefined : known;
           return tell(paths, left);
         }
         return left !== undefined && paths !== undefined

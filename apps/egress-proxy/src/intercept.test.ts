@@ -104,6 +104,8 @@ const authority = {
   asked: [] as Array<Record<string, unknown>>,
   /** The features of each question about a destination. */
   features: [] as string[][],
+  /** The asking attempt only reads. */
+  readsOnly: false,
 };
 
 /** The key the fake authorizer hands out; no service's shape. */
@@ -241,6 +243,7 @@ beforeAll(async () => {
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
+        ...(authority.readsOnly ? { reads_only: true } : {}),
         ...(authority.connections[host] !== undefined &&
         body?.features?.includes("api-connections")
           ? { connection: { headers: authority.connections[host] } }
@@ -301,6 +304,7 @@ beforeEach(() => {
     "other.example.com": [READ_ONLY],
   };
   authority.leaf = null;
+  authority.readsOnly = false;
   authority.leafAsked.length = 0;
   authority.connections = {};
   authority.swap = () => ({
@@ -1285,6 +1289,133 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       served.raw.destroy();
     } finally {
       narrow.stop();
+    }
+  });
+});
+
+describe("a tunnel of an attempt that only reads", () => {
+  const send = (method: string, path = "/v1/items", ...headers: string[]) =>
+    ask(post(path, ...headers).replace("POST", method));
+  const reads = "a look-around run only reads, and method";
+
+  test("[보안] passes a request that reads to an address allowed whole, and refuses each that writes with one report", async () => {
+    delete authority.rules["api.example.com"];
+    authority.readsOnly = true;
+    for (const method of ["GET", "HEAD", "OPTIONS"]) {
+      expect(await send(method)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    expect(received).toHaveLength(3);
+    expect(reported).toEqual([]);
+
+    const writes = ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"];
+    for (const method of writes) {
+      expect(await send(method)).toBe(
+        refusal(`${reads} ${method} may write (api.example.com:443)`),
+      );
+    }
+    expect(received).toHaveLength(3);
+    expect(reported).toEqual(
+      writes.map((method) => ({
+        token,
+        host: "api.example.com",
+        port: 443,
+        reason: "look_around",
+        method,
+      })),
+    );
+
+    // The person's turn that follows is asked about as its own attempt's.
+    authority.readsOnly = false;
+    const { raw } = await tunnel("api.example.com:443");
+    const socket = await secured(raw, "api.example.com", {
+      rejectUnauthorized: false,
+    });
+    expect(await exchange(socket, post("/v1/items"))).toStartWith(
+      "HTTP/1.1 200 OK\r\n",
+    );
+    socket.destroy();
+    expect(received.at(-1)).toBe("POST /v1/items");
+    expect(reported).toHaveLength(writes.length);
+  });
+
+  test("[보안] an override header's method is held to reading too", async () => {
+    delete authority.rules["api.example.com"];
+    authority.readsOnly = true;
+    expect(await send("GET", "/", "x-http-method-override: DELETE")).toBe(
+      refusal(`${reads} DELETE may write (api.example.com:443)`),
+    );
+    expect(
+      await send("POST", "/a/b/git-upload-pack", "x-http-method: PUT"),
+    ).toBe(refusal(`${reads} POST may write (api.example.com:443)`));
+    expect(dialled).toEqual([]);
+  });
+
+  test("[보안] a POST is refused whatever its path, its content type and the entries that open POST, a git read's too", async () => {
+    authority.readsOnly = true;
+    const opens = { kind: "allow", methods: ["GET", "POST"] };
+    for (const rules of [
+      undefined,
+      [{ ...opens, path_patterns: [] }],
+      [GIT_FETCH],
+    ]) {
+      if (rules === undefined) delete authority.rules["api.example.com"];
+      else authority.rules["api.example.com"] = rules;
+      for (const path of [
+        "/acme/tools.git/git-upload-pack",
+        ...(rules?.[0] === GIT_FETCH
+          ? []
+          : [
+              "/acme/tools.git/git-receive-pack",
+              "/acme/tools.git/git-upload-pack/x",
+              "/graphql",
+              "/",
+            ]),
+      ]) {
+        expect(
+          await send(
+            "POST",
+            path,
+            "content-type: application/x-git-upload-pack-request",
+          ),
+        ).toBe(refusal(`${reads} POST may write (api.example.com:443)`));
+      }
+    }
+    expect(dialled).toEqual([]);
+  });
+
+  test("[보안] an address an API connection has a key for is read, and each method that writes is refused before the key is asked for", async () => {
+    delete authority.rules["api.example.com"];
+    authority.connections = { "api.example.com": ["authorization"] };
+    authority.readsOnly = true;
+    for (const method of ["GET", "HEAD", "OPTIONS"]) {
+      expect(await send(method)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    expect(authority.asked).toHaveLength(3);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      expect(await send(method)).toBe(
+        refusal(`${reads} ${method} may write (api.example.com:443)`),
+      );
+    }
+    expect(authority.asked).toHaveLength(3);
+    expect(received).toHaveLength(3);
+  });
+
+  test("[보안] a connection opened before the attempt only reads is ended", async () => {
+    const watching = await startProxy({}, 30);
+    try {
+      delete authority.rules["api.example.com"];
+      const { raw, closed } = await tunnel("api.example.com:443", watching);
+      const socket = await secured(raw, "api.example.com", {
+        rejectUnauthorized: false,
+      });
+      await exchange(socket, get("/", "connection: keep-alive"));
+      await Bun.sleep(100);
+      expect(closed()).toBe(false);
+      authority.readsOnly = true;
+      await until(closed);
+      expect(closed()).toBe(true);
+    } finally {
+      watching.stop();
     }
   });
 });

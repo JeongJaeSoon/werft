@@ -504,6 +504,7 @@ describe("PendingRequestRegistry", () => {
           platform_tool_trust: true,
           permission_rules: true,
           response_language: true,
+          follow_user_language: true,
           web_fetch_preflight: true,
           answer_surface: true,
           repository_pins: true,
@@ -524,7 +525,9 @@ describe("PendingRequestRegistry", () => {
           agents_md: true,
           session_environment: true,
           session_shell_environment: true,
+          attached_environment: true,
           workspace_restore: true,
+          workspace_stale: true,
           remote_base_restore: true,
           workspace_reuse: true,
         });

@@ -5,8 +5,8 @@
  */
 export function createFakeControlApi(
   options: {
-    /** Answers every release with this error status. */
-    releaseStatus?: number;
+    /** Answers every settings save with this error status. */
+    settingsStatus?: number;
     /** Answers every agent delete with this error status, deleting nothing. */
     deleteStatus?: number;
     /** The execution slots `GET /v1/limits` reports. */
@@ -15,7 +15,7 @@ export function createFakeControlApi(
 ) {
   const agents = new Map<
     string,
-    { slug: string; active_release_id?: string }
+    { slug: string; active_settings_id?: string }
   >();
   const requests: string[] = [];
   const made = (id: string) => ({
@@ -61,10 +61,10 @@ export function createFakeControlApi(
         ? refused(options.deleteStatus)
         : Response.json({}, { status: agents.delete(id) ? 200 : 404 }),
     "PUT /v1/agents/:id/budget-limit": () => Response.json({}),
-    "POST /v1/agents/:id/releases": () =>
-      options.releaseStatus
-        ? refused(options.releaseStatus)
-        : Response.json({ release: { id: "release" } }),
+    "POST /v1/agents/:id/settings": () =>
+      options.settingsStatus
+        ? refused(options.settingsStatus)
+        : Response.json({ settings: { id: "settings" } }),
     "POST /v1/agents/:id/activate": () => Response.json({}),
     "POST /v1/api-keys": () => created({ secret: crypto.randomUUID() }),
   };

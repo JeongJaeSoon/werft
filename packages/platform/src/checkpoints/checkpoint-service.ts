@@ -14,7 +14,6 @@ import type {
   CheckpointObjectStore,
   CheckpointOutput,
   CheckpointPreparation,
-  CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
   StoredOutput,
@@ -186,21 +185,6 @@ export type RestoreFallback = {
    */
   skipped: readonly RestoreFallbackSkip[];
 };
-
-export type RestorePlanResult =
-  | { plan: RestorePlan; status: "ready" }
-  | { status: "none" }
-  | { code: "CHECKPOINT_UNAVAILABLE"; reason: string; status: "unavailable" }
-  | {
-      code: "INCOMPATIBLE_CHECKPOINT";
-      /**
-       * Present when the pointer's checkpoint was damaged and it is the
-       * earlier `revision` that the runtime cannot resume.
-       */
-      fallback?: RestoreFallback & { revision: number };
-      mismatches: readonly CompatibilityMismatch[];
-      status: "incompatible";
-    };
 
 export type SessionOutputsResult =
   | { outputs: readonly CheckpointOutput[]; revision: number; status: "ready" }
@@ -572,6 +556,11 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     remembered?: RememberedVerdict;
     /** Finalize only: git counts the changes while it has the bundles. */
     changes?: ChangesRequest;
+    /**
+     * Restore only, of a workspace whose conversation is given up: what is
+     * gone of the conversation or the outputs is no reason to refuse it.
+     */
+    workspaceOnly?: boolean | undefined;
   }): Promise<Judgement> {
     const { checkpoint, sessionId } = input;
     const version = pinnedVersion(checkpoint.manifest_version);
@@ -657,7 +646,16 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       if (over !== undefined) return rejected(over);
     }
     const bad = await badArtifact(
-      manifest,
+      input.workspaceOnly
+        ? {
+            ...manifest,
+            transcripts: {
+              root: { ...manifest.transcripts.root, parts: [] },
+              subagents: {},
+            },
+            outputs: [],
+          }
+        : manifest,
       sessionId,
       checkpoint.manifest_ref,
       input.verified,

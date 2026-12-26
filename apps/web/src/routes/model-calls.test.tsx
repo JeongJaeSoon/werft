@@ -376,7 +376,8 @@ describe("모델 호출 탭", () => {
         json(200, { found: items.length > 0 ? "call" : null, ...page(items) }),
     });
     const number = only.id.slice(0, 8);
-    const shown = at(`?q=${number}`, found([only]));
+    // Quoted, as the app writes one that would read as a figure (1234e567).
+    const shown = at(`?q=${encodeURIComponent(`"${number}"`)}`, found([only]));
     expect(
       await screen.findByText(/기간과 필터에 상관없이 찾았습니다/),
     ).toBeTruthy();
@@ -542,7 +543,7 @@ describe("모델 호출 탭", () => {
                 managing_team_id: crypto.randomUUID(),
                 managing_team_name: "플랫폼 팀",
                 status: "active",
-                active_release_id: null,
+                active_settings_id: null,
                 activation_revision: -1,
                 auto_model_migration: false,
                 packages_enabled: false,

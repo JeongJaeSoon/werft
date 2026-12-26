@@ -334,6 +334,7 @@ export {
   createPostgresRoutineStore,
 } from "./routines/index.ts";
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
+export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -430,6 +431,7 @@ export {
   type StoredProgressNote,
 } from "./sessions/progress-notes.ts";
 export {
+  attachedRepositoryEnvironment,
   claimRepositoryEnvironment,
   createPostgresRepositoryCommandStore,
   repositoryTurnInstructions,

@@ -55,7 +55,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | `title` | いいえ | セッションタイトル（省略時は最初の `message` から自動生成） |
 | `preview` | いいえ | `true` で公開前プレビューセッションを作成（Web ログイン専用） |
 
-通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.release_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 RELEASE_SPEC_UNAVAILABLE` になります。
+通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.settings_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 RELEASE_SPEC_UNAVAILABLE` になります。
 
 ## リポジトリなしで始める [#without-repository]
 
@@ -79,7 +79,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 
 ## プレビュー
 
-エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できます（[公開する前にテストする](/agents/create#公開する前に試す)）。テストする設定は、`agent_id` の代わりに `agent_release_id` に保存した設定の ID を入れて指定します。
+エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できます（[公開する前にテストする](/agents/create#公開する前に試す)）。テストする設定は、`agent_id` の代わりに `settings_id` に保存した設定の ID を入れて指定します。
 
 - **公開前のみ**: 公開したエージェントは保存した設定をすぐに使うため、`400 BAD_REQUEST`（`reason_code: agent_published`）で拒否されます。`preview` を省いて通常のセッションを開始してください。
 - **指定した設定に固定**: 公開前に保存した設定で開始し、通常のセッションと違って現在の設定が変わってもターン境界で追従しません。

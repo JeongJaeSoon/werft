@@ -23,6 +23,7 @@ export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
 export * from "./routines/schema.ts";
 export * from "./routines/schema-look-around-channels.ts";
+export * from "./routines/schema-look-around-marks.ts";
 export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {

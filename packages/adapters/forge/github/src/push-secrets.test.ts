@@ -34,6 +34,17 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in a sample settings file, which holds none otherwise", async () => {
+    const own = await repository();
+    await own.commit({ "app/.env.example": "KEY=\nTOKEN=\n" });
+    expect((await own.push()).result.status).toBe("pushed");
+    await own.commit({ "app/.env.example": "KEY=\nTOKEN=SECRET\n" });
+    const at = await own.short("HEAD");
+    expect((await own.push()).result).toEqual(
+      found(`app/.env.example:2 (test-secret, commit ${at})`),
+    );
+  }, 30_000);
+
   test("in a line of a file the repository has, beside one it had already", async () => {
     const lines = "line\n".repeat(20);
     const own = await repository({ "a.ts": `SECRET\n${lines}end\n` });
@@ -164,6 +175,100 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in files no session may read, of which only the one whose name holds a secret is not named", async () => {
+    const own = await repository();
+    await own.commit({
+      [`${own.planted}/.env.prod`]: "PORT=1\n",
+      "app/.env.prod": "PORT=2\n",
+      "server.pem": "x\n",
+    });
+    const at = await own.short("HEAD");
+    const { result } = await own.push();
+    if (result.status !== "refused") throw new Error("sent");
+    expect([...(result.files ?? [])].sort()).toEqual([
+      `[a file whose name is withheld] (secret file name, commit ${at})`,
+      `app/.env.prod (secret file name, commit ${at})`,
+      `server.pem (secret file name, commit ${at})`,
+      `the name of a file (test-secret, commit ${at})`,
+    ]);
+    expect(JSON.stringify(result).includes(own.planted)).toBe(false);
+  }, 30_000);
+
+  test("in a file of any name kept from sessions, new, changed or renamed to one, and in no other", async () => {
+    const names = [
+      ".env.prod",
+      ".env.stage",
+      ".env.dev",
+      ".env.testing",
+      ".env.live",
+      ".env.bak",
+      ".env.backup",
+      ".env.old",
+      ".env.acme.local",
+      ".env.example.local",
+    ];
+    const fresh = await repository({ "plain.txt": "PORT=1\nHOST=\n" });
+    const others = [".env.example", ".env.sample", ".env.qa", ".env.preview"];
+    await fresh.commit(
+      Object.fromEntries(
+        [...names, ...others].map((n) => [`app/${n}`, "A=\n"]),
+      ),
+    );
+    const at = await fresh.short("HEAD");
+    const { result } = await fresh.push();
+    if (result.status !== "refused") throw new Error("sent");
+    expect([...(result.files ?? [])].sort()).toEqual(
+      names
+        .map((name) => `app/${name} (secret file name, commit ${at})`)
+        .sort(),
+    );
+
+    const changed = await repository({ ".env.prod": "PORT=1\n" });
+    await changed.commit({ ".env.prod": "PORT=2\n" });
+    expect((await changed.push()).result).toEqual(
+      found(
+        `.env.prod (secret file name, commit ${await changed.short("HEAD")})`,
+      ),
+    );
+
+    const renamed = await repository({ "plain.txt": "PORT=1\nHOST=\n" });
+    await renamed.git("mv", "plain.txt", ".env.prod");
+    await renamed.commit({});
+    expect((await renamed.push()).result).toEqual(
+      found(
+        `.env.prod (secret file name, commit ${await renamed.short("HEAD")})`,
+      ),
+    );
+  }, 60_000);
+
+  test("in a file of such a name the repository has already, moved with its folder or given another mode", async () => {
+    const moved = await repository({ "app/.env.prod": "PORT=1\nHOST=\n" });
+    await moved.git("mv", "app", "apps");
+    await moved.commit({});
+    expect((await moved.push()).result).toEqual(
+      found(
+        `apps/.env.prod (secret file name, commit ${await moved.short("HEAD")})`,
+      ),
+    );
+
+    const mode = await repository({ ".env.prod": "PORT=1\n" });
+    await mode.git("update-index", "--chmod=+x", ".env.prod");
+    // Not `commit`, whose `add` would take the mode back from the disk.
+    await mode.git(
+      "-c",
+      "user.name=testkit",
+      "-c",
+      "user.email=testkit@example.test",
+      "commit",
+      "--quiet",
+      "-m",
+      "mode",
+    );
+    expect((await mode.push()).result).toEqual(
+      found(`.env.prod (secret file name, commit ${await mode.short("HEAD")})`),
+    );
+  }, 60_000);
+
   test("copied from a file the repository has into one it has not", async () => {
     const own = await repository({ "old.ts": "SECRET\n" });
     await own.commit({ "new.ts": "// more\n// lines\nSECRET\n" });
@@ -199,6 +304,35 @@ describe("what the repository has already is not the push's", () => {
     await own.commit({});
     expect((await own.push()).result).toMatchObject({ status: "pushed" });
   }, 30_000);
+
+  test("a file of a name kept from sessions, left alone, renamed to another, deleted or merged in from its branches", async () => {
+    const start = { ".env.prod": "PORT=1\nHOST=\n", "app/.env.old": "A=1\n" };
+    const own = await repository(start);
+    await own.commit({ "mine.ts": "mine\n" });
+    expect((await own.push()).result).toMatchObject({ status: "pushed" });
+    await own.git("mv", ".env.prod", ".env.example");
+    await own.commit({ "app/.env.old": null });
+    expect((await own.push()).result).toMatchObject({ status: "pushed" });
+
+    const other = await repository(start);
+    await other.git("switch", "--quiet", "--create", "work");
+    await other.commit({ "mine.ts": "mine\n" });
+    await other.git("switch", "--quiet", "main");
+    await other.commit({ ".env.prod": "PORT=2\nHOST=\n", ".env.dev": "A=1\n" });
+    await other.seed("main");
+    await other.git("switch", "--quiet", "work");
+    await other.git(
+      "-c",
+      "user.name=testkit",
+      "-c",
+      "user.email=testkit@example.test",
+      "merge",
+      "--quiet",
+      "--no-edit",
+      "main",
+    );
+    expect((await other.push()).result).toMatchObject({ status: "pushed" });
+  }, 60_000);
 
   test("work on top of another branch of it, and a merge of the default branch", async () => {
     const own = await repository();

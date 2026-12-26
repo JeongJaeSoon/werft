@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type BootstrapClaimRequest,
   CONVERSATION_TOOL_SERVER,
@@ -67,7 +70,57 @@ describe("createWorkerHost", () => {
   });
 });
 
-describe("the claim's bound egress report token, as the assembled worker's own git takes it", () => {
+test("a worker started with no object prefix keeps to the one its claim names", async () => {
+  type Options = ConstructorParameters<
+    typeof sessionCheckpoints.SessionCheckpoints
+  >[0];
+  const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+  const built: Options[] = [];
+  const checkpoints = spyOn(sessionCheckpoints, "SessionCheckpoints");
+  checkpoints.mockImplementation(((options: Options) => {
+    built.push(options);
+    return new Checkpoints(options);
+  }) as never);
+  const gateway = new FakeWorkerGateway();
+  const claim = gateway.bootstrapClaim.bind(gateway);
+  gateway.bootstrapClaim = async (request) => ({
+    ...(await claim(request)),
+    object_prefix: "sessions/given/",
+  });
+  const home = await mkdtemp(join(tmpdir(), "worker-home-"));
+  try {
+    const host = createWorkerHost(
+      {
+        ...config,
+        objectStore: { ...config.objectStore, scope: null },
+        runtime: { ...config.runtime, home },
+      },
+      {
+        gateway,
+        workspace: {
+          prepare: () => Promise.reject(new Error("no workspace here")),
+          committedInstructions: () => null,
+          instructionsCommit: () => null,
+        },
+      },
+    );
+    const [options] = built;
+    if (options === undefined) throw new Error("no checkpoints built");
+    expect(() => options.objectPrefix()).toThrow("No claim");
+
+    await host.runLoop();
+
+    expect(options.objectPrefix()).toBe("sessions/given/");
+    await expect(options.objects.get("sessions/other/a")).rejects.toThrow(
+      "outside the scope sessions/given/",
+    );
+  } finally {
+    checkpoints.mockRestore();
+    await rm(home, { force: true, recursive: true });
+  }
+});
+
+describe("the claim's bound egress trace ID, as the assembled worker's own git takes it", () => {
   const PROXY_VARIABLES = [
     "HTTPS_PROXY",
     "https_proxy",
@@ -165,7 +218,7 @@ describe("the claim's bound egress report token, as the assembled worker's own g
     const fetched: Array<string | undefined> = [];
     const fetch = spyOn(branchInstructions, "fetchBranchInstructions");
     fetch.mockImplementation(async (input) => {
-      fetched.push(input.egressReportToken);
+      fetched.push(input.egressTraceId);
       return null;
     });
     undo.push(() => fetch.mockRestore());
@@ -749,6 +802,29 @@ describe("the claim's runtime config", () => {
         runtime_config: { ...runtimeConfig, agents_md },
       }),
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
+  });
+
+  test("runtimeStart passes on that the answer follows the person's language, and the fingerprint does not move", () => {
+    const following = { ...runtimeConfig, follow_user_language: true as const };
+    expect(
+      runtimeStart(config, claude, { ...launch(), runtimeConfig: following })
+        .config.followUserLanguage,
+    ).toBe(true);
+    expect(
+      "followUserLanguage" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+    const fingerprint = claimFingerprint(config);
+    expect(fingerprint({ principal, runtime_config: following })).toEqual(
+      fingerprint({ principal, runtime_config: runtimeConfig }),
+    );
+  });
+
+  test("runtimeStart hands the runtime the way to ask for attached repositories' values", () => {
+    const repositoryEnvironments = async () => [];
+    expect(
+      runtimeStart(config, claude, { ...launch(), repositoryEnvironments })
+        .repositoryEnvironments,
+    ).toBe(repositoryEnvironments);
   });
 
   const engineSettings = {

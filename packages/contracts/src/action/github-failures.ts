@@ -91,7 +91,7 @@ const EN: Record<GitHubFailureWhy, string> = {
   internal_registry_address:
     "A lockfile holds a package address that only works inside this installation. Ask the agent to put the public address back and push again.",
   secret_found:
-    "A commit holds what looks like a secret, or a file agents may not read, so nothing was pushed. Ask the agent to take it out of the commits and push again.",
+    "A commit holds what looks like a secret, or a file agents may not read, so nothing was pushed. Ask the agent to take it out of the commits and push again. A file kept out by its name is kept out even when it was already in the repository and was only moved or had its permissions changed. If it is needed, a person can push it themselves.",
   secret_check_unfinished:
     "The check for secrets in the commits did not finish, so nothing was pushed. Ask the agent to push again.",
   unrelated_history:
@@ -159,7 +159,7 @@ const JA: Record<GitHubFailureWhy, string> = {
   internal_registry_address:
     "lockファイルに、この環境の中でしか使えないパッケージのアドレスが入っています。エージェントに、公開アドレスへ戻してもう一度pushするよう依頼してください。",
   secret_found:
-    "commitにシークレットと思われる値、またはエージェントが読めないファイルが入っているため、pushしませんでした。エージェントに、commitから取り除いてもう一度pushするよう依頼してください。",
+    "commitにシークレットと思われる値、またはエージェントが読めないファイルが入っているため、pushしませんでした。エージェントに、commitから取り除いてもう一度pushするよう依頼してください。名前が理由で止めたファイルは、すでにリポジトリにあったものを移動したり権限を変えたりしただけでも止めます。必要な場合は、人が直接pushできます。",
   secret_check_unfinished:
     "commitにシークレットがないかの確認が終わらなかったため、pushしませんでした。エージェントに、もう一度pushするよう依頼してください。",
   unrelated_history:

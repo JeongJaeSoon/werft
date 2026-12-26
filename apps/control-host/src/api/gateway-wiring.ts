@@ -1,4 +1,5 @@
 import {
+  attachedRepositoryEnvironment,
   createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresWorkerStartups,
@@ -37,17 +38,23 @@ export function egressTrustSource(
 }
 
 /**
- * The stores behind what a worker reports (packages, startup, volume seal),
- * and behind what its claim says of asking for a hide.
+ * The stores behind what a worker reports (packages, startup, volume seal) and
+ * asks for (the values of an attached repository), and behind what its claim
+ * says of asking for a hide.
  */
 export function workerStores(
   db: Database,
   logger: StructuredLogger,
 ): Pick<
   GatewayDeps,
-  "imagePackages" | "startups" | "workspaceStamps" | "hideAsk"
+  | "attachedEnvironment"
+  | "imagePackages"
+  | "startups"
+  | "workspaceStamps"
+  | "hideAsk"
 > {
   return {
+    attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),

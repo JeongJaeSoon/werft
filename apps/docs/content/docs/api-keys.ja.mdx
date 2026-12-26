@@ -36,6 +36,8 @@ API キーで呼び出せるのは、キーの確認（`GET /v1`、`/v1/auth/me`
 
 Webコンソールの **アカウント › 個人 API キー** で API キーを作成します。API キーの秘密値（`secret`）は作成直後に一度しか表示されないため、コピーして変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。他人の個人キーを代わりに発行する方法はありません。
 
+新しく発行するキーは `werft_` で始まります。以前に発行した `csp_` のキーも、期限が切れるか取り消すまでそのまま使えます。
+
 ```bash
 # 画面でコピーした秘密値を MY_KEY に入れておく
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"

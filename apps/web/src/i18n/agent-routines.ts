@@ -158,6 +158,8 @@ export const agentRoutinesKo = {
     "채널이 다른 조직과 공유됐는지 확인하지 못함 {count}",
   "agent.routines.run.unposted.refused":
     "Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 {count}",
+  "agent.routines.run.unread":
+    "바뀌었는지 GitHub에서 읽지 못해 다음 회차에 다시 볼 대상 {count}",
   "agent.routines.month": "이번 달",
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
@@ -419,6 +421,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "could not check whether another organization shares the channel {count}",
   "agent.routines.run.unposted.refused":
     "Slack did not take it, can be proposed again next run {count}",
+  "agent.routines.run.unread":
+    "could not read from GitHub whether it changed, looked at again next run {count}",
   "agent.routines.month": "This month",
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
@@ -682,6 +686,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "チャンネルが他の組織と共有されているか確認できず {count}",
   "agent.routines.run.unposted.refused":
     "Slackに受け付けられず、次の回で再び提案可能 {count}",
+  "agent.routines.run.unread":
+    "変更の有無をGitHubから読み取れず、次の回で再確認する対象 {count}",
   "agent.routines.month": "今月",
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",

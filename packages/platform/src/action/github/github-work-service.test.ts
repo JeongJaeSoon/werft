@@ -78,6 +78,24 @@ function harness(
     itemState: async () => {
       throw new Error("not used");
     },
+    lastChangedItem: async () => {
+      throw new Error("not used");
+    },
+    listItemTimeline: async () => {
+      throw new Error("not used");
+    },
+    listItemEdits: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
+    checkedByActionsAlone: async () => {
+      throw new Error("not used");
+    },
+    listOpenPullRequestHeads: async () => {
+      throw new Error("not used");
+    },
     readTree: async () => {
       throw new Error("not used");
     },

@@ -234,7 +234,7 @@ export function createSessionShareService(deps: {
           session_id: row.sessionId,
           created_by_user_id: row.createdByUserId,
           created_by_api_key_id: row.createdByApiKeyId,
-          agent_release_id: row.agentReleaseId,
+          agent_settings_id: row.agentReleaseId,
           status: row.status,
           admission_state: row.admissionState,
           share_scope: row.shareScope,

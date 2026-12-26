@@ -79,7 +79,7 @@ function wiring(
       async get() {
         return {
           agent: { managing_team_id: crypto.randomUUID() },
-          active_release:
+          active_settings:
             options.release === undefined ? release() : options.release,
         } as never;
       },

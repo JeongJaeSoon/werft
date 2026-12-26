@@ -19,7 +19,7 @@ export {
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
-export { readCheckpointPointer } from "./checkpoint-pointer.ts";
+export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {
   sessionCleanedUp,
   sessionCleanedUpAt,
@@ -31,7 +31,11 @@ export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
-export { givenUpContext } from "./context-restart.ts";
+export {
+  givenUpContext,
+  restartsContext,
+  reusableStamp,
+} from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
@@ -92,6 +96,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
@@ -445,6 +450,16 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  assignWarm,
+  countSeats,
+  giveableWarm,
+  holdsExecutionSlot,
+  lockLaunchReservations,
+  readWarmSeats,
+  type WarmSeatState,
+  warmLaunchStore,
+} from "./warm-launches.ts";
 export {
   endedTurnMark,
   personStop,

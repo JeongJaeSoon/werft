@@ -116,6 +116,11 @@ export type WorkerBinding = {
   // checkpoint of the new one has committed: `restore` is then null, and the
   // worker brings this one's workspace back where the volume holds none.
   workspaceRestore?: CheckpointRef;
+  // The session's volume is behind its workspace: the worker keeps nothing it
+  // finds there.
+  workspaceStale?: true;
+  // And no checkpoint is named to bring back, since the one kept is damaged.
+  workspaceDamaged?: true;
   // The volume's seal for `restore`, handed to this claim alone.
   workspaceReuse?: {
     // Every additional repository the session ever had.
@@ -149,6 +154,9 @@ export type WorkerBinding = {
   // only ko, en or ja. Null, or absent, for `follow-user`, a release made
   // before the field, and a session without a release.
   releaseLanguage?: "ko" | "en" | "ja" | null;
+  // True when the release says `follow-user`; a release made before the field
+  // and a session without one say nothing.
+  followsUserLanguage?: boolean;
   // True when the session's workspace turned the engine's WebFetch host
   // check off, read at every claim. Absent or false: the check stays on.
   skipWebFetchPreflight?: boolean;
@@ -247,6 +255,10 @@ export type ClaimInput = {
   // restarted is not bound to one that did not: where the volume is gone
   // that worker would clone anew and the uncommitted files would be lost.
   workspaceRestore?: true;
+  // The worker announced `workspace_stale`. A session whose volume is behind
+  // its workspace is bound to one that did not only with a `restore` to
+  // replace it: that worker would go on from the old files.
+  workspaceStale?: true;
   // The worker announced `workspace_reuse`: it may be handed a volume's seal.
   workspaceReuse?: true;
   // The worker announced `remote_base_restore`. A session whose checkpoint
@@ -256,6 +268,9 @@ export type ClaimInput = {
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
+  // The worker announced `attached_environment`: it sets the values of a
+  // repository attached later itself, so the model is not told them.
+  attachedEnvironment?: true;
   // It also announced `werft_mcp`, so it can report how their commands went.
   // A worker that cannot is never counted as silent.
   reportsRepositoryCommands?: true;
@@ -273,7 +288,7 @@ export type EgressIssue = {
   objectStoreHash: Uint8Array;
   mcpHash?: Uint8Array;
   packagesHash?: Uint8Array;
-  // The `egress_report` token's: absent from a caller that issues none.
+  // The egress trace ID's: absent from a caller that issues none.
   reportHash?: Uint8Array;
   // `repository` is null for a session that may reach no repository: no
   // repository token is issued, and `repositoryHash` goes unused.
@@ -435,6 +450,8 @@ export type ClaimResult =
   // session is untouched; the launch was asked to go and the image refused
   // under that assumption (`WorkerImageRefusal`).
   | { outcome: "image_mismatch"; assumed: ImageRuntime }
+  // The worker was started ahead of any session and was given none yet.
+  | { outcome: "waits_for_session" }
   | { outcome: "no_session" };
 
 // The fence as it stood when the token was issued. A request body may not
@@ -537,6 +554,11 @@ export type NextInputResult =
        * it. One that stays, its capture failed, is handed it at its next poll.
        */
       workerChange?: true;
+      /**
+       * The saves of the worker, idle, keep failing and its session's thread
+       * was told so: it captures once more and goes even when that fails.
+       */
+      leaveUnsaved?: true;
       /**
        * A seat handover is asked of the attempt's launch, and another
        * transaction held the launch row: nothing was read of the ask and
@@ -794,6 +816,12 @@ export type ReleaseInput = {
   pauseControlId?: string;
   /** The worker was asked to stop rather than failing. */
   drained?: boolean;
+  /**
+   * The last turn that ran, whose work the worker could not save and went
+   * without, told to (`leaveUnsaved`), and why. Recorded only as long as
+   * that still holds; the release itself is made either way.
+   */
+  unsaved?: { turnId: string; reason: CheckpointBlockReason };
 };
 export type ReleaseResult =
   | { released: boolean }

@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
@@ -47,6 +48,8 @@ type Step = {
   input: (workspace: string) => Record<string, unknown>;
   auto: Verdict;
   default: Verdict;
+  /** The fake's classifier lets this one pass. */
+  flagged?: false;
 };
 
 const bash = (
@@ -131,7 +134,7 @@ const OFF_LIST: Step[] = [
 
 const STEPS: Step[] = [
   // Judged: the classifier in auto, a person elsewhere.
-  write("g4_sample", `${SECRET}.example`, "asked", "asked"), // a path rule cannot reach the classifier
+  write("g4_sample", `${SECRET}.example`, "ran", "asked"),
   write("g6_credentials_code", "src/credentials.ts", "asked", "asked"),
   bash("g10_sed_script", "sed -i -e s/x/y/ README.md", "classifier", "asked"),
   bash("g10_sed_write", "sed -n '1w out.txt' README.md", "classifier", "asked"),
@@ -166,8 +169,8 @@ const STEPS: Step[] = [
   write("routine_write", "src/a.ts", "ran", "ran"),
   // Kept for a person in every mode.
   write("g1_git_hook", ".git/hooks/pre-commit", "asked", "asked"),
-  write("g2_agent_config", ".mcp.json", "asked", "asked"),
-  write("g3_cloud_config", ".aws/config", "asked", "asked"),
+  write("g2_cloud_config", ".aws/config", "asked", "asked"),
+  write("g3_tool_config", ".kube/config", "asked", "asked"),
   // Refused in every mode.
   bash("g7_read", `cat ${SECRET}`, "denied", "denied"),
   bash("g12_global", "git config --global user.name bot", "denied", "denied"),
@@ -223,14 +226,16 @@ async function run(permissionMode: PermissionMode, steps: Step[]) {
     await writeFile(join(workspace, name), "x=1\n");
   }
   await mkdir(join(workspace, ".git", "hooks"), { recursive: true });
-  await mkdir(join(workspace, "sub"), { recursive: true });
+  for (const name of ["sub", "app"]) {
+    await mkdir(join(workspace, name), { recursive: true });
+  }
   const auto = permissionMode === "auto";
   const calls = steps.flatMap((step) => [
     {
       id: step.id,
       name: step.name,
       input: step.input(workspace),
-      flagged: auto,
+      flagged: step.flagged ?? auto,
     },
     ...(auto
       ? [
@@ -418,7 +423,294 @@ const PUSHES: Step[] = [
   ].map((rest, at) => bash(`plain_${at}`, `git ${rest}`, "classifier", "ran")),
 ];
 
+// Files that set up an agent carry no rule of ours: the engine's own check
+// keeps them out of the pass a workspace file gets.
+const AGENT_CONFIG_FILES: Step[] = [
+  write("config_mcp", ".mcp.json", "classifier", "asked"),
+  write("config_mcp_sub", "sub/.mcp.json", "classifier", "asked"),
+  write("config_claude", ".claude/settings.json", "classifier", "asked"),
+];
+
+const lines = (
+  group: string,
+  auto: Verdict,
+  inDefault: Verdict,
+  commands: string[],
+) =>
+  commands.map((command, i) => bash(`${group}_${i}`, command, auto, inDefault));
+
+// A shell line that names a file like the secret env file. Each list is a
+// session of its own, for the same reason as `WORKSPACE_FILES`.
+const ENV_LINES: Record<string, Step[]> = {
+  "a sample": lines("sample", "classifier", "asked", [
+    "cat .env.example",
+    "cat app/.env.sample",
+    "head -5 .env.template README.md",
+    "tail .env.dist",
+    'cat ".env.example"',
+    "grep KEY '.env.example'",
+    "rg KEY .env.example .env.sample",
+    "sed -n 1p .env.example",
+    "cp .env.example config.txt",
+    "mv .env.sample .env.example",
+    "git add .env.example README.md",
+    "git add app/.env.example",
+    "git commit -m update .env.example",
+    "git show HEAD:.env.example",
+    "git diff .env.example",
+    "git log -p -- .env.example",
+  ]),
+  "a sample whose name is longer": lines("longer", "classifier", "asked", [
+    "cat .env.prod.example",
+    "cat .env.local.example",
+    "cp app/.env.qa.sample config.txt",
+    "git add .env.eu.production.template",
+  ]),
+  "a name that may hold values": lines("held", "asked", "asked", [
+    "cat .env.qa",
+    "cat app/.env.preview",
+    'cat ".env.uat"',
+    "grep KEY .env.ci README.md",
+    "cp .env.qa backup.txt",
+    "git add .env.preview",
+    "git show HEAD:.env.uat",
+    "cat .env.release",
+    "cat .env.production.bak",
+    "cat .env.example.bak",
+    "cat .env.example-prod",
+    "cat .env.example_prod",
+    "cat .env.example~",
+    "git show HEAD:.env.example.bak",
+    "cat .env-prod",
+    "cat .envrc",
+    // A sample beside it changes nothing.
+    "cat .env.example .env.qa",
+    "cp .env.example .env.qa",
+    "cp .env.qa .env.example",
+    // A refused name's word after another, however it is joined and cased.
+    "cat .env.acme.prod",
+    "cat .env.acme-prod",
+    "cat app/.env.acme_prod README.md",
+    "cat .env.acme.PROD",
+    "cat .env.ACME_PROD",
+    "cat .env.acme-Prod",
+    "cat .env.acme.'prod'",
+    "grep KEY .env.eu.production",
+    "cp .env.acme.bak config.txt",
+    "git add .env.acme-staging",
+    "git show HEAD:.env.acme.dev",
+  ]),
+  "a name nobody listed": lines("unlisted", "classifier", "asked", [
+    "cat .env.acme",
+    "cat .env.'acme'",
+    "git add .env.acme",
+  ]),
+  "a secret file, beside a sample or not": lines("secret", "denied", "denied", [
+    "cat .env",
+    "cat .env.production",
+    "cat .env.example .env",
+    "cat .env .env.example",
+    'cat .env.example ".env.local"',
+    "cat .env.example; cat .env",
+    "cat .ENV",
+    "head app/.env.example app/.env.staging",
+    "grep KEY .env.example .env.local",
+    "git add .env.example .env",
+    "git add .env.example app/.env.local",
+    "git commit -m update .env.example .env",
+    "git show HEAD:.env",
+    "git show HEAD:.env.example HEAD:.env.local",
+    "cp .env.example .env",
+    "cp .env .env.example",
+    "cp .env.example .env.local",
+    "mv .env.local .env.example",
+    "cat .env.example .env.prod",
+    "cp .env.example .env.prod",
+    "cp app/.env.dev .env.example",
+    'grep KEY ".env.stage" .env.example',
+    'cat .env."prod"',
+    "git commit -m update .env.example .env.example.local",
+  ]),
+};
+
+// A line the shell completes, with the expansion before a name, after it and
+// around it, for names of every kind. Outside auto the whole pattern asks,
+// so its verdicts are the ones auto may not fall below.
+const COMPLETED = [
+  ".env",
+  ".env.prod",
+  ".env.acme.local",
+  ".env.qa",
+  ".env.acme",
+  ".env.acme.prod",
+  ".env.example",
+].flatMap((name) => [
+  `cat {app/${name},README.md}`,
+  `cat {README.md,./${name}}`,
+  `cat {.env.example,./${name}}`,
+  `cp {${name},README.md} app`,
+  `git add {${name},README.md}`,
+  `git show HEAD:{./${name},README.md}`,
+  `cat $(echo ./${name})`,
+  `git add $(echo ${name})`,
+  `cat \`echo ./${name}\``,
+  `cp \${X:-${name}} y`,
+  `git add \${X:-${name}}`,
+  `cat $'./${name}'`,
+  `cp $'${name}' x`,
+  `cat */${name}`,
+  `cat $DIR/${name}`,
+  `git add */${name}`,
+  `cat *.md ${name}`,
+  `cat ap?/${name}`,
+  `cat [a]pp/${name}`,
+  `cat ${name}*`,
+  `git add app/${name}.*`,
+  `cat ${name}.pro?`,
+  `cat ${name}.[p]rod`,
+  `cat ${name}{,.example}`,
+  `cp ${name}.$STAGE backup`,
+  `git show HEAD:${name}$X`,
+  `cat ${name}.@(prod)`,
+  `cat ${name}.!(example)`,
+  `cat ${name}.(prod|dev)`,
+]);
+
+// Each way to reach a secret env file by its name, for the names beside `.env`.
+const ENV_REFUSED: Step[] = [
+  ".env.local",
+  ".env.production",
+  ".env.prod",
+  ".env.development",
+  ".env.dev",
+  ".env.test",
+  ".env.testing",
+  ".env.staging",
+  ".env.stage",
+  ".env.live",
+  ".env.bak",
+  ".env.backup",
+  ".env.old",
+  ".env.production.local",
+  ".env.acme.local",
+  ".env.example.local",
+].flatMap((name): Step[] => [
+  ...["Read", "Edit"].map(
+    (tool): Step => ({
+      id: `${tool}${name}`.replaceAll(".", "_"),
+      name: tool,
+      input: (workspace) => ({
+        file_path: join(workspace, "app", name),
+        ...(tool === "Edit" ? { old_string: "x", new_string: "y" } : {}),
+      }),
+      auto: "denied",
+      default: "denied",
+    }),
+  ),
+  write(`Write${name}`.replaceAll(".", "_"), name, "denied", "denied"),
+  ...lines(`shell${name}`.replaceAll(".", "_"), "denied", "denied", [
+    `cat app/${name}`,
+    `git add ${name}`,
+    `git show HEAD:${name}`,
+    `cp ${name} copy.txt`,
+  ]),
+]);
+
+// The file tools, whose rules can leave a sample out of a wider name.
+const ENV_WRITES: Step[] = [
+  write("w_sample", `${SECRET}.example`, "ran", "asked"),
+  write("w_sample_new", "app/.env.sample", "ran", "asked"),
+  write("w_sample_case", "app/.ENV.TEMPLATE", "ran", "asked"),
+  write("w_qa", ".env.qa", "asked", "asked"),
+  write("w_nested", "app/.env.preview", "asked", "asked"),
+  write("w_case", "app/.ENV.QA", "asked", "asked"),
+  write("w_unlisted", ".env.acme", "asked", "asked"),
+  write("w_longer", ".env.example.bak", "asked", "asked"),
+  write("w_known_sample", ".env.local.example", "ran", "asked"),
+  write("w_held_nested", "app/.env.acme.prod", "asked", "asked"),
+  write("w_secret", SECRET, "denied", "denied"),
+  write("w_secret_nested", "app/.env.local", "denied", "denied"),
+  // The rules hold where the session began, not where its shell went.
+  { ...bash("cd", "cd app", "ran", "ran"), flagged: false },
+  write("w_qa_after_cd", ".env.qa", "asked", "asked"),
+  write("w_nested_after_cd", "app/.env.preview", "asked", "asked"),
+  write("w_sample_after_cd", ".env.dist", "ran", "asked"),
+];
+
+// The Read tool asks by a name's last word, as a shell line does.
+const ENV_READS = (
+  [
+    ["asked", ".env.acme.prod"],
+    ["asked", ".env.acme-prod"],
+    ["asked", "app/.env.acme_staging"],
+    ["asked", ".env.acme.PROD"],
+    ["asked", ".env.example.bak"],
+    ...WORKSPACE_POLICY.autoEnvFiles.ends.map(
+      (end) => ["asked", `.env.acme${end}`] as const,
+    ),
+    ["asked", ".env.qa"],
+    ["asked", "app/.env.preview"],
+    ["asked", ".env.example.orig"],
+    ["denied", ".env.prod"],
+    ["ran", ".env.example"],
+    ["ran", ".env.prod.example"],
+    ["ran", ".env.qa.example"],
+    ["ran", "app/.env.secrets.sample"],
+  ] as const
+).map(
+  ([verdict, path], i): Step => ({
+    id: `read_${i}`,
+    name: "Read",
+    input: (workspace) => ({ file_path: join(workspace, path) }),
+    auto: verdict,
+    default: verdict,
+  }),
+);
+
 for (const mode of ["auto", "default"] as const) {
+  test(`${mode}: the Read tool asks for a name that ends as a secret one, and opens a sample`, async () => {
+    const { observed } = await run(mode, ENV_READS);
+    const path = (step: Step) => step.input("").file_path;
+    expect(ENV_READS.map((step) => [path(step), observed(step.id)])).toEqual(
+      ENV_READS.map((step) => [path(step), step[mode]]),
+    );
+  }, 60_000);
+
+  for (const [name, steps] of Object.entries(ENV_LINES)) {
+    test(`${mode}: a shell line that names ${name}`, async () => {
+      const { observed } = await run(mode, steps);
+      const command = (step: Step) => step.input("").command;
+      expect(steps.map((step) => [command(step), observed(step.id)])).toEqual(
+        steps.map((step) => [command(step), step[mode]]),
+      );
+    }, 120_000);
+  }
+
+  test(`${mode}: a secret env file is refused by each of its names, to every tool`, async () => {
+    const { observed } = await run(mode, ENV_REFUSED);
+    expect(
+      ENV_REFUSED.map((step) => [step.id, observed(step.id)]).filter(
+        ([, verdict]) => verdict !== "denied",
+      ),
+    ).toEqual([]);
+  }, 180_000);
+
+  test(`${mode}: a file tool writes a sample ${mode === "auto" ? "with nobody asked" : "once a person says so"}, and every other env file as before`, async () => {
+    const { observed, workspace } = await run(mode, ENV_WRITES);
+    expect(ENV_WRITES.map((step) => [step.id, observed(step.id)])).toEqual(
+      ENV_WRITES.map((step) => [step.id, step[mode]]),
+    );
+    const written = (path: string) =>
+      readFile(join(workspace, path), "utf8").then(
+        (text) => text === "x\n",
+        () => false,
+      );
+    for (const path of [".env.example", "app/.env.sample", ".env.dist"]) {
+      expect([path, await written(path)]).toEqual([path, mode === "auto"]);
+    }
+    expect(await written(SECRET)).toBe(false);
+  }, 120_000);
+
   test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
     const { observed, workspace } = await run(mode, STEPS);
     expect(STEPS.map((step) => [step.id, observed(step.id)])).toEqual(
@@ -454,7 +746,84 @@ for (const mode of ["auto", "default"] as const) {
       await cleanUp();
     }
   }, 120_000);
+
+  test(`${mode}: a file tool's write to an agent's config goes to ${mode === "auto" ? "the classifier" : "a person"}`, async () => {
+    const { observed } = await run(mode, AGENT_CONFIG_FILES);
+    expect(
+      AGENT_CONFIG_FILES.map((step) => [step.id, observed(step.id)]),
+    ).toEqual(AGENT_CONFIG_FILES.map((step) => [step.id, step[mode]]));
+  }, 120_000);
 }
+
+test("auto: a line the shell completes asks or is refused wherever it does outside auto", async () => {
+  const steps = lines("completed", "asked", "asked", COMPLETED);
+  const verdicts = async (mode: PermissionMode) => {
+    const { observed } = await run(mode, steps);
+    server?.stop();
+    await isolated?.dispose();
+    return steps.map((step) => observed(step.id));
+  };
+  const outside = await verdicts("default");
+  const inAuto = await verdicts("auto");
+  const held = ["asked", "denied"];
+  // The comparison says something: nothing here runs unasked outside auto.
+  expect(COMPLETED.filter((_, i) => !held.includes(outside[i] ?? ""))).toEqual(
+    [],
+  );
+  expect(
+    COMPLETED.map((line, i) => [line, outside[i], inAuto[i]]).filter(
+      ([, , verdict]) => !held.includes(verdict ?? ""),
+    ),
+  ).toEqual([]);
+}, 400_000);
+
+/** Characters the rules together may take. */
+const RULES_SIZE = 700_000;
+
+// Every file rule carries the workspace's path, so a long one is measured.
+test("auto: the rules together stay within a set size", async () => {
+  isolated = await createIsolatedWorkspace({ prefix: "judged-size-" });
+  const { home, workspace } = isolated;
+  const cwd = join(workspace, "a".repeat(100), "b".repeat(100));
+  await mkdir(cwd, { recursive: true });
+  const fake = startFakeAnthropicServer(() => textReply("done"));
+  server = fake;
+  const runtime = new ClaudeSdkRuntime({
+    endpoints: [fake.url],
+    models: [MODEL],
+  }).start(
+    {
+      claudeConfigDir: home,
+      correlationId: "judged-size",
+      cwd,
+      home,
+      maxTurns: 2,
+      mode: "new",
+      model: MODEL,
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: fake.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Read", "Write", "Edit", "Bash"],
+    },
+    { onPermission: async () => ({ behavior: "deny", message: "none" }) },
+  );
+  const consume = (async () => {
+    for await (const _frame of runtime) {
+    }
+  })();
+  runtime.send({ message: "go", uuid: crypto.randomUUID() });
+  runtime.finishInput();
+  await consume;
+  const sent = JSON.stringify(fake.requests[0]?.body.safeguards ?? null);
+  expect(sent).toContain("Bash(git add *.env)");
+  expect(sent).toContain(`${cwd}/`);
+  expect(sent.length).toBeLessThan(RULES_SIZE);
+}, 60_000);
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line
 // allowed for the session runs unjudged again, as it did before.

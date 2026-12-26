@@ -67,6 +67,7 @@ const CONFIG: InstallationConfig = {
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),
+  warm_seats: unsaved(0),
   queue_long_turn_sec: unsaved(240),
   queue_long_session_sec: unsaved(1200),
   turn_yield_enabled: unsaved(true),
@@ -231,6 +232,8 @@ describe("installation config routes", () => {
     [{ judgment_buffer_limit_per_channel: 100 }, ""],
     [{ queue_long_share_percent: 70 }, ""],
     [{ timed_park_enabled: true }, ""],
+    // Light checkpoints are closed in this build; no setting opens them.
+    [{ checkpoint_light_write_enabled: true }, ""],
     // The status is the deployment's, not a setting.
     [{ session_archive: { available: true, reason: null } }, ""],
     // An unknown key is the body's fault, not a key's.
