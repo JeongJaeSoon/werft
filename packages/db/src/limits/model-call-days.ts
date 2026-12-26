@@ -3,6 +3,7 @@ import { placeMostlySeen } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   modelCallAddedDays,
+  modelCallArchives,
   modelCallDayHours,
   modelCallDayPlaces,
   modelCallDaySums,
@@ -155,6 +156,9 @@ export async function addUpModelCallDays(
       ) due(day)
       WHERE NOT EXISTS (SELECT 1 FROM ${modelCallAddedDays} added
         WHERE added.day = due.day::date)
+        -- What is left of a day partly moved would be told as all of it.
+        AND NOT EXISTS (SELECT 1 FROM ${modelCallArchives} moved
+          WHERE moved.day = due.day::date)
       ORDER BY 1 DESC`),
   );
   await inTurn(due, async ({ day }) => {

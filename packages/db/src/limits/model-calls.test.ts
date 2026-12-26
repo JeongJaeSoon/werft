@@ -23,6 +23,7 @@ import {
   attempts,
   budgetReservations,
   conversationCalls,
+  modelCallAddedDays,
   modelCalls,
   providerExchanges,
   providerUsage,
@@ -31,7 +32,9 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { memoryBucket } from "../testing/archive-bucket.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { archiveModelCalls } from "./model-call-archives.ts";
 import {
   type EndedModelCall,
   type ModelCallOwner,
@@ -644,6 +647,87 @@ describe("calls nothing said the end of", () => {
     }
     expect(await sweep({ limit: 2 })).toEqual({ unreported: 2 });
     expect(await sweep({ limit: 2 })).toEqual({ unreported: 1 });
+  });
+
+  test("a call whose money is held is not moved to file storage, and one moved after that is never recorded again", async () => {
+    const it = await world();
+    const old = { leaseMs: -1_000, startedAgoMs: LEASE_PAST };
+    const exchange = await sessionCall(it, old);
+    const reserved = await sessionCall(it, old);
+    await db.insert(budgetReservations).values({
+      callId: reserved.exchangeId,
+      workspaceId: it.workspaceId,
+      rootKind: "none",
+      unmetered: false,
+      costUsd: 0.01,
+      tokens: 100,
+      state: "reserved",
+    });
+    const judgment = await judgmentCall(it, old);
+    const inFlight = await conversationCall(it, "m2", old);
+    const timedOut = await conversationCall(it, "m1", {
+      ...old,
+      state: "timed_out",
+    });
+    const all = [exchange, reserved, judgment, inFlight, timedOut];
+    expect(await sweep()).toEqual({ unreported: all.length });
+    // The day they ended on is long past, and its sums were checked.
+    const day = ago(40 * 86_400_000);
+    await db.update(modelCalls).set({ endedAt: day, recordedAt: day });
+    await db.insert(modelCallAddedDays).values({
+      day: day.toISOString().slice(0, 10),
+      calls: 0,
+      checked: true,
+    });
+    const move = () =>
+      archiveModelCalls(db, memoryBucket(), { afterDays: 30, dryRun: false });
+
+    expect(await move()).toMatchObject({ calls: 0, failed: 0 });
+
+    // As the passes that settle them leave each, one at a time.
+    const releasedAt = new Date();
+    const settle = [
+      () =>
+        db
+          .update(providerExchanges)
+          .set({ releasedAt })
+          .where(eq(providerExchanges.exchangeId, exchange.exchangeId)),
+      async () => {
+        await db
+          .delete(providerExchanges)
+          .where(eq(providerExchanges.exchangeId, reserved.exchangeId));
+        expect(await move()).toMatchObject({ calls: 0, failed: 0 });
+        await db
+          .delete(budgetReservations)
+          .where(eq(budgetReservations.callId, reserved.exchangeId));
+      },
+      () => db.update(achievementJudgmentExchanges).set({ releasedAt }),
+      async () => {
+        const { conversationCallId } = inFlight.owner;
+        await db
+          .delete(budgetReservations)
+          .where(eq(budgetReservations.callId, conversationCallId));
+        expect(await move()).toMatchObject({ calls: 0, failed: 0 });
+        await db
+          .update(conversationCalls)
+          .set({ state: "resolved", endedAt: releasedAt })
+          .where(
+            eq(conversationCalls.id, conversationCallId as ConversationCallId),
+          );
+      },
+      () =>
+        db
+          .delete(budgetReservations)
+          .where(
+            eq(budgetReservations.callId, timedOut.owner.conversationCallId),
+          ),
+    ];
+    for (const settled of settle) {
+      await settled();
+      expect(await move()).toMatchObject({ calls: 1, failed: 0 });
+      expect(await sweep()).toEqual({ unreported: 0 });
+    }
+    expect(await rows()).toEqual([]);
   });
 });
 

@@ -1,5 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
-import { gunzipSync, gzipSync } from "node:zlib";
 import {
   OPEN_PUSH_REQUEST_STATES,
   WAITING_PUSH_INTENT_STATUSES,
@@ -21,6 +19,14 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  type ArchivedObject,
+  type ArchivedObjectSource,
+  type ArchiveObjectStore,
+  createArchiveCache,
+  readArchiveLines,
+  storeArchiveLines,
+} from "./archive-objects.ts";
 import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
 /**
@@ -39,19 +45,6 @@ export { SESSION_ARCHIVE_PREFIX };
 export const ARCHIVE_CHUNK_EVENTS = 1000;
 const ARCHIVE_CHUNK_BYTES = 8 * 1024 * 1024;
 
-/** What archiving needs of the checkpoint object store. */
-export type ArchiveObjectStore = {
-  putImmutable(
-    key: string,
-    body: Uint8Array,
-  ): Promise<{
-    outcome: "created" | "duplicate" | "conflict";
-    version?: string;
-  }>;
-  hold(key: string, version: string): Promise<void>;
-  get(key: string, version?: string): Promise<Uint8Array | undefined>;
-};
-
 // The newest event in stream order (ids are commit order within a session),
 // one index probe where max(created_at) visited every event of every listed
 // session; with none left in events, the last archived one. Qualified by
@@ -66,9 +59,6 @@ export const LAST_EVENT_AT = sql<Date | null>`coalesce((
   WHERE a.session_id = ${sessions}.id
   ORDER BY a.from_id DESC LIMIT 1
 ))`.mapWith(events.createdAt);
-
-/** What reading an archived chunk needs. */
-export type ArchivedEventSource = Pick<ArchiveObjectStore, "get">;
 
 // One events row as stored, built by Postgres so payload numbers and
 // microsecond timestamps keep the text the database holds; JSON text
@@ -85,31 +75,6 @@ export function archivedRows(lines: readonly string[]) {
     CROSS JOIN LATERAL jsonb_populate_record(NULL::${events}, u.line::jsonb) AS r`;
 }
 
-export function encodeArchiveChunk(lines: readonly string[]): Uint8Array {
-  return gzipSync(Buffer.from(`${lines.join("\n")}\n`, "utf8"));
-}
-
-export function decodeArchiveChunk(body: Uint8Array): string[] {
-  return gunzipSync(body)
-    .toString("utf8")
-    .split("\n")
-    .filter((line) => line !== "");
-}
-
-const sha256 = (body: Uint8Array) =>
-  createHash("sha256").update(body).digest("hex");
-
-function archiveObjectKey(
-  sessionId: string,
-  fromId: number,
-  throughId: number,
-): string {
-  // The nonce keeps a database restored to before an archive from meeting
-  // its own earlier key when it archives the same range again.
-  const nonce = randomBytes(8).toString("hex");
-  return `${SESSION_ARCHIVE_PREFIX}${sessionId}/events-${fromId}-${throughId}-${nonce}.jsonl.gz`;
-}
-
 export type ArchiveChunkRow = {
   fromId: number;
   throughId: number;
@@ -124,26 +89,10 @@ export type ArchiveChunkRow = {
  * was recorded. Lines come back with their event ids, in id order.
  */
 async function readArchiveChunk(
-  source: ArchivedEventSource,
-  chunk: ArchiveChunkRow,
+  source: ArchivedObjectSource,
+  chunk: ArchivedObject,
 ): Promise<{ id: number; line: string }[]> {
-  const body = await source.get(chunk.objectKey, chunk.versionId);
-  if (body === undefined) {
-    throw new Error(
-      `Archived events ${chunk.objectKey} (version ${chunk.versionId}) are missing from the bucket`,
-    );
-  }
-  if (sha256(body) !== chunk.sha256) {
-    throw new Error(
-      `Archived events ${chunk.objectKey} (version ${chunk.versionId}) do not match their recorded sha256`,
-    );
-  }
-  const lines = decodeArchiveChunk(body);
-  if (lines.length !== chunk.eventCount) {
-    throw new Error(
-      `Archived events ${chunk.objectKey} hold ${lines.length} rows, ${chunk.eventCount} recorded`,
-    );
-  }
+  const lines = await readArchiveLines(source, chunk);
   return lines.map((line) => ({
     id: Number((JSON.parse(line) as { id: number }).id),
     line,
@@ -221,37 +170,17 @@ export async function archiveChunkHolding(
  * session at once, each paging through the same chunks.
  */
 export function createArchivedEventCache(
-  source: ArchivedEventSource,
-  maxBytes = 32 * 1024 * 1024,
+  source: ArchivedObjectSource,
+  maxBytes?: number,
 ) {
-  const cached = new Map<
-    string,
-    { bytes: number; lines: { id: number; line: string }[] }
-  >();
-  let total = 0;
+  const read = createArchiveCache(async (object: ArchivedObject) => {
+    const lines = await readArchiveChunk(source, object);
+    const bytes = lines.reduce((sum, { line }) => sum + line.length, 0);
+    return { kept: lines, bytes };
+  }, maxBytes);
   return {
-    async lines(chunk: ArchiveChunkRow) {
-      const key = `${chunk.objectKey}\n${chunk.versionId}`;
-      const hit = cached.get(key);
-      if (hit !== undefined) {
-        cached.delete(key);
-        cached.set(key, hit);
-        return hit.lines;
-      }
-      const lines = await readArchiveChunk(source, chunk);
-      const bytes = lines.reduce((sum, { line }) => sum + line.length, 0);
-      // Concurrent misses of one chunk each land here; count it once.
-      total -= cached.get(key)?.bytes ?? 0;
-      cached.delete(key);
-      cached.set(key, { bytes, lines });
-      total += bytes;
-      for (const [oldest, entry] of cached) {
-        if (total <= maxBytes || oldest === key) break;
-        cached.delete(oldest);
-        total -= entry.bytes;
-      }
-      return lines;
-    },
+    lines: (chunk: ArchiveChunkRow) =>
+      read({ ...chunk, count: chunk.eventCount }),
   };
 }
 
@@ -470,40 +399,29 @@ async function archiveSession(
     const first = rows[0];
     const last = rows.at(-1);
     if (first === undefined || last === undefined) break;
-    const body = encodeArchiveChunk(rows.map(({ line }) => line));
-    const key = archiveObjectKey(sessionId, first.id, last.id);
-    const put = await store.putImmutable(key, body);
-    if (put.outcome !== "created" || put.version === undefined) {
-      throw new Error(
-        `Archive object ${key} was not created as a new version (${put.outcome})`,
-      );
-    }
-    const chunk: ArchiveChunkRow = {
-      fromId: first.id,
-      throughId: last.id,
-      objectKey: key,
-      versionId: put.version,
-      sha256: sha256(body),
-      eventCount: rows.length,
-    };
-    await store.hold(key, put.version);
-    const back = await readArchiveChunk(store, chunk);
-    if (back.some(({ line }, index) => line !== rows[index]?.line)) {
-      throw new Error(`Archive object ${key} does not read back as written`);
-    }
+    const { bytes, count, ...object } = await storeArchiveLines(
+      store,
+      `${SESSION_ARCHIVE_PREFIX}${sessionId}/events-${first.id}-${last.id}`,
+      rows.map(({ line }) => line),
+    );
     const committed = await commitChunk(db, {
       sessionId,
       after,
-      chunk,
-      bytes: body.byteLength,
+      chunk: {
+        ...object,
+        fromId: first.id,
+        throughId: last.id,
+        eventCount: count,
+      },
+      bytes,
       cap,
     });
     // The held object stays behind unrecorded; nothing reads it.
     if (!committed) break;
     after = last.id;
     chunks += 1;
-    archived += rows.length;
-    stored += body.byteLength;
+    archived += count;
+    stored += bytes;
   }
   return { status: "archived", chunks, events: archived, bytes: stored };
 }
@@ -601,7 +519,7 @@ export async function archiveSessionEvents(
  */
 export async function restoreSessionEvents(
   db: Database,
-  source: ArchivedEventSource,
+  source: ArchivedObjectSource,
   sessionId: string,
 ): Promise<{ chunks: number; events: number }> {
   let chunks = 0;
@@ -616,7 +534,10 @@ export async function restoreSessionEvents(
     );
     if (row === undefined) break;
     const chunk = chunkOf(row);
-    const lines = await readArchiveChunk(source, chunk);
+    const lines = await readArchiveChunk(source, {
+      ...chunk,
+      count: chunk.eventCount,
+    });
     await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT 1 FROM ${sessions} WHERE id = ${sessionId} FOR UPDATE`,

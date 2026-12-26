@@ -127,6 +127,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import type { ArchivedObjectSource } from "./archive-objects.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import { availableActions } from "./available-actions.ts";
 import {
@@ -187,7 +188,6 @@ import { countVisibleSessions } from "./session-agent-counts.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
-  type ArchivedEventSource,
   archiveChunkHolding,
   archiveChunksAfter,
   createArchivedEventCache,
@@ -1113,7 +1113,7 @@ export function createPostgresSessionReader(
     neutralize?: NeutralizeEvent;
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
-    archivedEvents?: ArchivedEventSource | undefined;
+    archivedEvents?: ArchivedObjectSource | undefined;
     line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,

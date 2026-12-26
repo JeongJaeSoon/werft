@@ -1,5 +1,5 @@
 import type {
-  ArchivedEventSource,
+  ArchivedObjectSource,
   Database,
   LostCheckpoints,
 } from "@werft-ai/db";
@@ -373,10 +373,10 @@ export function createApiCheckpoints(
   };
 }
 
-/** Where the session reader finds events the archive job moved out. */
-export function archivedEventSource(
+/** Where the rows the archive job moved out are read. */
+export function archivedObjectSource(
   config: CheckpointStorageConfig | "disabled",
-): ArchivedEventSource | undefined {
+): ArchivedObjectSource | undefined {
   if (config === "disabled") return undefined;
   const objects = createCheckpointObjectStore({
     bucket: config.bucket,

@@ -54,6 +54,7 @@ export {
   budgetAccountRefused,
   sessionLimitRefused,
 } from "./exchange-budget.ts";
+export { MODEL_CALL_KEEP_DAYS } from "./model-call-archives.ts";
 export {
   CALL_DAY,
   CALL_DAY_WAIT,

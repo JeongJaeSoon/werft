@@ -11,6 +11,7 @@
     "./pool": "./src/pool.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",
+    "./testing/archive-bucket": "./src/testing/archive-bucket.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
     "./testing/conversation-records": "./src/testing/conversation-records.ts",
     "./testing/decision-model": "./src/testing/decision-model.ts",

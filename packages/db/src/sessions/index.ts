@@ -6,6 +6,14 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export {
+  type ArchivedObject,
+  type ArchivedObjectSource,
+  type ArchiveObjectStore,
+  createArchiveCache,
+  readArchiveLines,
+  storeArchiveLines,
+} from "./archive-objects.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export {
   askedInsideAgent,

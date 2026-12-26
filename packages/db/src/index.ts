@@ -1018,14 +1018,17 @@ export {
   githubPackagesSection,
   repositoriesSection,
 } from "./github/setting-section.ts";
+export { archiveModelCalls } from "./limits/model-call-archives.ts";
 export { memoryCeilingSection } from "./memory/setting-section.ts";
+export type {
+  ArchivedObjectSource,
+  ArchiveObjectStore,
+} from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
 export {
-  type ArchivedEventSource,
-  type ArchiveObjectStore,
   archiveSessionEvents,
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";

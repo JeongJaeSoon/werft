@@ -17,65 +17,24 @@ import { encodeEventCursor } from "../cursors.ts";
 import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { memoryBucket } from "../testing/archive-bucket.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
+import {
+  type ArchiveObjectStore,
+  decodeArchiveChunk,
+  encodeArchiveChunk,
+} from "./archive-objects.ts";
 import {
   ARCHIVE_CHUNK_EVENTS,
   type ArchiveChunkRow,
-  type ArchiveObjectStore,
   archiveSessionEvents,
   createArchivedEventCache,
-  decodeArchiveChunk,
-  encodeArchiveChunk,
   restoreSessionEvents,
   SESSION_ARCHIVE_PREFIX,
 } from "./session-event-archives.ts";
 import { streamClock } from "./session-events.ts";
 
 const OWNER = "owner-archive";
-
-type StoredObject = {
-  body: Uint8Array;
-  version: string;
-  held: boolean;
-};
-
-/** A versioned, create-only bucket; `fail` makes the named step throw. */
-function memoryBucket() {
-  const objects = new Map<string, StoredObject[]>();
-  const bucket = {
-    objects,
-    fail: undefined as undefined | "put" | "duplicate" | "hold" | "get",
-    tamper: false,
-    async putImmutable(key: string, body: Uint8Array) {
-      if (bucket.fail === "put") throw new Error("put refused");
-      if (bucket.fail === "duplicate") return { outcome: "duplicate" as const };
-      if (objects.has(key)) return { outcome: "conflict" as const };
-      const version = crypto.randomUUID();
-      objects.set(key, [{ body: body.slice(), version, held: false }]);
-      return { outcome: "created" as const, version };
-    },
-    async hold(key: string, version: string) {
-      if (bucket.fail === "hold") throw new Error("hold refused");
-      const found = objects.get(key)?.find((o) => o.version === version);
-      if (!found) throw new Error("no such version");
-      found.held = true;
-    },
-    async get(key: string, version?: string) {
-      if (bucket.fail === "get") throw new Error("get refused");
-      const found = objects
-        .get(key)
-        ?.find((o) => version === undefined || o.version === version);
-      if (!found) return undefined;
-      if (bucket.tamper) {
-        const changed = found.body.slice();
-        changed.set([(changed.at(-1) ?? 0) ^ 1], changed.length - 1);
-        return changed;
-      }
-      return found.body;
-    },
-  };
-  return bucket satisfies ArchiveObjectStore;
-}
 
 let client: PGlite;
 let db: Database;

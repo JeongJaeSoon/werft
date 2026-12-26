@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
@@ -169,6 +170,44 @@ test("archives with the saved days and dry run, never the env's", async () => {
     after_days: 30,
     dry_run: false,
   });
+});
+
+test("leaves old model calls where they are", async () => {
+  await saved("session_archive_after_days", 30);
+  await saved("session_archive_dry_run", false);
+  const db = drizzle(client, { schema });
+  const workspaceId = randomUUID();
+  await db
+    .insert(schema.workspaces)
+    .values({ id: workspaceId, slug: "calls", name: "Calls" });
+  // As every day long past is: its calls added up, and counted again.
+  const endedAt = new Date(Date.now() - 200 * 86_400_000);
+  await db.insert(schema.modelCallAddedDays).values({
+    day: endedAt.toISOString().slice(0, 10),
+    calls: 1,
+    checked: true,
+  });
+  await db.insert(schema.modelCalls).values({
+    exchangeId: randomUUID(),
+    kind: "m1",
+    workspaceId,
+    model: "model-a",
+    endedAs: "succeeded",
+    endedAt,
+  });
+  const { calls, connect } = stores();
+
+  expect(
+    await runSessionArchive({
+      connect,
+      environment: running,
+      logger: logger(),
+    }),
+  ).toBe(0);
+
+  expect(calls).toEqual(["close"]);
+  expect(await db.$count(schema.modelCalls)).toBe(1);
+  expect(await db.$count(schema.modelCallArchives)).toBe(0);
 });
 
 test("moves nothing until the api has carried out the recorded deletions", async () => {
