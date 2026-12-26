@@ -139,6 +139,12 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+/** What tells who reads the channel a body goes to. */
+type RowForReaders = Pick<
+  SurfaceOutboxClaim,
+  "workspaceId" | "agentId" | "installationId" | "channelId" | "body"
+>;
+
 const saysToMembers = (body: SurfaceOutboxBody) =>
   body.for_members !== undefined ||
   body.foot?.for_members !== undefined ||
@@ -593,11 +599,11 @@ export async function drainSlackOutbox(deps: {
   // already known. A row not told by then goes without the line, on time.
   let membersWaitMs = deps.membersWaitMs ?? SLACK_MEMBERS_WAIT_MS;
   const readersUntold = deps.readersUntold ?? new Map<string, number>();
-  const channelKey = (row: SurfaceOutboxClaim) =>
+  const channelKey = (row: RowForReaders) =>
     `${row.installationId}/${row.channelId}`;
   // Whether members alone read each such channel of a batch, all asked at once.
   // A stored answer still in force is not asked of Slack.
-  const askReaders = (batch: readonly SurfaceOutboxClaim[]) => {
+  const askReaders = (batch: readonly RowForReaders[]) => {
     const asked = new Map<string, Promise<boolean>>();
     for (const row of batch) {
       const key = channelKey(row);
@@ -617,10 +623,10 @@ export async function drainSlackOutbox(deps: {
   };
   // The row as it goes out: with its line for members where, as of now, they
   // alone read the channel.
-  const forReaders = async (
-    row: SurfaceOutboxClaim,
+  const forReaders = async <Row extends RowForReaders>(
+    row: Row,
     asked: Map<string, Promise<boolean>>,
-  ): Promise<SurfaceOutboxClaim> => {
+  ): Promise<Row> => {
     const key = channelKey(row);
     const answer = asked.get(key);
     if (!saysToMembers(row.body) || answer === undefined) return row;
@@ -876,6 +882,11 @@ export async function drainSlackOutbox(deps: {
         botToken: botTokenOf,
         logger: deps.logger,
         mayTell,
+        forReaders: async (claim) => {
+          if (claim.install === undefined) return claim;
+          const row = { ...claim, ...claim.install };
+          return forReaders(row, askReaders([row]));
+        },
         ...(deps.foot === undefined ? {} : { foot: deps.foot }),
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,

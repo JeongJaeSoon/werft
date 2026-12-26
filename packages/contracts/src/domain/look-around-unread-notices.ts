@@ -17,6 +17,11 @@ type Copy = {
   /** Under the run's proposals. */
   unreadHere: string;
   readableHere: string;
+  /** The four again where the places go unnamed, however many they are. */
+  unnamed: Record<
+    "unread" | "readable" | "unreadHere" | "readableHere",
+    string
+  >;
   separator: string;
   because: string;
   place: Record<LookAroundSourceKind, string>;
@@ -31,6 +36,14 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     readable: "'{name}' 둘러보기가 이제 볼 수 있어요: {places}",
     unreadHere: "이번에 보지 못한 곳이 있어요: {places}",
     readableHere: "이제 볼 수 있어요: {places}",
+    unnamed: {
+      unread:
+        "'{name}' 둘러보기가 보지 못한 곳이 있어요. 콘솔의 회차 기록에서 확인할 수 있어요",
+      readable: "'{name}' 둘러보기가 보지 못하던 곳을 이제 볼 수 있어요",
+      unreadHere:
+        "이번에 보지 못한 곳이 있어요. 콘솔의 회차 기록에서 확인할 수 있어요",
+      readableHere: "보지 못하던 곳을 이제 볼 수 있어요",
+    },
     separator: ", ",
     because: "{place}({reason})",
     place: {
@@ -62,6 +75,15 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     readable: "The '{name}' look-around can now look at: {places}",
     unreadHere: "Not looked at this time: {places}",
     readableHere: "It can now look at: {places}",
+    unnamed: {
+      unread:
+        "The '{name}' look-around could not look at some places. See its runs in the console",
+      readable:
+        "The '{name}' look-around can now look at some places it could not before",
+      unreadHere:
+        "Some places were not looked at this time. See this run in the console",
+      readableHere: "Some places that could not be looked at before now can be",
+    },
     separator: ", ",
     because: "{place} ({reason})",
     place: {
@@ -95,6 +117,15 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     readable: "見回り「{name}」で確認できるようになりました: {places}",
     unreadHere: "今回確認できなかった場所があります: {places}",
     readableHere: "確認できるようになりました: {places}",
+    unnamed: {
+      unread:
+        "見回り「{name}」で確認できなかった場所があります。コンソールの実行記録で確認できます",
+      readable:
+        "見回り「{name}」で確認できなかった場所が、確認できるようになりました",
+      unreadHere:
+        "今回確認できなかった場所があります。コンソールの実行記録で確認できます",
+      readableHere: "確認できなかった場所が、確認できるようになりました",
+    },
     separator: "、",
     because: "{place}（{reason}）",
     place: {
@@ -129,9 +160,9 @@ const fill = (template: string, values: Record<string, string>) =>
 
 /**
  * What a look-around run tells its channel of the places it could not read,
- * and of those it can read again: `text` names the places alone, and
- * `forMembers` says why too. With `routine`, as a post of its own; without,
- * under what the run proposed.
+ * and of those it can read again: `text` says only that there are some, neither
+ * which nor how many, and `forMembers` names them, with why. With `routine`,
+ * as a post of its own; without, under what the run proposed.
  */
 export function lookAroundUnreadNotice(
   locale: UserLocale,
@@ -146,33 +177,30 @@ export function lookAroundUnreadNotice(
     kind === "channel" && name === ""
       ? copy.unnamedChannel
       : fill(copy.place[kind], { name });
-  const said = (withReason: boolean) =>
-    [
-      ...(news.unread.length === 0
-        ? []
-        : [
-            fill(routine === undefined ? copy.unreadHere : copy.unread, {
-              name: routine ?? "",
-              places: news.unread
-                .map((place) =>
-                  withReason
-                    ? fill(copy.because, {
-                        place: named(place),
-                        reason: copy.reason[place.reason],
-                      })
-                    : named(place),
-                )
-                .join(copy.separator),
-            }),
-          ]),
-      ...(news.readable.length === 0
-        ? []
-        : [
-            fill(routine === undefined ? copy.readableHere : copy.readable, {
-              name: routine ?? "",
-              places: news.readable.map(named).join(copy.separator),
-            }),
-          ]),
-    ].join(" · ");
-  return { text: said(false), forMembers: said(true) };
+  const lines = [
+    {
+      line: routine === undefined ? "unreadHere" : "unread",
+      places: news.unread.map((place) =>
+        fill(copy.because, {
+          place: named(place),
+          reason: copy.reason[place.reason],
+        }),
+      ),
+    },
+    {
+      line: routine === undefined ? "readableHere" : "readable",
+      places: news.readable.map(named),
+    },
+  ] as const;
+  const said = (from: Copy | Copy["unnamed"]) =>
+    lines
+      .filter(({ places }) => places.length > 0)
+      .map(({ line, places }) =>
+        fill(from[line], {
+          name: routine ?? "",
+          places: places.join(copy.separator),
+        }),
+      )
+      .join(" · ");
+  return { text: said(copy.unnamed), forMembers: said(copy) };
 }

@@ -32,7 +32,10 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
-  /** Members alone read the card: it says why a place cannot be read. */
+  /**
+   * Members alone read the card: it says which places cannot be read, and why.
+   * Else it says only that there are some.
+   */
   saysWhy?: boolean;
 };
 
@@ -111,8 +114,9 @@ const COPY: Readonly<
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
-        // Under the place the agent could not read as the draft was made.
-        unread: string;
+        // Of the places the agent could not read as the draft was made: under
+        // the whole list, naming none; the rest each under its own.
+        someUnread: string;
         lacksPermission: string;
         turnedOff: string;
         noneReadable: string;
@@ -162,7 +166,8 @@ const COPY: Readonly<
         connector: "워크스페이스 MCP 서버 {name}",
         past_tasks: "이 에이전트의 지난 작업",
       },
-      unread: "지금은 볼 수 없어요",
+      someUnread:
+        "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
       lacksPermission:
         "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
       turnedOff:
@@ -216,7 +221,8 @@ const COPY: Readonly<
         connector: "ワークスペースの MCP サーバー {name}",
         past_tasks: "このエージェントの過去の作業",
       },
-      unread: "いまは確認できません",
+      someUnread:
+        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
       lacksPermission:
         "いまは確認できません。GitHub App に読み取り権限がありません: {permissions}",
       turnedOff:
@@ -271,7 +277,8 @@ const COPY: Readonly<
         connector: "Workspace MCP server {name}",
         past_tasks: "This agent's past tasks",
       },
-      unread: "It cannot be read now",
+      someUnread:
+        "Some places cannot be read now. Once started, its runs in the console show which ones",
       lacksPermission:
         "It cannot be read now. The GitHub App lacks read permission: {permissions}",
       turnedOff:
@@ -420,26 +427,29 @@ function draftBlocks(
                   const named = fill(lookAround.source[source.kind], {
                     name: "name" in source ? source.name : "",
                   });
-                  if (!unreadNow(source)) return [named];
+                  if (draft.saysWhy !== true || !unreadNow(source)) {
+                    return [named];
+                  }
                   return [
                     named,
                     `  ↳ ${
-                      draft.saysWhy !== true
-                        ? lookAround.unread
-                        : source.unread === "turned_off"
-                          ? lookAround.turnedOff
-                          : fill(lookAround.lacksPermission, {
-                              permissions: source.unread.lacks.join(", "),
-                            })
+                      source.unread === "turned_off"
+                        ? lookAround.turnedOff
+                        : fill(lookAround.lacksPermission, {
+                            permissions: source.unread.lacks.join(", "),
+                          })
                     }`,
                   ];
                 }),
-                ...(draft.sources.every(unreadNow)
+                ...(draft.saysWhy === true && draft.sources.every(unreadNow)
                   ? [lookAround.noneReadable]
                   : []),
               ].join("\n"),
             ),
           },
+          ...(draft.saysWhy !== true && draft.sources.some(unreadNow)
+            ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
+            : []),
         ]),
     {
       type: "section",

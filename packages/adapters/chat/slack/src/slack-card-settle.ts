@@ -321,6 +321,11 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /**
+   * The card with the body those who read its channel now may be told. Without
+   * it, a card says only what anyone may read.
+   */
+  forReaders?: (claim: SurfaceCardClaim) => Promise<SurfaceCardClaim>;
   /** The line under a reply or an open question; without it, none is redrawn. */
   foot?: SlackPostFootReader;
   /** For a started proposal's session link; none without it. */
@@ -437,7 +442,9 @@ export async function settleSlackCards(deps: {
             ? await drawReply(claim, foot && (() => foot(post, botToken)))
             : await drawChoice(
                 store,
-                may === "yes" ? claim : { ...claim, detached: true },
+                may === "yes"
+                  ? ((await deps.forReaders?.(claim)) ?? claim)
+                  : { ...claim, detached: true },
                 deps.consoleOrigin ?? null,
                 (ids) => publicChannelsOf(deps.slack, botToken, ids),
               );

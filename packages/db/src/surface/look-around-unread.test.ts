@@ -172,7 +172,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     return id;
   }
 
-  test("a refused read is told once in a post of its own: why to members, and only where to anyone else", async () => {
+  test("a refused read is told once in a post of its own: which and why to members, and only that there are some to anyone else", async () => {
     const { id } = await lookAround();
     await asked("/repos/acme/app/issues?state=*", 403);
     const first = await run(id);
@@ -185,7 +185,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     expect(told).toEqual({
       dedupe_key: `look_around_unread:${first}`,
       body: {
-        text: "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app",
+        text: "The 'morning rounds' look-around could not look at some places. See its runs in the console",
         for_members:
           "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (GitHub refused the read)",
         locale: "en",
@@ -250,7 +250,7 @@ describe("which places a look-around run read, and what its channel is told", ()
       lookAroundProposalKey(proposed),
     ]);
     expect(rows[0]?.body.foot).toEqual({
-      text: "Not looked at this time: workspace MCP server tracker",
+      text: "Some places were not looked at this time. See this run in the console",
       for_members:
         "Not looked at this time: workspace MCP server tracker (reading it failed)",
     });
@@ -454,8 +454,8 @@ describe("which places a look-around run read, and what its channel is told", ()
     await run(id);
     await judge();
     await post();
-    expect((await said())[1]?.body.text).toBe(
-      "The 'morning rounds' look-around could not look at: this agent's past tasks",
+    expect((await said())[1]?.body.for_members).toBe(
+      "The 'morning rounds' look-around could not look at: this agent's past tasks (it cannot be read yet)",
     );
     await run(id);
     await judge();

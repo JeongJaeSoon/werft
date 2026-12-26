@@ -32,8 +32,8 @@ export type SurfaceRoutineProposalCard = {
             kind: "code" | "issues" | "ci" | "connector";
             name: string;
             /**
-             * Why the agent could not read it as the draft was made, said to
-             * members alone.
+             * Why the agent could not read it as the draft was made. That it
+             * could not is said of it to members alone.
              */
             unread?: RoutineDraftUnread | undefined;
           }

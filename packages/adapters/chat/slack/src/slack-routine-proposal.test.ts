@@ -322,23 +322,23 @@ describe("a routine's draft card", () => {
       "ko",
       "  ↳ 지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: Issues, Pull requests",
       "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
-      "  ↳ 지금은 볼 수 없어요",
+      "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
     ],
     [
       "en",
       "  ↳ It cannot be read now. The GitHub App lacks read permission: Issues, Pull requests",
       "None of these places can be read now. If you start it like this, it will find nothing",
-      "  ↳ It cannot be read now",
+      "Some places cannot be read now. Once started, its runs in the console show which ones",
     ],
     [
       "ja",
       "  ↳ いまは確認できません。GitHub App に読み取り権限がありません: Issues, Pull requests",
       "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
-      "  ↳ いまは確認できません",
+      "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
     ],
   ] as const)(
-    "a look-around's says under a place that it cannot be read now, why to members alone, and that none can, and keeps its [Start]: %s",
-    (locale, why, none, unread) => {
+    "a look-around's says to members under each place why it cannot be read now, and that none can, to others one line under the whole list, and keeps its [Start]: %s",
+    (locale, why, none, someUnread) => {
       const issues = {
         kind: "issues" as const,
         name: "acme/app",
@@ -362,11 +362,27 @@ describe("a routine's draft card", () => {
       ]);
       expect(alone).toHaveLength(5);
       expect(alone[4]).toBe(none);
-      const others = placesOf(
-        [issues, { kind: "ci", name: "acme/app", unread: "turned_off" }],
-        false,
+      // To anyone else the list is as if every place could be read, and one
+      // line apart from it says the same of one place, some and all of them.
+      const ci = { kind: "ci" as const, name: "acme/app" };
+      const { unread: _, ...readable } = issues;
+      const plain = blocksOf(
+        card({ sources: [readable, ci], saysWhy: false }, locale),
       );
-      expect([others[1], others[3], others[4]]).toEqual([unread, unread, none]);
+      for (const sources of [
+        [issues, ci],
+        [readable, { ...ci, unread: "turned_off" as const }],
+        [issues, { ...ci, unread: "turned_off" as const }],
+      ]) {
+        const said = blocksOf(card({ sources, saysWhy: false }, locale));
+        expect(said[3]).toEqual({
+          type: "context",
+          elements: [{ type: "plain_text", text: someUnread, emoji: false }],
+        } as never);
+        expect(said.filter((_, at) => at !== 3).slice(0, -1)).toEqual(
+          plain.slice(0, -1),
+        );
+      }
     },
   );
 

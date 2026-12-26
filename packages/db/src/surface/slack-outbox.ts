@@ -568,12 +568,11 @@ function createPostgresSlackCardSettleStore(
             FOR UPDATE OF o SKIP LOCKED
           ) pick
           WHERE st.id = pick.id
-          RETURNING st.id, st.settle_claim_token, st.workspace_id,
-            st.slack_app_id, st.session_id, st.channel_id, st.slack_ts,
-            st.kind = 'reply' AS reply,
+          RETURNING st.id, st.settle_claim_token, st.workspace_id, st.slack_app_id,
+            st.session_id, st.channel_id, st.slack_ts, st.kind = 'reply' AS reply,
+            json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
-            st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
-            pick.inherited, st.settle_attempts,
+            st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
             NOT ${stillShared(db, sql.raw("st"))} AS detached,
             ${toldPlaceOf("st")} AS told,
             ${aiLabelOf("st")} AS ai_label,
@@ -587,6 +586,7 @@ function createPostgresSlackCardSettleStore(
           appId: row.slack_app_id as string,
           sessionId: (row.session_id as string | null) ?? null,
           channelId: row.channel_id as string,
+          install: row.install as NonNullable<SurfaceCardClaim["install"]>,
           messageTs: row.slack_ts as string,
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
