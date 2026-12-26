@@ -222,6 +222,7 @@ domains:
       - packages/adapters/runtimes/
       - packages/client/
       - packages/storage/
+      - apps/docs/content/docs/run-server/self-hosting/reference/metrics.
       - docs/api/
       - docs/architecture/settings.md
       - docs/openapi.json
