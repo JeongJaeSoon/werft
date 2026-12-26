@@ -332,7 +332,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     ).toEqual([
       "모든 기능",
       "부탁한 글에 상태 이모지 달기",
-      "알림을 DM으로 보내기, 웹에서 쓴 글을 Slack DM에 남기기",
+      "앱의 DM으로 글 보내기",
     ]);
     await user.selectOptions(filter, "direct_messages");
     await screen.findByRole("link", { name: "메신저 봇" });
@@ -615,7 +615,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         .map((item) => item.textContent),
     ).toEqual([
       "부탁한 글에 상태 이모지 달기부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.reactions:write",
-      "알림을 DM으로 보내기, 웹에서 쓴 글을 Slack DM에 남기기알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.im:write",
+      "앱의 DM으로 글 보내기알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.im:write",
     ]);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(count("dialog")).toBe(0));
@@ -733,7 +733,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
     renderAt("/", server(apps()));
     const todo = (await screen.findByText(TITLE)).closest("li") as HTMLElement;
     expect(todo.textContent).toContain(
-      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 부탁한 글에 상태 이모지 달기, 알림을 DM으로 보내기, 웹에서 쓴 글을 Slack DM에 남기기.",
+      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기.",
     );
     expect(
       within(todo)

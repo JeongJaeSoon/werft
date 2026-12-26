@@ -15,8 +15,7 @@ export const slackApprovalsKo = {
   "slackApprovals.andMore": "{names} 외 {count}개",
   "slackApprovals.feature.base": "Slack 기본 기능",
   "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
-  "slackApprovals.feature.direct_messages":
-    "알림을 DM으로 보내기, 웹에서 쓴 글을 Slack DM에 남기기",
+  "slackApprovals.feature.direct_messages": "앱의 DM으로 글 보내기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
   "slackApprovals.feature.unknown": "새 기능",
@@ -117,8 +116,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.base": "Slack basics",
   "slackApprovals.feature.reactions":
     "Showing the state of the work on the message that asked",
-  "slackApprovals.feature.direct_messages":
-    "Sending notices by DM, and copying messages written on the web to a Slack DM",
+  "slackApprovals.feature.direct_messages": "Sending messages in the app's DM",
   "slackApprovals.feature.files": "Reading files attached to a message",
   "slackApprovals.feature.quick_asks":
     "Asking with an emoji or from a message's menu",
@@ -211,8 +209,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.andMore": "{names} ほか {count} 件",
   "slackApprovals.feature.base": "Slack の基本機能",
   "slackApprovals.feature.reactions": "依頼した投稿に状態の絵文字を付ける",
-  "slackApprovals.feature.direct_messages":
-    "通知を DM で送る、Web で書いたメッセージを Slack の DM に残す",
+  "slackApprovals.feature.direct_messages": "アプリの DM でメッセージを送る",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
   "slackApprovals.feature.unknown": "新しい機能",
