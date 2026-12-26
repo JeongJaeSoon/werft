@@ -21,7 +21,10 @@ import type {
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
-import type { SurfacePendingPrompt } from "../surface/ports/surface-pending-prompt.ts";
+import type {
+  SurfaceOwnerPrompt,
+  SurfacePendingPrompt,
+} from "../surface/ports/surface-pending-prompt.ts";
 import type {
   SurfacePostFoot,
   SurfaceProgressDue,
@@ -161,6 +164,10 @@ export type SurfacePromptCard = {
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
  * still stands at that line and no other organization shares the channel.
+ * `thread_post`: a result a personal session attached to a thread posts to
+ * that thread with its post tool, as the agent's words over a line naming
+ * whose accounts it was made with (`body.foot`). The session has no link: the
+ * thread is its attachment's, checked again when the row is claimed.
  * `handoff_line`: a look of a thread's one line on handed-on work, with no
  * session, edited in place as `progress` is (`progressKey`). `body` holds no
  * words of the work: what they are is read as it is sent.
@@ -194,6 +201,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_proposal",
   "budget_notice",
   "finish_dm",
+  "thread_post",
   "handoff_line",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
@@ -238,6 +246,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
   finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
+  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
   handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
@@ -420,8 +429,9 @@ export type SurfaceOutboxBody = {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send.
+   * other than its own, and on a `thread_post` no person approved: it goes up
+   * only where nobody is a guest or of another organization, judged at each
+   * try to send.
    */
   members_only?: true;
   /**
@@ -1300,6 +1310,12 @@ export interface SurfaceOutboxStore {
   }): Promise<SurfaceProgressLink | "earlier" | null>;
   /** Requests of live linked sessions without their `input_notice` row. */
   unpromptedRequests(limit: number): Promise<SurfacePendingPrompt[]>;
+  /**
+   * Requests of sessions attached to a thread for their requester alone
+   * (ThreadPersonalSession) without their `notice` row to that requester;
+   * none of a requester with no Slack account linked to the thread's team.
+   */
+  unpromptedOwnerRequests(limit: number): Promise<SurfaceOwnerPrompt[]>;
   /** Moves `sending` rows whose lease ran out to `uncertain`. */
   expireSending(): Promise<SurfaceOutboxLost[]>;
   /**
@@ -1375,6 +1391,7 @@ export type SurfaceOutboxDue = Pick<
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"
+  | "unpromptedOwnerRequests"
 >;
 
 /** A message's send from claim to settle, and the passes that close the rest. */

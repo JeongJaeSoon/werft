@@ -27,6 +27,7 @@ export {
   lookAroundPart,
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
+export { OWN_ACCOUNT_TOOL, ownAccountPart } from "./parts/own-account.ts";
 export {
   type ProgressCall,
   type ProgressNoteStore,
@@ -48,6 +49,12 @@ export {
   threadPeoplePart,
   WERFT_THREAD_PEOPLE_TOOL,
 } from "./parts/thread-people.ts";
+export {
+  THREAD_POST_REQUEST_TOOL,
+  THREAD_POST_TEXT_MAX,
+  THREAD_POST_TOOL,
+  threadPostPart,
+} from "./parts/thread-post.ts";
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,

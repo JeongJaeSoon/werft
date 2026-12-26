@@ -28,7 +28,13 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 export type HandoffSources = InputSources &
   Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
   CutTurnRequesterParticipation &
-  AskerKindParticipation;
+  AskerKindParticipation & {
+    /** What others' own sessions posted in the session's threads since its last turn. */
+    threadPosts: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+    ) => Promise<string | null>;
+  };
 
 /**
  * A turn that a wait or another agent's words began, with the person it
@@ -139,9 +145,11 @@ export async function prepareTurnHandoff(
   );
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
-  const ended = await endedByUpdateLine(tx, turn);
-  if (ended !== null) {
-    delivered.message = `${ended}\n\n${delivered.message}`;
+  for (const line of [
+    await sources.threadPosts(tx, turn),
+    await endedByUpdateLine(tx, turn),
+  ]) {
+    if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;

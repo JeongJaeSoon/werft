@@ -67,7 +67,7 @@ import {
 } from "./channel-stop.ts";
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
-import { removeGoneBinding } from "./gone-bindings.ts";
+import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -1504,16 +1504,10 @@ async function resolve(
       throw new Error(`surface binding ${bindingId} vanished in its tx`);
     const binding = recordOf(after);
     if (decision === "reject") {
-      await tx.execute(sql`
-        UPDATE slack_outbox
-        SET status = 'failed', error_code = 'not_addressed',
-          claim_token = NULL, lease_expires_at = NULL
-        WHERE installation_id = ${after.installationId}
-          AND channel_id = ${after.channelId}
-          AND status = 'pending'
-          AND NOT (kind = 'notice' AND session_id IS NULL)
-          -- An emergency stop's line still goes: the bot may be in it.
-          AND kind <> 'emergency_stop_notice'`);
+      // An emergency stop's line still goes: the bot may be in it.
+      const still = sql`((kind = 'notice' AND session_id IS NULL)
+        OR kind = 'emergency_stop_notice')`;
+      await closeWaitingOf(tx, after, still);
     }
     const receiptId = await writeReceipt(
       tx,

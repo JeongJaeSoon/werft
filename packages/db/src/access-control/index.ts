@@ -155,6 +155,7 @@ export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
+  createPostgresPersonalMcpReviewSetting,
   createPostgresSlackGuestSetting,
   lockManager,
   newAgentPackages,

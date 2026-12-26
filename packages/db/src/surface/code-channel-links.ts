@@ -54,6 +54,15 @@ export const underEarlierLink = (link: SQL, at: SQL) => sql<boolean>`EXISTS (
   WHERE mc.session_id = ${link}.session_id AND ml.id <> ${link}.id
     AND ml.closed_at > ${at})`;
 
+/**
+ * Whether the work of link `link`, in the channel `linked`, takes what is said
+ * in the channel `said`: that channel, and the one it left for a code channel.
+ */
+export const takesFrom = (link: SQL, linked: SQL, said: SQL) => sql<boolean>`(
+  ${linked} = ${said} OR EXISTS (SELECT 1 FROM code_channels cc
+    WHERE cc.link_id = ${link} AND cc.state = 'open'
+      AND cc.origin_channel_id = ${said}))`;
+
 /** `originThreadOfTurn` of the turns row `turn` under the link `link`. */
 const originThreadOf = (turn: SQL, link = sql`l.id`) =>
   turnPlace(turn, (askedIn, askedAt) =>
