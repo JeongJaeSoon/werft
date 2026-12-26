@@ -34,7 +34,7 @@ const SESSION = crypto.randomUUID();
 
 /** What each store answers; a thread with a session at rest unless told. */
 type World = {
-  hidden: boolean;
+  hidden: "cleanup" | "admin" | null;
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
   session: Partial<RoutineJoinedSession> | null;
   allowed: boolean;
@@ -43,7 +43,7 @@ type World = {
 
 function threadOf(change: Partial<World> = {}) {
   const world: World = {
-    hidden: false,
+    hidden: null,
     route: { link: { id: crypto.randomUUID() } as never, sessionId: SESSION },
     session: {},
     allowed: true,
@@ -62,8 +62,11 @@ function threadOf(change: Partial<World> = {}) {
     work: {
       hiddenWork: async (installationId, surfaceRef) => {
         asked.push(`hidden ${installationId} ${surfaceRef}`);
-        return world.hidden ? ({ sessionId: SESSION } as never) : null;
+        return world.hidden === "cleanup"
+          ? ({ sessionId: SESSION } as never)
+          : null;
       },
+      hiddenByAdmin: async () => (world.hidden === "admin" ? "a hiding" : null),
       stoppedWork: async (sessionId) => {
         asked.push(`stopped ${sessionId}`);
         return world.stopped
@@ -151,7 +154,8 @@ describe("routineRunThreads", () => {
   });
 
   const unreachable: [string, Partial<World>][] = [
-    ["work the cleanup hides", { hidden: true }],
+    ["work the cleanup hides", { hidden: "cleanup" }],
+    ["a thread an admin hid", { hidden: "admin" }],
     ["a link that was revoked", { route: "revoked" }],
     ["a session that is gone", { session: null }],
     ["a session the routine's run may not add a turn to", { allowed: false }],
@@ -234,7 +238,7 @@ describe("routineRunThreads", () => {
     const { read, asked } = threadOf({ allowed: false, stopped: true });
     expect(await read()).toBe("place_unreachable");
     expect(asked.some((line) => line.startsWith("stopped"))).toBe(false);
-    expect(await threadOf({ hidden: true, stopped: true }).read()).toBe(
+    expect(await threadOf({ hidden: "cleanup", stopped: true }).read()).toBe(
       "place_unreachable",
     );
   });

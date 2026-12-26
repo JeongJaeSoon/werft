@@ -67,6 +67,7 @@
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
+| `conversation_hide_requests` | `conversations` | Wache. 자기 대화를 숨겨 달라는 부탁 하나(누가, 언제, 고른 이유, 어떻게 되었는지). 대화의 내용은 없다. 한 대화에 기다리는 부탁은 하나이다 |
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
@@ -79,6 +80,7 @@
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
+| `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
 | `judgment_batches` | `conversations` | Wache |
 | `judgment_buffer_overflows` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
@@ -194,6 +196,7 @@
 | `execution_queue_samples` | `sessions` | Kiel. scheduler pass가 분마다 한 줄 쓰고 하루 지난 줄을 지운다(`sessions/queue-samples.ts`) |
 | `execution_seats` | `sessions` | Kiel. 한 행. scheduler pass가 그 pass의 작업 자리 수와 근거를 쓰고, API가 읽는다(`sessions/execution-seats.ts`) |
 | `idempotency_keys` | `sessions` | Kiel |
+| `hidden_sessions` | `sessions` | Kiel. 관리자가 대화와 함께 숨긴 세션. 숨긴 대화마다 한 줄이고, 줄이 하나라도 있으면 숨겨진다 |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
 | `neutral_field_progress` | `sessions` | Kiel |

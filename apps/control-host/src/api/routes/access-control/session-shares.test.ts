@@ -405,9 +405,11 @@ describe("GET /v1/admin/audit-targets", () => {
         {
           kind: "conversation",
           id: SESSION,
+          topic_id: null,
           conversation_kind: "dm",
           agent_id: TEAM,
           last_activity_at: "2026-10-11T00:00:00.000000Z",
+          hidden_at: null,
           turn_count: 2,
         },
       ],

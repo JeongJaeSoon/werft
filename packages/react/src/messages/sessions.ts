@@ -97,7 +97,7 @@ export const sessionsKo = {
   "session.slackLink": "Slack에서 보기",
   "session.slackLink.newTab": "(새 탭에서 열림)",
   "session.notFound":
-    "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+    "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
   "session.isolation.title": "실행 격리 수준",

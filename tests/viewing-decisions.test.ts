@@ -120,15 +120,24 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/admin/sessions":
     "session.admin_list: who made each session and its state, no title",
+  "/v1/admin/conversation-hiding-preview": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/hidden-conversations": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/hidden-conversations/{id}": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
   "/v1/audit/events":
     "audit_log.read: the record of who opened what, a turn by its number, no content",
   "/v1/admin/frozen-sessions":
     "member.manage: a frozen private session waits for an admin, no title",
   "/v1/agents/{id}/memory/held": [
-    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+    [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],
   ],
   "/v1/agents/{id}/memory/held/{document_id}/{revision}": [
-    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+    [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",

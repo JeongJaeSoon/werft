@@ -69,8 +69,10 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { insertReceipt, principalReceipt } from "./receipt-writes.ts";
 import { resultTextOf } from "./session-titles.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /** What queued a judgment, with what its workspace setting is judged on. */
 export type JudgmentCause =
@@ -395,8 +397,40 @@ function outcomeEvidenceOf(
   };
 }
 
+/** The surface's part: whether a message the session came from is deleted. */
+type JudgedSources = Pick<
+  SessionSourceParticipation,
+  "continuedSources" | "lockedDeletedSource"
+>;
+
+/**
+ * Whether the session is not judged: a message it came from was deleted, or
+ * it is out of every reader's sight. In a transaction, which waits for a
+ * delete of such a message under way.
+ */
+async function notJudged(
+  tx: Database,
+  sources: JudgedSources,
+  { workspaceId, sessionId }: { workspaceId: string; sessionId: string },
+): Promise<boolean> {
+  const [row] = rowsOf<{ hidden: boolean }>(
+    await tx.execute(
+      sql`SELECT ${sessionCleanedUp(sql`${sessionId}::uuid`)} AS hidden`,
+    ),
+  );
+  if (row?.hidden) return true;
+  const deleted = await sources.lockedDeletedSource(tx, {
+    workspaceId,
+    sessionId,
+    sources: await sources.continuedSources(tx, sessionId),
+    throughTurn: null,
+  });
+  return deleted !== null;
+}
+
 export function createPostgresAchievementJudgments(
   db: Database,
+  sources: JudgedSources,
 ): AchievementJudgmentStore {
   return {
     async claim({ max, leaseMs }) {
@@ -447,6 +481,13 @@ export function createPostgresAchievementJudgments(
         .limit(1);
       if (!session?.workspaceId) {
         throw new Error("judged session has no workspace");
+      }
+      const judged = {
+        workspaceId: session.workspaceId,
+        sessionId: session.id,
+      };
+      if (await db.transaction((tx) => notJudged(tx, sources, judged))) {
+        return null;
       }
       const agentId = session.agentId ?? null;
       // A judgment runs after the quiet time, by when the session may be
@@ -668,16 +709,6 @@ export function createPostgresAchievementJudgments(
                   sql`SELECT ${JUDGING_SINCE} = ${judged.since}::timestamptz AS same`,
                 ),
               );
-        const result: JudgmentResult =
-          window?.same === true
-            ? judged
-            : {
-                status: "skipped",
-                errorCode: "judge_unavailable",
-                rules: judged.rules,
-                evidenceIds: judged.evidenceIds,
-                achievements: [],
-              };
         const [held] = await tx
           .select({
             workspaceId: achievementJudgments.workspaceId,
@@ -694,6 +725,18 @@ export function createPostgresAchievementJudgments(
           )
           .for("update");
         if (!held) return false;
+        const skipped = (errorCode: JudgmentResult["errorCode"]) => ({
+          status: "skipped" as const,
+          errorCode,
+          rules: judged.rules,
+          evidenceIds: judged.evidenceIds,
+          achievements: [],
+        });
+        const result: JudgmentResult = (await notJudged(tx, sources, held))
+          ? skipped(null)
+          : window?.same === true
+            ? judged
+            : skipped("judge_unavailable");
         const done = {
           errorCode: result.errorCode,
           rules: result.rules,
@@ -1056,6 +1099,7 @@ export function createPostgresAchievementJudgments(
 /** The judgment egress token and its ledger. */
 export function createPostgresJudgmentEgress(
   db: Database,
+  sources: JudgedSources,
 ): JudgmentEgressStore {
   return {
     async issueToken(judgment, tokenHash) {
@@ -1079,6 +1123,7 @@ export function createPostgresJudgmentEgress(
         .select({
           id: achievementJudgments.id,
           workspaceId: achievementJudgments.workspaceId,
+          sessionId: achievementJudgments.sessionId,
           settings: workspaces.settings,
         })
         .from(achievementJudgments)
@@ -1096,7 +1141,13 @@ export function createPostgresJudgmentEgress(
           ),
         )
         .limit(1);
-      if (!held) return { outcome: "invalid_token" };
+      // Judged at each call too: what is sent cannot be taken back.
+      if (
+        !held ||
+        (await db.transaction((tx) => notJudged(tx, sources, held)))
+      ) {
+        return { outcome: "invalid_token" };
+      }
       const settings = judgeSettingsOf(held.settings);
       return {
         outcome: "ok",
@@ -1193,6 +1244,35 @@ export async function recordJudgmentUsageIn(
     .where(eq(achievementJudgments.id, judgmentId));
   await deleteOpenRow(tx, exchangeId, judgmentId);
   return { outcome: "recorded", costUsd: inserted.costUsd };
+}
+
+/**
+ * Empties what the achievements of the sessions say, for a deletion of their
+ * conversation: a title, a file's path, a reviewer's note. The rows stay, as
+ * they are counted.
+ */
+export async function emptyAchievementsOf(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const ids = [...sessionIds];
+  await tx
+    .update(sessionAchievements)
+    .set({
+      title: "",
+      reviewNote: null,
+      // A file's evidence id is its path, and has to stay one of its own.
+      evidenceId: sql`CASE WHEN ${sessionAchievements.evidenceKind} = 'out_file'
+        THEN ${sessionAchievements.id}::text
+        ELSE ${sessionAchievements.evidenceId} END`,
+      payload: sql`CASE WHEN ${sessionAchievements.evidenceKind} <> 'out_file'
+        THEN ${sessionAchievements.payload} END`,
+    })
+    .where(inArray(sessionAchievements.sessionId, ids));
+  await tx
+    .update(achievementJudgments)
+    .set({ evidenceIds: [] })
+    .where(inArray(achievementJudgments.sessionId, ids));
 }
 
 // A row of another judgment stays: the open that made it is told `conflict`.

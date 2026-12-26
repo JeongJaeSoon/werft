@@ -19,6 +19,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import {
+  deleteHiddenConversation,
+  insertHiddenConversation,
+} from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -373,6 +377,65 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(await statesOf(runId)).toEqual([
       ["withdrawn", "target_gone"],
       ["open", null],
+    ]);
+  });
+
+  test("one about a post in a thread an admin hid is not posted, listed or started from its card until the thread is restored", async () => {
+    await channelConversation();
+    const at = { teamId: "T1", channelId: "C0OTHER", threadTs: "1.000100" };
+    const about = async (offer: string) => {
+      const id = await proposal((await run()).runId, offer);
+      await client.query(
+        "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, $5)",
+        [id, world.workspaceId, at.teamId, at.channelId, at.threadTs],
+      );
+      return id;
+    };
+    const hiddenId = randomUUID();
+    const reader = await person();
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [world.workspaceId, reader],
+    );
+    const known = async (id: string) => [
+      (await startable(id)) !== null,
+      (
+        await createPostgresTaskProposalStore(db).openPage({
+          workspaceId: world.workspaceId,
+          userId: reader,
+          viewer: { userId: reader, agentIds: [world.agentId], presentIn: [] },
+          limit: 10,
+        })
+      ).items.some((item) => item.proposalId === id),
+    ];
+
+    const up = await about("one");
+    await post();
+    await sent(lookAroundProposalKey(up), "100.000300");
+    const shown = await known(up);
+    expect(shown[0]).toBe(true);
+    const unposted = await about("two");
+    await insertHiddenConversation(db, {
+      id: hiddenId,
+      workspaceId: world.workspaceId,
+      sessionId: null,
+      topicId: randomUUID(),
+      thread: at,
+      reason: "mistake",
+      userId: null,
+      saw: false,
+      at: new Date(),
+    });
+    await post();
+    expect(await known(up)).toEqual([false, false]);
+    expect((await rows()).map((row) => row.body.proposal_id)).toEqual([up]);
+
+    await deleteHiddenConversation(db, hiddenId);
+    await post();
+    expect(await known(up)).toEqual(shown);
+    expect((await rows()).map((row) => row.body.proposal_id)).toEqual([
+      up,
+      unposted,
     ]);
   });
 

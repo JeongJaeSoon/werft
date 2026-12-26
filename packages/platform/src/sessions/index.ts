@@ -21,10 +21,12 @@ export type { SessionStartRequest } from "./named-release.ts";
 export { agentBudgetZeroError } from "./not-runnable.ts";
 export type { SessionOutputSource } from "./output-service.ts";
 export type { SessionFleetReader } from "./ports/session-fleet.ts";
+export type { SessionStartChannels } from "./ports/session-start-channels.ts";
 export type { RepositoryAttachmentService } from "./repository-attachment-service.ts";
 export {
   idempotencyConflict,
   type SessionService,
   selfApproval,
 } from "./session-service.ts";
+export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";

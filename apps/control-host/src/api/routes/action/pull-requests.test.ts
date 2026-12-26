@@ -276,6 +276,7 @@ function app(
             creatorApiKeyId: null,
           }),
           cleanedUp: async () => null,
+          hiddenByAdmin: async () => false,
           frozen: async () => options.frozen ?? false,
         },
       }),

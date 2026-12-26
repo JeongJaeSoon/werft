@@ -16,6 +16,7 @@ import {
   lookAroundSources,
   lookedAtChannels,
   offered,
+  proposalOfHidden,
   watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
@@ -126,7 +127,7 @@ export function createPostgresLookAroundPosts(
           FROM (SELECT ${watchedOtherChannels} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
-          AND p.expires_at > now()
+          AND p.expires_at > now() AND NOT ${proposalOfHidden()}
           AND (post.id IS NULL OR post.status = 'sent')
           AND NOT ${sessionCleanedUp(sql`rr.session_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox card

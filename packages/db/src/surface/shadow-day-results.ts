@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { conversationsSeenBy } from "../access-control/index.ts";
+import { judgmentHidden } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
@@ -19,6 +20,7 @@ const judgedIn = (span: ShadowDaySeen) => sql`
   AND j.agent_id = ${span.agentId}::uuid
   AND j.conversation_id IN ${conversationsSeenBy(span)}
   AND j.outcome IS NOT NULL AND j.outcome <> 'voided'
+  AND NOT ${judgmentHidden("j")}
   AND j.judged_at >= ${span.startedAt.toISOString()}::timestamptz
   AND j.judged_at < ${span.endedAt.toISOString()}::timestamptz`;
 

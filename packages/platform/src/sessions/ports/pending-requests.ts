@@ -13,6 +13,7 @@ import {
   type RegisterPendingRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -41,6 +42,8 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
+/** The same for an admin hiding its conversation. */
+export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
 /**
  * The same for a change of its agent's managing team, whose sessions go on:
  * a live one's worker is told and settles it, a parked one settles `expired`
@@ -53,6 +56,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
+  REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];

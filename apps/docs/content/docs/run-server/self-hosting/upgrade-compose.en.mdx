@@ -184,6 +184,24 @@ A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep w
 - `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
 - If a log filter or a secret scanner looks for `csp_`, add `werft_`.
 
+<a id="대화를-숨기고-삭제하는-릴리스" />
+#### The release that hides and deletes conversations
+
+From this release, an admin hides a conversation in the console and the primary owner deletes a hidden one ([what hiding and deleting do](/run-server/self-hosting/reference/storage#숨기면)). Earlier releases do not know that a conversation is hidden. **Do not roll back while any conversation is hidden or being deleted.**
+
+The primary owner sees whether there are hidden conversations and scheduled deletions in the console, under **Sessions > Hidden conversations**. A conversation being deleted shows as **Deleting**. Another admin's list leaves out some of the conversations that admin cannot see.
+
+If you have to roll back anyway, know this first.
+
+| | While rolled back | After you upgrade again |
+| --- | --- | --- |
+| Hidden conversation | Everyone who could see it sees it again, in the list and in full, and the agent answers in its thread again | Hidden again |
+| Scheduled deletion | The conversation shows again. It is not deleted when its time passes, and there is no screen to cancel it on | Hidden again. If its time has passed, the deletion starts at once and cannot be cancelled |
+| Deleted conversation | Its content does not come back. The agent answers a new message in its thread | The thread is closed again |
+
+- Cancel the deletions you want to cancel before you roll back.
+- A session opened in one of these threads while rolled back still shows after you upgrade again. In a hidden thread, restore the conversation and hide it again to hide that session with it. In a deleted thread, hide and delete it like any other conversation; it is never deleted by itself, and the record of the earlier deletion stays separate.
+
 <a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
 #### Release that cuts what is not picked when the responsible team changes
 
@@ -209,7 +227,7 @@ WHERE paused_reason = 'managing_team_changed';
 <a id="로그인-방법이-확인됐는지-보는-릴리스" />
 #### The release that looks at whether a sign-in method is confirmed
 
-Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role in the console with it.
+Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role or delete a hidden conversation in the console with it.
 
 - **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
 - If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).

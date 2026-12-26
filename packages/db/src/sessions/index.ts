@@ -1,5 +1,9 @@
-export { queueAchievementJudgment } from "./achievement-judgments.ts";
+export {
+  emptyAchievementsOf,
+  queueAchievementJudgment,
+} from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
@@ -16,7 +20,13 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
-export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
+export {
+  sessionCleanedUp,
+  sessionCleanedUpAt,
+  sessionCleanupHid,
+  sessionHiddenByAdmin,
+  sessionHidingOf,
+} from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
@@ -141,8 +151,9 @@ export {
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
+  closeToPurge,
   emptyJoinedSlackTurns,
-  leaveToPurge,
+  endWorkspaceRetention,
   purgeSessionAgain,
   recordSessionPurge,
 } from "./purge-again.ts";
@@ -163,10 +174,12 @@ export {
 } from "./queue-samples.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
+  emptyFailuresOf,
   insertAcceptance,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,
+  insertRequestReceiptAs,
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
@@ -225,6 +238,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
   type Condition,

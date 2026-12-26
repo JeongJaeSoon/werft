@@ -285,7 +285,7 @@
 | --- | --- |
 | 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts` |
 | token을 많이 쓴 세션을 멈춰 둠 | `sessions/token-pause.ts` |
-| 비상 정지와 그 해제 | `sessions/emergency-stop.ts` |
+| 비상 정지와 그 해제, 어드민의 대화 숨기기 | `sessions/emergency-stop.ts` |
 | 실행 권한 회수, 출처 삭제 | `sessions/execution-revocation.ts`, `sessions/source-deletion.ts` |
 | 저장본을 잃었거나 지금 worker가 열 수 없음 | `sessions/lost-checkpoints.ts`, `sessions/restore-failures.ts` |
 | worker를 띄우기 전에 저장본에 빠진 턴이 있는 것을 앎 | `sessions/context-gap.ts` |

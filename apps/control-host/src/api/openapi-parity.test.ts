@@ -32,6 +32,7 @@ import type {
   AuthorizationPolicy,
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
+  ConversationHidingService,
   ConversationTurnListService,
   DirectMessageReadService,
   DirectMessageWriteService,
@@ -191,6 +192,7 @@ import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
+import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
@@ -306,6 +308,7 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
+      registerConversationHidingRoutes(router, {} as ConversationHidingService);
       registerWatchRoutes(
         router,
         {} as WatchService,

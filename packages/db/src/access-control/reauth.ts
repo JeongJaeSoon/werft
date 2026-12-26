@@ -67,10 +67,9 @@ type ReceiptExists = (tx: Database, id: string) => Promise<boolean>;
 /**
  * Why the proof no longer holds; null when it does. Ask with the user row
  * locked (`lockPeople`): a new password and a removed way to sign in wait
- * for that lock, or are seen here. `receiptExists` reads the receipts, which
- * are the sessions' to read: a confirmation with one was used.
+ * for that lock, or are seen here.
  */
-export async function reauthRefusal(
+async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
@@ -124,4 +123,41 @@ export async function linkProofHolds(
  */
 export function reauthReceiptId(proof: ReauthProof | LinkProof): string {
   return proof.kind === "provider" ? proof.confirmationId : randomUUID();
+}
+
+/** The receipts, which are the sessions' to read and write. */
+type ReceiptWrites<Values> = {
+  receiptExists: ReceiptExists;
+  insertRequestReceiptAs(
+    tx: Database,
+    id: string,
+    values: Values,
+  ): PromiseLike<unknown>;
+};
+
+/**
+ * Does what a person proved themselves for, in the caller's transaction with
+ * their user row locked (`lockPeople`). `act` answers with the receipt of what
+ * was done, which takes the proof's id (`reauthReceiptId`), or with null when
+ * it did nothing and a confirmation may still be used.
+ */
+export async function onceProven<Outcome extends string, Values>(
+  tx: Database,
+  person: { userId: string; proof: ReauthProof },
+  receipts: ReceiptWrites<Values>,
+  act: () => Promise<{ outcome: Outcome; receipt: Values | null }>,
+): Promise<{ outcome: Outcome | ReauthRefusal }> {
+  const { userId, proof } = person;
+  const refusal = await reauthRefusal(
+    tx,
+    userId,
+    proof,
+    receipts.receiptExists,
+  );
+  if (refusal) return { outcome: refusal };
+  const { outcome, receipt } = await act();
+  if (receipt !== null) {
+    await receipts.insertRequestReceiptAs(tx, reauthReceiptId(proof), receipt);
+  }
+  return { outcome };
 }

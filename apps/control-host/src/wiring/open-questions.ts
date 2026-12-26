@@ -30,7 +30,7 @@ export function slackOpenQuestions(deps: {
 }): OpenQuestions {
   const { db } = deps;
   const inbox = createPostgresSlackInboundEventStore(db);
-  const { deletedPosts } = createPostgresBoundReplyStore(db);
+  const { deletedPosts, ownPosts } = createPostgresBoundReplyStore(db);
   return {
     async openTo({ subject, replier, botUserIds }) {
       const { workspaceId, agentId, teamId, channelId, threadTs, topicId } =
@@ -44,7 +44,7 @@ export function slackOpenQuestions(deps: {
         replier === undefined ||
         botUserId === undefined
       ) {
-        return null;
+        return "reply_facts_missing";
       }
       const turns = await turnsAskedBy(db, {
         workspaceId,
@@ -56,16 +56,16 @@ export function slackOpenQuestions(deps: {
       const latest = turns
         .filter(({ answeredTs }) => answeredTs !== null)
         .at(-1);
-      if (latest === undefined) return null;
+      if (latest === undefined) return "no_turn_of_theirs";
       const { installationId } = latest;
       const app = await findAgentSlackApp(db, { installationId, agentId });
-      if (app === null) return null;
+      if (app === null) return "no_slack_app";
       const token = await slackBotToken(
         deps.secrets(),
         workspaceId,
         app.slackAppId,
       );
-      if (token === null) return null;
+      if (token === null) return "no_bot_token";
       // Slack still gives a post an admin deleted here.
       const deleted = await deletedPosts(
         { workspaceId, teamId, channelId },
@@ -77,12 +77,16 @@ export function slackOpenQuestions(deps: {
         deps.slack,
         token,
         { channelId, threadTs, ts },
-        { botUserId, slackUserId: replier },
+        {
+          botUserId,
+          sent: (tss) => ownPosts({ workspaceId, agentId, channelId }, tss),
+          slackUserId: replier,
+        },
         turns,
         deleted,
       );
-      const questionTs = exchange?.posts.at(-1)?.ts;
-      if (exchange === null || questionTs === undefined) return null;
+      if (typeof exchange === "string") return exchange;
+      const questionTs = exchange.posts.at(-1)?.ts ?? "";
       const answeredAt = await inboundEventTime(
         db,
         app.appId,
@@ -100,7 +104,9 @@ export function slackOpenQuestions(deps: {
         ({ askedTs }) =>
           slackTsBefore(questionTs, askedTs) && slackTsBefore(askedTs, ts),
       );
-      if (!taken && (answeredAt !== null || calledSince)) return null;
+      if (!taken && (answeredAt !== null || calledSince)) {
+        return "answered_before";
+      }
       return {
         text: exchange.question,
         ...(taken ? { taken } : {}),

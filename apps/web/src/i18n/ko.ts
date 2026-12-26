@@ -38,6 +38,7 @@ import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
 import { githubDeliveriesKo } from "./github-deliveries.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
+import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
 import { inboxKo } from "./inbox.ts";
@@ -538,6 +539,7 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionCleanupsKo,
+  ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,

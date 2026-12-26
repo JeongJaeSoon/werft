@@ -159,6 +159,7 @@ async function receive(options: {
       progressShown: async () => false,
       stoppedWork: async () => options.stopped ?? null,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],
@@ -850,6 +851,7 @@ function sharedChannelHandler(options: {
     boundReplies: {
       deletedPosts: async () => [],
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       engagedBefore: async () => false,
       closedWork: async () => null,
     },

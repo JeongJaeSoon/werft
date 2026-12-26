@@ -64,6 +64,7 @@ import {
   lastTurnStatus,
   principalReceipt,
   routineTurnStatuses,
+  sessionCleanedUp,
   sessionPart,
   sessionParts,
   sessionProviderTokens,
@@ -745,7 +746,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   AND s.source_deleted_at <= u.ended_at) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
-                  AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
+                  AND ${sessionVisibleTo(db, page.viewer)}
+                  AND NOT ${sessionCleanedUp(sessions.id)}) AS session_visible,
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
@@ -755,6 +757,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                 THEN (SELECT ${sessions.costUsd}::text FROM ${sessions}
                   WHERE ${sessions.id} = u.session_id
                     AND ${sessionVisibleTo(db, page.viewer)}
+                    AND NOT ${sessionCleanedUp(sessions.id)}
                     AND ${sessionCostSeenBy(db, page.viewer)})
               END AS cost_usd,
               u.state = 'open' AND EXISTS (
