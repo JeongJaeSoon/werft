@@ -182,7 +182,11 @@ integration("[보안] an emergency stop beside sends on PostgreSQL", () => {
         expect(code).toBe("emergency_stopped");
       }
       await at.turnOn(reach);
-      expect(await outbox().claim({ limit: 50, leaseMs: 1_000 })).toEqual([]);
+      // A channel's own line may be taken, and is let go as its send begins.
+      for (const row of await outbox().claim({ limit: 50, leaseMs: 60_000 })) {
+        expect(row.kind).toBe("emergency_stop_notice");
+        expect(await outbox().beginSend(row)).toBe(false);
+      }
     },
     30_000,
   );

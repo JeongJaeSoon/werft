@@ -8474,9 +8474,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(await db.select().from(slackRequestMarks)).toEqual([]);
     });
 
-    test("in a channel an emergency stop is on, the agent moves no emoji", async () => {
+    test("in a channel an emergency stop is on, the agent takes off that it is at work, and puts none on", async () => {
       const { sessionId } = await asked();
       await marksPass();
+      expect(shown()).toEqual(["eyes"]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: new Date(),
         emergencyStopReason: "checking",
@@ -8485,7 +8486,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       });
       await endTurn(sessionId, 1, "completed");
       await marksPass();
-      expect(shown()).toEqual(["eyes"]);
+      expect(shown()).toEqual([]);
+      await marksPass();
+      expect(shown()).toEqual([]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: null,
         emergencyStopReason: null,
