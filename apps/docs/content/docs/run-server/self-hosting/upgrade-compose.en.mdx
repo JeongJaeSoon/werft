@@ -140,6 +140,15 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 
 **From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** There are two reasons. Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Servers of `v0.6.18` or earlier do not hide the `werft_` API keys this release issues when they write a log. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
 
+<a id="v0619-다음-판의-migration" />
+#### The migrations of this release
+
+There are 36: 9 numbered `0726`–`0734`, and 27 named by the time they were made, `20261225140257`–`20261225231808`. From this release a new migration file is named `<time made>_<name>.sql`, and migrate applies every one the DB does not have.
+
+- **They can take long on large tables.** Indexes are built on `slack_outbox`, `receipts`, `inbound_events`, `slack_post_authors`, `conversation_judgments`, `agent_waits`, `conversation_follow_ups`, `worker_launches`. Writes are not blocked while an index is built. To check widened constraints, `conversation_judgments`, `slack_outbox`, `agent_waits`, `conversation_follow_ups`, `conversation_turn_channel_reads`, `executions`, `worker_launches` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
+- migrate fails when one statement runs longer than `300` seconds or a lock is not granted within `30` seconds. Run it again.
+- **What is deleted** is [the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스). **Existing rows are changed or filled** in two places: agent budgets with no cost get 0, and the tables of team periods are made from the records of responsible team changes. The rest add tables, columns, indexes and functions, or change constraints.
+
 <a id="사용자-변수의-표와-열을-지우는-릴리스" />
 #### The release that drops the user variable tables and column
 
@@ -182,6 +191,7 @@ Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.1
 A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
 
 - `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
+- To return to `v0.6.18` or earlier by restoring the DB from the backup taken before the upgrade, revoke the new keys first.
 - If a log filter or a secret scanner looks for `csp_`, add `werft_`.
 
 <a id="브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스" />
@@ -240,6 +250,7 @@ If you have to roll back anyway, know this first.
 | Deleted conversation | Its content does not come back. The agent answers a new message in its thread | The thread is closed again |
 
 - Cancel the deletions you want to cancel before you roll back.
+- Restoring the DB or restarting the DB server can release a scheduled deletion. The primary owner is told when it does; schedule it again.
 - A session opened in one of these threads while rolled back still shows after you upgrade again. In a hidden thread, restore the conversation and hide it again to hide that session with it. In a deleted thread, hide and delete it like any other conversation; it is never deleted by itself, and the record of the earlier deletion stays separate.
 
 <a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
@@ -272,11 +283,12 @@ Every sign-in method that an earlier release connected to an existing account be
 - **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
 - If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 - After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
+- When a sign-in method is connected or disconnected, the band in the console shows those of the last 14 days. With the Werft app installed and a Slack account linked, a Slack DM is sent too, and right after the upgrade the person may get one for those of the last 7 days.
 
 <a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
 #### The release that refuses more secret env file names
 
-The names of secret env files an agent may not read or write now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
+The secret env files refused by name now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
 
 - A push is refused when a new commit adds or changes a file of such a name, also when it only moves one that was there or changes its permissions. A file that was in the repository before and is left alone does not stop a push. When such a file has to go in, a person pushes it ([secret check](/integrations/github#secret-check)).
 - In a repository where an agent needs to see such a file, keep a sample without the values (`.env.example`). Samples are not refused.
