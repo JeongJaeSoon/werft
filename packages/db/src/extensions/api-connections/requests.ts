@@ -125,10 +125,10 @@ export function createPostgresApiConnectionRequestStore(
         apiConnections: false,
       });
       // Public web read names no destination, so it sends no key.
-      return (
-        found.outcome === "listed" &&
+      return found.outcome === "listed" &&
         found.allowedBy !== ALLOWED_BY_PUBLIC_WEB_READ
-      );
+        ? (found.rules ?? [{ kind: "allow", methods: null, pathPatterns: [] }])
+        : null;
     },
 
     async blocked({ workspaceId, agentId, host, port }) {

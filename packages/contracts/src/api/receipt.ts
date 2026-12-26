@@ -366,6 +366,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "delete_workspace_mcp_server",
   "set_workspace_mcp_credential",
   "create_api_connection",
+  // The methods a connection's key goes with: before and after.
+  "update_api_connection",
   "set_api_connection_key",
   "set_agent_api_connection",
   "delete_api_connection",
