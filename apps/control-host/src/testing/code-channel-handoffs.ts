@@ -371,6 +371,7 @@ export async function codeChannelHandoffs(
       await slackCodeChannelStep(
         {
           ...deps,
+          secretKey: w.secretKey,
           outbox: schema.createPostgresSlackOutboxStore(w.db),
           botToken: async () => randomUUID(),
           consoleOrigin: CONSOLE,

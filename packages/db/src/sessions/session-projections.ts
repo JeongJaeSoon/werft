@@ -150,8 +150,9 @@ export type OutboxRowName = "c" | "st" | '"slack_outbox"';
 /**
  * FROM and WHERE of row `row`'s session, `ts`, while it was told of a channel
  * other than the one the row goes to: who reads there read what was said there.
+ * `cc` is a row of `code_channels`, for what its channel is shown.
  */
-export const fromToldSession = (row: OutboxRowName) =>
+export const fromToldSession = (row: OutboxRowName | "cc") =>
   sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ts.closed_to_guests
     AND (ts.told_channel_ids <@ ARRAY[${sql.raw(row)}.channel_id]) IS NOT TRUE`;
 

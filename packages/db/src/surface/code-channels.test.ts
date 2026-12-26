@@ -1090,6 +1090,41 @@ describe("who may read it", () => {
     expect(await told()).toEqual([]);
     expect(await told("no-session-id")).toEqual([]);
   });
+
+  test("[보안] a pull request says which other channels its session was told of", async () => {
+    const id = await moved();
+    await store().told(id);
+    await run(
+      `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+         state, state_changed_at)
+       VALUES (gen_random_uuid(), $1, $2, 'github_pull_request',
+         'https://github.com/acme/app/pull/7', 'open', now())`,
+      [WORKSPACE, work.session],
+    );
+    const at = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      installationId: INSTALLATION,
+      channelId: CODE,
+      dm: false,
+      personUserId: null,
+    };
+    for (const [closed, channels, told] of [
+      [false, null, null],
+      [true, `{${CODE}}`, null],
+      [true, "{C0OTHER}", { ...at, channels: ["C0OTHER"] }],
+      [true, null, { ...at, channels: null }],
+    ] as const) {
+      await run(
+        `UPDATE sessions SET closed_to_guests = $2, told_channel_ids = $3
+         WHERE id = $1`,
+        [work.session, closed, channels],
+      );
+      expect(await store().pullRequestsToShow(10)).toMatchObject([
+        { id, repository: "acme/app", told },
+      ]);
+    }
+  });
 });
 
 describe("what an event's channel is", () => {

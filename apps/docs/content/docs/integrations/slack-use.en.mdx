@@ -186,7 +186,7 @@ A task that grows long can go on in a Slack code channel instead of its thread. 
 
 ### PR tab [#pull-request-tab]
 
-When a task in a code channel opens a pull request on GitHub, one line with a link to the pull request and a link to the session in the console is posted, and the channel gets a PR tab. Werft sends the tab only the address and state (open, merged, or closed) of the pull request. Code changes are never posted in Slack messages or tabs. Slack reads the tab's contents from GitHub itself, with the GitHub account of the person looking.
+When a task in a code channel opens a pull request on GitHub, one line with a link to the pull request and a link to the session in the console is posted, and the channel gets a PR tab. This happens only while everyone in the code channel can also see the task in the original channel. If that channel is public, members of your company can, and guests and people of other organizations must be in it. Werft sends the tab only the address and state (open, merged, or closed) of the pull request. Code changes are never posted in Slack messages or tabs. Slack reads the tab's contents from GitHub itself, with the GitHub account of the person looking.
 
 The tab needs three things on Slack's side. If any is missing, use the links.
 

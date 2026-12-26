@@ -22,7 +22,6 @@ import {
   codeChannelKeys,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { originPrivateNow } from "../access-control/index.ts";
 import {
   createPostgresConversationStore,
   servedTitle,
@@ -30,6 +29,7 @@ import {
 import type { Database } from "../queries.ts";
 import {
   fromSessions,
+  fromToldSession,
   insertSystemReceipt,
   joinLatestPullRequest,
   linkedSessionNarrowed,
@@ -748,7 +748,12 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       >(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId", cc.link_id AS "linkId",
-            ${originPrivateNow(cc)} AS "originPrivate", pr.url, pr.state
+            pr.url, pr.state,
+            (SELECT json_build_object('workspaceId', cc.workspace_id,
+              'agentId', cc.agent_id, 'installationId', cc.installation_id,
+              'channelId', cc.channel_id, 'channels', ts.told_channel_ids,
+              'dm', false, 'personUserId', NULL)
+              ${fromToldSession("cc")}) AS told
           FROM code_channels cc ${installed}
           ${joinLatestPullRequest("cc.session_id")}
           WHERE cc.state = 'open' AND cc.told_at IS NOT NULL AND ${shown}

@@ -4,6 +4,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxKind } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceToldPlace } from "./told-place.ts";
 
 /** The app and team a Slack event names, which are one installation. */
 export type CodeChannelApp = { appId: string; teamId: string };
@@ -104,8 +105,8 @@ export type CodeChannelAudience = {
 export type CodeChannelPullRequest = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  /** Whether the work came from a channel not known to be public. */
-  originPrivate: boolean;
+  /** What decides whether the session, told of other channels, may speak there. */
+  told: SurfaceToldPlace | null;
   url: string;
   repository: string;
   number: number;

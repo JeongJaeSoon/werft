@@ -466,6 +466,30 @@ describe("[보안] what comes back to a thread's session goes by who reads its c
   });
 });
 
+test("[보안] a pull request is linked in the code channel only while everyone there may read the work", async () => {
+  await world("public_channel");
+  const { sessionId } = await moved();
+  const url = "https://github.com/acme/app/pull/7";
+  await c.sql(
+    `INSERT INTO session_outcomes (id, owner_id, session_id, type, url, state,
+       state_changed_at)
+     VALUES (gen_random_uuid(), $1, $2, 'github_pull_request', $3, 'open', now())`,
+    c.w.world.workspaceId,
+    sessionId,
+    url,
+  );
+  const linked = async () => {
+    await c.channels();
+    return (await c.after(MINUTE)).filter((post) => holds(post, url));
+  };
+  for (const ids of [WITH_ANOTHER, [...BOTH, "U0GUEST"]]) {
+    await c.membersNow(CODE, ids);
+    expect(await linked()).toEqual([]);
+  }
+  await c.membersNow(CODE, [...BOTH, "U0MATE"]);
+  expect(await linked()).toMatchObject([{ channel: CODE }]);
+});
+
 describe("before the code channel is archived", () => {
   /** The work over, and its thread told so. */
   async function ended() {

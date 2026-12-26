@@ -1423,7 +1423,14 @@ async function slackPass({
       limit: settings.batchSize,
     });
     await slackCodeChannelStep(
-      { ...reads, outbox, botToken, consoleOrigin, leaseMs: settings.leaseMs },
+      {
+        ...reads,
+        secretKey,
+        outbox,
+        botToken,
+        consoleOrigin,
+        leaseMs: settings.leaseMs,
+      },
       { limit: settings.batchSize, deadline },
     );
     // A routines' step that fails is logged and leaves the answers their pass.

@@ -38,19 +38,22 @@ export function wireLookAroundTargetReader(
 
 /** What the built-in `werft` server's parts read, and who allows a call. */
 export function werftMcpStores(
-  reads: Omit<SlackTimeZoneDeps, "slack"> & { logger: StructuredLogger },
-  slack: SlackTimeZoneDeps["slack"],
+  reads: SlackTimeZoneDeps &
+    Pick<WerftMcpPartDeps, "fileSender"> & {
+      logger: StructuredLogger;
+      access: Pick<WerftMcpPartDeps, "authorization">;
+    },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  { authorization }: Pick<WerftMcpPartDeps, "authorization">,
 ): WerftMcpPartDeps {
-  const { db, logger } = reads;
+  const { access, db, fileSender, logger } = reads;
   return {
-    authorization,
+    authorization: access.authorization,
+    ...(fileSender === undefined ? {} : { fileSender }),
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
-    waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf({ ...reads, slack })),
+    waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

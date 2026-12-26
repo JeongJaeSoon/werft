@@ -3,8 +3,11 @@ import {
   createPostgresHandoffLineStore,
 } from "@werft-ai/db";
 import { messageOf } from "@werft-ai/platform";
-import { wireAuthorization } from "../wiring/authorization.ts";
-import { wireCodeChannelGate } from "../wiring/channel-reading.ts";
+import type { wireAuthorization } from "../wiring/authorization.ts";
+import {
+  slackOutboxSharing,
+  wireOutboxReadChecks,
+} from "../wiring/channel-reading.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackBotApi,
@@ -21,24 +24,28 @@ type PassDeps = Parameters<typeof createSlackCodeChannelPass>[0];
  */
 export async function slackCodeChannelStep(
   deps: Parameters<typeof wireAuthorization>[0] &
+    Pick<Parameters<typeof slackOutboxSharing>[0], "secretKey"> &
     Pick<PassDeps, "botToken" | "consoleOrigin" | "leaseMs"> & {
       outbox: Parameters<typeof createOutboxSlackNoticeSink>[0] &
         PassDeps["outbox"];
     },
   options: { limit: number; deadline: number },
 ): Promise<void> {
-  const { db, logger } = deps;
+  const { db, logger, secretKey } = deps;
+  const over = new AbortController();
   try {
-    const slack = slackApiOptions(deps);
-    const { channelPlace } = createSlackBotApi(slack);
+    const calling = slackApiOptions(deps);
+    const slack = createSlackBotApi(calling);
+    const { channelPlace } = slack;
     const did = await createSlackCodeChannelPass({
       store: createPostgresCodeChannelStore(db),
       lines: createPostgresHandoffLineStore(db),
       slack: {
-        ...createSlackCodeChannelApi(slack),
+        ...createSlackCodeChannelApi(calling),
         ...(channelPlace === undefined ? {} : { channelPlace }),
       },
-      gate: wireCodeChannelGate({ ...deps, access: wireAuthorization(deps) }),
+      sharingOf: slackOutboxSharing({ db, secretKey, slack }),
+      ...wireOutboxReadChecks(deps, over.signal),
       outbox: deps.outbox,
       notices: createOutboxSlackNoticeSink(deps.outbox),
       botToken: deps.botToken,
@@ -51,5 +58,7 @@ export async function slackCodeChannelStep(
     }
   } catch (error) {
     logger.warn("Slack code channels pass failed", { error: messageOf(error) });
+  } finally {
+    over.abort();
   }
 }

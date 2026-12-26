@@ -1625,16 +1625,11 @@ const slackFiles = wireSlackFiles(
 );
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    ...werftMcpStores(
-      slackReads,
-      slackBotApi,
-      installationConfig,
-      github,
-      access,
-    ),
-    ...slackFiles.tool,
-  },
+  werftMcpStores(
+    { ...slackReads, slack: slackBotApi, access, ...slackFiles.tool },
+    installationConfig,
+    github,
+  ),
 ).concat(handoffs.tools);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
