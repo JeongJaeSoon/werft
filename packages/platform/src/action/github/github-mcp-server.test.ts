@@ -716,7 +716,7 @@ describe("a session under the agent's settings", () => {
       expect(payload(answer).isError).toBeUndefined();
       expect(payload(answer).body.refusal).toEqual({
         code: "github_refused",
-        by: "github",
+        by: "policy",
         retryable: false,
         details: {
           receipt_id: "receipt-pr",
@@ -1070,7 +1070,7 @@ describe("tools/call", () => {
         ok: false,
         refusal: {
           code: "github_refused",
-          by: "github",
+          by: "policy",
           retryable: false,
           details: {
             reason_code: "workflow_not_allowed",

@@ -978,7 +978,7 @@ describe("the session's GitHub pull requests", () => {
     });
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     failing = true;
     await failAgain(services, "github-refusals");
@@ -1011,11 +1011,14 @@ describe("the session's GitHub pull requests", () => {
       })[0];
     await waitFor(() => expect(read()?.state.data === undefined).toBe(false));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
     failing = true;
     await failAgain(services, "github-refusals");
-    const refusals = screen.getByRole("region", { name: "최근 GitHub 거절" });
+    const refusals = screen.getByRole("region", {
+      name: "최근 거절된 GitHub 작업",
+    });
     const alert = within(refusals).getByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
     expect(alert.textContent?.includes(STALE)).toBe(false);
@@ -1051,7 +1054,7 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -1076,7 +1079,7 @@ describe("the session's GitHub pull requests", () => {
     );
     await openOutputs();
     const refusals = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const rows = within(refusals).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -1086,6 +1089,58 @@ describe("the session's GitHub pull requests", () => {
     ]);
     expect(refusals.textContent).not.toMatch(/merge_off|agentGitHub/);
   });
+
+  test.each([
+    [
+      "ko",
+      "최근 거절된 GitHub 작업",
+      ["Werft 설정에서 거절", "Werft에서 거절", "GitHub에서 거절"],
+    ],
+    [
+      "en",
+      "GitHub work refused lately",
+      ["Refused by Werft settings", "Refused by Werft", "Refused by GitHub"],
+    ],
+    [
+      "ja",
+      "最近拒否された GitHub の作業",
+      ["Werft の設定で拒否", "Werft で拒否", "GitHub で拒否"],
+    ],
+  ] as const)(
+    "a refusal says whether Werft's settings, Werft or GitHub refused it (%s)",
+    async (locale, title, by) => {
+      const user = await setupUser();
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        pulled(
+          [],
+          outputs,
+          (
+            [
+              "merge_off",
+              "not_own_pull_request",
+              "app_permission_missing",
+            ] as const
+          ).map((reason_code, at) => ({
+            receipt_id: `019a0000-0000-7000-8000-0000000000c${at}`,
+            operation: "merge_pull_request" as const,
+            purpose: "merge" as const,
+            reason_code,
+            created_at: AT,
+          })),
+        ),
+        locale,
+      );
+      await user.click(
+        await screen.findByRole("tab", { name: /^(결과물|Outputs|成果物)/ }),
+      );
+      const refusals = await screen.findByRole("region", { name: title });
+      const rows = within(refusals).getAllByRole("listitem");
+      expect(rows.map((row) => row.textContent?.split(" · ")[1])).toEqual([
+        ...by,
+      ]);
+    },
+  );
 });
 
 describe("the session's GitHub work", () => {

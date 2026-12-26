@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
-import type {
-  ListSessionCheckpointsResponse,
-  ListSessionGitHubRefusalsResponse,
-  ListSessionOutputsResponse,
-  SessionCheckpoint,
-  SessionDetail,
-  SessionGitHubAttribution,
-  SessionOutcome,
+import {
+  githubRefusalBy,
+  type ListSessionCheckpointsResponse,
+  type ListSessionGitHubRefusalsResponse,
+  type ListSessionOutputsResponse,
+  type SessionCheckpoint,
+  type SessionDetail,
+  type SessionGitHubAttribution,
+  type SessionOutcome,
 } from "@werft-ai/contracts";
 import { queryKeysOf, sessionOutcomesQuery } from "@werft-ai/core";
 import { useKeptFailure, useWerft } from "@werft-ai/react";
@@ -495,7 +496,7 @@ function useSessionGitHubRefusals(session: SessionDetail) {
   });
 }
 
-/** The session's latest GitHub gate refusals: why, for what, and when. */
+/** The session's latest GitHub gate refusals: why, for what, by whom, and when. */
 function SessionGitHubRefusals({
   session,
 }: {
@@ -532,6 +533,10 @@ function SessionGitHubRefusals({
                 </Text>
                 <Text as="span" variant="meta">
                   {t(`agentGitHub.purpose.${refusal.purpose}`)}
+                  {" · "}
+                  {t(
+                    `session.refusals.by.${githubRefusalBy(refusal.reason_code)}`,
+                  )}
                   {" · "}
                   <RelativeTime value={refusal.created_at} locale={locale} />
                 </Text>
