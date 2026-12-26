@@ -5,7 +5,6 @@ import {
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
-  createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
   createPostgresAgentCallerLimitsStore,
   createPostgresAgentGitHubStore,
@@ -33,8 +32,6 @@ import {
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresJudgmentEgress,
-  createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
@@ -103,7 +100,6 @@ import {
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
-  createAchievementJudge,
   createAchievementRuleService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
@@ -114,7 +110,6 @@ import {
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
-  createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
   createGitHubMcpServer,
@@ -127,7 +122,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createLinkedAccountService,
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
@@ -164,6 +158,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -185,6 +180,7 @@ import {
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
+import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
@@ -209,10 +205,13 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
+import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
+  werftMcpFaultLog,
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
@@ -408,6 +407,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
@@ -748,14 +748,15 @@ const sessionReader = createPostgresSessionReader(db, {
   archivedEvents: archivedEventSource(checkpointStorage),
   line: installationConfig.lineRules(executionSeats),
 });
+const sessionControls = createPostgresSessionControl(db, {
+  connect: () => pool.connect(),
+  logger,
+});
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
   inputs: createPostgresSessionUnitOfWork(db),
-  controls: createPostgresSessionControl(db, {
-    connect: () => pool.connect(),
-    logger,
-  }),
+  controls: sessionControls,
   reader: sessionReader,
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
@@ -836,10 +837,7 @@ const slackInstructionsHead = createInstructionsHeadService({
   agents: agentStore,
   heads: wireBranchHeads({ catalog, gate: () => github, logger }),
 });
-const linkedAccounts = createLinkedAccountService({
-  authorization,
-  store: createPostgresLinkedAccountStore(db),
-});
+const linkedAccounts = wireLinkedAccounts({ authorization, db, logger });
 const slackIssuer = slackIssuerFrom(process.env);
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   ...outbound.slack,
@@ -1548,31 +1546,25 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 const dueReads = startDueReads(db, github, slackChannelMembers, logger);
-// A replica judges sessions with new evidence; only it writes achievements.
-const achievementJudgments = createPostgresAchievementJudgments(db);
-const judgmentEgress = createPostgresJudgmentEgress(db);
-// The judge calls Luna through the egress proxy's credential listener, the
-// one generated titles use, on an `openai_decisions` connection of the
-// installation settings.
+const handoffs = wireHandoffs(db, {
+  sessions,
+  controls: sessionControls,
+  agents,
+  place: sessionPlace,
+  // As long as a request of a session's own waits once it is parked.
+  answerTtlMs: async () => (await installationConfig.timedPark()).parkedTtlMs,
+  logger,
+});
+const handoffPass = handoffs.pass.start();
 const judgeEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
-const achievementJudge = createAchievementJudge({
-  store: achievementJudgments,
+// A replica judges sessions with new evidence; only it writes achievements.
+const achievements = wireAchievementJudge(db, {
   outputs: checkpoints.outputs,
   logger,
-  models: judgeConnections,
-  ...(judgeEgressUrl === null
-    ? {}
-    : {
-        luna: {
-          connections: judgeConnections,
-          tokens: judgmentEgress,
-          decisions: createDecisionsClient({
-            egressUrl: judgeEgressUrl,
-            http: oneHostOutbound(judgeEgressUrl, { private: true }),
-          }),
-        },
-      }),
-}).start();
+  connections: judgeConnections,
+  egressUrl: judgeEgressUrl,
+});
+const achievementJudge = achievements.judge.start();
 // What starts a task proposal, for a reply M1 read so and for a press.
 const proposalStarts = {
   secrets: slackSecretStore,
@@ -1580,6 +1572,7 @@ const proposalStarts = {
   authorization,
   agents: slackIdentityStore,
   bindings: surfaceBindingStore,
+  channelMembers: slackChannelMembers,
   sessions,
   outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
@@ -1590,20 +1583,19 @@ const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
   ? startConversationTurnNotifier(databaseUrl, db, logger)
   : undefined;
+const judging = { db, agents: agentStore, catalog, logger };
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
     ? undefined
     : wireM1JudgmentRunner({
-        db,
+        ...judging,
         secretKey,
-        agents: agentStore,
-        catalog,
         egressUrl: judgeEgressUrl,
-        logger,
         proposals: proposalStarts,
         wakeup: conversationTurnNotifier,
       }).start();
+startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
@@ -1627,20 +1619,19 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
-);
+  werftMcpStores(
+    slackReads,
+    slackBotApi,
+    installationConfig,
+    github,
+    access,
+    slackChannelKinds,
+  ),
+).concat(handoffs.tools);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
-  // No message: an exception's text can carry what a part read.
-  onInternalError: (error, { method, name, call }) =>
-    logger.error("Werft MCP call failed", {
-      session_id: call.sessionId,
-      mcp_call_id: call.requestId,
-      method,
-      name,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  onInternalError: werftMcpFaultLog(logger),
 });
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
@@ -1734,16 +1725,19 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
   threads: slackLookups.threads,
+  startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
-  consoleOrigin,
+  agents,
+  identities: slackIdentityStore,
 });
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
@@ -1864,7 +1858,7 @@ const workers = createWorkerGateway({
     upstreams: githubPackagesConfig.upstreams,
   },
   judgments: {
-    store: judgmentEgress,
+    store: achievements.egress,
     upstream: judgeConnections.upstream,
     network: judgeConnections.network,
   },
@@ -2059,6 +2053,7 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
+  githubOAuth,
   startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
@@ -2149,6 +2144,10 @@ const app = createApiApp({
       authorization,
       reader: sessionReader,
     });
+    registerSessionHandoffRoutes(router, {
+      authorization,
+      handoffs: handoffs.reader,
+    });
     registerSessionShareRoutes(router, shares, sessions);
     registerTimelineRoutes(
       router,
@@ -2176,7 +2175,7 @@ const app = createApiApp({
       router,
       createSessionAchievementService({
         authorization,
-        store: achievementJudgments,
+        store: achievements.judgments,
         judgeConnections,
       }),
     );
@@ -2368,6 +2367,7 @@ onStopSignals(
         ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
+        { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

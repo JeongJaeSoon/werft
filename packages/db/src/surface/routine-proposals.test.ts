@@ -12,6 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineProposalStarts } from "../routines/routine-proposal-starts.ts";
 import * as schema from "../schema.ts";
@@ -286,12 +287,62 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     expect((await proposalsOf(turn))[0]?.thread_ts).toBeNull();
   });
 
+  test.each([
+    ["thread", "at the top of the channel", true],
+    ["thread", "inside a thread", false],
+    ["channel", "at the top of the channel", true],
+    ["channel", "inside a thread", false],
+  ] as const)(
+    "results said to go to the %s go there, asked %s: the card and the proposal alike",
+    async (resultsIn, _, atTop) => {
+      const root = ts();
+      const turn = await turnOf({
+        topic: await topicOf(root),
+        askedTs: atTop ? root : ts(),
+        draft: { ...DRAFT, resultsIn },
+      });
+      expect(await routines().propose(turn)).toBe("proposed");
+      const place = resultsIn === "thread" ? root : null;
+      expect((await proposalsOf(turn))[0]?.thread_ts).toBe(place);
+      expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+        thread_ts: place,
+      });
+    },
+  );
+
+  test("where a turn was asked, as its tools are told, is where its card goes", async () => {
+    const tools = createPostgresConversationReadToolStore(db);
+    const root = ts();
+    const topic = await topicOf(root);
+    const top = await turnOf({ topic, askedTs: root });
+    const inside = await turnOf({ topic, askedTs: ts() });
+    const answer = await turnOf({ topic, askedTs: ts() });
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+      [answer, JSON.stringify({ slackUserId: "U1", firstAskedTs: root })],
+    );
+    for (const [turn, atTop] of [
+      [top, true],
+      [inside, false],
+      [answer, true],
+    ] as const) {
+      expect(await tools.askedAtTop(turn)).toBe(atTop);
+      expect(await routines().propose(turn)).toBe("proposed");
+      expect((await proposalsOf(turn))[0]?.thread_ts).toBe(atTop ? null : root);
+    }
+  });
+
   test("a look-around asked inside a thread proposes in the channel, and its card names its places without their ids", async () => {
     const root = ts();
     const draft: ConversationRoutineDraft = {
       ...DRAFT,
       sources: [
-        { kind: "issues", repositoryId: "r1", name: "acme/app" },
+        {
+          kind: "issues",
+          repositoryId: "r1",
+          name: "acme/app",
+          unread: { lacks: ["Issues"] },
+        },
         {
           kind: "connector",
           serverId: crypto.randomUUID(),
@@ -313,7 +364,7 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const shown = card?.body.routine_proposal as SurfaceRoutineProposalCard;
     expect(shown.thread_ts).toBeNull();
     expect(shown.sources).toEqual([
-      { kind: "issues", name: "acme/app" },
+      { kind: "issues", name: "acme/app", unread: { lacks: ["Issues"] } },
       { kind: "connector", name: "tracker" },
       { kind: "past_tasks" },
     ]);
@@ -668,6 +719,89 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
         },
       },
     ]);
+  });
+
+  test("one asked of posts a search found names their channels and day on its card, and keeps them on its routine", async () => {
+    const found = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const asked = ts();
+    const turn = await turnOf({ topic: await topicOf(asked), askedTs: asked });
+    // A read of another channel is no search, and one refused found nothing.
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, since, until, posts, refused, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', null, null, 3, null, $3),
+         ($1, $2, 'C0READ', 'read', 'history', $3, $3, 4, null, $3),
+         ($1, $2, 'C0OFF', 'off', 'search', null, null, 0, 'channel_off', $3)`,
+      [turn, TEAM, found.found_at],
+    );
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+      found_by_search: found,
+    });
+    await client.query(
+      "UPDATE routine_proposals SET opened_at = now() - interval '1 minute', expires_at = now() + interval '1 hour' WHERE turn_id = $1",
+      [turn],
+    );
+    const [proposal] = await proposalsOf(turn);
+    expect(await start(proposal?.id ?? "")).toBe("started");
+    expect(await routinesMadeBy(proposal?.id ?? "")).toMatchObject([
+      { found_by_search: found },
+    ]);
+  });
+
+  test("one asked for in a later turn of a conversation that searched says so, and one of another conversation nothing", async () => {
+    const asked = ts();
+    const topic = await topicOf(asked);
+    const searched = async (id: string, name: string, at: string) => {
+      const turn = await turnOf({ topic, askedTs: null, decision: "reply" });
+      await client.query(
+        `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+           channel_id, channel_name, method, posts, read_at)
+         VALUES ($1, $2, $3, $4, 'search', 3, $5)`,
+        [turn, TEAM, id, name, at],
+      );
+      return turn;
+    };
+    const cardOf = async (turn: ConversationTurnId) => {
+      expect(await routines().propose(turn)).toBe("proposed");
+      return (await cardsOf(turn))[0]?.body.routine_proposal;
+    };
+    const before = await turnOf({ topic, askedTs: asked });
+    await searched("C0PRODUCT", "product", "2026-12-03T04:12:00Z");
+    await searched("C0NEWS", "news", "2026-12-04T04:12:00Z");
+    const after = await turnOf({ topic, askedTs: ts() });
+    // Turns made within the same millisecond have no order of their own.
+    for (const [turn, minutes] of [
+      [before, -1],
+      [after, 1],
+    ] as const) {
+      await client.query(
+        "UPDATE conversation_turns SET created_at = created_at + $2::int * interval '1 minute' WHERE id = $1",
+        [turn, minutes],
+      );
+    }
+    expect(await cardOf(after)).toMatchObject({
+      found_by_search: {
+        history: [],
+        search: expect.arrayContaining([
+          { id: "C0PRODUCT", name: "product" },
+          { id: "C0NEWS", name: "news" },
+        ]),
+        found_at: "2026-12-03T04:12:00.000Z",
+        in_conversation: true,
+      },
+    });
+    expect(await cardOf(before)).not.toHaveProperty("found_by_search");
+    const other = ts();
+    expect(
+      await cardOf(
+        await turnOf({ topic: await topicOf(other), askedTs: other }),
+      ),
+    ).not.toHaveProperty("found_by_search");
   });
 
   test("a draft's name with a line break is one line in its routine, as a name made through the API is", async () => {

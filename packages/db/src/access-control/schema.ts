@@ -896,9 +896,7 @@ export const apiKeys = pgTable(
   ],
 );
 
-// Mirror contracts' CREDENTIAL_BINDING_TARGET_VALUES and CREDENTIAL_REF
-// pattern; schema.test.ts asserts they agree.
-export const CREDENTIAL_BINDING_TARGETS = ["agent", "agent_identity"] as const;
+// Mirrors contracts' CREDENTIAL_REF_PATTERN; schema.test.ts asserts they agree.
 export const CREDENTIAL_REF_PATTERN = "^[a-z0-9][a-z0-9._:/-]{0,127}$";
 
 // An agent's admins: a member gains that agent's management actions. Whoever
@@ -1086,12 +1084,11 @@ export const agentUsage = pgTable(
 
 // What a caller may do through an agent, one row per caller target: the
 // workspace, a team, a Slack channel, or (stored, not taken by the v1 API) a
-// person. `tools_deny` lists what is refused (`credentials_deny` is retired
-// and no longer read);
-// `repositories` and `mcp_servers` list all that is allowed, NULL meaning no
-// limit and an empty array none. Names are not checked against anything, and
-// a repository id the catalog later drops stays here. A team's archive deletes
-// its rows. The agent's `agent_usage.limits_revision` versions the whole set.
+// person. `tools_deny` lists what is refused; `repositories` and `mcp_servers`
+// list all that is allowed, NULL meaning no limit and an empty array none.
+// Names are not checked against anything, and a repository id the catalog later
+// drops stays here. A team's archive deletes its rows. The agent's
+// `agent_usage.limits_revision` versions the whole set.
 export const agentCallerLimits = pgTable(
   "agent_caller_limits",
   {
@@ -1107,10 +1104,6 @@ export const agentCallerLimits = pgTable(
     toolsDeny: text("tools_deny").array().notNull().default(sql`'{}'`),
     repositories: text().array(),
     mcpServers: text("mcp_servers").array(),
-    credentialsDeny: text("credentials_deny")
-      .array()
-      .notNull()
-      .default(sql`'{}'`),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -1293,9 +1286,8 @@ export const agentIdentities = pgTable(
   ],
 );
 
-// The name of a credential an agent may use, never its value. A row is revoked,
-// not deleted, so a later session start sees the binding is gone while the
-// receipt keeps who bound it.
+// The name of a credential an agent identity runs on, never its value. A row is
+// revoked, not deleted, so who held the name stays.
 export const credentialBindings = pgTable(
   "credential_bindings",
   {
@@ -1305,8 +1297,7 @@ export const credentialBindings = pgTable(
       .references(() => workspaces.id),
     credentialRef: text("credential_ref").notNull(),
     target: text().notNull(),
-    // An agent or an agent identity; the identity table comes later, so the
-    // target has no foreign key and the store checks it exists.
+    // An agent identity, written after its binding, so there is no foreign key.
     targetId: uuid("target_id").notNull(),
     boundBy: uuid("bound_by")
       .notNull()
@@ -1325,7 +1316,7 @@ export const credentialBindings = pgTable(
       .where(sql`${table.revokedAt} IS NULL`),
     check(
       "credential_bindings_target_check",
-      sql`${table.target} IN (${sql.raw(sqlList(CREDENTIAL_BINDING_TARGETS))})`,
+      sql`${table.target} = 'agent_identity'`,
     ),
     check(
       "credential_bindings_ref_check",

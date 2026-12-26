@@ -533,6 +533,18 @@ describe("presentTurnEvent", () => {
       ],
       error: true,
     });
+    // Held by other work: said so, with no amount though both were kept.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused({
+          budget_short: "true",
+          budget_held: "true",
+          reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        }),
+      }).summary,
+    ).toEqual([{ key: "session.event.error.budgetHeld" }]);
     // Withheld from who may not see the budget; an older image kept the cost
     // alone.
     for (const data of [
@@ -544,6 +556,30 @@ describe("presentTurnEvent", () => {
         summary: [{ key: "session.event.error.budgetShort" }],
         error: true,
       });
+    }
+    // The month's zone and the day it lifts on, where they were kept.
+    for (const [kept, summary] of [
+      [
+        { budget_time_zone: "Asia/Seoul" },
+        {
+          key: "session.event.error.budgetShortZoned",
+          params: { zone: "Asia/Seoul" },
+        },
+      ],
+      [
+        { budget_time_zone: "UTC", budget_lifts_on: "2027-02-01" },
+        {
+          key: "session.event.error.budgetShortDated",
+          params: { date: "2027-02-01", zone: "UTC" },
+        },
+      ],
+    ] as const) {
+      expect(
+        presentTurnEvent({
+          event: "error",
+          data: refused({ budget_short: "true", ...kept }),
+        }).summary,
+      ).toEqual([summary]);
     }
     // No cost kept, or one that reads as no amount: the limit's line.
     for (const data of [

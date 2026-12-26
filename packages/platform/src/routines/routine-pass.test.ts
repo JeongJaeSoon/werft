@@ -80,6 +80,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: crypto.randomUUID(),
     name: "Monday pull requests",
     instructions: "List the pull requests that wait for review.",
+    foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
     installationId: crypto.randomUUID(),
@@ -562,6 +563,8 @@ function stage(
     appended: [] as [string, string, string][],
     /** Who asked for each of those turns, in the same order. */
     appendedBy: [] as Caller[],
+    /** What a search had found for each, in the same order. */
+    appendedFound: [] as unknown[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
     /** The lines of a routine that paused itself, once per run that did it. */
@@ -573,6 +576,9 @@ function stage(
     // How many proposals each pass asked to post; a pass where posting fails.
     postsAsked: [] as number[],
     postFails: false,
+    /** The limit each pass judged runs with, in order. */
+    judgesAsked: [] as number[],
+    judgeFails: false,
     /** What Slack's member list answers of the routine's maker. */
     member: "member" as Awaited<
       ReturnType<RoutinePassDeps["members"]["answerMembership"]>
@@ -590,7 +596,7 @@ function stage(
     /** Tries whose open-a-task choice became a hand-over. */
     rerouted: [] as string[],
     /** What a look-around routine's places read now. */
-    watched: [] as LookAroundSourceMark[] | "unreadable",
+    watched: [] as Awaited<ReturnType<RoutinePassDeps["watched"]>>,
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -756,8 +762,12 @@ function stage(
       },
     },
     watched: async (watchedRoutine) => {
-      if (watchedRoutine.id !== routine.id) throw new Error("not this routine");
+      if (watchedRoutine.agentId !== routine.agentId) throw new Error("agent");
       return world.watched;
+    },
+    judgeLookAroundRuns: async (limit) => {
+      world.judgesAsked.push(limit);
+      if (world.judgeFails) throw new Error("the records are down");
     },
     channels: async () => world.channels,
     readFor: async (runId) => {
@@ -924,6 +934,7 @@ function stage(
             input.body.message,
           ]);
           world.appendedBy.push(caller);
+          world.appendedFound.push(input.foundBySearch);
         }
         return {
           turn_id: String(7 + (seen === -1 ? world.appended.length - 1 : seen)),
@@ -1443,6 +1454,37 @@ describe("runRoutinePass", () => {
     world.links.push(link);
     return link;
   };
+
+  test("a routine written from posts a search found says so to the session it opens, and to the one it joins", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const opens = stage({ routine: { foundBySearch } });
+    await opens.pass();
+    expect(opens.world.opened[0]?.opening).toMatchObject({ foundBySearch });
+
+    const joins = stage({ routine: { foundBySearch } });
+    const theirs = crypto.randomUUID();
+    joins.world.sessionTokens.set(theirs, 0);
+    personsLink(joins.world, theirs);
+    await joins.pass();
+    expect(joins.world.appendedFound).toEqual([foundBySearch]);
+
+    const looks = stage({
+      routine: {
+        kind: "look_around",
+        sources: [{ id: "s-past", kind: "past_tasks" }],
+        foundBySearch,
+      },
+    });
+    looks.world.watched = [
+      { sourceId: "s-past", kind: "past_tasks", mark: "2026-12-20" },
+    ];
+    await looks.pass();
+    expect(looks.world.created[0]?.[1]).toMatchObject({ foundBySearch });
+  });
 
   test("C2: a person who opened a task in the run's thread before the run reached the front: the run hands its input to that task as the routine's turn, opens none, and does not fail", async () => {
     const { world, pass } = stage();
@@ -2617,7 +2659,7 @@ describe("lookAroundRunInput", () => {
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
-        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.",
+        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn. Run each `gh api` as a command of its own, with no `cd`, `echo` or pipe joined to it, and keep `--jq` simple: it may pick fields or build an array, but a command with an `@` in it, such as `@tsv`, is refused.",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",
@@ -2864,8 +2906,10 @@ describe("runRoutinePass, a look-around routine", () => {
     const { world, pass } = lookAround();
     world.watched = marked(null);
     world.postFails = true;
+    world.judgeFails = true;
     expect(await pass(7)).toEqual({ ...NOTHING, opened: 1, started: 1 });
     expect(world.postsAsked).toEqual([7]);
+    expect(world.judgesAsked).toEqual([7]);
     world.postFails = false;
     await pass(3);
     expect(world.postsAsked).toEqual([7, 3]);
@@ -3017,7 +3061,7 @@ describe("runRoutinePass, a look-around routine", () => {
 
   test("a place it may no longer read skips the time as source_unreadable, a miss: three in a row pause it", async () => {
     const { world, pass } = lookAround();
-    world.watched = "unreadable";
+    world.watched = { unreadable: ["s1"] };
     for (const day of [0, 1, 2]) {
       world.nowMs = DUE + day * DAY;
       expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
@@ -3125,7 +3169,7 @@ describe("runRoutinePass, a look-around routine", () => {
 
   test("a task routine's run reads no marks and its session waiting on a person stays open", async () => {
     const { world, pass } = stage();
-    world.watched = "unreadable";
+    world.watched = { unreadable: ["s1"] };
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
     expect(world.keptMarks).toEqual([undefined]);
     expect(world.created).toEqual([]);

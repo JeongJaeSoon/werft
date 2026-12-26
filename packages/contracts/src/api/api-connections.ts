@@ -19,6 +19,8 @@ const fieldShape = {
     .max(4082)
     .optional(),
   fake_length: z.number().int().min(14).max(4096).nullable().optional(),
+  /** Every field's or none's: the key, saved with the connection or not at all. */
+  value: secretValueSchema.optional(),
 };
 
 export const apiConnectionHeaderSchema = z
@@ -51,11 +53,31 @@ export const createApiConnectionRequestSchema = z.strictObject({
     )
     .min(1),
   fields: z.array(fieldSchema).min(1),
+  /**
+   * The requests the key goes with. Left out or null: those that read (GET,
+   * HEAD, OPTIONS) and, unless `path_patterns` are given, every request opened
+   * at the same `host:port` by an allowed address or, for an agent's
+   * connection, by the workspace's it replaces. Named: these and no others;
+   * all seven are kept as null.
+   */
   methods: egressEntryMethodsSchema.optional(),
+  /**
+   * Regular expressions a request's path must match one of; none: every
+   * path. Given, the key goes with no other path, whatever is allowed.
+   */
   path_patterns: z.array(z.string().min(1)).optional(),
 });
 export type CreateApiConnectionRequest = z.infer<
   typeof createApiConnectionRequestSchema
+>;
+
+/** Both as for a new connection, in place of what is saved. */
+export const updateApiConnectionRequestSchema = z.strictObject({
+  methods: egressEntryMethodsSchema,
+  path_patterns: createApiConnectionRequestSchema.shape.path_patterns,
+});
+export type UpdateApiConnectionRequest = z.infer<
+  typeof updateApiConnectionRequestSchema
 >;
 
 export const apiConnectionParamsSchema = z.strictObject({ id: z.uuid() });
@@ -67,6 +89,9 @@ export const agentApiConnectionParamsSchema = z.strictObject({
 export const createApiConnectionResponseSchema = z.strictObject({
   id: z.uuid(),
 });
+
+export const updateApiConnectionResponseSchema =
+  createApiConnectionResponseSchema;
 
 export const deleteApiConnectionResponseSchema =
   createApiConnectionResponseSchema;
@@ -87,13 +112,30 @@ export type PutApiConnectionKeyResponse = z.infer<
   typeof putApiConnectionKeyResponseSchema
 >;
 
+const addressShape = { host: z.string(), port: z.number().int().positive() };
+const listedAddressShape = {
+  ...addressShape,
+  /**
+   * Whether requests go to the address now and none will once this connection
+   * is deleted: those of the agent the list is for, or of every agent there
+   * is. With no agent yet, those of one made later.
+   */
+  closes_on_delete: z.boolean(),
+  /**
+   * Set when no key of this connection is ever attached at the address, since
+   * Werft attaches credentials of its own there. Allowing the address changes
+   * nothing.
+   */
+  unused: z.boolean().optional(),
+};
+
+const namedAgentShape = { agent_id: z.uuid(), name: z.string() };
+
 // What a list shows of a connection: never a key or any part of one.
 const connectionSummaryShape = {
   id: z.uuid(),
   name: z.string(),
-  hosts: z.array(
-    z.strictObject({ host: z.string(), port: z.number().int().positive() }),
-  ),
+  hosts: z.array(z.strictObject(listedAddressShape)),
   fields: z.array(
     z.strictObject({
       /** What a key is saved under. An older API leaves it out. */
@@ -110,16 +152,71 @@ const connectionSummaryShape = {
   ),
   /** False: the addresses must be allowed apart before the key goes there. */
   opens_hosts: z.boolean(),
+  /**
+   * The methods the key goes with, null for every one. An older API leaves
+   * out this and the next two.
+   */
+  methods: egressEntryMethodsSchema.optional(),
+  /** Regular expressions a request's path must match one of; none: every path. */
+  path_patterns: z.array(z.string()).optional(),
+  /**
+   * True: no methods were named, so the key also goes with the other requests
+   * opened at its `host:port`.
+   */
+  follows_allowed: z.boolean().optional(),
+  /** False: no key is saved yet, so nothing is sent with it. */
+  has_key: z.boolean(),
   /** When the key was last saved, or else when it was registered, and who. */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
+  /** Null once that account is gone. */
+  updated_by_name: z.string().nullable(),
+  /** The UTC date a key of it last went out; for one agent, that agent's. */
+  last_used_on: z.iso.date().nullable(),
 };
 
 export const listApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
-      last_used_at: timestampSchema.nullable(),
+      hosts: z.array(
+        z.strictObject({
+          ...listedAddressShape,
+          /**
+           * Set when a delete closes the address to some agents only: those it
+           * stays open to, by their own settings. Left out, with neither
+           * `closes_on_delete` nor `closes_to_new_agents` true, when it closes
+           * to none.
+           */
+          stays_open_to: z.array(z.strictObject(namedAgentShape)).optional(),
+          /**
+           * Set when a delete closes the address to no agent there is, as each
+           * has it open by something of its own, but does to one made later,
+           * which starts with GitHub on and public web read off.
+           */
+          closes_to_new_agents: z.boolean().optional(),
+          /**
+           * Set when some agents' requests to the address carry Werft's own
+           * credentials and never this connection's key: those agents. For a
+           * GitHub Enterprise Server's API, the ones that work with GitHub.
+           * `unused` is set instead when that is every agent.
+           */
+          unused_for: z.array(z.strictObject(namedAgentShape)).optional(),
+        }),
+      ),
+      /** The agents its key went out for in the last 7 days. */
+      used_by: z.array(z.strictObject(namedAgentShape)),
+      /** The agents that use their own connection in its place. */
+      replaced_by: z.array(
+        z.strictObject({
+          ...namedAgentShape,
+          /**
+           * Where this connection alone opens requests, some or all, that
+           * the agent's own key goes with now.
+           */
+          closes_on_delete: z.array(z.strictObject(addressShape)),
+        }),
+      ),
     }),
   ),
 });
@@ -131,6 +228,19 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
+      hosts: z.array(
+        z.strictObject({
+          ...listedAddressShape,
+          /**
+           * Whether this agent's requests with the connection's key can go to
+           * the address as the settings stand now. False: no key is saved, an
+           * administrator of the workspace has to allow it first, a block
+           * covers it, Werft's own credentials go there (`unused`), or the
+           * agent's own connection replaces this one.
+           */
+          open: z.boolean(),
+        }),
+      ),
       level: z.enum(["workspace", "agent"]),
       /** A workspace connection one of the agent's replaces. */
       overridden: z.boolean(),

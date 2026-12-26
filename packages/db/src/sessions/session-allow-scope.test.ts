@@ -306,8 +306,11 @@ test("on another worker the person is asked again, and a new allow covers its ca
 describe("a session started over", () => {
   const startOver = async (run: Run) => {
     const stops = createPostgresSessionStops(db, {
+      continuedSources: async () => null,
+      notices: {} as never,
       queuedInputCancelled: async () => {},
       contextRestarted: async () => {},
+      handingSessionStopped: async () => false,
       waitsTakenBack: async () => 0,
     });
     expect(

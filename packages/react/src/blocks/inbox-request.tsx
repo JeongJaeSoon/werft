@@ -15,9 +15,11 @@ import {
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
+import { readWhole } from "../components/session/input-text.ts";
 import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
+import { ToAgentNote } from "../components/session/to-agent-note.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
@@ -153,7 +155,9 @@ export function InboxRequest({
                 change: t("session.input.change"),
                 reason: t("session.input.reason"),
               }}
-              rawLabel={t("session.input.raw")}
+              {...(readWhole(request.tool)
+                ? {}
+                : { rawLabel: t("session.input.raw") })}
             />
           </div>
         </section>
@@ -220,6 +224,7 @@ function PermissionBody({
           )}
         </div>
       )}
+      <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
       <ClassifierNote
         classifier={request.classifier}
         messages={{

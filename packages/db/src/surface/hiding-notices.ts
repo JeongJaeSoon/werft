@@ -9,7 +9,12 @@ import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { privateSession, sessionAlias } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { type HidingPlace, type SeenPlace, topicsAt } from "./hiding-places.ts";
+import {
+  type HidingPlace,
+  type SeenPlace,
+  topicsAt,
+  topicsWithCodeChannelsAt,
+} from "./hiding-places.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
 
 // Whom the workspace's Slack app tells of a hiding, and of a request for one.
@@ -28,7 +33,8 @@ const placeWord = ({ thread, topicId }: HidingPlace) => {
 /**
  * Each person who spoke in the conversation or in a copy hidden with it, by
  * where they last did: the agent they spoke with, and the session that names
- * it to them, which is never somebody else's private one.
+ * it to them, which is never somebody else's private one. Nobody speaks in a
+ * session that does work another agent handed on.
  */
 async function talksIn(
   tx: Database,
@@ -48,7 +54,10 @@ async function talksIn(
       SELECT DISTINCT ON (said.user_id) said.user_id,
         a.id::text AS agent_id, a.name AS agent_name, said.copy, left(coalesce(said.session_id, (
           SELECT s.id FROM sessions s WHERE s.id = ANY(${of("own")})
+            AND s.handed_by_agent_id IS NULL
             AND NOT ${privateSession(sessionAlias("s"))}
+            -- Who spoke in a code channel alone may not see where it began.
+            AND said.topic_id IN (${topicsAt(place)})
           ORDER BY s.created_at, s.id LIMIT 1), said.topic_id)::text, 8)
           AS short_id
       FROM (
@@ -56,7 +65,8 @@ async function talksIn(
           NULL::uuid AS session_id, ct.topic_id, false AS copy,
           ct.created_at AS at
         FROM conversation_turns ct
-        WHERE ct.topic_id IN (${topicsAt(place)}) AND ct.requester_kind = 'user'
+        WHERE ct.topic_id IN (${topicsWithCodeChannelsAt(place)})
+          AND ct.requester_kind = 'user'
         UNION ALL
         -- Work a person's own key asked for is theirs.
         SELECT CASE t.requester_kind WHEN 'user' THEN t.requester_id
@@ -65,6 +75,7 @@ async function talksIn(
           s.id, NULL, s.id = ANY(${of("copy")}), t.created_at
         FROM sessions s JOIN turns t ON t.session_id = s.id
         WHERE s.id = ANY(${uuids(held.map((session) => session.id))})
+          AND s.handed_by_agent_id IS NULL
       ) said JOIN agents a ON a.id = said.agent_id
       WHERE said.user_id IS NOT NULL
       ORDER BY said.user_id, said.copy, said.at DESC`),

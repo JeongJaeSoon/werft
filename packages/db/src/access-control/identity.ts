@@ -132,11 +132,7 @@ export async function bootstrapAdmin(
           eq(setupLinks.epoch, CURRENT_EPOCH),
         ),
       )
-      .returning({
-        id: setupLinks.id,
-        email: setupLinks.email,
-        createdAt: setupLinks.createdAt,
-      });
+      .returning();
     if (!spent) {
       throw new SetupLinkInvalidError();
     }
@@ -192,6 +188,8 @@ export async function bootstrapAdmin(
             id: input.workspaceId,
             slug: input.workspaceSlug,
             name: input.workspaceName,
+            // Only here: every other workspace reads as off without it.
+            settings: { new_agent_packages: true },
           })
           .returning()
       )[0];

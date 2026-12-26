@@ -124,6 +124,8 @@ export type SessionInputParticipation<Part = unknown> = {
       workspaceId: string | null;
       sessionId: string;
       from: InputFrom<Part> | null;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
     },
   ): Promise<{ deleted: true } | { deleted: false; given: TurnGiven }>;
   /** As SessionSourceParticipation's, for a turn a person goes on from. */
@@ -155,6 +157,15 @@ export type SessionInputParticipation<Part = unknown> = {
   attachLink(
     tx: Database,
     input: { linkId: string; sessionId: string },
+  ): Promise<void>;
+  /**
+   * A new session a person's answer opens (`AcceptSessionInput.accountAskId`):
+   * attaches it to that question's thread for them alone, after everything
+   * else the acceptance writes. Throws when it cannot, which commits nothing.
+   */
+  attachAsked(
+    tx: Database,
+    input: { askId: string; sessionId: string; userId: string | null },
   ): Promise<void>;
 };
 
@@ -241,6 +252,9 @@ export const withoutSurface: SessionInputParticipation = {
   },
   async takeInput() {},
   async attachLink() {
+    throw new Error(NEEDS_SURFACE);
+  },
+  async attachAsked() {
     throw new Error(NEEDS_SURFACE);
   },
   async taskInput() {

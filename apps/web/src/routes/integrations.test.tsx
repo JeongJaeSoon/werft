@@ -93,6 +93,7 @@ describe("탭의 구역 목차", () => {
     "이벤트 입구 주소",
     "자동으로 만든 Slack 앱",
     "Slack 채널 읽기",
+    "Slack 채널 검색",
     "위험 구역",
   ];
   const GITHUB_ALL = [
@@ -114,7 +115,13 @@ describe("탭의 구역 목차", () => {
       slack(false),
       ["Slack", "Slack 앱 생성", "이벤트 입구 주소"],
     ],
-    ["Slack, 구성원", SLACK, member, {}, ["Slack 채널 읽기", "Slack"]],
+    [
+      "Slack, 구성원",
+      SLACK,
+      member,
+      {},
+      ["Slack 채널 읽기", "Slack 채널 검색", "Slack"],
+    ],
     ["GitHub, 어드민, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
     [
       "GitHub, 어드민, App 없음",

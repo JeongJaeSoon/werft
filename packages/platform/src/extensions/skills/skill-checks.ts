@@ -1,5 +1,6 @@
 import type { SkillCheckFinding, SkillCheckRule } from "@werft-ai/contracts";
-import { HIDDEN, INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
+import { HIDDEN } from "@werft-ai/system";
+import { INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import {
   type CanonicalBundleFile,
   runsAsScript,

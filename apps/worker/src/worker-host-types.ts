@@ -272,6 +272,10 @@ export type WorkerHostOptions = {
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
   ) => Promise<void>;
+  /** Puts what those managers download on the prepared workspace's volume. */
+  packageDirectories?: () => Promise<void>;
+  /** Leaves them removable by any version's worker, once the engine is gone. */
+  releasePackageDirectories?: () => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
   /** Hands in the image's package list the claim asked for; never throws. */
@@ -571,6 +575,11 @@ export function owedModeOf(
 export const INTERRUPT_GRACE_MS = 5_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 export const ENGINE_EXIT_GRACE_MS = 5_000;
+/**
+ * The most the package directories may hold up the way out. Go's modules are
+ * downloaded removable already, so giving up on a huge tree loses little.
+ */
+export const PACKAGE_RELEASE_MS = 2_000;
 /** Kept back from the stop grace for the release call. */
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */

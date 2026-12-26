@@ -66,7 +66,10 @@ function threadOf(change: Partial<World> = {}) {
           ? ({ sessionId: SESSION } as never)
           : null;
       },
-      hiddenByAdmin: async () => (world.hidden === "admin" ? "a hiding" : null),
+      hiddenByAdmin: async () =>
+        world.hidden === "admin"
+          ? { id: "a hiding", inCodeChannel: false }
+          : null,
       stoppedWork: async (sessionId) => {
         asked.push(`stopped ${sessionId}`);
         return world.stopped

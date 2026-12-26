@@ -6,7 +6,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  type McpAskChoice,
   type PendingQuestion,
   type RoutineLocalTime,
   routineNoticeText,
@@ -27,7 +26,7 @@ import type {
 } from "@werft-ai/platform";
 import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
-import { slackMcpAskCard } from "./slack-account-ask.ts";
+import { type McpAskCardKind, slackMcpAskCard } from "./slack-account-ask.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import { slackChannelIntroductionMessage } from "./slack-channel-introduction.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -549,39 +548,34 @@ describe("Slack payload fixtures: cards", () => {
   });
 
   test("the MCP account question its requester alone sees, in every language", () => {
-    const card = (
-      locale: UserLocale,
-      reason: "failed" | "write",
-      offered: McpAskChoice[],
-    ) =>
-      slackMcpAskCard({
-        locale,
-        askId: SESSION,
-        channelId: "C0ROOM",
-        publicChannel: true,
-        requesterSlackUserId: "U0ASKER",
-        serverName: "Linear",
-        reason,
-        offered,
-        connectUrl: "https://app.example/linked-accounts",
-      });
-    expectFixture("mcp-ask-card", {
-      failed: Object.fromEntries(
-        LOCALES.map((locale) => [
-          locale,
-          card(locale, "failed", ["agent", "personal", "decline"]),
+    const kinds: McpAskCardKind[] = [
+      "open",
+      "guest",
+      "unknown",
+      "admin",
+      "connect",
+    ];
+    expectFixture(
+      "mcp-ask-card",
+      Object.fromEntries(
+        kinds.map((kind) => [
+          kind,
+          Object.fromEntries(
+            LOCALES.map((locale) => [
+              locale,
+              slackMcpAskCard({
+                locale,
+                askId: SESSION,
+                requesterSlackUserId: "U0ASKER",
+                serverName: "linear",
+                kind,
+                connectUrl: "https://app.example/linked-accounts",
+              }),
+            ]),
+          ),
         ]),
       ),
-      write: Object.fromEntries(
-        LOCALES.map((locale) => [locale, card(locale, "write", ["decline"])]),
-      ),
-      channel: Object.fromEntries(
-        LOCALES.map((locale) => [
-          locale,
-          card(locale, "failed", ["allow", "review", "decline"]),
-        ]),
-      ),
-    });
+    );
   });
 
   test("a routine's draft card, expired and started, in every language and both places", () => {
@@ -984,6 +978,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
       afterTurnReplies: async () => [],
       promptCard: async () => null,
       unpromptedRequests: async () => [],
+      unpromptedOwnerRequests: async () => [],
       expireSending: async () => [],
       closeUnaddressed: async () => [],
       closeOverdueHeld: async () => 0,

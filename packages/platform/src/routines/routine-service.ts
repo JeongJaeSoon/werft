@@ -13,6 +13,7 @@ import type {
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
+  RoutineRun,
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
@@ -24,6 +25,7 @@ import type {
 import {
   normalizeSessionTitle,
   storedAgentGitHubSettingsSchema,
+  TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -49,6 +51,7 @@ import type {
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
@@ -175,14 +178,28 @@ const TEAM_CHANGED = () =>
  */
 function routineView(
   routine: RoutineRecord,
-  { readable, guest }: { readable: boolean; guest: boolean },
+  {
+    readable,
+    guest,
+    toldName,
+  }: {
+    readable: boolean;
+    guest: boolean;
+    toldName: Awaited<ReturnType<typeof channelNamesFor>>;
+  },
 ): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
+  const found = readable && !guest ? routine.foundBySearch : null;
   return {
     id: routine.id,
     agent_id: routine.agentId,
     name: routine.name,
     instructions: readable ? routine.instructions : null,
+    found_by_search: found && {
+      ...found,
+      history: found.history.map((one) => ({ ...one, ...toldName(one) })),
+      search: found.search.map((one) => ({ ...one, ...toldName(one) })),
+    },
     schedule: routine.schedule as Routine["schedule"],
     time_zone: routine.timeZone,
     channel_id: routine.channelId,
@@ -256,7 +273,12 @@ export function createRoutineService(deps: {
       id: agentId,
     });
 
-  const viewFor = async (caller: Caller, agentId: string) => {
+  /** `routines`: those it will be asked for, for the names of their channels. */
+  const viewFor = async (
+    caller: Caller,
+    agentId: string,
+    routines: readonly RoutineRecord[],
+  ) => {
     const readable = await wouldAllow(authorization, caller, "agent.read", {
       kind: "agent",
       id: agentId,
@@ -264,11 +286,44 @@ export function createRoutineService(deps: {
     const viewer = await conversationViewerFor(authorization, caller, [
       agentId,
     ]);
-    const guest = viewer.guest !== undefined;
+    // A person who cannot be told not to be a guest is taken for one; a key's
+    // own reading of sessions says whether its maker is.
+    const guest =
+      viewer.guest !== undefined ||
+      (caller.subject.principal?.kind === "user"
+        ? viewer.userId === null
+        : (await viewerFor(authorization, caller)).viewer.guest !== undefined);
+    const toldName = await channelNamesFor(
+      deps.channelNames,
+      caller,
+      agentId,
+      readable && !guest
+        ? routines.flatMap(({ foundBySearch: found }) =>
+            found === null ? [] : [...found.history, ...found.search],
+          )
+        : [],
+    );
     return Object.assign(
-      (routine: RoutineRecord) => routineView(routine, { readable, guest }),
+      (routine: RoutineRecord) =>
+        routineView(routine, { readable, guest, toldName }),
       {
         guest,
+        /**
+         * What the caller is told of a place a run did not read: why, unless
+         * they are a guest, who hears only of a place whose name is theirs to
+         * see.
+         */
+        unread: ({
+          sourceId,
+          kind,
+          unread,
+        }: LookAroundPlaceRead): NonNullable<RoutineRun["unread_places"]> => {
+          if (!unread) return [];
+          if (!guest) return [{ source_id: sourceId, reason: unread }];
+          return kind === "channel" || kind === "connector"
+            ? []
+            : [{ source_id: sourceId }];
+        },
         // Whoever is told less than the whole routine is not told whose it is.
         maker: async (routine: RoutineRecord) =>
           readable && !guest ? store.makerOf(routine) : [],
@@ -581,6 +636,30 @@ export function createRoutineService(deps: {
     return routine;
   };
 
+  /**
+   * Tells whoever could turn the routine on that its agent is deleted; the
+   * judgement after this one finds no agent for anyone else.
+   */
+  const refuseOfDeletedAgent = async (
+    caller: Caller,
+    routine: RoutineRecord,
+  ) => {
+    if (
+      (await store.teamOf(routine.id)).agentDeleted &&
+      (await wouldAllow(authorization, caller, "routine.resume", {
+        kind: "agent",
+        id: routine.agentId,
+      }))
+    ) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "The agent of this routine was deleted; the routine runs no more",
+        undefined,
+        { reason_code: TURN_AGENT_DELETED_REASON },
+      );
+    }
+  };
+
   const madeBy = (caller: Caller, routine: RoutineRecord) => {
     const person = personOf(caller);
     return person !== null && person === routine.createdByUserId;
@@ -678,6 +757,7 @@ export function createRoutineService(deps: {
   /** The routine, for whoever may edit it and run it now. */
   const editable = async (caller: Caller, routineId: string) => {
     const routine = await liveRoutine(caller, routineId);
+    await refuseOfDeletedAgent(caller, routine);
     await requirePermitted(authorization, caller, "agent.read", {
       kind: "agent",
       id: routine.agentId,
@@ -710,7 +790,7 @@ export function createRoutineService(deps: {
         { reason_code: "routine_changed" },
       );
     }
-    const view = await viewFor(caller, routine.agentId);
+    const view = await viewFor(caller, routine.agentId, [saved.routine]);
     return {
       routine: {
         ...view(saved.routine),
@@ -738,7 +818,7 @@ export function createRoutineService(deps: {
     }
     if (routine.kind !== "look_around") return { block };
     const marks = await deps.runs.watched(routine);
-    return marks === "unreadable"
+    return "unreadable" in marks
       ? { block: "source_unreadable" }
       : {
           block,
@@ -759,7 +839,7 @@ export function createRoutineService(deps: {
         id: agentId,
       });
       const routines = await store.list(caller.ownerId, agentId);
-      const view = await viewFor(caller, agentId);
+      const view = await viewFor(caller, agentId, routines);
       const allowed = await allowedFor(caller, agentId);
       return {
         items: await Promise.all(
@@ -871,7 +951,7 @@ export function createRoutineService(deps: {
         );
       }
       if (made.outcome === "team_changed") throw TEAM_CHANGED();
-      const view = await viewFor(caller, agentId);
+      const view = await viewFor(caller, agentId, [made.routine]);
       return {
         created: made.outcome === "created",
         response: { routine: view(made.routine), receipt_id: made.receiptId },
@@ -894,7 +974,7 @@ export function createRoutineService(deps: {
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         size: query.limit,
       });
-      const view = await viewFor(caller, routine.agentId);
+      const view = await viewFor(caller, routine.agentId, [routine]);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
       const toldName = await channelNamesFor(
@@ -937,6 +1017,11 @@ export function createRoutineService(deps: {
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, toldName) }),
+          ...(run.placeReads === null
+            ? {}
+            : {
+                unread_places: run.placeReads.flatMap(view.unread),
+              }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
@@ -983,6 +1068,7 @@ export function createRoutineService(deps: {
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
+      await refuseOfDeletedAgent(caller, routine);
       const judged = await requireToResume(caller, routine);
       const next = nextRunAt(routine.schedule, routine.timeZone, now());
       if (next === null) {
@@ -1003,6 +1089,7 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
+      await refuseOfDeletedAgent(caller, routine);
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
         await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
@@ -1039,7 +1126,7 @@ export function createRoutineService(deps: {
         audit(caller),
       );
       if (set === null) throw NOT_FOUND();
-      const view = await viewFor(caller, routine.agentId);
+      const view = await viewFor(caller, routine.agentId, [set.routine]);
       return {
         routine: view(set.routine),
         receipt_id: set.receiptId,
@@ -1151,7 +1238,7 @@ export function createRoutineService(deps: {
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
-    const view = await viewFor(caller, routine.agentId);
+    const view = await viewFor(caller, routine.agentId, [result.routine]);
     return { routine: view(result.routine), receipt_id: result.receiptId };
   }
 }

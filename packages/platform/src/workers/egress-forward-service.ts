@@ -7,6 +7,7 @@ import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
   EgressForwardBinding,
+  EgressForwardFinding,
   EgressForwardMark,
   EgressForwardRead,
 } from "./ports/egress-forward.ts";
@@ -38,9 +39,11 @@ export type EgressForwardAnswer =
       reads_only?: true;
       /**
        * The agent's API connections have keys for this address: each request
-       * is asked about, with the values of these headers.
+       * is asked about, with the values of these headers. With
+       * `asks_beyond_rules` so is one the address's allows leave out, which a
+       * connection may open itself; a block refuses it unasked.
        */
-      connection?: { headers: string[] };
+      connection?: { headers: string[]; asks_beyond_rules?: true };
       /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
@@ -179,6 +182,21 @@ export function egressClientAddressOf(
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}` as EgressClientAddress;
 }
 
+/**
+ * What an admin's row for the very host opens. For a model connection's
+ * endpoint that opens it, with none of our keys, as far as that row says: a
+ * wildcard beside it adds nothing. Any other credential route keeps its
+ * address, as does a model endpoint only a wildcard or public web read names.
+ */
+export function openedByOwnRow(
+  found: Extract<EgressForwardFinding, { outcome: "listed" }>,
+) {
+  return (
+    found.exact ??
+    (found.allowedBy === undefined && !found.connectionOnly ? found : undefined)
+  );
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -292,15 +310,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           found.outcome === "unlisted" && found.blocked === true,
         );
       }
-      // An admin's row for a model connection's very endpoint opens it, with
-      // none of our keys, as far as that row says: a wildcard beside it adds
-      // nothing. Any other credential route keeps its address, as does a
-      // model endpoint only a wildcard or public web read names.
-      const own =
-        found.exact ??
-        (found.allowedBy === undefined && !found.connectionOnly
-          ? found
-          : undefined);
+      const own = openedByOwnRow(found);
       const direct =
         own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));
@@ -367,7 +377,14 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(found.readsOnly ? { reads_only: true as const } : {}),
           ...(found.connectionHeaders === undefined
             ? {}
-            : { connection: { headers: found.connectionHeaders } }),
+            : {
+                connection: {
+                  headers: found.connectionHeaders,
+                  ...(judged.rules === undefined
+                    ? {}
+                    : { asks_beyond_rules: true as const }),
+                },
+              }),
           // `find` names rules only to a proxy that said it holds them.
           ...(judged.rules === undefined
             ? {}

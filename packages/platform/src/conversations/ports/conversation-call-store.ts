@@ -21,6 +21,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   BudgetAmount,
+  BudgetRefusedAmounts,
   BudgetRoot,
   CallNetwork,
   ModelRateBook,
@@ -121,6 +122,8 @@ export interface ConversationCallStore {
     exchangeId: string;
     /** The id the call takes if this exchange is a new one. */
     callId: ConversationCallId;
+    /** The asker waits while other calls hold the budget, and asks again. */
+    waitsForBudget?: boolean;
     /**
      * What one call on the permit holds; null when its connection is not
      * one this API serves, or its release a runtime this build does not run.
@@ -249,19 +252,38 @@ export interface ConversationCallStore {
   }): Promise<{ workspaceId: string; agentId: string; unknown: number }[]>;
 }
 
-export type ConversationCallIssueInput = {
-  callId: ConversationCallId;
-  tokenHash: Uint8Array;
-  workspaceId: string;
-  agentId: string;
+type ConversationCallPlace = {
   conversationId: ConversationId;
   /** One of the conversation's topics. */
   topicId: ConversationTopicId | null;
   callClass: ConversationCallClass;
   /** The agent's active release (an agent_releases id). */
   releaseId: string | null;
+  /** Unique in the agent with `attempt`; a retry takes the next attempt. */
   callKey: ConversationCallKey;
   attempt: number;
+};
+
+/** A call of the agent's own that no conversation has a part in. */
+export const NO_CONVERSATION = {
+  conversationId: null,
+  topicId: null,
+  callClass: null,
+  releaseId: null,
+  callKey: null,
+  attempt: null,
+} as const satisfies Record<keyof ConversationCallPlace, null>;
+
+/** What a call is for: a conversation, or none of them. */
+export type ConversationCallFor =
+  | ConversationCallPlace
+  | typeof NO_CONVERSATION;
+
+export type ConversationCallIssueInput = ConversationCallFor & {
+  callId: ConversationCallId;
+  tokenHash: Uint8Array;
+  workspaceId: string;
+  agentId: string;
   root: BudgetRoot;
   connectionId: string;
   path: string;
@@ -464,7 +486,12 @@ export type ConversationTurnCallAuthorization =
       rootKind: BudgetRootKind;
       accountId: BudgetAccountId | null;
       by: ConversationCallRefusedBy;
+      // Other calls hold what this one needs: it fits once they end.
+      held?: true;
+      amounts?: BudgetRefusedAmounts;
     }
+  // Refused so for now, to an asker that waits: it asks again.
+  | { outcome: "budget_held"; turnId: ConversationTurnId }
   | (Extract<ConversationCallIssue, { outcome: "concurrency_limited" }> & {
       turnId: ConversationTurnId;
     })

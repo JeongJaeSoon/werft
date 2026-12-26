@@ -91,6 +91,7 @@ type PageRow = {
   refusal: ConversationTurnItem["refusal"];
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
+  budget_held: boolean | null;
   end_reason: ConversationTurnItem["end_reason"];
   end_detail: string | null;
   requester_kind: string;
@@ -153,6 +154,9 @@ const turnRows = (where: SQL, tail: SQL) => sql`
     (SELECT p.refused_budget_left_usd::text
       FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS budget_left_usd,
+    (SELECT p.refused_budget_held
+      FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id) AS budget_held,
     ct.end_reason, ct.end_detail,
     ct.requester_kind, ct.requester_id, ct.decision, ct.decision_reason,
     (SELECT p.read_tools FROM conversation_turn_permits p
@@ -220,6 +224,9 @@ function storedOf(row: PageRow): StoredConversationTurn {
       refusal_reserve_cost_usd: row.refusal_reserve_cost_usd,
       budget_left_usd:
         row.refusal_reserve_cost_usd === null ? null : row.budget_left_usd,
+      ...(row.refusal_reserve_cost_usd !== null && row.budget_held === true
+        ? { budget_held: true }
+        : {}),
       end_reason: row.end_reason,
       end_detail: row.end_detail,
       requester: requesterOf(row),

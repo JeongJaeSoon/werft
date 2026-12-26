@@ -17,8 +17,8 @@ import {
 } from "@werft-ai/contracts";
 import type { ModelCallService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
+import { csvDownload } from "../csv-file.ts";
 import { requireParams, requireQuery } from "../errors.ts";
-import { attachmentDisposition } from "../sessions/outputs.ts";
 import { modelCallsHeading, modelCallsLines } from "./model-calls-file.ts";
 
 export function registerModelCallRoutes(
@@ -87,29 +87,11 @@ export function registerModelCallRoutes(
       MODEL_CALL_REPEATED_FILTERS,
     );
     const chunks = service.exportModelCalls(context.get("caller"), query);
-    const reauthenticate = context.get("reauthenticate");
-    // Read before the answer begins, so what refuses it is told as ever.
-    let next = await chunks.next();
-    let heading = modelCallsHeading(language);
-    const utf8 = new TextEncoder();
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        if (next.done) return controller.close();
-        controller.enqueue(
-          utf8.encode(heading + modelCallsLines(language, next.value)),
-        );
-        heading = "";
-        // Whoever signed out meanwhile is told no more: the file breaks off.
-        if (!(await reauthenticate())) throw new Error("signed out");
-        next = await chunks.next();
-      },
-    });
-    const day = new Date().toISOString().slice(0, 10);
-    return context.body(body, 200, {
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": attachmentDisposition(`model-calls-${day}.csv`),
-      "Content-Type": "text/csv; charset=utf-8",
-      "X-Content-Type-Options": "nosniff",
+    return csvDownload(context, {
+      name: "model-calls",
+      heading: modelCallsHeading(language),
+      chunks,
+      linesOf: (calls) => modelCallsLines(language, calls),
     });
   });
 

@@ -76,8 +76,16 @@ export const TURN_SOURCE_DELETED_REASON = "source_deleted";
  */
 export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
 
+/**
+ * The terminal reason of a turn, running or still queued, whose code channel
+ * was archived in Slack by someone who may not stop the work, or by no one
+ * known. The session stays, and its thread's next message goes on with it.
+ */
+export const TURN_CODE_CHANNEL_ARCHIVED_REASON = "code_channel_archived";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
+  | typeof TURN_CODE_CHANNEL_ARCHIVED_REASON
   | typeof TURN_PERMISSION_REVOKED_REASON
   | typeof TURN_REQUESTER_DISABLED_REASON
   | typeof TURN_SOURCE_DELETED_REASON;

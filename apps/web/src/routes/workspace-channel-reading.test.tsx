@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
@@ -9,12 +9,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
-const { channelSearch } = await import("./channel-search-open.ts");
-const shipped = channelSearch.open;
-afterEach(() => {
-  channelSearch.open = shipped;
-});
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const SLACK = "/settings/workspace/integrations/slack";
 const READING = `/v1/workspaces/${WORKSPACE_ID}/channel-reading`;
@@ -115,7 +110,6 @@ describe("how agents read Slack channels", () => {
   });
 
   test("[보안] an admin turns the search of public channels off, the numbers going as they are stored, and reads that installed apps need approval", async () => {
-    channelSearch.open = true;
     const saving = Promise.withResolvers<void>();
     let on = true;
     const { api } = renderAt(SLACK, {
@@ -143,7 +137,12 @@ describe("how agents read Slack channels", () => {
       name: "모든 공개 채널에서 찾기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(box.textContent).toContain("다시 승인해야 검색합니다");
+    expect(box.textContent).toContain("한 번 더 승인해야 검색합니다");
+    expect(
+      within(box)
+        .getByRole("link", { name: "Slack 앱 승인" })
+        .getAttribute("href"),
+    ).toBe("/agents/slack-approvals");
     await user.click(toggle);
     await waitFor(() =>
       expect(toggle.getAttribute("aria-disabled")).toBe("true"),
@@ -165,7 +164,6 @@ describe("how agents read Slack channels", () => {
   });
 
   test("[보안] a member reads the search switch and gets no working one", async () => {
-    channelSearch.open = true;
     renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -176,24 +174,10 @@ describe("how agents read Slack channels", () => {
     expect(toggle.hasAttribute("disabled")).toBe(true);
   });
 
-  test("[보안] no search switch shows, to an admin or a member, while the apps Werft makes do not ask for the search", async () => {
-    const { BOT_SCOPES } = await import("@werft-ai/contracts");
-    expect(shipped).toBe(
-      (BOT_SCOPES as readonly string[]).includes("search:read.public"),
-    );
-    channelSearch.open = false;
-    for (const who of [me(undefined, "admin"), memberMe()]) {
-      renderAt(SLACK, { ...reads, "GET /v1/auth/me": () => json(200, who) });
-      await section();
-      expect(document.body.textContent).not.toContain("Slack 채널 검색");
-      cleanup();
-    }
-  });
-
   test("the screen's bounds and first values are the contract's", async () => {
     const contract = await import("@werft-ai/contracts");
     const { CHANNEL_HISTORY } = await import("./workspace-channel-reading.tsx");
-    const { CHANNELS_NAMED } = await import("./dm-topic.tsx");
+    const { CHANNELS_NAMED } = await import("../components/found-channels.ts");
     expect(CHANNEL_HISTORY).toEqual({
       channel_history_days: {
         first: contract.CHANNEL_HISTORY_DEFAULT_DAYS as 7,

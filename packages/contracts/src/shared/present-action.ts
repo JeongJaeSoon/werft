@@ -1,4 +1,6 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import { isRecord } from "./record.ts";
 
 /*
  * Says in words what a request waiting for a person is, for every surface
@@ -25,6 +27,9 @@ export const TOOL_VERB_VALUES = [
   "reopenPullRequest",
   "mergePullRequest",
   "attachRepository",
+  "postToThread",
+  "handOffWork",
+  "answerAgent",
   "useTool",
   "useMcpTool",
 ] as const;
@@ -42,6 +47,58 @@ export interface ToolVerbMessage {
 export interface ToolRequestContext {
   /** `owner/name` of the repository a GitHub tool acts on. */
   readonly repository?: string | undefined;
+  /** The name of the agent a tool writes to. */
+  readonly agent?: string | undefined;
+}
+
+/**
+ * The tools that write to another agent once the person whose own account the
+ * session used allows it, by their names on the built-in `werft` server.
+ */
+export const CONFIRMED_HAND_OFF_TOOL = "hand_off_work_confirmed";
+export const CONFIRMED_ANSWER_TOOL = "answer_handoff_confirmed";
+/** The same as a request about them names them. */
+export const CONFIRMED_HAND_OFF_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_HAND_OFF_TOOL}`;
+export const CONFIRMED_ANSWER_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_ANSWER_TOOL}`;
+
+/**
+ * Whether the request is to write to another agent: a surface says under the
+ * text what may be in it and what an allow lasts for, and takes no allow
+ * where it cannot show all of the text.
+ */
+export const writesToAgent = (tool: string): boolean =>
+  WRITES_TO_AGENT.includes(tool);
+export const WRITES_TO_AGENT: readonly string[] = [
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+];
+
+/** What such a request sends, and to whom: an agent, or who took a handoff. */
+export type WritingToAgent =
+  | { agent_id: string; title: string; request: string }
+  | { handoff_id: string; answer: string };
+
+/**
+ * The input of a request to write to another agent. Null when it is not
+ * exactly the tool's own fields: one more could name another agent than the
+ * text goes to.
+ */
+export function writingToAgent(
+  tool: string,
+  input: unknown,
+): WritingToAgent | null {
+  const names =
+    tool === CONFIRMED_HAND_OFF_REQUEST_TOOL
+      ? ["agent_id", "title", "request"]
+      : tool === CONFIRMED_ANSWER_REQUEST_TOOL
+        ? ["handoff_id", "answer"]
+        : null;
+  return names !== null &&
+    isRecord(input) &&
+    Object.keys(input).length === names.length &&
+    names.every((name) => typeof input[name] === "string")
+    ? (input as WritingToAgent)
+    : null;
 }
 
 export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
@@ -58,7 +115,8 @@ export interface ToolRequestDetail {
 
 /**
  * `target`: what the tool acts on. `excerpt`: the first lines of what a file
- * tool writes, so a person sees the content without opening the raw input.
+ * tool writes, a thread post says or another agent is sent, so a person sees
+ * the content without opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
  */
@@ -75,6 +133,8 @@ const URL_PATH_MAX = 40;
 const EXCERPT_LINES = 3;
 const EXCERPT_MAX = 300;
 const GITHUB = `${MCP_TOOL_PREFIX}github__`;
+/** The tool that posts to a session's thread, as a request about it names it. */
+export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
 
 const clip = (value: string, max: number) => {
   const chars = [...value];
@@ -285,6 +345,16 @@ function lineOf(
       return of("readWebPage", webTarget(field(input, "url")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
+    case THREAD_POST_REQUEST_TOOL:
+      return of("postToThread", null, content(input, "text"));
+    case CONFIRMED_HAND_OFF_REQUEST_TOOL:
+      return of(
+        "handOffWork",
+        context.agent ?? field(input, "agent_id"),
+        content(input, "request"),
+      );
+    case CONFIRMED_ANSWER_REQUEST_TOOL:
+      return of("answerAgent", context.agent ?? null, content(input, "answer"));
   }
   const github = githubPresentation(tool, input, context);
   if (github !== null) {

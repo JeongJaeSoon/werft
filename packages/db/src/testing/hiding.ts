@@ -140,18 +140,16 @@ export async function openedSession(
   return sessionId;
 }
 
-/** A thread of the world's channel its member began with the agent. */
+/** A thread its member began with the agent, in the world's channel or another. */
 export async function hidingThread(
   db: Database,
   world: HidingWorld,
   threadTs: string,
   by = world.member,
+  channelId = HIDING_CHANNEL,
 ): Promise<HidingTopic> {
   const store = createPostgresConversationStore(db);
-  const thread = {
-    teamId: HIDING_TEAM,
-    channelId: HIDING_CHANNEL,
-  };
+  const thread = { teamId: HIDING_TEAM, channelId };
   const conversation = await store.findOrCreateConversation({
     kind: "channel",
     workspaceId: world.workspaceId,

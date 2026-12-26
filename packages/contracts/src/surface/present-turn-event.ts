@@ -72,6 +72,9 @@ export type TurnEventMessageKey =
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
   | "session.event.error.budgetShort"
+  | "session.event.error.budgetShortZoned"
+  | "session.event.error.budgetShortDated"
+  | "session.event.error.budgetHeld"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
@@ -131,6 +134,7 @@ export type TurnEventMessageKey =
   | "session.event.conversationHidden"
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
+  | "session.event.codeChannelArchived"
   | "session.event.turnStopped"
   | "session.event.turnCancelled"
   | "session.event.heavyTokenUsePaused"
@@ -192,19 +196,18 @@ const GENERIC: TurnEventPresentation = {
   summary: [],
 };
 
+type BudgetLiftMessages = {
+  plain: TurnEventMessageKey;
+  zoned: TurnEventMessageKey;
+  dated: TurnEventMessageKey;
+};
+
 /**
  * A budget account refusal's words per owner; `zoned` names the month's zone,
  * `dated` also the day it lifts on.
  */
 export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
-  Record<
-    BudgetOwnerKind,
-    {
-      plain: TurnEventMessageKey;
-      zoned: TurnEventMessageKey;
-      dated: TurnEventMessageKey;
-    }
-  >
+  Record<BudgetOwnerKind, BudgetLiftMessages>
 > = {
   user: {
     plain: "session.event.error.budgetAccountUser",
@@ -221,6 +224,13 @@ export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
     zoned: "session.event.error.budgetAccountAgentZoned",
     dated: "session.event.error.budgetAccountAgentDated",
   },
+};
+
+/** And of a call that costs more than is left, to who may not see amounts. */
+export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
+  plain: "session.event.error.budgetShort",
+  zoned: "session.event.error.budgetShortZoned",
+  dated: "session.event.error.budgetShortDated",
 };
 
 const SUMMARY_MAX = 200;
@@ -968,21 +978,28 @@ function present(
             error: true,
           };
         }
+        // Other calls held what it needed: raising the budget is not what
+        // lifts it, so no amount is told.
+        if (data.budget_held === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [message("session.event.error.budgetHeld")],
+            error: true,
+          };
+        }
         // Only the call's reserve took the account over its line. A reader
         // who may not see the budget gets no amount, and an event an older
         // image wrote keeps the cost alone.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
         const left = costUsdSchema.safeParse(data.budget_left_usd);
-        if (reserve.success || data.budget_short === "true") {
+        if (reserve.success && left.success) {
           return {
             label: message("session.event.kind.error"),
             summary: [
-              reserve.success && left.success
-                ? message("session.event.error.budgetReserve", {
-                    cost: noticeUsd(Number(reserve.data)),
-                    left: noticeUsd(Number(left.data)),
-                  })
-                : message("session.event.error.budgetShort"),
+              message("session.event.error.budgetReserve", {
+                cost: noticeUsd(Number(reserve.data)),
+                left: noticeUsd(Number(left.data)),
+              }),
             ],
             error: true,
           };
@@ -999,7 +1016,11 @@ function present(
             ? clip(data.budget_lifts_on)
             : null;
         const words =
-          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
+          reserve.success || data.budget_short === "true"
+            ? BUDGET_SHORT_EVENT_MESSAGES
+            : BUDGET_ACCOUNT_EVENT_MESSAGES[
+                data.budget_owner as BudgetOwnerKind
+              ];
         return {
           label: message("session.event.kind.error"),
           summary: [

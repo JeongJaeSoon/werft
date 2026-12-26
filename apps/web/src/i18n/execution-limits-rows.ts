@@ -91,12 +91,6 @@ export const ko = {
   "limits.conversationTurns.unknown":
     "아직 모릅니다. 응답 서버가 일을 받아 가기 시작하면 보입니다.",
   "limits.conversationTurns.reportedAt": "{at}에 마지막으로 알린 값입니다.",
-  "limits.workspaceReuse.title": "남은 작업 디스크 그대로 쓰기",
-  "limits.workspaceReuse.hint":
-    "다시 일할 때 디스크가 저장본과 같으면 되살리지 않고 이어서 씁니다.",
-  "limits.workspaceReuse.detail":
-    "저장하면 10초 안에 다음 작업자부터 적용됩니다.",
-  "limits.workspaceReuse.refused": "작업 디스크를 그대로 쓰지 않습니다.",
   "limits.stopped.title": "멈춘 세션의 작업 공간 보관",
   "limits.stopped.hint":
     "지나면 삭제하고, 다시 시작하면 저장본에서 되살립니다.",
@@ -179,9 +173,9 @@ export const ko = {
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
   "limits.packageAge.hint":
-    "공개 저장소의 새 버전은 이 기간이 지나야 내려받습니다.",
+    "npm, PyPI, RubyGems, Go의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "npm·RubyGems·Go·PyPI에 적용됩니다. 기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -358,12 +352,6 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "Not known yet. It shows once a response server starts taking work.",
   "limits.conversationTurns.reportedAt": "Last reported {at}.",
-  "limits.workspaceReuse.title": "Reuse the disk left from before",
-  "limits.workspaceReuse.hint":
-    "A disk that still matches its saved copy is used as it is, not restored.",
-  "limits.workspaceReuse.detail":
-    "A save applies within 10 seconds, from the next worker on.",
-  "limits.workspaceReuse.refused": "no work disk is reused.",
   "limits.stopped.title": "Keep a stopped session's workspace",
   "limits.stopped.hint": "Then it is cleared, and a restart restores it.",
   "limits.stopped.detail":
@@ -443,9 +431,9 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
   "limits.packageAge.hint":
-    "A new public release can be downloaded only after this long.",
+    "A new npm, PyPI, RubyGems or Go version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "Applies to npm, RubyGems, Go and PyPI. A younger version is left out of listings and refused for download. 0 holds none back. A save applies within 10 seconds.",
+    "A younger version is left out of listings and refused for download. Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub. 0 holds none back. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -624,12 +612,6 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "まだわかりません。応答サーバーが仕事を受け取り始めると表示されます。",
   "limits.conversationTurns.reportedAt": "{at} に最後に報告された値です。",
-  "limits.workspaceReuse.title": "残っている作業ディスクをそのまま使う",
-  "limits.workspaceReuse.hint":
-    "ディスクが保存データと同じなら、復元せずに続きを行います。",
-  "limits.workspaceReuse.detail":
-    "保存すると 10 秒以内に次の worker から適用されます。",
-  "limits.workspaceReuse.refused": "作業ディスクは再利用しません。",
   "limits.stopped.title": "停止したセッションの作業領域の保持",
   "limits.stopped.hint": "過ぎると削除し、再開時に復元します。",
   "limits.stopped.detail":
@@ -711,9 +693,9 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
   "limits.packageAge.hint":
-    "公開された新しい版は、この期間の後にダウンロードできます。",
+    "npm、PyPI、RubyGems、Go の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "npm・RubyGems・Go・PyPI に適用されます。期間に満たない版は一覧から外れ、取得を拒否されます。0 なら待ちません。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",

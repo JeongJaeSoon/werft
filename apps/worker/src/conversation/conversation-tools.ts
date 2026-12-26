@@ -16,6 +16,7 @@ import {
   COPIED_TEXT_RUN,
   type ConversationDecision,
   type ConversationDecisionToolRefusal,
+  type ConversationHandoffTool,
   type ConversationReadTool,
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
@@ -24,9 +25,12 @@ import {
   copiesMessage,
   PROPOSAL_BODY_MAX,
   proposalSaysTooMuch,
+  ROUTINE_RESULTS_IN_VALUES,
+  SCHEDULED_WORK_TOOL,
   SEARCH_COPIED_REASON,
   SESSION_TITLE_MAX_GRAPHEMES,
   SLACK_TS_PATTERN,
+  scheduledWorkToolArgsSchema,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import {
@@ -38,7 +42,13 @@ import {
   REPOSITORY_PATH_CHARS,
 } from "@werft-ai/contracts/repository-reads";
 import type { LocalTool, LocalToolServer } from "@werft-ai/runtime-core";
+import {
+  SCHEDULED_WORK_TOOL_DESCRIPTION,
+  SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
+  scheduledWorkToolAnswer,
+} from "./scheduled-work-tool.ts";
 import type {
+  ConversationActingTool,
   ConversationReadCall,
   ConversationRepositoryReadToolName,
   ConversationTurnSource,
@@ -134,9 +144,9 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
   spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. Start it also when you do not know whether it can reach what the person asks for: it finds out. It ends with its answer in its thread. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
-  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, in the language the thread is in, written so a run with no one watching can do it,\`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, only when the thread says it, and \`run_token_max\` only when they named a most tokens each run may use. Do not guess the time zone or ask for it first: left out, it is the one of the person's own profile, and the draft shows it. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, not to do a set task: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, or without one when the thread does not say which, \`past_tasks\` for your own past work, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, never in this thread, and its \`instructions\` say what is worth proposing: leave \`sources\` out when they want the result told to them here. Do not ask which repository, first or beside another question: with only one to use, it is taken and the draft shows it. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do, with nothing of how the draft is made and no button named, as the draft has its own. It starts nothing: the routine runs only once a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, in the language the thread is in, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, only when the thread says it, and \`run_token_max\` only when they named a most tokens each run may use. \`results_in\` is where the person said each run's result goes: \`thread\` for this thread, \`channel\` for a new thread in this channel each run, and \`unsaid\` when they did not say, never your guess: the answer then tells you where it goes, and you call again with that. Do not guess the time zone or ask for it first: left out, it is the one of the person's own profile, and the draft shows it. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, or to be told only if something there needs work ("tell me if anything needs fixing"), not to do a set task or report every time: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, or without one when the thread does not say which, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, never in this thread, and its \`instructions\` say what is worth proposing: leave \`sources\` out when they want each run's result told to them here, whatever it finds. With \`sources\`, \`results_in\` is \`channel\`. Do not ask which repository, first or beside another question: with only one to use, it is taken and the draft shows it. The record of past tasks, your own included, cannot be looked at yet: say so in \`body\` when they named it with other places, and draft with those, or reply to say so when they named nothing else. If they did not say what to look at at all, reply to ask. \`body\` is what the thread is told above the draft: what the routine will do, with nothing of how the draft is made and no button named, as the draft has its own. When \`body\` says where results go, it is the place \`results_in\` names and no other: with \`channel\`, never that they come in this thread. It starts nothing: the routine runs only once a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
   propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, said politely and formally to a person who may start it, in the language the thread is in, as plain text with no **, ## or code fence. \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. ${WITHIN_REACH} \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take: both go to the task after its \`goal\`, and only when this turn read something; none of it is posted, so repeat none of it in \`body\`. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
-  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
+  introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, by your own name, in the language this turn asks for and fitted to what the channel is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` and its \`goal\`, which the channel sees too, in the same language, \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it would work in. ${WITHIN_REACH} Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Write \`title\` and \`goal\` as the name of a piece of work, not as a sentence, with no period at the end: in Korean end \`goal\` in "-기" ("링크가 열리는지 확인하고 결과 정리하기"), in Japanese in a plain verb ("リンクが開くか確認し、結果をまとめる"), in English start it with a verb ("Check that the links open and sum up the results"). Do not call the people here "the user". \`body\` stays in polite full sentences. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
   report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
@@ -154,6 +164,10 @@ const REFUSAL_FIXES: Partial<
     " A routine with `sources` is not started from this channel: another organization shares it or is invited to it, or you are no longer in it. Reply to say so.",
   sharing_unconfirmed:
     " Slack could not say whether another organization shares this channel, so a routine with `sources` is not started from it now. Reply to say that this could not be checked, and to ask again in a moment.",
+  results_in_thread:
+    " The person did not say where the results go, so they go to this thread. Call again with `results_in` `thread`; if `body` says where they go, it says this thread.",
+  results_in_channel:
+    " The person did not say where the results go, so each run's go to a new thread in this channel, not to this thread. Call again with `results_in` `channel`; if `body` says where they go, it says a new thread in this channel each run.",
 };
 
 /**
@@ -294,6 +308,7 @@ export const DECISION_INPUT_SCHEMAS: Record<
         required: ["kind", "time"],
         additionalProperties: false,
       },
+      results_in: { type: "string", enum: [...ROUTINE_RESULTS_IN_VALUES] },
     },
     {
       time_zone: text(128),
@@ -305,7 +320,7 @@ export const DECISION_INPUT_SCHEMAS: Record<
           properties: {
             kind: {
               type: "string",
-              enum: ["code", "issues", "ci", "past_tasks", "connector"],
+              enum: ["code", "issues", "ci", "connector"],
             },
             repository: text(128),
             server: text(128),
@@ -497,7 +512,11 @@ export class ConversationTools {
   constructor(
     private readonly source: Pick<
       ConversationTurnSource,
-      "readTool" | "decisionTool" | "waitTool"
+      | "readTool"
+      | "decisionTool"
+      | "waitTool"
+      | "scheduledWorkTool"
+      | "handoffTool"
     >,
   ) {}
 
@@ -537,15 +556,17 @@ export class ConversationTools {
 
   /**
    * The tool server a session started on `key` gives its engine: the read
-   * tools, the repository and channel read tools it was started with, the wait
-   * tool where it `waits`, then its decision tools.
+   * tools, the repository and channel read tools it was started with, those it
+   * acts with, those that hand work on, as the control host words them, then
+   * its decision tools.
    */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
     channelReads: readonly ChannelReadTool[] = [],
-    waits = false,
+    acting: readonly ConversationActingTool[] = [],
+    handoffs: readonly ConversationHandoffTool[] = [],
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -589,20 +610,40 @@ export class ConversationTools {
       inputSchema: DECISION_INPUT_SCHEMAS[tool],
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
-    const waiting: LocalTool[] = waits
-      ? [
-          {
-            name: CONVERSATION_WAIT_TOOL,
+    const acts: LocalTool[] = acting.map((tool) =>
+      tool === CONVERSATION_WAIT_TOOL
+        ? {
+            name: tool,
             description: WAIT_TOOL_DESCRIPTION,
             inputSchema: WAIT_TOOL_INPUT_SCHEMA,
             call: (signal, input) => this.wait(key, input, signal),
+          }
+        : {
+            name: tool,
+            description: SCHEDULED_WORK_TOOL_DESCRIPTION,
+            inputSchema: SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
+            call: (signal, input) => this.scheduledWork(key, input, signal),
           },
-        ]
-      : [];
+    );
+    const handing: LocalTool[] = handoffs.map(
+      ({ name, description, input_schema: inputSchema }) => ({
+        name,
+        description,
+        inputSchema,
+        call: (signal, input) => this.handOn(key, name, input, signal),
+      }),
+    );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-8:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${waits ? CONVERSATION_WAIT_TOOL : ""}`,
-      tools: [...reads, ...repositories, ...channels, ...waiting, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-10:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      tools: [
+        ...reads,
+        ...repositories,
+        ...channels,
+        ...acts,
+        ...handing,
+        ...decides,
+      ],
     };
   }
 
@@ -691,6 +732,87 @@ export class ConversationTools {
     } catch {
       return {
         text: `The call did not arrive, so it may not be waiting; call ${CONVERSATION_WAIT_TOOL} again.`,
+        isError: true,
+      };
+    }
+  }
+
+  private async scheduledWork(
+    key: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const parsed = scheduledWorkToolArgsSchema.safeParse(input);
+    if (!parsed.success) {
+      return invalidCall(
+        SCHEDULED_WORK_TOOL,
+        parsed.error.issues.map((issue) => issue.path),
+      );
+    }
+    try {
+      const answer = await this.source.scheduledWorkTool(
+        turn,
+        parsed.data,
+        signal,
+      );
+      // A name read here may be said again: it is told where all may see it.
+      if (answer.outcome === "listed") {
+        this.told.get(key)?.said.push(wordsOf(answer.text));
+      }
+      return scheduledWorkToolAnswer(answer);
+    } catch {
+      return {
+        text: `The call did not arrive, so what it asked may or may not be done; call ${SCHEDULED_WORK_TOOL} with list to see.`,
+        isError: true,
+      };
+    }
+  }
+
+  /** Its arguments are the control host's to judge, but for one rule kept here. */
+  private async handOn(
+    key: string,
+    tool: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const told = this.told.get(key);
+    // Another agent reads it, which was let search nothing.
+    if (
+      told !== undefined &&
+      copiesMessage(wordsOf(JSON.stringify(args)), told.found, told.said)
+    ) {
+      return {
+        text: `Not sent: it copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Say it in your own words and call ${tool} again.`,
+        isError: true,
+      };
+    }
+    try {
+      const answer = await this.source.handoffTool(
+        turn,
+        { tool, args },
+        signal,
+      );
+      if (answer.outcome === "answered") {
+        told?.said.push(answer.text);
+        return { text: answer.text, isError: answer.is_error };
+      }
+      const reason =
+        answer.outcome === "refused" ? answer.reason : "turn_not_held";
+      return {
+        text: `Refused (${reason}); go on with what else this turn has.`,
+        isError: true,
+      };
+    } catch {
+      return {
+        text: `The answer did not arrive, so it may not be done. Call ${tool} again with the same words: what was done already is not done twice.`,
         isError: true,
       };
     }

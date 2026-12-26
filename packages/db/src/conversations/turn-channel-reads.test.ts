@@ -29,9 +29,9 @@ import * as schema from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { tablesHolding } from "../testing/tables-holding.ts";
+import { answerChannelsRead } from "./answer-channels.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import {
-  answerChannelsRead,
   createPostgresChannelReadStore,
   turnChannelReads,
 } from "./turn-channel-reads.ts";

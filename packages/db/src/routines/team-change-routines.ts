@@ -71,17 +71,23 @@ export async function teamChangedAtOf(
 
 /**
  * Whether the agent's managing team is the one a routine was judged under, as
- * of `changedAt`; its row is held, so a change waits for this transaction.
+ * of `changedAt`; none manages a deleted agent. Its row is held, so a change
+ * or a deletion waits for this transaction.
  */
 export async function lockedTeamStands(
   tx: Database,
   agentId: string,
   changedAt: string | null,
 ): Promise<boolean> {
-  await tx.execute(
-    sql`SELECT 1 FROM agents WHERE id = ${agentId}::uuid FOR SHARE`,
+  const [agent] = rowsOf<{ deleted: boolean }>(
+    await tx.execute(sql`
+      SELECT deleted_at IS NOT NULL AS deleted FROM agents
+      WHERE id = ${agentId}::uuid FOR SHARE`),
   );
-  return (await teamChangedAtOf(tx, agentId)) === changedAt;
+  return (
+    agent?.deleted !== true &&
+    (await teamChangedAtOf(tx, agentId)) === changedAt
+  );
 }
 
 /** `RoutineStore.teamOf`. */
@@ -89,15 +95,22 @@ export async function routineTeamOf(
   db: Database,
   routineId: string,
 ): Promise<RoutineTeam> {
-  const [row] = rowsOf<{ changed_at: string | null; earlier: boolean | null }>(
+  const [row] = rowsOf<{
+    changed_at: string | null;
+    earlier: boolean | null;
+    agent_deleted: boolean;
+  }>(
     await db.execute(sql`
-      SELECT c.changed_at::text AS changed_at, r.created_at <= c.changed_at AS earlier
+      SELECT c.changed_at::text AS changed_at, r.created_at <= c.changed_at AS earlier,
+        a.deleted_at IS NOT NULL AS agent_deleted
       FROM routines r
+      JOIN agents a ON a.id = r.agent_id
       LEFT JOIN ${agentTeamChanges} c ON c.agent_id = r.agent_id
       WHERE r.id = ${routineId}::uuid`),
   );
   return {
     changedAt: row?.changed_at ?? null,
     madeForEarlier: row?.earlier === true,
+    agentDeleted: row?.agent_deleted === true,
   };
 }

@@ -1,20 +1,28 @@
 import {
+  type AccountNeedStore,
   type AuthorizationPolicy,
+  type CodeChannelAsker,
+  codeChannelPart,
   docsPart,
   guidePart,
   type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  ownAccountPart,
   type ProgressNoteStore,
   progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
   statusPart,
   type ThreadPeopleReader,
+  type ThreadPostChannels,
+  type ThreadPostStore,
   threadPeoplePart,
+  threadPostPart,
   WAITS,
   type WaitArmStore,
+  type WaitEndText,
   type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -28,6 +36,7 @@ export type WerftMcpPartDeps = {
   statusStore: WerftStatusStore;
   progressNotes: ProgressNoteStore;
   threadPeople: ThreadPeopleReader;
+  codeChannels: CodeChannelAsker;
   repositoryCommands: RepositoryCommandStore;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
@@ -37,7 +46,12 @@ export type WerftMcpPartDeps = {
   lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
+  waitEndTextOf: WaitEndText;
   waits?: typeof WAITS;
+  accountNeeds: AccountNeedStore;
+  threadPosts: ThreadPostStore;
+  /** What Slack says of a channel before a post goes there. */
+  channels: ThreadPostChannels;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -69,6 +83,8 @@ export function werftMcpParts(
     // that thread has to ask.
     progressPart(deps.progressNotes),
     threadPeoplePart(deps.threadPeople),
+    // Where a person had the work moved to.
+    codeChannelPart(deps.codeChannels),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({
@@ -81,6 +97,18 @@ export function werftMcpParts(
     // Waiting for a pull request, once waits are on.
     ...((deps.waits ?? WAITS) === "off"
       ? []
-      : [waitPart({ store: deps.waitArms, reader: deps.waitReader })]),
+      : [
+          waitPart({
+            store: deps.waitArms,
+            reader: deps.waitReader,
+            endTextOf: deps.waitEndTextOf,
+          }),
+        ]),
+
+    // What a turn in a channel needs of its requester's own accounts.
+    ownAccountPart({ needs: deps.accountNeeds }),
+
+    // Posts of a personal session to the thread it is attached to.
+    threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
   ];
 }

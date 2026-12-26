@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationAction,
+  type HandoffId,
+  type SessionId,
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import {
@@ -512,6 +514,57 @@ describe("a stop by who may interrupt a session but not control it", () => {
     });
     expect(await admission()).toBe("active");
   });
+
+  test.each(["stop", "interrupt"] as const)(
+    "a %s ends only the work the session handed on for them",
+    async (how) => {
+      const receiverAgentId = await agentOf(
+        await makeFixtureRelease(db, { workspaceId }),
+      );
+      const handedFor = async (who: Caller) => {
+        const [made] = await db
+          .insert(schema.agentHandoffs)
+          .values({
+            id: randomUUID() as HandoffId,
+            workspaceId,
+            giverAgentId: await agentOf(releaseId),
+            receiverAgentId,
+            giverSessionId: sessionId as SessionId,
+            giverTurnSequence: 1,
+            sendKey: randomUUID(),
+            askedByUserId: idOf(who),
+            personWroteAt: new Date(),
+            nextOpenAt: new Date(),
+          })
+          .returning({ id: schema.agentHandoffs.id });
+        return async () =>
+          (
+            await db
+              .select({ reason: schema.agentHandoffs.endReason })
+              .from(schema.agentHandoffs)
+              .where(eq(schema.agentHandoffs.id, made?.id as HandoffId))
+          )[0]?.reason;
+      };
+      const [theirs, others] = [
+        await handedFor(user),
+        await handedFor(starter),
+      ];
+      await setTurn(1, { status: "completed", endedAt: new Date() });
+      if (how === "stop") {
+        expect(await stopBy(user)).toMatchObject({ waits: 1 });
+      } else {
+        await createPostgresTurnInterrupts(db).interruptAtomic({
+          principal: user,
+          sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          targetTurnId: "1",
+        });
+      }
+      expect(await theirs()).toBe("giver_stopped");
+      expect(await others()).toBeNull();
+    },
+  );
 
   test("names the running turn to interrupt, whoever asked for it", async () => {
     await sendInput(db, user, sessionId, "mine");

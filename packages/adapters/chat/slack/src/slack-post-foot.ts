@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   type SlackWerftWord,
   slackMessageUrl,
+  slackOwnAccountText,
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -14,7 +15,7 @@ import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
 import { slackUnreadFilesNote } from "./slack-progress-message.ts";
-import { escapeMrkdwn } from "./slack-prompts.ts";
+import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 
 // Werft's line under an agent's reply or question: whom the work waits for,
 // and one way back to the post that tells the rest.
@@ -27,6 +28,16 @@ const WAIT_WORDS: Readonly<
   question: ["answerWait", "answerWaitOf"],
   review: ["reviewWait", "reviewWaitOf"],
 };
+
+// Everyone in the thread reads it: whom the work needs an account of, and of
+// which server only once they declined, never whether they have one.
+const askedLine = (asked: SurfacePostFoot["asked"], locale: UserLocale) =>
+  asked === null
+    ? ""
+    : slackOwnAccountText(locale, asked.declined ? "stopped" : "asked", {
+        name: mention(asked.slackUserId),
+        server: asked.servers.map(escapeMrkdwn).join(", "),
+      });
 
 export type SlackPostFootReader = (
   post: { id: string; channelId: string; locale: UserLocale | undefined },
@@ -53,7 +64,7 @@ export function createSlackPostFoot(deps: {
     const [unnamed, named] = WAIT_WORDS[waits?.for ?? "question"];
     const wait =
       waits === null
-        ? ""
+        ? askedLine(said.asked, locale)
         : waits.personName === null
           ? slackWerftWord(locale, unnamed)
           : slackWerftWord(locale, named, {

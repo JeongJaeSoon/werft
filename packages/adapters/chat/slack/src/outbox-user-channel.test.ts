@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
+import type {
+  SurfaceOutboxBegun,
+  SurfaceOutboxClaim,
+  SurfaceOutboxKind,
+} from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
@@ -43,6 +47,7 @@ function rowOf(kind: SurfaceOutboxKind, channelId: string): SurfaceOutboxClaim {
 async function deliver(
   row: SurfaceOutboxClaim,
   consoleOrigin: string | null = null,
+  begins: true | SurfaceOutboxBegun = true,
 ) {
   fakeSlack.messages.length = 0;
   const before = fakeSlack.calls.length;
@@ -61,7 +66,7 @@ async function deliver(
     attempts: row.attempts,
     begin: async () => {
       begun = true;
-      return true;
+      return begins;
     },
   });
   return {
@@ -70,11 +75,11 @@ async function deliver(
     tokenReads,
     calls: fakeSlack.calls.slice(before).map((call) => call.method),
     posted: fakeSlack.messages.map((message) => message.channelId),
+    names: fakeSlack.messages.map((message) => message.options.username),
   };
 }
 
-// The agent never opens a direct message first, and chat.postMessage with a
-// user id as the channel would do just that.
+// The agent opens a direct message first only for the kinds in PERSON_KINDS.
 const REFUSED_KINDS: SurfaceOutboxKind[] = [
   "instruction",
   "reply",
@@ -101,11 +106,78 @@ describe("an outbox row whose channel is a Slack user id", () => {
   }
 });
 
-// The one opening: an approval wait's reminder to an approver with a linked
-// Slack account, which the store checks again just before the send.
+const PERSON_KINDS: SurfaceOutboxKind[] = [
+  "approval_dm",
+  "agent_admin_dm",
+  "publish_dm",
+  "finish_dm",
+];
+
+describe("a row for a person", () => {
+  const person = (kind: SurfaceOutboxKind) => ({
+    ...rowOf(kind, "U0PERSON"),
+    threadTs: "",
+  });
+  const agent = { agentName: "Notes Agent", taskTitle: null };
+  const opening = async (
+    error: string | null,
+    row: SurfaceOutboxClaim,
+  ): Promise<Awaited<ReturnType<typeof deliver>>> => {
+    if (error !== null) fakeSlack.failures.set("conversations.open", error);
+    try {
+      return await deliver(row, null, agent);
+    } finally {
+      fakeSlack.failures.clear();
+    }
+  };
+
+  for (const kind of PERSON_KINDS) {
+    test(`${kind} is posted once in the app's DM, under the agent's name`, async () => {
+      const sent = await opening(null, person(kind));
+      expect(sent.outcome.kind).toBe("sent");
+      expect(sent.calls).toEqual(["conversations.open", "chat.postMessage"]);
+      expect(sent.posted).toEqual(["D0PERSON"]);
+      expect(sent.names).toEqual(["Notes Agent"]);
+    });
+
+    test(`${kind} is posted once to the user id when no DM opens`, async () => {
+      for (const error of ["missing_scope", "internal_error"]) {
+        const sent = await opening(error, person(kind));
+        expect(sent.outcome.kind).toBe("sent");
+        expect(sent.posted).toEqual(["U0PERSON"]);
+        expect(sent.names).toEqual(["Notes Agent"]);
+      }
+    });
+  }
+
+  test("a post Slack did not take waits for its next try, posted nowhere else", async () => {
+    fakeSlack.failures.set("chat.postMessage", "internal_error");
+    try {
+      const sent = await deliver(person("approval_dm"), null, agent);
+      expect(sent.outcome.kind).toBe("retry");
+      expect(sent.calls).toEqual(["conversations.open", "chat.postMessage"]);
+    } finally {
+      fakeSlack.failures.clear();
+    }
+  });
+
+  test("a row whose own channel is a DM with no thread is still refused", async () => {
+    for (const kind of [...PERSON_KINDS, "reply"] as const) {
+      const sent = await deliver({ ...rowOf(kind, "D0PERSON"), threadTs: "" });
+      expect(sent.outcome).toEqual({
+        kind: "failed",
+        code: "dm_thread_required",
+      });
+      expect(sent.calls).toEqual([]);
+    }
+  });
+});
+
+// An approval wait's reminder to an approver with a linked Slack account,
+// which the store checks again just before the send.
 describe("an approval wait's direct message", () => {
   for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
-    test(`goes to the approver's Slack user id ${channelId}`, async () => {
+    test(`goes to the app's DM with the approver ${channelId}`, async () => {
       const sent = await deliver({
         ...rowOf("approval_dm", channelId),
         threadTs: "",
@@ -113,7 +185,7 @@ describe("an approval wait's direct message", () => {
         body: { text: "This task is paused.", approver_as: "requester" },
       });
       expect(sent.outcome.kind).toBe("sent");
-      expect(sent.posted).toEqual([channelId]);
+      expect(sent.posted).toEqual([`D${channelId.slice(1)}`]);
     });
   }
 });
@@ -140,7 +212,7 @@ test("a thread's line links its session only where the line asks for it", async 
 // The row has no session of its own (an image from before the kind would
 // close it); the link to the session it tells of is in its body.
 describe("a line to an agent's admin", () => {
-  test("goes to their Slack user id with the link of the session named in its body", async () => {
+  test("goes to the app's DM with them, with the link of the session named in its body", async () => {
     const sessionId = crypto.randomUUID();
     const sent = await deliver(
       {
@@ -151,7 +223,7 @@ describe("a line to an agent's admin", () => {
       "https://console.example",
     );
     expect(sent.outcome.kind).toBe("sent");
-    expect(sent.posted).toEqual(["U0ADMIN"]);
+    expect(sent.posted).toEqual(["D0ADMIN"]);
     expect(fakeSlack.messages[0]?.text).toContain(
       `https://console.example/sessions/${sessionId}`,
     );
