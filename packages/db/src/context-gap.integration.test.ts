@@ -29,6 +29,7 @@ import {
   events,
   executions,
   receipts,
+  sessionPushes,
   sessions,
   turns,
   unassignedSessions,
@@ -405,7 +406,7 @@ integration("context gap on PostgreSQL", () => {
     expect(input?.turn_id).toBe("3");
   });
 
-  test("a checkpoint older than the last turn is a gap too when it cannot be trusted, and names the turn it covers", async () => {
+  test("a checkpoint older than the last turn is a gap too when it cannot be trusted, and is not named as covering any turn", async () => {
     const session = await queuedSession("stale-gap");
     await runOneTurn(session, {
       checkpoint: checkpointAt(0),
@@ -430,13 +431,13 @@ integration("context gap on PostgreSQL", () => {
     expect(detail?.attention).toEqual({
       code: "CONTEXT_GAP",
       last_ran_turn_id: "2",
-      checkpointed_turn_id: "1",
+      checkpointed_turn_id: null,
     });
     expect((await auditOf(session.session_id)).at(-1)?.payload).toMatchObject({
       subtype: "context_gap_detected",
       last_ran_turn_id: "2",
-      checkpointed_turn_id: "1",
-      checkpoint_revision: 0,
+      checkpointed_turn_id: null,
+      checkpoint_revision: null,
     });
   });
 
@@ -755,7 +756,18 @@ integration("context gap on PostgreSQL", () => {
       });
     }
     await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
-    // Its worker could not say what turn 2 did, and went.
+    // Its worker could not say what turn 2 did, a push among it, and went.
+    await db.insert(sessionPushes).values({
+      id: crypto.randomUUID(),
+      ownerId: unknown.ownerId,
+      sessionId: unknown.session_id,
+      turnSequence: 2,
+      requestId: crypto.randomUUID(),
+      actor: {},
+      repositoryId: "acme/api",
+      ref: "refs/heads/agent/fix",
+      commit: "a".repeat(40),
+    });
     await gateway.finalize(principalOf(claimed), {
       ...scopeOf(claimed, "2"),
       turn_id: "2",

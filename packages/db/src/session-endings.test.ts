@@ -601,6 +601,8 @@ async function called(
   });
 }
 
+const GITHUB = { name: "github", id: null };
+
 /** What the stream's projection leaves of a call that came back, or did not. */
 async function streamed(s: Working, name: string, back: boolean) {
   const event = async () => {
@@ -983,8 +985,7 @@ describe("what is left unconfirmed", () => {
     const w = await world();
     const s = await working(w);
     const done = randomUUID();
-    const github = { name: "github", id: null };
-    await called(s, github, "create_issue", done);
+    await called(s, GITHUB, "create_issue", done);
     await db.insert(receipts).values({
       id: randomUUID(),
       ownerId: s.workspaceId,
@@ -993,7 +994,7 @@ describe("what is left unconfirmed", () => {
       requestId: done,
       status: "succeeded",
     });
-    await called(s, github, "add_comment", randomUUID());
+    await called(s, GITHUB, "add_comment", randomUUID());
     await end(s, "terminate");
     await pass();
     expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([
@@ -2204,6 +2205,64 @@ describe("a session cut off after its last save", () => {
       expect(message).not.toContain(UNCONFIRMED_LINE);
       expect(message).toEndWith("third input");
     });
+
+    test("until GitHub says whether its one call for a pull request opened one, of the branch it pushed", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      const push = await pushOf(s);
+      await db
+        .update(sessionPushes)
+        .set({ state: "pushed", endedAt: sql`now()` })
+        .where(eq(sessionPushes.id, push));
+      await called(s, GITHUB, "open_pull_request", randomUUID());
+      await cut(s);
+      expect(await stateOf(s)).toEqual(WAITS);
+      expect(await pass()).toBe(0);
+      const reads = createPostgresSessionEndingReadStore(db);
+      const [due] = await reads.claimUnread({ limit: 10, leaseMs: 60_000 });
+      expect(due?.looks).toEqual([
+        {
+          of: "pull_request",
+          calledAt: expect.any(Date),
+          branches: [{ repositoryId: "acme/api", branch: "agent/fix" }],
+        },
+      ]);
+      await reads.record(
+        (await waiting(s)).receiptId,
+        [{ of: "pull_request", outcome: "done" }],
+        60_000,
+      );
+      expect(await pass()).toBe(0);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect(await dmsOf(w)).toEqual([]);
+    });
+
+    test.each([
+      [
+        "two calls for a pull request",
+        ["open_pull_request", "open_pull_request"],
+      ],
+      ["another GitHub tool", ["create_issue"]],
+    ])(
+      "and tells its people at once of %s, which GitHub cannot say the end of",
+      async (_, tools) => {
+        const w = await world();
+        await linkSlack(w, w.requester);
+        const s = await savedOnce(w);
+        for (const tool of tools) await called(s, GITHUB, tool, randomUUID());
+        await cut(s);
+        expect(await pass()).toBe(1);
+        expect(
+          await createPostgresSessionEndingReadStore(db).claimUnread({
+            limit: 10,
+            leaseMs: 60_000,
+          }),
+        ).toEqual([]);
+        expect(await stateOf(s)).toEqual(WAITS);
+        expect(await dmsOf(w)).toHaveLength(1);
+      },
+    );
 
     test("until a person writes, once GitHub did not say in time: nothing else wakes it, and then what waited goes first", async () => {
       const w = await world();

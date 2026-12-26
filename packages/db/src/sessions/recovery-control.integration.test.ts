@@ -568,8 +568,9 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       });
       const before = await statusFrames(session);
       expect(before.at(-1)).toEqual({
-        phase: "failed",
+        phase: "idle",
         admission_state: "recovery_required",
+        reason: "unconfirmed_work",
       });
       const result = await decide(
         session,
