@@ -27,6 +27,21 @@ export const latestRuns = sql`(
   SELECT * FROM routine_runs latest WHERE latest.routine_id = r.id
   ORDER BY latest.scheduled_at DESC LIMIT 3)`;
 
+/**
+ * Whether the ended run `u` is on record to have read every one of its places,
+ * so that the next may take a place that did not change as looked at. Not
+ * while the run is still to be judged, nor when it never was; one that ended
+ * before the routine's runs were judged at all counts as it did then.
+ */
+export const readEveryPlace = sql`(CASE
+  WHEN u.place_reads IS NOT NULL THEN NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(u.place_reads) AS place(kept)
+    WHERE place.kept -> 'unread' IS DISTINCT FROM 'null'::jsonb)
+  ELSE u.ended_at <= now() - ${JUDGED_WITHIN}::interval AND NOT EXISTS (
+    SELECT 1 FROM routine_runs judged
+    WHERE judged.routine_id = u.routine_id AND judged.place_reads IS NOT NULL
+      AND judged.scheduled_at < u.scheduled_at) END)`;
+
 export function createPostgresLookAroundReads(
   db: Database,
 ): LookAroundReadStore {

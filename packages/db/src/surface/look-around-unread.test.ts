@@ -317,6 +317,67 @@ describe("which places a look-around run read, and what its channel is told", ()
     ).toEqual([["not_read"], ["not_read"], ["not_read"]]);
   });
 
+  describe("whether the next run opens though nothing changed", () => {
+    const marks = [{ sourceId: ISSUES.id, mark: "same" }];
+    const opens = async (routineId: string) =>
+      (await createPostgresRoutineStore(db).lastMarks(routineId)) === null;
+    const marked = async (
+      routineId: string,
+      over: Parameters<typeof run>[1] = {},
+    ) => {
+      const runId = await run(routineId, over);
+      await client.query("UPDATE routine_runs SET marks = $2 WHERE id = $1", [
+        runId,
+        JSON.stringify(marks),
+      ]);
+      return runId;
+    };
+
+    test("after a run that read nothing on record it does, its channel is told once on the second, and after one that did read it does not", async () => {
+      const { id } = await lookAround();
+      const told: number[] = [];
+      for (let n = 0; n < 3; n += 1) {
+        const runId = await marked(id);
+        // Not judged yet.
+        expect(await opens(id)).toBe(true);
+        await judge();
+        await post();
+        expect(await readsOf(runId)).toEqual(["not_read"]);
+        expect(await opens(id)).toBe(true);
+        told.push((await said()).length);
+      }
+      expect(told).toEqual([0, 1, 1]);
+      await asked("/repos/acme/app/issues", 200);
+      await marked(id);
+      await judge();
+      expect(await createPostgresRoutineStore(db).lastMarks(id)).toEqual(marks);
+    });
+
+    test("one place of two not read, or not known to be read, opens it", async () => {
+      const { id } = await lookAround([ISSUES, TRACKER]);
+      await asked("/repos/acme/app/issues", 200);
+      await called("mcp__tracker__list", "unknown");
+      const runId = await marked(id);
+      await judge();
+      expect(await readsOf(runId)).toEqual([null, undefined]);
+      expect(await opens(id)).toBe(true);
+    });
+
+    test("a run from before runs were judged opens none; one that should have been judged and was not does", async () => {
+      const { id } = await lookAround();
+      await marked(id, { endedAgo: "3 hours" });
+      await judge();
+      expect(await opens(id)).toBe(false);
+      await asked("/repos/acme/app/issues", 200);
+      await marked(id);
+      await judge();
+      expect(await opens(id)).toBe(false);
+      await marked(id, { endedAgo: "2 hours" });
+      await judge();
+      expect(await opens(id)).toBe(true);
+    });
+  });
+
   test("a repository that only ever answers 404 to what is asked of it is told once, on the second run in a row", async () => {
     const code: LookAroundSource = {
       id: randomUUID(),

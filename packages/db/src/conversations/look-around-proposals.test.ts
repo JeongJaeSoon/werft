@@ -890,7 +890,7 @@ describe("a look-around proposal's target, read again", () => {
     const marks = [{ sourceId: ISSUES.id, mark: "same" }];
     await db
       .update(routineRuns)
-      .set({ marks })
+      .set({ marks, placeReads: [] })
       .where(eq(routineRuns.id, runId));
     await insert(runId, 7, {
       state: "expired",

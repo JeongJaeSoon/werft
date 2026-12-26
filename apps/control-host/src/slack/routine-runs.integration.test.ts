@@ -1509,6 +1509,13 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       kind: "look_around",
       sources: [{ id: randomUUID(), kind: "code", repositoryId: "notes-repo" }],
     });
+    const endsHavingRead = async () => {
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE state = 'ended'`,
+      );
+    };
     const marks = schema.createPostgresLookAroundMarks(db);
     const code = {
       workspaceId: fixture.workspaceId,
@@ -1533,8 +1540,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
       });
       if (!opens) continue;
-      await db.update(schema.turns).set({ status: "completed" });
-      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await endsHavingRead();
     }
     const ran = ["ended" as const, null];
     const skipped = ["skipped" as const, "unchanged" as const];
@@ -1564,8 +1570,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
       });
       if (!opens) continue;
-      await db.update(schema.turns).set({ status: "completed" });
-      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await endsHavingRead();
     }
   });
 

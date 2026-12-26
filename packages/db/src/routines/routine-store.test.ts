@@ -1580,6 +1580,12 @@ describe("routine store", () => {
     // Open, not yet through: its marks are not the last run's.
     expect(await store.lastMarks(routine.id)).toBeNull();
     await store.finishRun(first.id, "ended");
+    // Over, and not judged yet: what it read is not known.
+    expect(await store.lastMarks(routine.id)).toBeNull();
+    await client.query(
+      "UPDATE routine_runs SET place_reads = '[]' WHERE id = $1",
+      [first.id],
+    );
     expect(await store.lastMarks(routine.id)).toEqual([
       { sourceId, mark: "one" },
     ]);

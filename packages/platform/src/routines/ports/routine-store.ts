@@ -332,7 +332,8 @@ export interface RoutineStore {
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
    * of that latest run: nobody saw it, so the next run looks again. Null too
-   * when that run left a target to the next one.
+   * when that run left a target to the next one, or is not on record to have
+   * read every place: what changed there since it was last read is not seen.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
