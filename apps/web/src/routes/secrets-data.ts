@@ -63,6 +63,9 @@ export const neverUsed = (secret: Secret) =>
 export const secretName = (secret: Secret) =>
   secret.fields.map(({ env_name }) => env_name).join(", ") || secret.name;
 
+export const names = (agents: WorkspaceSecret["used_by"]) =>
+  agents.map(({ name }) => name).join(", ");
+
 /** The port is left out where a secret goes by default. */
 export const secretAddress = ({ host, port }: Address) =>
   port === 443 && !host.includes(":") ? host : addressOf(host, port);

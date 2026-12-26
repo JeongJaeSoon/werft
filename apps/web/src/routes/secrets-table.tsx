@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
+  names,
   neverUsed,
   type Secret,
   secretAddress,
@@ -101,6 +102,14 @@ export function SecretsTable({
                 t("secrets.unused", {
                   address: unused.map(secretAddress).join(", "),
                 }),
+              ...secret.hosts.map(
+                ({ unused_for: agents = [], ...host }) =>
+                  agents.length > 0 &&
+                  t("secrets.unusedFor", {
+                    address: secretAddress(host),
+                    agents: names(agents),
+                  }),
+              ),
               missing &&
                 t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
               ...(row.notes ?? []),

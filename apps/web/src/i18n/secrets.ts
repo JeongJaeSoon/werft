@@ -40,6 +40,8 @@ export const secretsKo = {
     "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 어드민에게 바로 부탁해도 됩니다.",
   "secrets.unused":
     "{address} 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+  "secrets.unusedFor":
+    "{address} 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: {agents}",
   "secrets.blocked.workspace":
     "어드민이 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
   "secrets.noValue":
@@ -117,6 +119,9 @@ export const secretsKo = {
     "이 값으로 열린 {address}도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
   "secrets.delete.closesSome":
     "이 값으로 열린 {address}도 닫힙니다. 다른 설정으로도 열려 있어 닫히지 않는 에이전트: {agents}",
+  "secrets.delete.closesNew":
+    "이 값으로 열린 {address}도 닫힙니다. 지금 있는 에이전트에게는 모두 다른 설정으로도 열려 있어 닫히지 않습니다.",
+  "secrets.delete.same": "{address} 주소가 열려 있는지는 달라지지 않습니다.",
   "secrets.delete.done": "{name} 비밀 값을 삭제했습니다.",
   "secrets.attached": "붙는 비밀 값: {names}",
   "secrets.openedWith": "비밀 값과 함께",
@@ -202,6 +207,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an admin directly.",
   "secrets.unused":
     "Werft attaches credentials of its own to requests to {address}, so this value is not used.",
+  "secrets.unusedFor":
+    "Werft attaches credentials of its own to requests to {address}, so this value is not used by: {agents}",
   "secrets.blocked.workspace":
     "An admin blocked this address, so this value is not attached. To use it, an admin has to lift the block in Website access.",
   "secrets.noValue":
@@ -277,6 +284,9 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "{address}, opened by this value, closes too. Addresses allowed on their own stay open.",
   "secrets.delete.closesSome":
     "{address}, opened by this value, closes too. It stays open for agents that other settings also open it for: {agents}",
+  "secrets.delete.closesNew":
+    "{address}, opened by this value, closes too. It stays open for every agent there is now, since other settings also open it for them.",
+  "secrets.delete.same": "Whether {address} is open does not change.",
   "secrets.delete.done": "Deleted {name}.",
   "secrets.attached": "Secret attached: {names}",
   "secrets.openedWith": "With the secret",
@@ -363,6 +373,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "まだブロックされている接続先です。許可を申請できるか確認できませんでした。管理者に直接頼むこともできます。",
   "secrets.unused":
     "{address} へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
+  "secrets.unusedFor":
+    "{address} へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: {agents}",
   "secrets.blocked.workspace":
     "管理者が遮断した接続先のため、この値は付きません。使うには、管理者が「外部サイトへのアクセス」で遮断を解除する必要があります。",
   "secrets.noValue":
@@ -439,6 +451,9 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この値で開いた {address} も閉じます。別に許可した接続先はそのままです。",
   "secrets.delete.closesSome":
     "この値で開いた {address} も閉じます。別の設定でも開いているため、閉じないエージェント: {agents}",
+  "secrets.delete.closesNew":
+    "この値で開いた {address} も閉じます。今あるエージェントには、すべて別の設定でも開いているため閉じません。",
+  "secrets.delete.same": "{address} が開いているかどうかは変わりません。",
   "secrets.delete.done": "{name} を削除しました。",
   "secrets.attached": "付くシークレット: {names}",
   "secrets.openedWith": "シークレットと一緒に",

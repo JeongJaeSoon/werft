@@ -18,11 +18,8 @@ import {
 import { envNameUnusable } from "./api-connections.ts";
 import {
   type CredentialRoutes,
-  closesWithout,
+  judgeAddresses,
   NO_CREDENTIAL_ROUTES,
-  neverAttached,
-  reaches,
-  staysOpenTo,
 } from "./requests.ts";
 
 // What the console lists of connections. No query here reads a key value.
@@ -183,53 +180,81 @@ export async function listApiConnections(
       ),
     )
     .orderBy(asc(apiConnectionHosts.host), asc(apiConnectionHosts.port));
-  const connections: ListApiConnectionsResponse["connections"] = [];
-  for (const { summary } of rows) {
-    const hosts = [];
-    for (const address of summary.hosts) {
-      const of = { workspaceId, agentId: null, address };
-      const closes = await closesWithout(db, routes, of, summary.id);
-      const stays = closes ? await staysOpenTo(db, routes, of, summary.id) : [];
-      hosts.push({
-        ...address,
-        closes_on_delete: closes && stays?.length === 0,
-        ...(stays?.length ? { stays_open_to: stays } : {}),
-        ...((await neverAttached(db, routes, of)) ? { unused: true } : {}),
-      });
-    }
-    // An agent may replace one connection with several of its own.
-    const replacing = new Map<
-      string,
-      (typeof connections)[number]["replaced_by"][number]
-    >();
-    for (const { connectionId, own, agent_id, name } of replaced) {
-      if (connectionId !== summary.id) continue;
-      const agent = replacing.get(agent_id) ?? {
-        agent_id,
-        name,
-        closes_on_delete: [],
-      };
-      replacing.set(agent_id, agent);
-      for (const { connectionId: at, host, port } of theirHosts) {
-        if (at !== own) continue;
-        const of = { workspaceId, agentId: agent_id, address: { host, port } };
-        if (
-          (await reaches(db, routes, of, own)) &&
-          !(await reaches(db, routes, { ...of, without: summary.id }, own))
-        ) {
-          agent.closes_on_delete.push({ host, port });
-        }
-      }
-    }
-    connections.push({
-      ...summary,
-      hosts,
-      used_by: used
-        .filter(({ connectionId }) => connectionId === summary.id)
-        .map(({ agent_id, name }) => ({ agent_id, name })),
-      replaced_by: [...replacing.values()],
-    });
+  const judge = await judgeAddresses(db, routes, {
+    workspaceId,
+    addresses: [...rows.flatMap(({ summary }) => summary.hosts), ...theirHosts],
+  });
+  type Connection = ListApiConnectionsResponse["connections"][number];
+
+  async function hostOf(
+    id: string,
+    address: { host: string; port: number },
+  ): Promise<Connection["hosts"][number]> {
+    const closes = await judge.closesWithout({ agentId: null, address }, id);
+    const stays = closes ? await judge.staysOpenTo(address, id) : [];
+    const never = judge.neverAttachedFor(address);
+    return {
+      ...address,
+      closes_on_delete: closes && stays.length === 0,
+      ...(stays === "all"
+        ? { closes_to_new_agents: true }
+        : stays.length > 0 && { stays_open_to: stays }),
+      ...(never === "all"
+        ? { unused: true }
+        : never.length > 0 && { unused_for: never }),
+    };
   }
+
+  /** The agent's own connections' addresses that this one's delete shuts. */
+  async function shutWithout(id: string, agentId: string, own: Set<string>) {
+    const theirs = theirHosts.filter((host) => own.has(host.connectionId));
+    const shut = await Promise.all(
+      theirs.map(async ({ connectionId, host, port }) => {
+        const place = { agentId, address: { host, port } };
+        const [now, after] = await Promise.all([
+          judge.reaches(place, connectionId),
+          judge.reaches(place, connectionId, id),
+        ]);
+        return now && !after;
+      }),
+    );
+    return theirs
+      .filter((_, at) => shut[at])
+      .map(({ host, port }) => ({ host, port }));
+  }
+
+  const connections = await Promise.all(
+    rows.map(async ({ summary }): Promise<Connection> => {
+      // An agent may replace one connection with several of its own.
+      const replacing = new Map<string, { name: string; own: Set<string> }>();
+      for (const { connectionId, own, agent_id, name } of replaced) {
+        if (connectionId !== summary.id) continue;
+        const agent = replacing.get(agent_id) ?? { name, own: new Set() };
+        agent.own.add(own);
+        replacing.set(agent_id, agent);
+      }
+      const [hosts, replaced_by] = await Promise.all([
+        Promise.all(
+          summary.hosts.map((address) => hostOf(summary.id, address)),
+        ),
+        Promise.all(
+          [...replacing].map(async ([agent_id, { name, own }]) => ({
+            agent_id,
+            name,
+            closes_on_delete: await shutWithout(summary.id, agent_id, own),
+          })),
+        ),
+      ]);
+      return {
+        ...summary,
+        hosts,
+        used_by: used
+          .filter(({ connectionId }) => connectionId === summary.id)
+          .map(({ agent_id, name }) => ({ agent_id, name })),
+        replaced_by,
+      };
+    }),
+  );
   return { connections };
 }
 
@@ -266,27 +291,34 @@ export async function listAgentApiConnections(
         : row.summary.fields.map(({ env_name }) => env_name),
     ),
   );
-  const connections: ListAgentApiConnectionsResponse["connections"] = [];
-  for (const { agentId: owner, summary } of rows) {
-    const overridden =
-      owner === null &&
-      summary.fields.some(({ env_name }) => taken.has(env_name));
-    const hosts = [];
-    for (const address of summary.hosts) {
-      const of = { workspaceId, agentId, address };
-      hosts.push({
-        ...address,
-        open: await reaches(db, routes, of, summary.id),
-        closes_on_delete: await closesWithout(db, routes, of, summary.id),
-        ...((await neverAttached(db, routes, of)) ? { unused: true } : {}),
-      });
-    }
-    connections.push({
+  const judge = await judgeAddresses(db, routes, {
+    workspaceId,
+    agentId: agent.id,
+    addresses: rows.flatMap(({ summary }) => summary.hosts),
+  });
+  const connections = await Promise.all(
+    rows.map(async ({ agentId: owner, summary }) => ({
       ...summary,
-      hosts,
-      level: owner === null ? "workspace" : "agent",
-      overridden,
-    });
-  }
+      hosts: await Promise.all(
+        summary.hosts.map(async (address) => {
+          const place = { agentId: agent.id, address };
+          const [open, closes_on_delete] = await Promise.all([
+            judge.reaches(place, summary.id),
+            judge.closesWithout(place, summary.id),
+          ]);
+          return {
+            ...address,
+            open,
+            closes_on_delete,
+            ...(judge.neverAttached(place) && { unused: true }),
+          };
+        }),
+      ),
+      level: owner === null ? ("workspace" as const) : ("agent" as const),
+      overridden:
+        owner === null &&
+        summary.fields.some(({ env_name }) => taken.has(env_name)),
+    })),
+  );
   return { connections };
 }

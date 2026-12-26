@@ -31,6 +31,7 @@ import {
 import { blockedOver } from "./network-access-rules.tsx";
 import {
   covers,
+  names,
   neverUsed,
   parseAddress,
   type Secret,
@@ -523,9 +524,6 @@ function ChangeSecret({
   );
 }
 
-const names = (agents: WorkspaceSecret["used_by"]) =>
-  agents.map(({ name }) => name).join(", ");
-
 function DeleteSecret({
   owner,
   secret,
@@ -570,6 +568,12 @@ function DeleteSecret({
   );
   // The server's answers: what stays open is the egress proxy's to judge.
   const closing = secret.hosts.filter((host) => host.closes_on_delete);
+  const same = secret.hosts.filter(
+    (host) =>
+      !host.closes_on_delete &&
+      !host.stays_open_to?.length &&
+      !host.closes_to_new_agents,
+  );
   const keeps = replaced_by.filter((agent) => !agent.closes_on_delete.length);
   const shuts = replaced_by.filter((agent) => agent.closes_on_delete.length);
   // Goes with no request now, so none goes without it after.
@@ -607,14 +611,19 @@ function DeleteSecret({
         address: closing.map(secretAddress).join(", "),
       }),
     );
-  for (const { stays_open_to: agents = [], ...host } of secret.hosts)
+  for (const { stays_open_to: agents = [], ...host } of secret.hosts) {
+    const address = secretAddress(host);
     if (agents.length > 0)
       lines.push(
-        t("secrets.delete.closesSome", {
-          address: secretAddress(host),
-          agents: names(agents),
-        }),
+        t("secrets.delete.closesSome", { address, agents: names(agents) }),
       );
+    else if (host.closes_to_new_agents)
+      lines.push(t("secrets.delete.closesNew", { address }));
+  }
+  if (same.length > 0 && !idle)
+    lines.push(
+      t("secrets.delete.same", { address: same.map(secretAddress).join(", ") }),
+    );
   return (
     <ConfirmDialog
       open

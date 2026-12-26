@@ -877,6 +877,8 @@ describe("a workspace's and an agent's API connections", () => {
     closes?: boolean | undefined;
     stays?: string[] | undefined;
     unused?: boolean | undefined;
+    toNew?: boolean | undefined;
+    unusedFor?: string[] | undefined;
   }> => {
     const { connections } = await listApiConnections(
       db,
@@ -888,6 +890,8 @@ describe("a workspace's and an agent's API connections", () => {
       closes: host?.closes_on_delete,
       stays: host?.stays_open_to?.map(({ agent_id }) => agent_id),
       unused: host?.unused,
+      toNew: host?.closes_to_new_agents,
+      unusedFor: host?.unused_for?.map(({ agent_id }) => agent_id),
     };
   };
   const setAgent = (
@@ -983,7 +987,13 @@ describe("a workspace's and an agent's API connections", () => {
         // The other agent, with GitHub off, is shut out all the same.
         if (agentId === null)
           expect(shared).toEqual(
-            on ? { closes: false, stays: [world.agentId] } : { closes: true },
+            on
+              ? {
+                  closes: false,
+                  stays: [world.agentId],
+                  ...(taken ? { unusedFor: [world.agentId] } : {}),
+                }
+              : { closes: true },
           );
       }
     },
@@ -991,7 +1001,8 @@ describe("a workspace's and an agent's API connections", () => {
 
   test("[보안] a delete is not said to close GitHub's API where every agent has GitHub on", async () => {
     const id = await connection(null, { env, host: GITHUB });
-    expect(await sharedAt(id)).toEqual({ closes: false });
+    // Nothing keeps it open to an agent made later with GitHub off.
+    expect(await sharedAt(id)).toEqual({ closes: false, toNew: true });
     await setAgent(world.other, { githubEnabled: false });
     expect(await sharedAt(id)).toEqual({
       closes: false,
@@ -1001,6 +1012,77 @@ describe("a workspace's and an agent's API connections", () => {
     await setAgent(world.agentId, { status: "archived" });
     expect(await sharedAt(id)).toEqual({ closes: true });
   });
+
+  test("[보안] the workspace's list says a key at an Enterprise Server's API is not used once every agent works with GitHub, and else for whom", async () => {
+    await serverRepository();
+    const id = await connection(null, { env, host: SERVER });
+    const said = async (): ReturnType<typeof sharedAt> => {
+      const { unused, unusedFor } = await sharedAt(id);
+      return { unused, unusedFor };
+    };
+    const { agentId, other } = world;
+    await setAgent(agentId, { githubEnabled: true });
+    await setAgent(other, { githubEnabled: true });
+    expect(await said()).toEqual({ unused: true });
+    await setAgent(other, { githubEnabled: false });
+    expect(await said()).toEqual({ unusedFor: [agentId] });
+    // An archived one sends nothing.
+    await setAgent(other, { status: "archived" });
+    expect(await said()).toEqual({ unused: true });
+    await setAgent(other, { status: "active" });
+    await setAgent(agentId, { githubEnabled: false });
+    expect(await said()).toEqual({});
+  });
+
+  test("neither list reads the database more often for more secrets, addresses or agents", async () => {
+    const { workspaceId, agentId } = world;
+    await serverRepository();
+    let queries = 0;
+    const counted = drizzle(client, {
+      schema,
+      logger: {
+        logQuery: () => {
+          queries += 1;
+        },
+      },
+    }) as unknown as Database;
+    const reads = async () => {
+      queries = 0;
+      const { connections } = await listApiConnections(counted, workspaceId);
+      const forWorkspace = queries;
+      queries = 0;
+      await listAgentApiConnections(counted, { workspaceId, agentId });
+      return { size: connections.length, forWorkspace, forAgent: queries };
+    };
+    const managingTeamId = await fixtureTeam(db, workspaceId);
+    /** One more of everything the lists look at. */
+    const grow = async (at: number) => {
+      const host = `api${at}.many.invalid`;
+      const of = parseAgentId(
+        await fixtureAgent(db, {
+          id: randomUUID(),
+          workspaceId,
+          managingTeamId,
+          slug: `many-${at}`,
+          name: `many ${at}`,
+          publicWebRead: at % 3 === 0,
+          githubEnabled: at % 2 === 0,
+        }),
+      );
+      await connection(null, { env: `MANY_${at}`, host });
+      await connection(null, { env: `SERVER_${at}`, host: SERVER });
+      await connection(of, { env: `MANY_${at}`, host, opensHosts: false });
+      await connection(agentId, { env: `MANY_${at}`, host: AGENT_HOST });
+      await place(of, "api0.many.invalid", "allow", 443);
+    };
+    // Three hold one agent of each kind, so every question is asked already.
+    for (let at = 0; at < 3; at += 1) await grow(at);
+    const small = await reads();
+    for (let at = 3; at < 12; at += 1) await grow(at);
+    const large = await reads();
+    expect([small.size, large.size]).toEqual([6, 24]);
+    expect(large).toEqual({ ...small, size: 24 });
+  }, 60_000);
 
   const ROUTED: CredentialRoutes = {
     routed: (host, port) => host === HOST && port === 443,

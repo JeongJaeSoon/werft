@@ -10,21 +10,11 @@ import {
   type SecretKey,
 } from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
-  and,
-  asc,
-  eq,
-  exists,
-  inArray,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
-import {
-  agentGitHubApi,
   attemptReadsOnly,
   githubApiAt,
+  githubApis,
 } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -36,16 +26,20 @@ import {
   egressRequests,
   sessions,
   turns,
+  workspaces,
 } from "../../schema.ts";
 import {
   attemptRequestersOf,
   createPostgresEgressForwardRead,
   gateOpens,
   placedFor,
-  publicWebReadFor,
   type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
-import { agentApiConnectionFields } from "./agent-fields.ts";
+import {
+  agentApiConnectionFields,
+  agentApiConnectionFieldsOfEach,
+  type FieldQuestion,
+} from "./agent-fields.ts";
 import { readApiConnectionKey } from "./api-connections.ts";
 
 const PATH_MAX_BYTES = 2048;
@@ -194,6 +188,342 @@ export function createPostgresApiConnectionRequestStore(
   };
 }
 
+/**
+ * Which addresses Werft carries a credential of its own to, for one
+ * workspace, and which of them are a model connection's and nothing else's.
+ */
+export type CredentialRoutes = Parameters<typeof gateOpens>[1];
+
+export const NO_CREDENTIAL_ROUTES: CredentialRoutes = {
+  routed: () => false,
+  modelEndpoint: () => false,
+};
+
+type Address = { host: string; port: number };
+type Place = {
+  /** Null for the workspace's agents that have nothing of their own. */
+  agentId: string | null;
+  address: Address;
+};
+type NamedAgent = { agent_id: string; name: string };
+
+/** Stands for every agent that has no row and no connection of its own. */
+const ANY_AGENT = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * What the egress proxy would be told of these addresses, by the rules its own
+ * question is judged by. However many addresses, connections and agents there
+ * are, it reads the database a fixed number of times: the settings once, and
+ * the connections' fields once for all that is asked at the same time.
+ */
+export async function judgeAddresses(
+  db: Database,
+  routes: CredentialRoutes,
+  {
+    workspaceId,
+    agentId = null,
+    addresses,
+  }: {
+    workspaceId: string;
+    /** The one agent that is asked about; every agent when left out. */
+    agentId?: string | null;
+    addresses: readonly Address[];
+  },
+) {
+  const apiAt = await githubApis(db);
+  const notArchived = ne(agents.status, "archived");
+  const [workspace] = await db
+    .select({
+      publicWebRead: sql<boolean>`${workspaces.settings} -> 'public_web_read' = 'true'::jsonb`,
+    })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  const everyone = await db
+    .select({
+      id: agents.id,
+      name: agents.name,
+      publicWebRead: agents.publicWebRead,
+      // An archived one starts no session, but its own list is still read.
+      githubEnabled: sql<boolean>`${agents.githubEnabled} AND ${notArchived}`,
+    })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        isNull(agents.deletedAt),
+        agentId === null ? notArchived : eq(agents.id, agentId),
+      ),
+    )
+    .orderBy(asc(agents.name), asc(agents.id));
+  const hosts = [...new Set(addresses.map(({ host }) => host))];
+  const rows = await db
+    .select({
+      id: egressBundleEntries.id,
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+      kind: egressBundleEntries.kind,
+      methods: egressBundleEntries.methods,
+      pathPatterns: egressBundleEntries.pathPatterns,
+      network: egressBundleEntries.network,
+      agentId: egressBundlePlaces.agentId,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, workspaceId),
+        inArray(egressBundleEntries.host, [
+          ...new Set(hosts.flatMap(egressHostsOpening)),
+        ]),
+      ),
+    )
+    .orderBy(egressBundleEntries.id);
+  const own = await db
+    .select({
+      agentId: apiConnections.agentId,
+      host: apiConnectionHosts.host,
+      port: apiConnectionHosts.port,
+    })
+    .from(apiConnections)
+    .innerJoin(
+      apiConnectionHosts,
+      eq(apiConnectionHosts.connectionId, apiConnections.id),
+    )
+    .where(
+      and(
+        eq(apiConnections.workspaceId, workspaceId),
+        isNotNull(apiConnections.agentId),
+        inArray(apiConnectionHosts.host, hosts),
+      ),
+    );
+
+  const agentsById = new Map(everyone.map((agent) => [agent.id, agent]));
+  const rowsAt = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const at = `${row.host} ${row.port}`;
+    rowsAt.set(at, [...(rowsAt.get(at) ?? []), row]);
+  }
+  const ownAt = new Set(
+    own.map(({ agentId, host, port }) => `${agentId} ${host} ${port}`),
+  );
+  const named = ({ id, name }: (typeof everyone)[number]): NamedAgent => ({
+    agent_id: id,
+    name,
+  });
+
+  const entriesFor = ({ agentId, address: { host, port } }: Place) => {
+    // The exact host's entries come first, a wildcard's after them.
+    const placed = egressHostsOpening(host).flatMap(
+      (opening) => rowsAt.get(`${opening} ${port}`) ?? [],
+    );
+    return [
+      ...placed.filter(
+        (row) => row.agentId !== null && row.agentId === agentId,
+      ),
+      ...placed.filter((row) => row.agentId === null),
+    ];
+  };
+
+  const githubOf = ({ agentId, address }: Place) =>
+    agentId !== null && agentsById.get(agentId)?.githubEnabled
+      ? apiAt(address)
+      : null;
+
+  const fieldsAt = askedTogether((questions: FieldQuestion[]) =>
+    agentApiConnectionFieldsOfEach(db, workspaceId, questions),
+  );
+
+  /** Null for the fields leaves out connections altogether, GitHub's too. */
+  const opensWith = (
+    place: Place,
+    fields: Parameters<typeof gateOpens>[0]["fields"] | null,
+    publicWebRead: boolean,
+  ): boolean =>
+    gateOpens(
+      {
+        entries: entriesFor(place),
+        github: fields === null ? null : githubOf(place),
+        fields: fields ?? [],
+      },
+      routes,
+      { workspaceId, publicWebRead, ...place.address },
+    );
+
+  /** Whether the egress proxy is told to open the address, as it would ask. */
+  async function opened(
+    place: Place,
+    publicWebRead: boolean,
+    without?: string,
+  ): Promise<boolean> {
+    // A key opens an address and never shuts one, so one open by itself
+    // needs no question about keys.
+    if (opensWith(place, [], publicWebRead)) return true;
+    const fields = await fieldsAt({
+      agentId: place.agentId ?? ANY_AGENT,
+      address: place.address,
+      without,
+    });
+    return opensWith(place, fields, publicWebRead);
+  }
+
+  /**
+   * Whether Werft's own credentials take the address, so that no connection's
+   * key goes there whatever is allowed. An Enterprise Server's API is such to
+   * an agent with GitHub on; a model connection's endpoint is not, as an
+   * allowed address of its own opens it.
+   */
+  function neverAttached(place: Place): boolean {
+    const { host, port } = place.address;
+    return (
+      (routes.routed(host, port) && !routes.modelEndpoint(host, port)) ||
+      githubOf(place)?.enterpriseRoot != null
+    );
+  }
+
+  return {
+    /** Whether an allowed address opens it, whatever else would. */
+    allowed: (place: Place) => opensWith(place, null, false),
+
+    neverAttached,
+
+    /**
+     * The agents a workspace connection's key is never attached for at the
+     * address; "all" when it is attached for none.
+     */
+    neverAttachedFor(address: Address): NamedAgent[] | "all" {
+      if (neverAttached({ agentId: null, address })) return "all";
+      const never = everyone.filter(({ id }) =>
+        neverAttached({ agentId: id, address }),
+      );
+      return never.length > 0 && never.length === everyone.length
+        ? "all"
+        : never.map(named);
+    },
+
+    /**
+     * Whether the connection's key would be let out to the address for this
+     * agent, by the reads the egress proxy's question makes: never without a
+     * key, nor for public web read, nor where Werft's own credentials go.
+     * `without` takes that other connection for deleted.
+     */
+    async reaches(
+      place: Place & { agentId: string },
+      connectionId: string,
+      without?: string,
+    ): Promise<boolean> {
+      if (neverAttached(place)) return false;
+      const fields = await fieldsAt({ ...place, without });
+      const field = fields.find(
+        (one) =>
+          one.connectionId === connectionId &&
+          apiConnectionHeaderOf(one) !== null,
+      );
+      return (
+        field !== undefined &&
+        opensWith(place, field.opensAddress ? fields : null, false)
+      );
+    },
+
+    /**
+     * Whether the egress proxy lets the agent's requests to the address
+     * through now, and would let none through once the connection is deleted.
+     */
+    async closesWithout(place: Place, connectionId: string): Promise<boolean> {
+      const publicWebRead =
+        workspace?.publicWebRead === true ||
+        (place.agentId !== null &&
+          agentsById.get(place.agentId)?.publicWebRead === true);
+      const [now, after] = await Promise.all([
+        opened(place, publicWebRead),
+        opened(place, publicWebRead, connectionId),
+      ]);
+      return now && !after;
+    },
+
+    /**
+     * The agents the address stays open to once the workspace's connection is
+     * deleted, by what each has of its own: GitHub, public web read, an
+     * allowed address or another connection; "all" when that is every agent
+     * there is.
+     */
+    async staysOpenTo(
+      address: Address,
+      connectionId: string,
+    ): Promise<NamedAgent[] | "all"> {
+      const { host, port } = address;
+      const open = await Promise.all(
+        everyone.map(async (agent) => {
+          const place = { agentId: agent.id, address };
+          const hasItsOwn =
+            githubOf(place) !== null ||
+            agent.publicWebRead ||
+            ownAt.has(`${agent.id} ${host} ${port}`) ||
+            entriesFor(place).some(
+              (entry) => entry.agentId !== null && entry.kind === "allow",
+            );
+          return hasItsOwn && opened(place, agent.publicWebRead, connectionId);
+        }),
+      );
+      const kept = everyone.filter((_, at) => open[at]);
+      return kept.length > 0 && kept.length === everyone.length
+        ? "all"
+        : kept.map(named);
+    },
+  };
+}
+
+/**
+ * Answers each question with its place in one `answer` of all that were asked
+ * before the event loop came round.
+ */
+function askedTogether<Question, Answer>(
+  answer: (questions: Question[]) => Promise<Answer[]>,
+): (question: Question) => Promise<Answer> {
+  let waiting: { questions: Question[]; answers: Promise<Answer[]> } | null =
+    null;
+  return async (question) => {
+    if (waiting === null) {
+      const questions: Question[] = [];
+      const answers = new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      }).then(() => {
+        waiting = null;
+        return answer(questions);
+      });
+      waiting = { questions, answers };
+    }
+    const at = waiting.questions.push(question) - 1;
+    return (await waiting.answers)[at] as Answer;
+  };
+}
+
+/**
+ * Whether a key registered for the address would have Werft's own credentials
+ * in its way: on their routes, but for a model connection's endpoint that is
+ * allowed already, and on a GitHub Enterprise Server's API.
+ */
+export async function takenByCredential(
+  db: Database,
+  routes: CredentialRoutes,
+  { workspaceId, agentId, address }: Place & { workspaceId: string },
+): Promise<boolean> {
+  if (routes.routed(address.host, address.port)) {
+    // As the database spells it, for the rows it is looked up among.
+    const whose = agentId?.toLowerCase() ?? null;
+    const { allowed } = await judgeAddresses(db, routes, {
+      workspaceId,
+      agentId: whose,
+      addresses: [address],
+    });
+    return !allowed({ agentId: whose, address });
+  }
+  const github = await githubApiAt(db, address);
+  return github !== null && github.enterpriseRoot !== null;
+}
+
 /** How one recorded request ended, as the egress proxy told it. */
 export type EgressRequestEnd = {
   id: string;
@@ -220,209 +550,4 @@ export async function endEgressRequests(
       })
       .where(and(eq(egressRequests.id, id), isNull(egressRequests.endedAt)));
   }
-}
-
-/**
- * Which addresses Werft carries a credential of its own to, for one
- * workspace, and which of them are a model connection's and nothing else's.
- */
-export type CredentialRoutes = Parameters<typeof gateOpens>[1];
-
-export const NO_CREDENTIAL_ROUTES: CredentialRoutes = {
-  routed: () => false,
-  modelEndpoint: () => false,
-};
-
-type Place = {
-  workspaceId: string;
-  /** Null for the workspace's agents that have nothing of their own. */
-  agentId: string | null;
-  address: { host: string; port: number };
-};
-
-/** Stands for every agent that has no row and no connection of its own. */
-const ANY_AGENT = "00000000-0000-0000-0000-000000000000";
-
-/** Whether the egress proxy is told to open the address, as it would ask. */
-const opened = (
-  db: Database,
-  routes: CredentialRoutes,
-  { workspaceId, agentId, address }: Place,
-  by: { apiConnections: boolean; publicWebRead: boolean; without?: string },
-): Promise<boolean> =>
-  gateOpens(db, routes, {
-    workspaceId,
-    sessionId: null,
-    agentId: agentId ?? ANY_AGENT,
-    host: address.host,
-    port: address.port,
-    ...by,
-  });
-
-/**
- * Whether Werft's own credentials take the address, so that no connection's
- * key goes there whatever is allowed. An Enterprise Server's API is such to
- * an agent with GitHub on; a model connection's endpoint is not, as an
- * allowed address of its own opens it.
- */
-export async function neverAttached(
-  db: Database,
-  routes: CredentialRoutes,
-  { agentId, address }: Place,
-): Promise<boolean> {
-  const { host, port } = address;
-  if (routes.routed(host, port) && !routes.modelEndpoint(host, port)) {
-    return true;
-  }
-  const github =
-    agentId === null ? null : await agentGitHubApi(db, agentId, address);
-  return github !== null && github.enterpriseRoot !== null;
-}
-
-/**
- * Whether a key registered for the address would have Werft's own credentials
- * in its way: on their routes, but for a model connection's endpoint that is
- * allowed already, and on a GitHub Enterprise Server's API.
- */
-export async function takenByCredential(
-  db: Database,
-  routes: CredentialRoutes,
-  of: Place,
-): Promise<boolean> {
-  const { host, port } = of.address;
-  if (routes.routed(host, port)) {
-    return !(await opened(db, routes, of, {
-      apiConnections: false,
-      publicWebRead: false,
-    }));
-  }
-  const github = await githubApiAt(db, of.address);
-  return github !== null && github.enterpriseRoot !== null;
-}
-
-/**
- * Whether the connection's key would be let out to the address for this
- * agent, by the reads the egress proxy's question makes: never without a key,
- * nor for public web read, nor where Werft's own credentials go. `without`
- * takes that other connection for deleted.
- */
-export async function reaches(
-  db: Database,
-  routes: CredentialRoutes,
-  of: Place & { agentId: string; without?: string },
-  connectionId: string,
-): Promise<boolean> {
-  const fields = await agentApiConnectionFields(db, of);
-  const field = fields.find(
-    (one) =>
-      one.connectionId === connectionId && apiConnectionHeaderOf(one) !== null,
-  );
-  return (
-    field !== undefined &&
-    !(await neverAttached(db, routes, of)) &&
-    opened(db, routes, of, {
-      apiConnections: field.opensAddress,
-      publicWebRead: false,
-    })
-  );
-}
-
-/**
- * Whether the egress proxy lets the agent's requests to the address through
- * now, and would let none through once the connection is deleted.
- */
-export async function closesWithout(
-  db: Database,
-  routes: CredentialRoutes,
-  of: Place,
-  connectionId: string,
-): Promise<boolean> {
-  const by = {
-    apiConnections: true,
-    publicWebRead: await publicWebReadFor(db, of),
-  };
-  return (
-    (await opened(db, routes, of, by)) &&
-    !(await opened(db, routes, of, { ...by, without: connectionId }))
-  );
-}
-
-/**
- * The agents the address stays open to once the workspace's connection is
- * deleted, by what each has of its own: GitHub, public web read, an allowed
- * address or another connection; null when that is every agent there is.
- */
-export async function staysOpenTo(
-  db: Database,
-  routes: CredentialRoutes,
-  { workspaceId, address }: Omit<Place, "agentId">,
-  connectionId: string,
-): Promise<{ agent_id: string; name: string }[] | null> {
-  const github = await githubApiAt(db, address);
-  const hasItsOwn = or(
-    github === null ? undefined : eq(agents.githubEnabled, true),
-    eq(agents.publicWebRead, true),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(apiConnections)
-        .innerJoin(
-          apiConnectionHosts,
-          eq(apiConnectionHosts.connectionId, apiConnections.id),
-        )
-        .where(
-          and(
-            eq(apiConnections.agentId, agents.id),
-            eq(apiConnectionHosts.host, address.host),
-            eq(apiConnectionHosts.port, address.port),
-          ),
-        ),
-    ),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(egressBundlePlaces)
-        .innerJoin(
-          egressBundleEntries,
-          eq(egressBundleEntries.bundleId, egressBundlePlaces.bundleId),
-        )
-        .where(
-          and(
-            eq(egressBundlePlaces.agentId, agents.id),
-            eq(egressBundleEntries.kind, "allow"),
-            inArray(egressBundleEntries.host, egressHostsOpening(address.host)),
-            eq(egressBundleEntries.port, address.port),
-          ),
-        ),
-    ),
-  );
-  const found = await db
-    .select({
-      agent_id: agents.id,
-      name: agents.name,
-      publicWebRead: agents.publicWebRead,
-      hasItsOwn: sql<boolean>`${hasItsOwn}`,
-    })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        isNull(agents.deletedAt),
-        ne(agents.status, "archived"),
-      ),
-    )
-    .orderBy(asc(agents.name), asc(agents.id));
-  const kept = [];
-  for (const { publicWebRead, hasItsOwn, ...agent } of found) {
-    const open =
-      hasItsOwn &&
-      (await opened(
-        db,
-        routes,
-        { workspaceId, agentId: agent.agent_id, address },
-        { apiConnections: true, publicWebRead, without: connectionId },
-      ));
-    if (open) kept.push(agent);
-  }
-  return kept.length > 0 && kept.length === found.length ? null : kept;
 }

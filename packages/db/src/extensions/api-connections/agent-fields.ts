@@ -4,7 +4,6 @@ import {
   eq,
   exists,
   isNull,
-  ne,
   not,
   or,
   type SQL,
@@ -27,7 +26,7 @@ import {
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
  * admin registered it, on this connection or on a workspace one this
- * connection overrides. `without` answers as if that connection were deleted.
+ * connection overrides.
  */
 export function agentApiConnectionFields(
   db: Database,
@@ -35,15 +34,80 @@ export function agentApiConnectionFields(
     workspaceId: string;
     agentId: string;
     address?: { host: string; port: number };
-    without?: string | undefined;
+  },
+) {
+  return fieldsOf(db, {
+    ...of,
+    agentSubject: `agent:${of.agentId.toLowerCase()}`,
+  });
+}
+
+export type FieldQuestion = {
+  agentId: string;
+  address: { host: string; port: number };
+  /** Answers as if this connection were deleted. */
+  without?: string | undefined;
+};
+
+/**
+ * `agentApiConnectionFields` for many agents and addresses of one workspace in
+ * one query; the answers stand in the questions' order.
+ */
+export async function agentApiConnectionFieldsOfEach(
+  db: Database,
+  workspaceId: string,
+  questions: readonly FieldQuestion[],
+) {
+  const asked = JSON.stringify(
+    questions.map(({ agentId, address, without = null }, at) => ({
+      at,
+      agent_id: agentId,
+      ...address,
+      without,
+    })),
+  );
+  const found = fieldsOf(db, {
+    workspaceId,
+    agentId: sql`asked.agent_id`,
+    agentSubject: sql`'agent:' || asked.agent_id::text`,
+    address: { host: sql`asked.host`, port: sql`asked.port` },
+    without: sql`asked.without`,
+  }).as("found");
+  const rows = await db
+    .select({
+      at: sql<number>`asked.at`,
+      connectionId: found.connectionId,
+      opensAddress: found.opensAddress,
+      placement: found.placement,
+      paramName: found.paramName,
+    })
+    .from(
+      sql`jsonb_to_recordset(${asked}::jsonb) AS asked(at int, agent_id uuid, host text, port int, without uuid)`,
+    )
+    .crossJoinLateral(found);
+  const answers = questions.map((): typeof rows => []);
+  for (const row of rows) answers[row.at]?.push(row);
+  return answers;
+}
+
+function fieldsOf(
+  db: Database,
+  of: {
+    workspaceId: string;
+    agentId: string | SQL;
+    /** Whom the agent's own keys are kept for. */
+    agentSubject: string | SQL;
+    address?: { host: string | SQL; port: number | SQL };
+    /** Null, which only a column can be, leaves every connection in. */
+    without?: SQL;
   },
 ) {
   const one = { one: sql`1` };
   const kept = (connectionId: SQL) =>
-    of.without === undefined ? undefined : ne(connectionId, of.without);
+    of.without && sql`${connectionId} IS DISTINCT FROM ${of.without}`;
   const theirs = alias(apiConnectionFields, "workspace_fields");
   const mine = alias(apiConnectionFields, "agent_fields");
-  const agentSubject = `agent:${of.agentId.toLowerCase()}`;
+  const { agentSubject } = of;
   const goesTo = (connectionId: SQL) =>
     of.address === undefined
       ? undefined
@@ -59,7 +123,7 @@ export function agentApiConnectionFields(
               ),
             ),
         );
-  const holdsKey = (connectionId: SQL, subject: string) =>
+  const holdsKey = (connectionId: SQL, subject: string | SQL) =>
     exists(
       db
         .select(one)
@@ -122,7 +186,10 @@ export function agentApiConnectionFields(
       connectionId: apiConnectionFields.connectionId,
       connectionName: apiConnections.name,
       agentId: apiConnections.agentId,
-      opensAddress: sql<boolean>`${or(eq(apiConnections.opensHosts, true), overridesAnOpenOne)}`,
+      opensAddress:
+        sql<boolean>`${or(eq(apiConnections.opensHosts, true), overridesAnOpenOne)}`.as(
+          "opens_address",
+        ),
       methods: apiConnections.methods,
       pathPatterns: apiConnections.pathPatterns,
       fieldNo: apiConnectionFields.fieldNo,

@@ -309,6 +309,7 @@ describe("[보안] an agent's secrets", () => {
         name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
       });
       expect(confirm.textContent?.includes("닫힙니다")).toBe(closes);
+      expect(confirm.textContent?.includes("달라지지 않습니다")).toBe(!closes);
     },
   );
 

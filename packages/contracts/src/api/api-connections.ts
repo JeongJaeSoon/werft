@@ -152,6 +152,18 @@ export const listApiConnectionsResponseSchema = z.strictObject({
            * is every agent.
            */
           stays_open_to: z.array(z.strictObject(namedAgentShape)).optional(),
+          /**
+           * Set when a delete closes the address to no agent there is, as each
+           * has it open by something of its own, but does to one made later.
+           */
+          closes_to_new_agents: z.boolean().optional(),
+          /**
+           * Set when some agents' requests to the address carry Werft's own
+           * credentials and never this connection's key: those agents. For a
+           * GitHub Enterprise Server's API, the ones that work with GitHub.
+           * `unused` is set instead when that is every agent.
+           */
+          unused_for: z.array(z.strictObject(namedAgentShape)).optional(),
         }),
       ),
       /** The agents its key went out for in the last 7 days. */
