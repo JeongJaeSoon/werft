@@ -157,7 +157,7 @@ describe("a look-around's line once it paused for ignored runs", () => {
     },
   );
 
-  test("a line that asks to stop a look back carries [Stop] for it alone", () => {
+  test("a line that asks to stop a look back carries [Turn off] for it alone", () => {
     const id = crypto.randomUUID();
     const claim = routineRow({ threadTs: THREAD_TS, text: "x", locale: "ko" });
     claim.body = { ...claim.body, stop_follow_up_id: id };
@@ -168,7 +168,7 @@ describe("a look-around's line once it paused for ignored runs", () => {
         {
           type: "button",
           action_id: "follow_up.stop",
-          text: { type: "plain_text", text: "멈추기", emoji: false },
+          text: { type: "plain_text", text: "끄기", emoji: false },
           value: JSON.stringify({ t: id }),
         },
       ],
