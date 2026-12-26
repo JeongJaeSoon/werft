@@ -147,6 +147,7 @@ integration(
       });
     const linkStart = (provider: Provider, session: string) =>
       request("POST", `/v1/auth/me/login-methods/${provider.id}/link/start`, {
+        body: { current_password: OWNER_WORD },
         cookies: [session],
       });
     const myMethods = async (session: string) => {
@@ -598,6 +599,10 @@ integration(
         );
         expect(written).toHaveLength(1);
         expect(written[0]?.actor).toMatchObject({ actor_user_id: ownerId });
+        expect(written[0]?.result).toMatchObject({
+          confirmed_with: "password",
+        });
+        expect(JSON.stringify(written[0])).not.toContain(OWNER_WORD);
         expect(JSON.stringify(written[0])).not.toContain("owner-at-a");
         // The linked account now signs the owner in.
         const viaA = await signIn(a, {

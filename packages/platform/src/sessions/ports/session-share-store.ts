@@ -147,6 +147,8 @@ export type SetSessionShareResult =
   | { outcome: "not_found" | "invalid_target" | "actor_inactive" }
   /** A preview session, which no one widens past its creator. */
   | { outcome: "preview_fixed" }
+  /** Handed work, seen as the session that handed it on is. */
+  | { outcome: "handed_fixed" }
   /** A private_channel session, whose channel alone says who sees it. */
   | { outcome: "channel_fixed" }
   /**
@@ -187,6 +189,8 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /** Whether an admin hid it with its conversation. Read now, never cached. */
+  hiddenByAdmin(sessionId: string): Promise<boolean>;
   /**
    * Whether the session's requester was disabled and the frozen list may
    * show it: false for one the cleanup hid. Read now, never cached.

@@ -1,48 +1,38 @@
 ---
-title: "Push Requests and Receipts"
-description: "Request a GitHub push from a session's checkpoint and track asynchronous command outcomes with receipts."
+title: "Pushes and Receipts"
+description: "Read what a session pushed to GitHub and track asynchronous command outcomes with receipts."
 ---
 
-This guide shows HTTP API developers how to push a session's checkpoint commits to `agent/<session-id>` and track push and control command outcomes to completion with receipts.
+This guide shows HTTP API developers how to read which branches a session pushed and how to track push and control command outcomes to completion with receipts.
 
-Sessions never push directly to a repository. Work is saved as commits in checkpoints, and a push request (`sessions:write` scope) asks the platform to push that checkpoint to the remote repository. There is no human approval step: if the agent's [push policy](/integrations/github) permits the repository, the request becomes `approved` immediately and the platform pushes it. Otherwise, creation fails with `403 FORBIDDEN` (`repository_not_allowed`) and records a refusal receipt.
+The agent pushes with `git push` inside its session. The API has no call that makes it push; ask the agent with a [message](/messages/send) when you need one. [Connect GitHub](/integrations/github#git-push) says what the server checks and when it refuses a push.
 
-| Push state | Meaning |
-| --- | --- |
-| `approved` → `pushing` | Approved by policy, platform is pushing |
-| `pushed` | Remote branch created or updated |
-| `rejected` | Closed without pushing (reason in receipt) |
-| `failed` | Push failed (reason in receipt) |
+## 1. Read the pushes
 
-## 1. Create a push request
-
-The platform pins the latest checkpoint commit and the `agent/<session-id>` target branch automatically. By default it pushes the session's starting repository; for a repository attached to a session started without one, pass `repository_id` in the HTTP API JSON body. Each request pushes one repository.
-
-The examples below assume a session (`SID`) with a committed checkpoint and the `API` and `KEY` shell variables from [Your first session with the API](/getting-started/quickstart).
+The examples below assume a session (`SID`) whose agent has pushed and the `API` and `KEY` shell variables from [Your first session with the API](/getting-started/quickstart).
 
 ```bash
-push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{}')
-echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
-PUSH_ID=$(echo "$push" | jq -r .id)
+curl -sS "$API/v1/sessions/$SID/pushes" -H "Authorization: Bearer $KEY" \
+  | jq -c '.items[] | {repository_id, ref, previous_commit, commit, state, reason, sent_at}'
 ```
 
-Reference: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
+Reference: [`GET /v1/sessions/{id}/pushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes)
 
-The response is `201`. List requests with `GET /v1/sessions/{id}/push-requests` and read one with `GET /v1/sessions/{id}/push-requests/{push_request_id}`.
+Each branch or tag is one row, the newest first. The server writes the row before it sends the push to GitHub. A push refused by a check before that is not listed here and leaves only its receipt.
 
-| Error response | Meaning |
+| `state` | Meaning |
 | --- | --- |
-| `403 FORBIDDEN` | Agent push policy blocks this repository (`details.refusal`: `repository_not_allowed`) |
-| `409 PUSH_SOURCE_MISSING` | Session has no repository or checkpoint yet |
-| `409 PUSH_REQUEST_OPEN` | An open request already exists for this repository and branch |
+| `sent` | Sent to GitHub; the result is not known yet or could not be confirmed |
+| `pushed` | GitHub took it |
+| `refused` | GitHub did not take it (reason in `reason`) |
+
+- A `commit` of `null` means the branch or tag was deleted, and a `previous_commit` of `null` that it was new.
+- Read the session's pull requests with `GET /v1/sessions/{id}/pull-requests`.
+- Only people and keys that can see the session can read either list.
 
 ## 2. Track outcomes with receipts [#receipts]
 
-Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`, recovery decisions), push requests and resolutions, and account/key operations all write a receipt. A receipt records `actor`, `operation`, `target_ref`, `status`, `result`, and `error` (`sessions:read` scope).
+Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`, recovery decisions), pushes and pull requests, and account/key operations all write a receipt. A receipt records `actor`, `operation`, `target_ref`, `status`, `result`, and `error` (`sessions:read` scope).
 
 | `status` | Meaning |
 | --- | --- |
@@ -51,15 +41,9 @@ Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`
 | `failed` | Refused or failed (reason in `error` and `result.refusal`) |
 | `unknown` | Outcome cannot be determined |
 
-Message receipts (`create_session`, `append_message`) report `succeeded` even when a turn pauses for human input; check the turn status for work completion. Policy-approved pushes record a `resolve_push` receipt with `actor: null`, and refused requests expose their receipt ID in `error.details.receipt_id`. Receipts never contain secrets, and receipts outside your scope return `404`.
+Message receipts (`create_session`, `append_message`) report `succeeded` even when a turn pauses for human input; check the turn status for work completion. Refused requests expose their receipt ID in `error.details.receipt_id`. Receipts never contain secrets, and receipts outside your scope return `404`.
 
 ```bash
-pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
-for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
-  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
-    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
-done
-
 # Poll an asynchronous control receipt ($RID) until settled:
 until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
   | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do

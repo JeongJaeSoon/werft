@@ -465,8 +465,15 @@ const EXPIRY = {
 /**
  * Expiry, or revocation, in the state tokens: a key that never ends warns,
  * and one an admin gave an expiry says so from the moment it was given.
+ * `named` puts the column's heading before a bare date, where none stands over it.
  */
-function Expiry({ of: key }: { readonly of: ApiKeyView }) {
+function Expiry({
+  of: key,
+  named = false,
+}: {
+  readonly of: ApiKeyView;
+  readonly named?: boolean;
+}) {
   const { t, locale } = useI18n();
   const due = expiryState(key.expires_at);
   const live = due === "later" || due === "soon";
@@ -477,7 +484,14 @@ function Expiry({ of: key }: { readonly of: ApiKeyView }) {
       : due;
   const at = key.revoked_at ?? key.expires_at;
   const date = at ? <TableTime value={at} locale={locale} dateAlone /> : null;
-  if (state === "later") return date;
+  if (state === "later")
+    return named ? (
+      <>
+        {t("apiKeys.column.expires")} {date}
+      </>
+    ) : (
+      date
+    );
   const { icon: Icon, tone, text } = EXPIRY[state];
   return (
     <span
@@ -602,7 +616,7 @@ function KeyList({
                     summary={
                       // A phone shows the scopes nowhere else, so none is cut.
                       <span className="whitespace-normal">
-                        <Expiry of={key} />
+                        <Expiry of={key} named />
                         <SummaryDot />
                         {scopes}
                       </span>

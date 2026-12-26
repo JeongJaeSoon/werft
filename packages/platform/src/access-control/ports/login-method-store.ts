@@ -1,4 +1,5 @@
 import type { MembershipRole } from "./identity-store.ts";
+import type { LinkProof, ReauthRefusal } from "./reauth-proof.ts";
 
 /** The provider a flow ran against, as the callback read it. */
 type FlowProvider = { id: string; configRevision: number };
@@ -67,15 +68,16 @@ export type LinkLoginMethodInput = ExternalAccount & {
   userId: string;
   /** The session the link was started from; it must still be live. */
   sessionId: string;
+  proof: LinkProof;
   workspaceId: string;
   newLoginMethodId: string;
-  receiptId: string;
   /** The HTTP request of the provider's callback, for the receipt. */
   requestId: string;
 };
 
 export type LinkLoginMethodResult =
-  | { outcome: "linked"; loginMethodId: string }
+  | { outcome: "linked"; loginMethodId: string; confirmed: boolean }
+  | { outcome: ReauthRefusal }
   | { outcome: "provider_off" }
   | { outcome: "session_gone" }
   /** The external account is linked already, to this user or another. */
@@ -94,6 +96,10 @@ export type LoginMethodRecord = {
   lastLoginAt: Date | null;
   /** Whether the user can sign in with it now. */
   usable: boolean;
+  /** False: it signs the user in, and proves nothing else of them. */
+  confirmed: boolean;
+  /** Whether the session that asks was signed in with it. */
+  current: boolean;
   /** Whether the user's photo came from this account. */
   photoSource: boolean;
 };
@@ -126,6 +132,11 @@ export type UnlinkLoginMethodResult =
   /** The asking session is live but grew older than `maxAgeMs` in the wait. */
   | { outcome: "session_too_old" }
   | { outcome: "not_found" }
+  /**
+   * The asking session was signed in with an unconfirmed way to sign in,
+   * which takes away itself alone.
+   */
+  | { outcome: "method_unconfirmed" }
   /** Nothing the user could sign in with would be left. */
   | { outcome: "last_method" }
   /** The emergency admin keeps their password; name another one first. */
@@ -134,7 +145,15 @@ export type UnlinkLoginMethodResult =
 /** How the person in a session shows they are there. */
 export type ReauthMethod =
   | { kind: "password" }
-  | { kind: "provider"; providerId: string };
+  /** `confirmed`: whether signing in with it proves more than a sign-in. */
+  | { kind: "provider"; providerId: string; confirmed: boolean };
+
+/** `method`: the provider's name, null for the password. */
+export type LoginMethodChange = {
+  at: Date;
+  change: "linked" | "unlinked";
+  method: string | null;
+};
 
 /** How people come to have, and stop having, ways to sign in. */
 export interface LoginMethodStore {
@@ -166,7 +185,24 @@ export interface LoginMethodStore {
     sessionId: string;
     userId: string;
   }): Promise<ReauthMethod | null>;
+  /**
+   * Why `link` would refuse this proof, so a person hears it before they
+   * leave for the next provider; null when it would not. `link` asks again.
+   */
+  linkProofRefusal(input: {
+    userId: string;
+    proof: LinkProof;
+  }): Promise<ReauthRefusal | null>;
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
-  list(userId: string): Promise<LoginMethodsRecord>;
+  list(userId: string, sessionId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;
+  /**
+   * The ways to sign in connected to this person's account or removed from it
+   * after `since`, in this workspace, newest first.
+   */
+  changes(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<LoginMethodChange[]>;
 }

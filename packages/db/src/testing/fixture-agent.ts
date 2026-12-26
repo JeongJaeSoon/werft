@@ -37,6 +37,18 @@ export async function fixtureAgent(
     );
     if (!inserted) throw new Error("fixture agent not inserted");
     const row = { id: inserted.id, workspaceId: inserted.workspace_id };
+    // Its trigger writes this row, save where the test turned triggers off.
+    const [off] = rowsOf<{ off: boolean }>(
+      await tx.execute(
+        sql`SELECT current_setting('session_replication_role') = 'replica' AND to_regclass('agent_team_periods') IS NOT NULL AS off`,
+      ),
+    );
+    if (off?.off) {
+      await tx.execute(
+        sql`INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at)
+            SELECT id, workspace_id, managing_team_id, '-infinity' FROM agents WHERE id = ${row.id}`,
+      );
+    }
     if (admin && "userId" in admin) {
       await tx.insert(agentAdmins).values({
         workspaceId: row.workspaceId,

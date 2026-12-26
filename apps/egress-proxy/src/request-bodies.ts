@@ -483,16 +483,13 @@ export function throwIfStalled(
  * up the moment `signal` fires, it passes `max` or it sends nothing for
  * `idleMs`. It is copied into one buffer of `max` bytes as it arrives, so
  * neither a copy nor a trickle of tiny chunks holds more than was reserved:
- * the declared length, or for a chunked body the route's largest. With
- * `toItsEnd`, one past `max` is refused only once all of it came, unkept: a
- * client that reads no answer before it has sent its body then reads why.
+ * the declared length, or for a chunked body the route's largest.
  */
 export async function readWhole(
   body: ReadableStream<Uint8Array> | null,
   signal: AbortSignal,
   max: number,
   idleMs: number,
-  toItsEnd = false,
 ): Promise<Uint8Array | null> {
   if (body === null) return null;
   const reader = body.getReader();
@@ -510,16 +507,13 @@ export async function readWhole(
       signal.throwIfAborted();
       if (next.done) break;
       if (total + next.value.byteLength > max) {
-        total = Number.POSITIVE_INFINITY;
-        if (toItsEnd) continue;
         // Bun would otherwise go on taking the rest off the socket.
         reader.cancel().catch(() => {});
-        break;
+        throw new BodyTooLargeError();
       }
       whole.set(next.value, total);
       total += next.value.byteLength;
     }
-    if (total > max) throw new BodyTooLargeError();
     return whole.subarray(0, total);
   } catch (error) {
     if (error instanceof BodyStalledError) reader.cancel().catch(() => {});

@@ -11,7 +11,6 @@ import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// Found by name: its number moves as other migrations land first.
 const BUNDLES = (
   JSON.parse(
     readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8"),

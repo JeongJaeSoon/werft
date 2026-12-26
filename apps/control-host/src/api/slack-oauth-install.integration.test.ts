@@ -466,7 +466,7 @@ integration(
         request_url: `${PUBLIC}/v1/slack/events/${agentId}`,
         bot_events: [...SLACK_AGENT_BOT_EVENTS],
       });
-      expect(manifest.settings.event_subscriptions.bot_events).toHaveLength(23);
+      expect(manifest.settings.event_subscriptions.bot_events).toHaveLength(24);
       // apps.manifest.update replaces the whole manifest, scopes included.
       expect(manifest.oauth_config).toMatchObject({
         scopes: { bot: [...BOT_SCOPES] },
@@ -840,6 +840,7 @@ integration(
         failed_steps: [],
         message: null,
         bot_token_unreadable: false,
+        retrying: false,
       });
       expect(
         slack.calls.filter((call) => call.method === "auth.revoke").length -

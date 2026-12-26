@@ -17,7 +17,9 @@ import {
   pendingRequestsQuery,
   queryKeysOf,
   sessionEgressDenialsQuery,
+  sessionHandoffsQuery,
   sessionQuery,
+  sessionRestartsQuery,
   sessionsQuery,
   sessionTurnsQuery,
   sessionUsageQuery,
@@ -186,7 +188,9 @@ function harness(
     pending: pendingRequestsQuery(client, SESSION_ID).queryKey,
     usage: sessionUsageQuery(client, SESSION_ID).queryKey,
     turns: sessionTurnsQuery(client, SESSION_ID).queryKey,
-    github: queryKeysOf(client).sessionGithubWork(SESSION_ID),
+    restarts: sessionRestartsQuery(client, SESSION_ID).queryKey,
+    handoffs: sessionHandoffsQuery(client, SESSION_ID).queryKey,
+    github: queryKeysOf(client).sessionPushes(SESSION_ID),
     denials: sessionEgressDenialsQuery(client, SESSION_ID).queryKey,
   };
   /** Each invalidation as the key it names and whether it matches exactly. */
@@ -1538,7 +1542,7 @@ describe("useSessionEvents", () => {
       h.stream.push(status, assistant, question, status, result, error);
     });
     await waitFor(() => expect(hook.result.current.events).toHaveLength(6));
-    await waitFor(() => expect(h.invalidated()).toHaveLength(9));
+    await waitFor(() => expect(h.invalidated()).toHaveLength(11));
     expect(h.invalidated()).toEqual([
       [h.keys.list, true],
       [h.keys.waiting, true],
@@ -1547,6 +1551,8 @@ describe("useSessionEvents", () => {
       [h.keys.pending, false],
       [h.keys.usage, false],
       [h.keys.turns, false],
+      [h.keys.restarts, false],
+      [h.keys.handoffs, false],
       [h.keys.github, false],
       [h.keys.denials, false],
     ]);

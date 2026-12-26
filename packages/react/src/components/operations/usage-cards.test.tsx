@@ -56,6 +56,9 @@ const MIX = {
   cache_creation_input_tokens: 200,
 };
 
+const tileOf = (card: HTMLElement, label: string) =>
+  within(card).getByText(label).closest('[data-slot="stat-card"]');
+
 describe("기간 합계 카드", () => {
   test("캐시 사용 비율은 읽기 ÷ (읽기 + 입력 + 쓰기)이고, 입력이 하나도 없으면 비율 대신 —다", () => {
     expect(cacheHitRate(MIX)).toBe(0.6);
@@ -79,9 +82,9 @@ describe("기간 합계 카드", () => {
       <UsageTotalsCard buckets={BUCKETS} mix={none} />,
     );
     const card = empty.getByRole("region", { name: "기간 합계" });
-    expect(
-      within(card).getByText("캐시 사용 비율").parentElement?.textContent,
-    ).toBe("캐시 사용 비율—캐시에서 읽은 입력");
+    expect(tileOf(card, "캐시 사용 비율")?.textContent).toBe(
+      "캐시 사용 비율—캐시에서 읽은 입력",
+    );
     empty.unmount();
   });
 
@@ -102,11 +105,39 @@ describe("기간 합계 카드", () => {
       expect(within(card).getByText(label)).toBeTruthy();
     // 8 sessions, $16.00 of sessions and $2.00 of conversations.
     expect(card.textContent).toContain("$18.00");
-    expect(
-      within(card).getByText("세션당 비용").parentElement?.textContent,
-    ).toBe("세션당 비용$2.00세션 비용 ÷ 세션 수");
+    expect(tileOf(card, "세션당 비용")?.textContent).toBe(
+      "세션당 비용$2.00세션 비용 ÷ 세션 수",
+    );
     expect(card.querySelectorAll('[data-slot="stat-card"]').length).toBe(6);
     expect(card.querySelector("[data-views]")).toBeNull();
+  });
+
+  test("토큰과 캐시 칸만 칸 전체가 링크이고, 라벨 옆 화살표로 알린다", () => {
+    const { container } = withPlatform(
+      <UsageTotalsCard
+        buckets={BUCKETS}
+        mix={MIX}
+        callsLink={(children) => <a href="/calls">{children}</a>}
+      />,
+    );
+    const tiles = [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="stat-card"]'),
+    ].map((tile) => ({
+      link: tile.querySelector("a")?.textContent ?? null,
+      whole:
+        tile.classList.contains("relative") &&
+        tile.querySelector("a")?.classList.contains("after:inset-0") === true,
+      arrow: tile.querySelector("svg") !== null,
+    }));
+    const plain = { link: null, whole: false, arrow: false };
+    expect(tiles).toEqual([
+      plain,
+      plain,
+      plain,
+      plain,
+      { link: "토큰 80K", whole: true, arrow: true },
+      { link: "캐시 사용 비율 60.0%", whole: true, arrow: true },
+    ]);
   });
 
   test("비용 칸은 숫자와 '추정'뿐이고, 단가를 몰라 빠진 호출이 있을 때만 그 한 줄을 더한다", () => {
@@ -243,17 +274,18 @@ describe("기간 합계 카드", () => {
       <UsageTotalsCard buckets={BUCKETS} mix={null} />,
     );
     const card = failed.getByRole("region", { name: "기간 합계" });
-    expect(
-      within(card).getByText("캐시 사용 비율").parentElement?.textContent,
-    ).toBe("캐시 사용 비율—캐시에서 읽은 입력");
+    expect(tileOf(card, "캐시 사용 비율")?.textContent).toBe(
+      "캐시 사용 비율—캐시에서 읽은 입력",
+    );
     failed.unmount();
     const reading = withPlatform(
       <UsageTotalsCard buckets={BUCKETS} mix={undefined} />,
     );
     expect(
-      within(reading.getByRole("region", { name: "기간 합계" }))
-        .getByText("캐시 사용 비율")
-        .parentElement?.querySelector("[data-shape]"),
+      tileOf(
+        reading.getByRole("region", { name: "기간 합계" }),
+        "캐시 사용 비율",
+      )?.querySelector("[data-shape]"),
     ).toBeTruthy();
     reading.unmount();
   });

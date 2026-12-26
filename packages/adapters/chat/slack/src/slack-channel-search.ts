@@ -12,6 +12,7 @@ import {
   type AgentAuthority,
   type AuthorizationPolicy,
   type Caller,
+  type ChannelMemberCheckable,
   requirePermitted,
   SECRET_STORE_OFF,
   type SecretStore,
@@ -313,21 +314,36 @@ export function createSlackChannelSearchService(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent" | "findInstalledAgentApp"> | null;
   secrets: Pick<SecretStore, "get"> | null;
   api: SlackChannelApi;
+  /** Who is in a private channel now: its name is told to them alone. */
+  members: Pick<ChannelMemberCheckable, "isMember">;
   cache?: SlackChannelCache;
   /** Revokes the install when Slack says the bot token was revoked. */
   tokenRevoked?: SlackTokenRevoked;
 }) {
   const { authorization, api } = deps;
   const cache = deps.cache ?? createSlackChannelCache();
-  const names = new Map<
-    string,
-    { at: number; value: LookupSlackChannelsResponse["items"][number] }
-  >();
-  const pendingNames = new Map<
-    string,
-    Promise<LookupSlackChannelsResponse["items"][number]>
-  >();
+  type NamedChannel = { id: string; name: string | null; isPrivate: boolean };
+  const names = new Map<string, { at: number; value: NamedChannel }>();
+  const pendingNames = new Map<string, Promise<NamedChannel>>();
   const rateLimitedUntil = new Map<string, number>();
+
+  async function mayName(
+    caller: Caller,
+    agentId: string,
+    channel: NamedChannel,
+  ): Promise<boolean> {
+    if (!channel.isPrivate) return true;
+    const { principal } = caller.subject;
+    return (
+      principal?.kind === "user" &&
+      (await deps.members.isMember({
+        workspaceId: caller.ownerId,
+        agentId,
+        channelId: channel.id,
+        userId: principal.id,
+      }))
+    );
+  }
 
   return {
     cache,
@@ -376,7 +392,7 @@ export function createSlackChannelSearchService(deps: {
       });
       if (token === null) throw notInstalled();
       const channelInfo = api.channelInfo;
-      const items = await Promise.all(
+      const channels = await Promise.all(
         [...new Set(query.ids)].map(async (id) => {
           const key = `${app.id}:${id}`;
           const cached = names.get(key);
@@ -385,10 +401,14 @@ export function createSlackChannelSearchService(deps: {
           const existing = pendingNames.get(key);
           if (existing) return existing;
           const promise = (async () => {
-            let value: LookupSlackChannelsResponse["items"][number];
+            let value: NamedChannel;
             try {
               const channel = await channelInfo(token, id);
-              value = { id, name: channel.name, state: "known" };
+              value = {
+                id,
+                name: channel.name,
+                isPrivate: channel.is_private || channel.is_mpim === true,
+              };
             } catch (error) {
               if (error instanceof SlackRateLimitedError) {
                 rateLimitedUntil.set(
@@ -426,7 +446,7 @@ export function createSlackChannelSearchService(deps: {
                   { afterSeconds: 5 },
                 );
               }
-              value = { id, name: "unknown", state: "unknown" };
+              value = { id, name: null, isPrivate: false };
             }
             names.delete(key);
             names.set(key, { at: Date.now(), value });
@@ -444,7 +464,15 @@ export function createSlackChannelSearchService(deps: {
           }
         }),
       );
-      return { items };
+      return {
+        items: await Promise.all(
+          channels.map(async (channel) =>
+            channel.name !== null && (await mayName(caller, agentId, channel))
+              ? { id: channel.id, name: channel.name, state: "known" as const }
+              : { id: channel.id, name: "unknown", state: "unknown" as const },
+          ),
+        ),
+      };
     },
 
     /** Drops the cached channels of the agent's app, if it has one. */

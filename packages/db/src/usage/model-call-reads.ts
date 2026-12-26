@@ -670,6 +670,13 @@ export async function modelCallPage(
 
 function numbered(of: Exclude<ModelCallNumber, { agentId: string }>): SQL {
   if ("exchangeId" in of) return sql`c.exchange_id = ${of.exchangeId}`;
+  if ("exchangeIdStart" in of) {
+    // Whole ids at both ends: their order is one in every collation.
+    const start = of.exchangeIdStart;
+    return sql`c.exchange_id BETWEEN ${`${start}-0000-0000-0000-000000000000`}
+      AND ${`${start}-ffff-ffff-ffff-ffffffffffff`}
+      AND left(c.exchange_id, 9) = ${`${start}-`}`;
+  }
   if ("providerRequestId" in of) {
     return sql`c.provider_request_id = ${of.providerRequestId}`;
   }

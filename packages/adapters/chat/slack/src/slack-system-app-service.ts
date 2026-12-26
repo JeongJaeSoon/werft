@@ -38,8 +38,8 @@ import {
 } from "./slack-config-api.ts";
 import {
   configTokenInvalid,
+  makersAppRead,
   type SlackConfigTokens,
-  slackLacksApp,
 } from "./slack-config-token.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import {
@@ -202,7 +202,7 @@ export function createSlackSystemAppService(deps: {
         error instanceof SlackApiError &&
         error.answered &&
         SLACK_APP_GONE_CODES.has(error.code) &&
-        (await slackLacksApp(api, tokens, workspaceId, { appId, maker }))
+        (await makersAppRead(api, tokens, workspaceId, { appId, maker })).gone
       ) {
         // Its install ended in Slack, not by this caller, who is replacing it.
         for (const install of await store.installs(workspaceId)) {

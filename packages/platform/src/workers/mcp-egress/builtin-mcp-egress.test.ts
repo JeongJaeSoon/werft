@@ -156,7 +156,7 @@ describe("a built-in MCP server's refusal receipt", () => {
     );
     for (const request of [
       rpc("github", "initialize"),
-      rpc("github", "tools/call", "get_push_request"),
+      rpc("github", "tools/call", "list_repositories"),
       // A write reaches the server too, which refuses it with its reason.
       rpc("github", "tools/call", "submit_review"),
     ]) {

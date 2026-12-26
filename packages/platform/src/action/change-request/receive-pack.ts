@@ -1,3 +1,5 @@
+import type { PushCommand } from "../ports/session-pushes.ts";
+
 /**
  * The server half of git's receive-pack over smart HTTP, as far as a push
  * that is checked before it goes on needs it: what a client is shown, the
@@ -8,19 +10,16 @@ const NO_COMMIT = "0".repeat(40);
 const FLUSH = "0000";
 // `atomic` and `push-options` are left out: neither would be kept. Without a
 // side band the report is the whole answer, and a thin pack could not be read
-// before the remote's objects are fetched.
+// before the remote's objects are fetched. git itself refuses a command whose
+// object format is not the one named.
 const CAPABILITIES =
   "report-status delete-refs ofs-delta no-thin object-format=sha1";
 /** A reason is one line of a client's output; the longest names twenty files. */
 const MAX_REASON_CHARS = 10_000;
+/** Held in memory: some eighty thousand refs. The pack behind them is not. */
+const MAX_COMMANDS_BYTES = 8 * 1024 * 1024;
 
 const COMMAND = /^([0-9a-f]{40}) ([0-9a-f]{40}) ([^\0\n]+)/;
-
-export type PushCommand = {
-  ref: string;
-  /** Null when the client asks for the ref to be deleted. */
-  commit: string | null;
-};
 
 function line(text: string): string {
   const length = Buffer.byteLength(text) + 4;
@@ -45,31 +44,68 @@ export function pushRefusedAtOnce(reason: string): string {
 }
 
 /**
- * What a client asked for and the pack behind it, null for a body that is
- * neither. No command at all is the empty request git sends ahead of a large
- * push. The reading stops at the first command past `most`.
+ * What a client asks for, held to its end, and the pack behind it, still to be
+ * read. `commands` is null for a body that is no push, and empty for the
+ * request git sends ahead of a large one.
  */
-export function readPush(
-  body: Uint8Array,
-  most: number,
-): { commands: PushCommand[]; pack: Uint8Array } | "too_many" | null {
-  const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-  const commands: PushCommand[] = [];
-  for (let at = 0; ; ) {
-    const head = bytes.toString("latin1", at, at + 4);
-    if (head === FLUSH) return { commands, pack: body.subarray(at + 4) };
-    const length = /^[0-9a-f]{4}$/.test(head) ? Number.parseInt(head, 16) : 0;
-    if (length <= 4 || at + length > bytes.length) return null;
-    const text = bytes.toString("utf8", at + 4, at + length);
-    at += length;
-    // A shallow clone's edge. What is missing past it is asked of the remote.
-    if (text.startsWith("shallow ")) continue;
-    const [, , to, ref] = COMMAND.exec(text) ?? [];
-    if (to === undefined || ref === undefined) return null;
-    if (commands.length === most) return "too_many";
-    commands.push({ ref, commit: to === NO_COMMIT ? null : to });
+export async function readPush(body: AsyncIterable<Uint8Array>): Promise<{
+  commands: PushCommand[] | null;
+  pack: AsyncIterable<Uint8Array>;
+}> {
+  const chunks = body[Symbol.asyncIterator]();
+  let held: Buffer = Buffer.alloc(0);
+  let budget = MAX_COMMANDS_BYTES;
+
+  /** The next `count` bytes, null when the body ends ahead of them. */
+  async function take(count: number): Promise<Buffer | null> {
+    const parts = [held];
+    let size = held.byteLength;
+    while (size < count) {
+      const { done, value } = await chunks.next();
+      if (done) break;
+      parts.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      size += value.byteLength;
+    }
+    if (parts.length > 1) held = Buffer.concat(parts);
+    if (size < count) return null;
+    const taken = held.subarray(0, count);
+    held = held.subarray(count);
+    budget -= count;
+    return taken;
   }
+
+  async function readCommands(): Promise<PushCommand[] | null> {
+    const commands: PushCommand[] = [];
+    while (budget > 0) {
+      const head = (await take(4))?.toString("latin1") ?? "";
+      if (head === FLUSH) return commands;
+      const length = /^[0-9a-f]{4}$/.test(head) ? Number.parseInt(head, 16) : 0;
+      if (length <= 4) return null;
+      const text = (await take(length - 4))?.toString("utf8") ?? "";
+      // A shallow clone's edge. What is missing past it is asked of the remote.
+      if (text.startsWith("shallow ")) continue;
+      const [, from, to, ref] = COMMAND.exec(text) ?? [];
+      if (from === undefined || to === undefined || ref === undefined) {
+        return null;
+      }
+      commands.push({ ref, previous: objectOf(from), commit: objectOf(to) });
+    }
+    return null;
+  }
+
+  async function* rest() {
+    yield held;
+    for (;;) {
+      const { done, value } = await chunks.next();
+      if (done) return;
+      yield value;
+    }
+  }
+
+  return { commands: await readCommands(), pack: rest() };
 }
+
+const objectOf = (id: string) => (id === NO_COMMIT ? null : id);
 
 /** Each ref's end: `reason` null is pushed. */
 export function pushReport(

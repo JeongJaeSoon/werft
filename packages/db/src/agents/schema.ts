@@ -68,29 +68,32 @@ export const agents = pgTable(
     activeReleaseId: text("active_release_id"),
     activationRevision: integer("activation_revision").notNull().default(-1),
     slackMentionOnly: boolean("slack_mention_only").notNull().default(true),
-    /** `CONVERSATION_ROLLOUT_VALUES`; `off` until the layer is switched on. */
+    /**
+     * How the agent answers when called: `on` as a conversation, `off` and
+     * `shadow` by opening a session. Raised to `on` once the install has a
+     * conversation runtime (`raiseToAnswering`).
+     */
     conversationRollout: text("conversation_rollout")
       .$type<"off" | "shadow" | "on">()
       .notNull()
       .default("off"),
     /**
-     * A new agent's switch, until a person chooses it: `off` waiting for the
-     * first channel a person invites it to, then `shadow` for a day from when
-     * that channel could be heard (`conversationShadowSince`: the invite, or
-     * a private channel's approval), then `on`. Agents from before the
-     * day were written false. A person's choice clears both.
+     * A new agent's first day, which holds back only its speaking first. It is
+     * created waiting for the first channel a person invites it to, then
+     * listens for a day from when that channel could be heard
+     * (`conversationShadowSince`: the invite, or a private channel's
+     * approval). Both are clear once the day is over.
      */
     conversationShadowAwaitsInvite: boolean("conversation_shadow_awaits_invite")
       .notNull()
-      .default(true),
+      .default(false),
     conversationShadowSince: timestamp("conversation_shadow_since", {
       withTimezone: true,
     }),
     /**
-     * When the agent's own first day began and when the pass that raised it
-     * to `on` ended it, kept for the result the console shows afterwards.
-     * Written together, only by that pass: a person's choice writes neither,
-     * and agents from before the columns have none.
+     * When the agent's own first day began and when the pass ended it, kept
+     * for the result the console shows afterwards. Written together, only by
+     * that pass; agents from before the columns have none.
      */
     shadowDayStartedAt: timestamp("shadow_day_started_at", {
       withTimezone: true,

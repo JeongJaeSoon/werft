@@ -50,6 +50,36 @@ test("a failing pass is reported and polling goes on", async () => {
   expect((errors[0] as Error).message).toBe("boom");
 });
 
+test("a wake runs the next pass now, one during a pass right after it, however many came, and one after the stop none", async () => {
+  const inFlight = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  let passes = 0;
+  const polling = startPolling(
+    60_000,
+    async () => {
+      await inFlight[passes++]?.promise;
+    },
+    () => {},
+  );
+  polling.wake();
+  expect(passes).toBe(1);
+  polling.wake();
+  polling.wake();
+  await Bun.sleep(5);
+  expect(passes).toBe(1);
+  inFlight[0]?.resolve();
+  await Bun.sleep(5);
+  expect(passes).toBe(2);
+  inFlight[1]?.resolve();
+  await Bun.sleep(5);
+  expect(passes).toBe(2);
+  await polling.stop();
+  polling.wake();
+  expect(passes).toBe(2);
+});
+
 test("stop waits for the pass in flight, tells it, and runs no other", async () => {
   const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
   const { promise: release, resolve: letGo } = Promise.withResolvers<void>();

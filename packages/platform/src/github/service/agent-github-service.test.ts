@@ -136,7 +136,7 @@ function serviceWith(input: {
     ...(input.selection === undefined ? {} : { selection: input.selection }),
     agents: {
       async get() {
-        return { active_release: release } as unknown as AgentDetail;
+        return { active_settings: release } as unknown as AgentDetail;
       },
     },
     store,
@@ -411,19 +411,28 @@ describe("the agent GitHub tab's options", () => {
     expect(lacking.options.features.checks.available).toBe(true);
   });
 
-  test("only GitHub Enterprise repositories chosen: every optional permission but merging is unsupported", async () => {
+  test("only GitHub Enterprise repositories chosen: every optional permission but reading CI and merging is unsupported", async () => {
     const read = await serviceWith({
       github: { ...WITH_SETTINGS, repositories: ["ghe-app"] },
+      author: {
+        contents: "write",
+        actions: "write",
+        checks: "read",
+        workflows: "write",
+      },
     }).get(caller, AGENT);
-    const { merge, ...rest } = read.options.features;
+    const { merge, workflows, ...rest } = read.options.features;
     for (const option of Object.values(rest)) {
       expect(option).toEqual({
         available: false,
         reason: "github_host_unsupported",
       });
     }
-    // The gate puts no host limit on a merge, so the tab does not either.
-    expect(merge).toEqual({ available: true, reason: null });
+    // The gate puts no host limit on these, so the tab does not either.
+    expect([workflows, merge]).toEqual([
+      { available: true, reason: null },
+      { available: true, reason: null },
+    ]);
     const mixed = await serviceWith({
       github: { ...WITH_SETTINGS, repositories: ["sample-app", "ghe-app"] },
       author: { actions: "write" },

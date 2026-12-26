@@ -80,12 +80,12 @@ describe("session contracts", () => {
   test("accepts the api.md create example and rejects the legacy shape", () => {
     expect(
       createSessionRequestSchema.safeParse({
-        agent_release_id: `sha256:${"a".repeat(64)}`,
+        agent_id: crypto.randomUUID(),
         repository_id: "sample-app",
         message: "Inspect the failing unit test and propose a fix.",
       }).success,
     ).toBe(true);
-    // A session always runs an agent release.
+    // A session always runs an agent.
     expect(
       createSessionRequestSchema.safeParse({
         repository_id: "sample-app",

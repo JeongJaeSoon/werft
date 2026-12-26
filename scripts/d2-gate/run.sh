@@ -109,13 +109,12 @@ gate_provider_key=gate-placeholder-not-a-credential
 seed_credentials gate_owner_cookie connections:gate-messages=gate_provider_key repositories:gate-app -- \
   dc exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
-# Every session runs an agent release: the first owner releases the gate's
-# agent on the gate-messages connection and holds the key the gate uses.
+# Every session runs an agent: the first owner publishes the gate's agent on the gate-messages connection and holds the key the gate uses.
 release_vars="$(D2_GATE_API_URL="http://127.0.0.1:$(port api 3000)" bun scripts/d2-gate/release.ts)"
 api_key="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_API_KEY=//p')"
 approve_cookie="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_APPROVE_COOKIE=//p')"
-release_id="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_RELEASE_ID=//p')"
-[ -n "$api_key" ] && [ -n "$approve_cookie" ] && [ -n "$release_id" ] || { echo "the gate's agent was not released" >&2; exit 1; }
+agent_id="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_AGENT_ID=//p')"
+[ -n "$api_key" ] && [ -n "$approve_cookie" ] && [ -n "$agent_id" ] || { echo "the gate's agent was not published" >&2; exit 1; }
 
 # The reconciler runs as the product runs it, on its own loop. maintenance
 # too: the API tells the installation's own hosts only once every component
@@ -146,7 +145,7 @@ export D2_GATE_COMMAND="scripts/d2-gate/run.sh"
 export D2_GATE_API_URL="http://127.0.0.1:$(port api 3000)"
 export D2_GATE_API_KEY="$api_key"
 export D2_GATE_APPROVE_COOKIE="$approve_cookie"
-export D2_GATE_RELEASE_ID="$release_id"
+export D2_GATE_AGENT_ID="$agent_id"
 export D2_GATE_DATABASE_URL="postgres://postgres:dev@127.0.0.1:$(port postgres 5432)/sessions"
 export D2_GATE_S3_URL="http://127.0.0.1:$(port localstack 4566)"
 export D2_GATE_CHAOS_URL="http://127.0.0.1:$(port gate-chaos 8099)"

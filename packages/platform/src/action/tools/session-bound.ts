@@ -16,7 +16,7 @@ export type SessionServices = (
  * The authorization the services see on this route: the attempt's own
  * session, to read and to submit to, and nothing else. The attempt's
  * authority comes from the egress fence, which the proxy re-asks on every
- * exchange; no scope is held, so no push can be decided.
+ * exchange; no scope is held.
  */
 export function sessionBoundAuthorization(
   sessionId: string,
@@ -45,8 +45,7 @@ export function actorFor(
   requestId: string,
 ): PushActor {
   const { principal } = receiptActor;
-  // No scope: a push decision refuses it, and a pull request opens only from
-  // a pushed request.
+  // No scope: it writes as one who may only submit to the session.
   const unscoped = {
     kind: "api_key" as const,
     id: principal.id,

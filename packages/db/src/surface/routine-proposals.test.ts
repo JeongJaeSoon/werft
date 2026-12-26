@@ -217,7 +217,8 @@ describe("a person's propose_routine decision, as its effect runs", () => {
           text: WORDS,
           // The words Werft adds in the asker's language, its AI line
           // naming them.
-          locale: "ko",
+          // As the words read, not as the asker's Werft does.
+          locale: "en",
           requested_by: "Ada Lovelace",
           routine_proposal: {
             id: proposal?.id,
@@ -251,6 +252,38 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const [card] = await cardsOf(turn);
     expect(card?.thread_ts).toBe(root);
     expect(card?.body.routine_proposal).toMatchObject({ thread_ts: root });
+  });
+
+  test("one that runs once answers in the thread it was asked in, asked at the top of the channel too", async () => {
+    const asked = ts();
+    const turn = await turnOf({
+      topic: await topicOf(asked),
+      askedTs: asked,
+      draft: {
+        ...DRAFT,
+        schedule: { kind: "once", date: "2026-12-18", time: "10:00" },
+      },
+    });
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await proposalsOf(turn))[0]?.thread_ts).toBe(asked);
+    expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+      thread_ts: asked,
+    });
+  });
+
+  test("asked at the top of a channel and then answered in its thread, it is asked where the request was", async () => {
+    const root = ts();
+    const answered = ts();
+    const turn = await turnOf({
+      topic: await topicOf(root),
+      askedTs: answered,
+    });
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+      [turn, JSON.stringify({ slackUserId: "U1", firstAskedTs: root })],
+    );
+    expect(await routines().propose(turn)).toBe("proposed");
+    expect((await proposalsOf(turn))[0]?.thread_ts).toBeNull();
   });
 
   test("a look-around asked inside a thread proposes in the channel, and its card names its places without their ids", async () => {
@@ -519,11 +552,12 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
       [proposalId],
     );
 
-  const start = (proposalId: string) =>
+  const start = (proposalId: string, teamChangedAt: string | null = null) =>
     starts().start({
       workspaceId: WORKSPACE,
       proposalId,
       createdByUserId: PERSON,
+      teamChangedAt,
       schedule: read.schedule,
       timeZone: read.timeZone,
       nextRunAt: NEXT,
@@ -644,6 +678,26 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     expect((await routinesMadeBy(id))[0]?.name).toBe("Nightly report");
   });
 
+  test("[보안] a press judged before the agent's managing team changed turns nothing on and leaves it open; judged after, it starts", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    await client.query(
+      `INSERT INTO agent_team_changes (agent_id, workspace_id, from_team_id, to_team_id, changed_at)
+       SELECT id, workspace_id, managing_team_id, managing_team_id, now() FROM agents WHERE id = $1`,
+      [AGENT],
+    );
+    try {
+      expect(await start(id, null)).toBe("team_changed");
+      expect(await routineCount()).toBe(before);
+      expect((await stateOf(id))?.state).toBe("open");
+      const judged = await starts().startable(WORKSPACE, id);
+      expect(judged?.teamChangedAt).toEqual(expect.any(String));
+      expect(await start(id, judged?.teamChangedAt)).toBe("started");
+    } finally {
+      await client.query("DELETE FROM agent_team_changes");
+    }
+  });
+
   test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {
     const { id } = await proposed();
     const before = await routineCount();
@@ -652,6 +706,7 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
         workspaceId: crypto.randomUUID(),
         proposalId: id,
         createdByUserId: PERSON,
+        teamChangedAt: null,
         schedule: read.schedule,
         timeZone: read.timeZone,
         nextRunAt: NEXT,

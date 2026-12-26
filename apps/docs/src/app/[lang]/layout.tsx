@@ -2,11 +2,9 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { SiteDocsLayout } from "@/components/docs-layout";
 import { Provider } from "@/components/provider";
-import { mapTagFolders } from "@/lib/api-sidebar";
 import { isLocale, messages } from "@/lib/i18n";
 import { appName } from "@/lib/shared";
 import { siteMetadata } from "@/lib/site-metadata";
-import { source } from "@/lib/source";
 import "../global.css";
 
 interface Props {
@@ -35,14 +33,11 @@ export default async function Layout({ children, params }: Props) {
     );
   }
 
-  const tree = mapTagFolders(source.getPageTree(lang), lang, () => []);
   return (
     <html lang={lang} suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         <Provider lang={lang}>
-          <SiteDocsLayout lang={lang} tree={tree}>
-            {children}
-          </SiteDocsLayout>
+          <SiteDocsLayout lang={lang}>{children}</SiteDocsLayout>
         </Provider>
       </body>
     </html>

@@ -103,7 +103,6 @@ let cookie = "";
 let api: Api;
 let approver: Api;
 let agentId = "";
-let releaseId = "";
 let oauthServer: Server;
 let staticServer: Server;
 const staticToken = `fms_${randomBytes(18).toString("base64url")}`;
@@ -162,7 +161,7 @@ async function startSession(steps: Step[], id: string) {
   >("POST", "/v1/sessions", {
     repository_id: REPOSITORY_ID,
     message: scripted(id, steps, `${id} done`),
-    agent_release_id: releaseId,
+    agent_id: agentId,
   });
   expect(response.status).toBe(201);
   started.push(response.body.session_id);
@@ -427,19 +426,18 @@ beforeAll(async () => {
   expect(created.status).toBe(201);
   agentId = created.body.agent.id;
   deleteAtEnd(env.apiUrl, cookie, agentId);
-  const released = await web<{ release: { id: string } }>(
+  const saved = await web<{ settings: { id: string } }>(
     "POST",
-    `/v1/agents/${agentId}/releases`,
+    `/v1/agents/${agentId}/settings`,
     {
       version_id: created.body.versions[0]?.id,
       connection_id: "fake-messages",
       repository_id: REPOSITORY_ID,
     },
   );
-  expect(released.status).toBe(200);
-  releaseId = released.body.release.id;
+  expect(saved.status).toBe(200);
   const activated = await web("POST", `/v1/agents/${agentId}/activate`, {
-    release_id: releaseId,
+    settings_id: saved.body.settings.id,
     expected_revision: -1,
   });
   expect(activated.status).toBe(200);
@@ -885,7 +883,7 @@ describe("tool rules on a workspace MCP server", () => {
           body: JSON.stringify({
             repository_id: REPOSITORY_ID,
             message: scripted(id, steps, `${id} done`),
-            agent_release_id: releaseId,
+            agent_id: agentId,
           }),
         });
         const text = await response.text();

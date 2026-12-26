@@ -80,10 +80,7 @@ export type StopAskedFor =
   | typeof WORKER_CHANGE_REASON;
 
 /** Why an idle worker goes: what the gateway asked it for, or idleness. */
-export function idleStopReason(
-  asked: StopAskedFor | null,
-  idleMs: number,
-): string {
+function idleStopReason(asked: StopAskedFor | null, idleMs: number): string {
   if (asked === WORKER_CHANGE_REASON) {
     return "Background work stopped so a new worker takes the next turn";
   }
@@ -649,8 +646,9 @@ export class OwedCapture {
    * that follows is of a workspace nothing is writing to. An exit with the
    * last turn still uncovered would leave the session to a recovery
    * decision, so the worker stays on (`uncovered`) and the session's next
-   * input carries on here; the debt is tried again at the next idle
-   * timeout, and once a capture lands, or a turn's own does, it may go.
+   * input carries on here; the debt is tried again on `idleRetryMs`, and once
+   * a capture lands, or a turn's own does, it may go. The caller goes without
+   * one only when the gateway tells it to (`leave_unsaved`).
    * `overMs` is how far past the idle timeout this is, or what the gateway
    * asked the stop for: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
@@ -717,9 +715,51 @@ export class OwedCapture {
         await this.captureOwed(run, "before_idle_exit");
       }
     }
-    const owed = this.uncoveredTurn();
-    if (owed === undefined || this.deps.stopping !== undefined) return "exit";
-    if (overMs === "budget_spent") return "uncovered";
+    return this.uncoveredTurn() === undefined ||
+      this.deps.stopping !== undefined
+      ? "exit"
+      : "uncovered";
+  }
+
+  /**
+   * How a worker idle since `idleSince` goes now, `"stay"` when it tried and
+   * is kept, and null when no try is due: nothing asked for one, and the
+   * capture it owes failed too lately.
+   */
+  async idleStop(
+    run: AgentRun,
+    next: NextInputResponse,
+    idleSince: number,
+    idleTimeoutMs: number,
+  ): Promise<Stop | "stay" | null> {
+    const asked = this.stopAskedBy(next);
+    const goes = next.leave_unsaved === true;
+    const now = performance.now();
+    if (!goes && asked === null && now < (this.owed?.idleRetryAt ?? 0)) {
+      return null;
+    }
+    const ready = await this.readyToIdleOut(
+      run,
+      asked ?? now - idleSince - idleTimeoutMs,
+    );
+    if (ready === "wait") return "stay";
+    const owed = ready === "uncovered" ? this.uncoveredTurn() : undefined;
+    if (owed === undefined) {
+      const reason = idleStopReason(asked, performance.now() - idleSince);
+      return { kind: "idle", reason };
+    }
+    if (goes) {
+      return {
+        kind: "idle",
+        cause: "unsaved",
+        reason: "Went without its last save, which kept failing",
+        unsaved: {
+          turn_id: owed.turnId,
+          reason: owed.refused ?? "publish_failed",
+        },
+      };
+    }
+    this.retryLater(owed);
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -727,8 +767,20 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
-    if (asked !== undefined) this.stopKept(asked, "capture_failed", owed);
-    return "uncovered";
+    if (asked !== null) this.stopKept(asked, "capture_failed", owed);
+    return "stay";
+  }
+
+  private retryLater(owed: OwedCheckpoint): void {
+    const { idleRetryMs, idleRetrySpread } = this.outsideTurn;
+    const failures = owed.idleFailures ?? 0;
+    owed.idleFailures = failures + 1;
+    const step = idleRetryMs[Math.min(failures, idleRetryMs.length - 1)] ?? 0;
+    const spread = 1 + idleRetrySpread * (2 * Math.random() - 1);
+    owed.idleRetryAt =
+      owed.refused === "workspace_too_large"
+        ? Number.POSITIVE_INFINITY
+        : performance.now() + step * spread;
   }
 
   /**

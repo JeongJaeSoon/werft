@@ -16,10 +16,12 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 
 /**
- * How long a closed link still takes the follow-ups of answers stored before
- * it closed (afterTurnReplies). A follow-up waits for its turn's reply, which
- * retries and rate limits hold for minutes, hours at worst; a day covers that,
- * and bounds the closed links each pass reads to a day's.
+ * How long an answer an engine gave after its turn may still go to its thread,
+ * from when it was given, and how long a closed link still takes the
+ * follow-ups of answers stored before it closed (afterTurnReplies). A
+ * follow-up waits for its turn's reply, which retries and rate limits hold for
+ * minutes, hours at worst; a day covers that, and bounds the closed links each
+ * pass reads to a day's.
  */
 export const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
@@ -83,6 +85,20 @@ export const keepsProgressMessage = (link: SQL) => sql`(
   ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
 )`;
 
+/**
+ * Whether the thread of link `link` has a progress message Slack took, which
+ * still takes the work's every change.
+ */
+export const showsProgressMessage = (link: SQL) => sql`(
+  ${keepsProgressMessage(link)} AND NOT ${link}.muted
+  AND ${link}.closed_at IS NULL AND ${link}.revoked_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox sm
+    WHERE sm.installation_id = ${link}.installation_id
+      AND sm.progress_key = 'progress:' || ${link}.id
+      AND sm.status = 'sent')
+)`;
+
 // Whether link `link` has a progress message up (Slack took it, or may be
 // taking it) that it no longer keeps: its mode moved off progress mid-work
 // (a channel's pick, an agent's rollout). The message takes no more
@@ -101,7 +117,8 @@ export const endsProgressMessage = (link: SQL) => sql`(
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
  * `progress`): the reply once nothing is left to run, each failure, a
- * person needed. `per_step` hears of every turn.
+ * person needed, and what background work brings after its turn ended.
+ * `per_step` hears of every turn.
  */
 export const reportsWorkOnly = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)}

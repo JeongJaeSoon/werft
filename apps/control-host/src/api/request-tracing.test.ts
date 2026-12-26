@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from "@werft-ai/contracts";
 import {
   formatTraceparent,
   MemoryLogSink,
@@ -14,6 +15,7 @@ import {
 } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import { type Context, Hono } from "hono";
+import { fakeWebSessions } from "../testing/web-session.ts";
 import { ApiHttpError, createApiApp } from "./app.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
@@ -264,17 +266,146 @@ function tracedClient(tracer: Tracer, fail?: Error) {
   return client;
 }
 
-describe("statements under a request span", () => {
-  async function withConsole(run: (dist: string) => Promise<void>) {
-    const dist = await mkdtemp(join(tmpdir(), "web-dist-"));
-    try {
-      await writeFile(join(dist, "index.html"), "<!doctype html>");
-      await run(dist);
-    } finally {
-      await rm(dist, { recursive: true, force: true });
-    }
+async function withConsole(run: (dist: string) => Promise<void>) {
+  const dist = await mkdtemp(join(tmpdir(), "web-dist-"));
+  try {
+    await writeFile(join(dist, "index.html"), "<!doctype html>");
+    await run(dist);
+  } finally {
+    await rm(dist, { recursive: true, force: true });
   }
+}
 
+describe("the route template", () => {
+  const AGENT = "00000000-0000-4000-8000-0000000000a9";
+  const OVERSIZED = "x".repeat(2 * 1024 * 1024);
+  const web = fakeWebSessions(crypto.randomUUID());
+  const PERSON = {
+    headers: {
+      Cookie: web.cookieFor("member", { userId: crypto.randomUUID() }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+    },
+  };
+
+  test.each([
+    ["without", false],
+    ["with", true],
+  ])(
+    "is on the log line and the span %s the console served",
+    async (_, served) => {
+      const run = async (webDistDir?: string) => {
+        const { tracer, spans } = recordingTracer();
+        const sink = new MemoryLogSink();
+        const app = createApiApp({
+          identity: web.identity,
+          keyStore: web.keyStore,
+          logger: new StructuredLogger({ sinks: [sink] }),
+          tracer,
+          ...(webDistDir === undefined ? {} : { webDistDir }),
+          registerRoutes: (router) => {
+            // A middleware on a route's own pattern, and one that refuses.
+            router.use("/agents/:id", (_context, next) => next());
+            router.use("/agents/:id/*", async (context, next) => {
+              if (context.req.param("id") === AGENT) {
+                throw new ApiHttpError(404, "NOT_FOUND", "Agent not found");
+              }
+              await next();
+            });
+            router.get("/agents/counts", (context) => context.json({}));
+            router.get("/agents/:id", (context) => context.json({}));
+            router.get("/agents/:id/admins", (context) => context.json({}));
+            router.post("/sessions", (context) => context.json({}));
+          },
+        });
+        const other = crypto.randomUUID();
+        const query = "?note=typed-by-a-person";
+        const asks: [string, string, RequestInit, number, string][] = [
+          [
+            "refused",
+            `/agents/${AGENT}/admins`,
+            PERSON,
+            404,
+            "/agents/:id/admins",
+          ],
+          ["refused itself", `/agents/${AGENT}`, PERSON, 404, "/agents/:id"],
+          [
+            "served",
+            `/agents/${other}/admins`,
+            PERSON,
+            200,
+            "/agents/:id/admins",
+          ],
+          ["served first", "/agents/counts", PERSON, 200, "/agents/counts"],
+          ["401", `/agents/${other}/admins`, {}, 401, "/agents/:id/admins"],
+          ["401, no `:id`", "/agents/counts", {}, 401, "/agents/counts"],
+          [
+            "413",
+            "/sessions",
+            { ...PERSON, method: "POST", body: OVERSIZED },
+            413,
+            "/sessions",
+          ],
+          ["no route", `/nothing/${other}`, PERSON, 404, "/*"],
+          ["no route, 401", `/nothing/${other}`, {}, 401, "/*"],
+          [
+            "no agent route",
+            `/agents/${other}/no`,
+            PERSON,
+            404,
+            "/agents/:id/*",
+          ],
+          [
+            "no such method",
+            `/agents/${other}/admins`,
+            { ...PERSON, method: "DELETE" },
+            404,
+            "/agents/:id/*",
+          ],
+        ];
+        for (const [name, path, init, status] of asks) {
+          const response = await app.request(`/v1${path}${query}`, init);
+          expect(response.status, name).toBe(status);
+        }
+        await tracer.shutdown();
+
+        const expected = asks.map(([name, , , , template]) => [
+          name,
+          `/v1${template}`,
+        ]);
+        const lines = sink.records.filter(
+          ({ event }) => event === "api.request.completed",
+        );
+        expect(
+          lines.map(({ fields }, i) => [asks[i]?.[0], fields?.route_template]),
+        ).toEqual(expected);
+        const servers = spans.filter(isRequestSpan);
+        expect(
+          servers.map(({ attributes }, i) => [
+            asks[i]?.[0],
+            attributes["http.route"],
+          ]),
+        ).toEqual(expected);
+        expect(servers.map(({ name }) => name)).toEqual(
+          asks.map(
+            ([, , init, , template]) =>
+              `${init.method ?? "GET"} /v1${template}`,
+          ),
+        );
+        const written = JSON.stringify([
+          lines,
+          servers.map(({ name, attributes }) => [name, attributes]),
+        ]);
+        for (const sent of [AGENT, other, "typed-by-a-person", "nothing"]) {
+          expect(written).not.toContain(sent);
+        }
+      };
+      if (served) await withConsole(run);
+      else await run();
+    },
+  );
+});
+
+describe("statements under a request span", () => {
   function sessionsApi(
     tracer: Tracer,
     client: ReturnType<typeof tracedClient>,
@@ -326,12 +457,10 @@ describe("statements under a request span", () => {
         expect(statements[0]?.parentSpanContext?.spanId).toBe(
           other?.spanContext().spanId,
         );
-        // The console's `GET *` comes last: such a span is named `GET`.
-        expect(servers.map((span) => span.name)).toEqual(
-          served
-            ? ["GET", "GET"]
-            : ["GET /v1/sessions/:id", "GET /v1/sessions/:id/ping"],
-        );
+        expect(servers.map((span) => span.name)).toEqual([
+          "GET /v1/sessions/:id",
+          "GET /v1/sessions/:id/ping",
+        ]);
       };
       if (served) await withConsole(run);
       else await run();

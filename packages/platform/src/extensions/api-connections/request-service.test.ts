@@ -11,6 +11,7 @@ import {
   type ApiConnectionRequestStore,
   createApiConnectionRequestService,
   githubStandIn,
+  isGitHubApi,
   type SessionGitHubIdentity,
 } from "./request-service.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";
@@ -596,7 +597,8 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       fields: [],
       ...options,
       github: {
-        lends: async () => true,
+        api: async (_session, at) =>
+          isGitHubApi(at) ? { network: "public", enterpriseRoot: null } : null,
         refusal: async () => null,
         readToken: async (_, wanted) => {
           asked.push(wanted);
@@ -791,8 +793,90 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     await expect(ask(ours, { methods: ["GET"] })).rejects.toThrow("no row");
   });
 
+  describe("on an Enterprise Server its repositories are on", () => {
+    const at = { host: "github.acme.test", port: 8443 };
+    const enterprise = (github: Partial<SessionGitHubIdentity> = {}) => {
+      const tokensFor: unknown[] = [];
+      const lent = lending({
+        api: async (_session, asked) =>
+          asked.host === at.host && asked.port === at.port
+            ? { network: "private", enterpriseRoot: "/api/v3" }
+            : null,
+        readToken: async (_session, wanted, where) => {
+          tokensFor.push([wanted, where]);
+          return appToken;
+        },
+        ...github,
+      });
+      return { ...lent, tokensFor };
+    };
+
+    test("reads go out with the token of that server's App", async () => {
+      const { ask, rows, tokensFor } = enterprise();
+      for (const request of [
+        { methods: ["GET"], path: "/api/v3/repos/acme/app/pulls/7" },
+        { methods: ["POST"], path: "/api/graphql" },
+      ]) {
+        expect(await ask(ours, { ...at, ...request })).toEqual({
+          decision: "allow",
+          headers: { authorization: `Bearer ${appToken}` },
+          request_id: "row-1",
+        });
+      }
+      expect(tokensFor).toEqual([
+        [{ owner: "acme", name: "app" }, at],
+        [null, at],
+      ]);
+      expect(rows).toMatchObject([
+        {
+          identity: "github_app",
+          ...at,
+          path: "/api/v3/repos/acme/app/pulls/7",
+        },
+        { identity: "github_app", ...at, path: "/api/graphql" },
+      ]);
+    });
+
+    test.each([
+      [
+        "a write",
+        ours,
+        "POST",
+        "/api/v3/repos/acme/app/pulls",
+        "github_read_only",
+      ],
+      // The server may hold more than its API: only that is opened.
+      ["another page of the server", ours, "GET", "/acme/app/settings", "path"],
+      [
+        "a request with no stand-in",
+        {},
+        "GET",
+        "/api/v3/repos/acme/app",
+        "keyless",
+      ],
+    ] as const)(
+      "%s is refused, and no token is asked for",
+      async (_what, headers, method, path, reason) => {
+        const { ask, rows, tokensFor } = enterprise();
+        expect(await ask(headers, { ...at, methods: [method], path })).toEqual({
+          decision: "deny",
+          reason,
+        });
+        expect([rows, tokensFor]).toEqual([[], []]);
+      },
+    );
+
+    test("with no App to serve the session, nothing goes out: a server of the company's has no public reads", async () => {
+      const { ask, rows } = enterprise({ readToken: async () => null });
+      expect(
+        await ask(ours, { ...at, methods: ["GET"], path: "/api/v3/user" }),
+      ).toEqual({ decision: "deny", reason: "github_unavailable" });
+      expect(rows).toEqual([]);
+    });
+  });
+
   test("a session that does not lend it follows its connections alone, and a connection's own key still goes there", async () => {
-    const off = lending({ lends: async () => false });
+    const off = lending({ api: async () => null });
     expect(await off.ask(ours, { methods: ["GET"] })).toEqual({
       decision: "deny",
       reason: "not_connected",

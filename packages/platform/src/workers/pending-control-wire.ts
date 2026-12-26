@@ -4,6 +4,7 @@ import {
   type PendingControlResponse,
   type PostSessionAnswerRequest,
   type RepositoryAttachOrder,
+  type TurnFile,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type {
@@ -91,6 +92,8 @@ export function pendingControlResponseOf(
   result: Extract<PendingControlResult, { outcome: "ok" }>,
   request: PendingControlRequest,
   attachments: RepositoryAttachOrder[] | undefined,
+  /** The session's files so far, for the answers to a question. */
+  files: readonly TurnFile[] = [],
 ): PendingControlResponse {
   return {
     ...(attachments === undefined ? {} : { attachments }),
@@ -105,9 +108,26 @@ export function pendingControlResponseOf(
       request.capabilities?.answer_surface !== true
         ? {}
         : { answer_surface: item.answerSurface }),
+      ...(files.length === 0 ||
+      item.answer.kind !== "question" ||
+      request.capabilities?.answer_surface !== true
+        ? {}
+        : { files: [...files] }),
     })),
+    ...(result.cancelled === undefined || result.cancelled.length === 0
+      ? {}
+      : {
+          cancelled: result.cancelled.map((request_id) => ({
+            request_id,
+            message: CANCELLED_BY_TEAM_CHANGE,
+          })),
+        }),
   };
 }
+
+/** What the engine is told of a request a change of managing team cancelled. */
+const CANCELLED_BY_TEAM_CHANGE =
+  "The agent's managing team changed, which cancelled this request before anyone answered it";
 
 /**
  * The answer as the polling worker can parse it. A permission answer's

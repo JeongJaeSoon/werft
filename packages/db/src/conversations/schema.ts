@@ -389,6 +389,10 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When an emergency stop gave up what the turn decided to say or start,
+    // and what it stopped: no pass does it from then on, turned on or not.
+    givenUpAt: timestamp("given_up_at", { withTimezone: true }),
+    givenUpBy: text("given_up_by").$type<"agent" | "workspace" | "channel">(),
     // When the turn-ending pass queued this unqueued web try again, once.
     requeuedAt: timestamp("requeued_at", { withTimezone: true }),
     // A mention's turn: the traceparent its Slack event's row carried, handed
@@ -1440,6 +1444,8 @@ export const channelSummaryLineSources = pgTable(
     teamId: text("team_id").notNull(),
     channelId: text("channel_id").notNull(),
     ts: text().notNull(),
+    // The thread the message is in; null when it was not known.
+    threadTs: text("thread_ts"),
     // As on conversation_inputs: requester_kind and requester_id.
     speakerKind: text("speaker_kind").notNull(),
     speakerId: text("speaker_id").notNull(),

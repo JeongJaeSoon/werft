@@ -15,6 +15,14 @@ import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type WorkspaceCapture,
 } from "../apps/worker/src/workspace-capture.ts";
+import {
+  MIGRATIONS_FOLDER,
+  readMigrations,
+} from "../packages/db/src/migration-journal.ts";
+import {
+  addMigration,
+  migrationsWhere,
+} from "../packages/db/src/testing/migrations-through.ts";
 import { backupPath } from "../scripts/lib/checkpoint-pins.ts";
 
 /**
@@ -28,29 +36,12 @@ import { backupPath } from "../scripts/lib/checkpoint-pins.ts";
 const repoRoot = join(import.meta.dir, "..");
 const lib = join(repoRoot, "scripts/lib/backup-lib.sh");
 
-type Journal = { entries: { tag: string; when: number }[] };
-
-async function checkoutMigrations() {
-  const journal = JSON.parse(
-    await readFile(
-      join(repoRoot, "packages/db/migrations/meta/_journal.json"),
-      "utf8",
-    ),
-  ) as Journal;
-  return Promise.all(
-    journal.entries.map(async (entry) => ({
-      hash: createHash("sha256")
-        .update(
-          await readFile(
-            join(repoRoot, "packages/db/migrations", `${entry.tag}.sql`),
-          ),
-        )
-        .digest("hex"),
-      when: String(entry.when),
-      tag: entry.tag,
-    })),
-  );
-}
+const checkoutMigrations = async (folder = MIGRATIONS_FOLDER) =>
+  readMigrations(folder).map(({ hash, when, tag }) => ({
+    hash,
+    when: String(when),
+    tag,
+  }));
 
 async function bash(
   script: string,
@@ -100,9 +91,18 @@ const schemaCheck = (manifest: string) =>
   bash(`source "${lib}"; schema_check "${manifest}"`, repoRoot);
 
 describe("restore schema gate", () => {
-  test("expected_migrations lists the checkout's journal with drizzle's hashes", async () => {
-    const expected = await checkoutMigrations();
-    const result = await bash(`source "${lib}"; expected_migrations`, repoRoot);
+  test("expected_migrations lists what migrate applies, in its order", async () => {
+    // Both kinds, whatever the checkout has: a listed one and two by time.
+    const folder = migrationsWhere(({ idx }) => idx < 3);
+    addMigration(folder, "later", "SELECT 2;", "20270102030405");
+    addMigration(folder, "earlier", "SELECT 1;", "20270102030404");
+    const expected = await checkoutMigrations(folder);
+    expect(expected).toHaveLength(5);
+    const result = await bash(
+      `source "${lib}"; MIGRATIONS_DIR="${folder}"; expected_migrations`,
+      repoRoot,
+    );
+    await rm(folder, { recursive: true });
     expect(result.exitCode).toBe(0);
     expect(result.stdout.trim().split("\n")).toEqual(
       expected.map((entry) => `${entry.hash} ${entry.when} ${entry.tag}`),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  MAX_LOST_BRANCHES,
   MAX_UNRESTORED_PATHS,
   UNRESTORED_PATH_PATTERN,
 } from "../api/neutral-event.ts";
@@ -30,6 +31,16 @@ export const replacedBaseSchema = z
     commits: z.number().int().nonnegative(),
     branches: z.number().int().nonnegative(),
     stashes: z.number().int().nonnegative(),
+    // Branches of others' the session had merged, gone from the remote.
+    lost: z
+      .object({
+        branches: z
+          .array(z.string().regex(UNRESTORED_PATH_PATTERN))
+          .max(MAX_LOST_BRANCHES),
+        count: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

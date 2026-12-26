@@ -1,6 +1,7 @@
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
 import type {
   SettingEntryAdd,
+  SettingRefusals,
   StoredSettingEntry,
 } from "../../ports/setting-section.ts";
 
@@ -10,8 +11,8 @@ export type SettingsNow = {
   lists: ReadonlyMap<string, readonly StoredSettingEntry[]>;
   /** By definition id; a setting nothing saved is absent. */
   values: ReadonlyMap<string, unknown>;
-  /** The ids of `candidates` the database cannot take. */
-  refused: ReadonlySet<string>;
+  /** Which of `candidates` cannot be saved here, by id, and why. */
+  refused: SettingRefusals;
   /** Whether the person still holds the action. */
   holds: (action: string) => boolean;
 };

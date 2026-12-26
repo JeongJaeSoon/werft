@@ -14,15 +14,21 @@ export const slackApprovalsKo = {
   "slackApprovals.usedBy": "앱 {count}개",
   "slackApprovals.andMore": "{names} 외 {count}개",
   "slackApprovals.feature.base": "Slack 기본 기능",
-  "slackApprovals.feature.reactions": "답할 글에 👀 달기",
+  "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
   "slackApprovals.feature.direct_messages": "웹에서 쓴 글을 Slack DM에 남기기",
+  "slackApprovals.feature.files": "글에 붙인 파일 읽기",
+  "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
   "slackApprovals.feature.unknown": "새 기능",
   "slackApprovals.featureHint.base":
     "에이전트가 Slack에서 글을 읽고 답하는 데 씁니다. 승인 전에는 이 권한이 드는 일만 하지 못합니다.",
   "slackApprovals.featureHint.reactions":
-    "에이전트가 답할 글에 👀를 답니다. 승인 전에는 👀 없이 답합니다.",
+    "부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.",
   "slackApprovals.featureHint.direct_messages":
     "웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.",
+  "slackApprovals.featureHint.files":
+    "사람이 글에 붙인 그림, PDF, 글 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
+  "slackApprovals.featureHint.quick_asks":
+    "다른 사람의 글에 🤖 같은 이모지를 붙이거나 ⋯ 메뉴를 골라 일을 맡깁니다. 승인 전에는 멘션으로만 부탁합니다.",
   "slackApprovals.featureHint.unknown": "승인 전에는 꺼져 있습니다.",
 
   "slackApprovals.apps": "앱",
@@ -108,16 +114,24 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.usedBy": "Apps: {count}",
   "slackApprovals.andMore": "{names} and {count} more",
   "slackApprovals.feature.base": "Slack basics",
-  "slackApprovals.feature.reactions": "Adding 👀 to a message it will answer",
+  "slackApprovals.feature.reactions":
+    "Showing the state of the work on the message that asked",
   "slackApprovals.feature.direct_messages":
     "Copying messages written on the web to a Slack DM",
+  "slackApprovals.feature.files": "Reading files attached to a message",
+  "slackApprovals.feature.quick_asks":
+    "Asking with an emoji or from a message's menu",
   "slackApprovals.feature.unknown": "New feature",
   "slackApprovals.featureHint.base":
     "Lets the agent read and answer messages in Slack. Until approved it can't do only what these permissions cover.",
   "slackApprovals.featureHint.reactions":
-    "Adds 👀 to a message the agent will answer. Until approved it answers without 👀.",
+    "Shows where the work stands on the message that asked, with an emoji such as 👀 or ✅. Until approved it answers without them.",
   "slackApprovals.featureHint.direct_messages":
     "Copies the message to the Slack DM of a person who wrote on the web first. Until approved it does so only in a DM that is already open.",
+  "slackApprovals.featureHint.files":
+    "Lets the agent read pictures, PDFs and text files people attach to a message. Until approved its answer says it could not read them.",
+  "slackApprovals.featureHint.quick_asks":
+    "Lets people hand over a message by putting an emoji such as 🤖 on it or from its ⋯ menu. Until approved they ask with a mention.",
   "slackApprovals.featureHint.unknown": "Off until approved.",
 
   "slackApprovals.apps": "Apps",
@@ -195,16 +209,22 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.usedBy": "アプリ {count} 件",
   "slackApprovals.andMore": "{names} ほか {count} 件",
   "slackApprovals.feature.base": "Slack の基本機能",
-  "slackApprovals.feature.reactions": "答えるメッセージに 👀 を付ける",
+  "slackApprovals.feature.reactions": "依頼した投稿に状態の絵文字を付ける",
   "slackApprovals.feature.direct_messages":
     "Web で書いたメッセージを Slack の DM に残す",
+  "slackApprovals.feature.files": "投稿に添付したファイルを読む",
+  "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
   "slackApprovals.feature.unknown": "新しい機能",
   "slackApprovals.featureHint.base":
     "エージェントが Slack でメッセージを読んで答えるために使います。承認するまでは、この権限が必要なことだけができません。",
   "slackApprovals.featureHint.reactions":
-    "エージェントが答えるメッセージに 👀 を付けます。承認するまでは 👀 なしで答えます。",
+    "依頼した投稿に 👀 や ✅ などの絵文字で作業の状態を示します。承認するまでは絵文字なしで答えます。",
   "slackApprovals.featureHint.direct_messages":
     "Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、すでに開いている DM にだけ残します。",
+  "slackApprovals.featureHint.files":
+    "投稿に添付した画像、PDF、テキストファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
+  "slackApprovals.featureHint.quick_asks":
+    "ほかの人の投稿に 🤖 などの絵文字を付けるか ⋯ メニューから選んで、作業を任せます。承認するまではメンションで依頼します。",
   "slackApprovals.featureHint.unknown": "承認するまではオフです。",
 
   "slackApprovals.apps": "アプリ",

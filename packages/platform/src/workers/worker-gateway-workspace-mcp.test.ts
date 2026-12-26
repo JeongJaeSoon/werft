@@ -58,7 +58,7 @@ const binding = testBinding({
   restore: null,
   grants: [],
   workspaceMcp: [docs],
-  githubMcp: { releaseId: "rel-1", tools: ["mcp__github__request_push"] },
+  githubMcp: { releaseId: "rel-1", tools: ["mcp__github__open_pull_request"] },
 });
 
 function gatewayWith(
@@ -621,7 +621,7 @@ describe("the MCP egress route of a workspace server", () => {
   test("github never reads the workspace snapshot", async () => {
     const { gateway, workspaceAsked } = routed();
     await gateway
-      .authorizeMcpEgress(ask("github", "request_push"))
+      .authorizeMcpEgress(ask("github", "open_pull_request"))
       .catch(() => undefined);
     expect(workspaceAsked).toEqual([]);
   });

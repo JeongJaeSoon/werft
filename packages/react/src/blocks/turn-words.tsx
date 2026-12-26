@@ -1,4 +1,4 @@
-import type { TurnSummary } from "@werft-ai/contracts";
+import { TURN_FILE_MAX_BYTES, type TurnSummary } from "@werft-ai/contracts";
 import { KeyValueList } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { useBlockText } from "./text.ts";
@@ -42,6 +42,37 @@ export function BriefText({ brief }: { readonly brief: Brief }) {
             ]),
       ]}
     />
+  );
+}
+
+/** The files that came with the turn's message and its agent could not read. */
+export function UnreadFiles({
+  files,
+}: {
+  readonly files: TurnSummary["unread_files"];
+}) {
+  const { t } = useBlockText();
+  if (files === undefined) return null;
+  return (
+    <div
+      data-slot="session-unread-files"
+      className="min-w-0 text-caption text-muted-foreground [overflow-wrap:anywhere]"
+    >
+      <p className="font-medium text-foreground">
+        {t("session.unreadFiles.title")}
+      </p>
+      <ul>
+        {files.map(({ name, reason }, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name and a reason, and the list is only read.
+          <li key={index}>
+            {name ?? t("session.unreadFiles.unnamed")} ·{" "}
+            {t(`session.unreadFile.${reason}`, {
+              max: TURN_FILE_MAX_BYTES / (1024 * 1024),
+            })}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

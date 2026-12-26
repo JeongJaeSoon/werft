@@ -2,6 +2,7 @@ import {
   type AgentStatus,
   type AuthorizationAction,
   type AuthorizationDecision,
+  type AuthorizationReason,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationInputId,
@@ -168,9 +169,33 @@ export interface WebInputTurnRetryRequests {
   ): Promise<WebInputTurnRetryRequest | "off" | null>;
 }
 
+/**
+ * Why a turn's next try was not written, of who asked for it: judged before
+ * the try as their message was when it came.
+ */
+export type RequesterRefusal =
+  // They may not ask for it now.
+  | "requester_not_allowed"
+  // Whether they may could not be told now: asked again on a later pass.
+  | "requester_unconfirmed";
+
+/** The policy's reasons that say no more than that it could not tell. */
+const UNCONFIRMED_REASONS: ReadonlySet<unknown> = new Set<AuthorizationReason>([
+  "error",
+  "slack_account_unconfirmed",
+  "slack_account_unreadable",
+]);
+
+/** What a decision that was no allow says of who asked. */
+export const requesterRefusalOf = (reason: unknown): RequesterRefusal =>
+  UNCONFIRMED_REASONS.has(reason)
+    ? "requester_unconfirmed"
+    : "requester_not_allowed";
+
 /** What starting a web input's next try did. */
 export type WebInputTurnRetryStart =
   | WebInputTurnStart
+  | { outcome: RequesterRefusal }
   // The try kept no text to try again with.
   | { outcome: "input_gone" };
 

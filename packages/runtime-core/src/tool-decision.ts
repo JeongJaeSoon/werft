@@ -1,4 +1,7 @@
-import type { ToolAuditBasis } from "@werft-ai/contracts";
+import type {
+  PlatformToolAuditBasis,
+  ToolAuditBasis,
+} from "@werft-ai/contracts";
 
 /**
  * What a runtime tells its host about one judgment on one tool call, for the
@@ -16,8 +19,7 @@ export type ObservedToolDecision = {
    */
   input: Record<string, unknown>;
   decision: "allow" | "deny" | "unknown";
-  /** `approval_asked` is the platform's own row and `approval_unverified` its verdict. */
-  basis: Exclude<ToolAuditBasis, "approval_asked" | "approval_unverified">;
+  basis: Exclude<ToolAuditBasis, PlatformToolAuditBasis>;
   /**
    * Set when `basis` rests on a person's answer: the run's id for the
    * request, and the hash it computed over the arguments before redaction

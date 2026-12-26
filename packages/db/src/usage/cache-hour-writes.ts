@@ -5,7 +5,7 @@ import { rowsOf } from "../statement-rows.ts";
 
 // What the provider_usage trigger would have summed into a pair's 1-hour
 // cache writes: every call of the session and model, capped as it caps.
-const callsCacheHourWrites = (sessionId: SQL, model: SQL) => sql`(
+export const callsCacheHourWrites = (sessionId: SQL, model: SQL) => sql`(
   SELECT LEAST(coalesce(sum(${providerUsage.cacheCreation1hInputTokens}), 0), 9007199254740991)::bigint
   FROM ${providerUsage}
   WHERE ${providerUsage.sessionId} = ${sessionId} AND ${providerUsage.model} = ${model})`;

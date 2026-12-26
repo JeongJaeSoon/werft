@@ -875,19 +875,17 @@ describe("what the proxy's log tells apart", () => {
   });
 });
 
-describe("the time to an answer's head", () => {
-  test("a session call's usage report says how long its answer's head took, as digits, and nothing of the request or the answer", async () => {
+describe("a session call's usage report", () => {
+  test("holds nothing of the request or the answer, and no time of its own", async () => {
     const marker = `marker-${randomBytes(8).toString("hex")}`;
     const up = provider([
-      async () => {
-        await Bun.sleep(80);
-        return Response.json({
+      () =>
+        Response.json({
           id: "msg_1",
           model: "m-call",
           content: [{ type: "text", text: `answer-${marker}` }],
           usage: { input_tokens: 9, output_tokens: 3 },
-        });
-      },
+        }),
     ]);
     const auth = authorizer(() => sessionGrant(up.port));
     const server = proxy(auth.url, up.port);
@@ -901,10 +899,7 @@ describe("the time to an answer's head", () => {
     await until(() => auth.reports.some((report) => report.path === "/usage"));
 
     const usage = auth.reports.find((report) => report.path === "/usage");
-    const took = usage?.headers["x-werft-first-header-ms"] ?? "";
-    expect(took).toMatch(/^\d{1,9}$/);
-    expect(Number(took)).toBeGreaterThanOrEqual(70);
-    expect(Number(took)).toBeLessThan(5_000);
+    expect(usage?.headers).not.toHaveProperty("x-werft-first-header-ms");
     for (const report of auth.reports) {
       expect(JSON.stringify(report)).not.toContain(marker);
     }

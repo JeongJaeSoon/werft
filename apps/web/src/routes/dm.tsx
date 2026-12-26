@@ -6,7 +6,11 @@ import {
 } from "@tanstack/react-router";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { CHAT_FRAME } from "@werft-ai/react/components";
+import {
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+} from "@werft-ai/react/components";
 import {
   Avatar,
   avatarInitials,
@@ -30,6 +34,7 @@ import { RosterStateText, rosterState } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { DmPanel, type DmPanelTab } from "./dm-panel.tsx";
@@ -81,12 +86,13 @@ export function DmAgentScreen() {
     );
   }
   return (
-    <AgentConversation
-      key={agentId}
-      agent={agent}
-      topicId={search.topic ?? null}
-      fresh={search.new === true}
-    />
+    <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
+      <AgentConversation
+        agent={agent}
+        topicId={search.topic ?? null}
+        fresh={search.new === true}
+      />
+    </ToastProvider>
   );
 }
 
@@ -183,12 +189,7 @@ function AgentConversation({
             <BudgetZeroBanner agent={agent} />
           )}
         </div>
-        <DetailLayout
-          beside="chat"
-          // The conversation takes the height left under the head, so only
-          // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
-        >
+        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
           <DmConversation
             // The pane's own state starts afresh per topic; drafts live in
             // dm-composer's store.
@@ -200,7 +201,7 @@ function AgentConversation({
           <DetailPanel
             label={t("dm.panel.label")}
             closeLabel={t("dm.panel.close")}
-            className="self-start"
+            className={CHAT_PANEL}
           >
             <DmPanel
               agent={agent}

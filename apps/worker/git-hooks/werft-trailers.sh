@@ -7,9 +7,8 @@
 # co-author lines go (the claim's git_strip, one email per line).
 
 # Removes every Co-authored-by line (key in any case) whose email git-strip
-# lists. Whole lines only: a line folded over several lines is not removed
-# (the push check refuses it instead), so no text of the author is ever taken
-# with it. Other lines, other co-authors included, are kept as written.
+# lists. Whole lines only: a line folded over several lines is not removed,
+# so no text of the author is ever taken with it. Other lines, other co-authors included, are kept as written.
 werft_strip_engine_coauthors() {
   _werft_file=$1
   _werft_strip=${HOME:-/nonexistent}/.werft/git-strip
@@ -61,8 +60,8 @@ werft_add_trailers() {
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=0
     cd / || exit 1
     cr=$(printf '\r')
-    # The block git reads as the message's trailers (the push check counts
-    # only that block). --no-divider: a `---` line is ordinary text to it.
+    # The block git reads as the message's trailers.
+    # --no-divider: a `---` line is ordinary text to it.
     last=$(git interpret-trailers --parse --no-divider "$_werft_file" | tr -d '\r') || exit 1
     wanted=$_werft_trailers
     trap 'rm -f "$_werft_file.werft-wanted" "$_werft_file.werft-move"' EXIT
@@ -101,8 +100,7 @@ werft_add_trailers() {
           printf '%s\n' "$last" | grep -qxF -- "$line" && continue
           # --if-exists addIfDifferent compares with the last block only. A
           # hook that appended a paragraph after ours (husky's `Husky-Ran:`)
-          # leaves our line in an earlier one, where the push check does not
-          # count it.
+          # leaves our line in an earlier one, where git reads no trailer.
           # Only a paragraph made of trailer lines loses it: the same text
           # quoted in the body stays. A paragraph left empty goes with the
           # blank lines before it.

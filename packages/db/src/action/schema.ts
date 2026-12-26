@@ -8,6 +8,7 @@ import {
   PUSH_REQUEST_FLOW_VALUES,
   PUSH_REQUEST_ORIGIN_VALUES,
   PUSH_REQUEST_STATE_VALUES,
+  SESSION_PUSH_STATE_VALUES,
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -49,6 +50,48 @@ export const pullRequests = pgTable(
   (table) => [
     primaryKey({ columns: [table.sessionId, table.url] }),
     uniqueIndex("pull_requests_push_request_idx").on(table.pushRequestId),
+  ],
+);
+
+// The branches and tags a session's pushes sent to GitHub, each written ahead
+// of its send. It says the session pushed the branch and who had asked for it.
+export const sessionPushes = pgTable(
+  "session_pushes",
+  {
+    id: uuid().primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    // Null for a push an earlier version made.
+    turnSequence: integer("turn_sequence"),
+    // The `git push` it was a part of, which its receipt names too.
+    requestId: text("request_id").notNull(),
+    actor: jsonb().notNull(),
+    repositoryId: text("repository_id").notNull(),
+    // `refs/heads/<branch>` or `refs/tags/<tag>`.
+    ref: text().notNull(),
+    // Null when the ref was new.
+    previousCommit: text("previous_commit"),
+    // Null when the push deleted the ref.
+    commit: text(),
+    // `sent` until its end is known, and for good when nobody learned it.
+    state: text().notNull().default("sent"),
+    reason: text(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("session_pushes_session_idx").on(table.sessionId, table.sentAt),
+    index("session_pushes_ref_idx").on(
+      table.sessionId,
+      table.repositoryId,
+      table.ref,
+    ),
+    check(
+      "session_pushes_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(SESSION_PUSH_STATE_VALUES))}) AND (${table.state} = 'sent') = (${table.endedAt} IS NULL)`,
+    ),
   ],
 );
 

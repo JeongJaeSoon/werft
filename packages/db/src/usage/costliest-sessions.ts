@@ -16,10 +16,11 @@ import {
   turns,
   users,
 } from "../schema.ts";
-import { sessionCleanedUp } from "../sessions/index.ts";
+import { sessionCleanedUp, sessionPart } from "../sessions/index.ts";
 import { executeWithoutJit } from "./execute-without-jit.ts";
-import { incomplete, ran, runSeconds } from "./session-figures.ts";
-import { periodBounds, startedBy } from "./usage-filter.ts";
+import { incomplete, ran } from "./session-figures.ts";
+import { periodBounds } from "./usage-filter.ts";
+import { usageParts } from "./usage-parts.ts";
 
 /**
  * `UsageReader.usageSessions`. What the viewer may not see is left out before
@@ -31,6 +32,8 @@ export async function readCostliestSessions(
   ...[filter, options]: Parameters<UsageReader["usageSessions"]>
 ): ReturnType<UsageReader["usageSessions"]> {
   const { since, until } = periodBounds(options.period);
+  // Of a team's time, each session with what it cost in it, to who is told.
+  const parts = usageParts(filter, { since, until });
   const rows = await executeWithoutJit<{
     read_at: Date | string;
     until: Date | string;
@@ -50,20 +53,30 @@ export async function readCostliestSessions(
     db,
     sql`
       WITH costliest AS (
-        SELECT ${sessions.id} AS id
-        FROM ${sessions}
+        SELECT ${sessions.id} AS id, sum(${sessionPart.costUsd}) AS cost,
+          sum(${sessionPart.providerTokens}) AS provider_tokens,
+          array_agg(${sessionPart.since}) AS part_since,
+          array_agg(${sessionPart.until}) AS part_until
+        FROM ${parts.sessions}
         WHERE ${and(
           eq(sessions.ownerId, options.ownerId),
-          startedBy(filter),
-          sql`${sessions.createdAt} >= ${since}`,
-          sql`${sessions.createdAt} < ${until}`,
           sql`${sessions.costUsd} > 0`,
           sql`NOT ${sessionCleanedUp(sessions.id)}`,
           sessionVisibleTo(db, options.viewer),
-          sessionCostSeenBy(db, options.viewer),
+          sessionCostSeenBy(
+            db,
+            options.viewer,
+            parts.cut ? sessionPart.teamSince : undefined,
+          ),
         )}
-        ORDER BY ${sessions.costUsd} DESC, ${sessions.id}
+        GROUP BY ${sessions.id}
+        HAVING sum(${sessionPart.costUsd}) > 0
+        ORDER BY cost DESC, ${sessions.id}
         LIMIT ${options.limit}
+      ), part AS (
+        SELECT costliest.id, own.part_since, own.part_until
+        FROM costliest, unnest(costliest.part_since, costliest.part_until)
+          AS own(part_since, part_until)
       )
       SELECT now() AS read_at, ${until} AS until, listed.*
       FROM (SELECT 1) AS one
@@ -73,17 +86,21 @@ export async function readCostliestSessions(
           a.id AS agent_id, a.name AS agent_name,
           u.id AS user_id, u.display_name,
           ${sessions.createdAt} AS created_at,
-          ${sessions.costUsd} AS cost,
-          ${sessions.costUsd}::text AS cost_usd,
-          NOT EXISTS (SELECT 1 FROM ${turns}
-              WHERE ${turns.sessionId} = ${sessions.id} AND ${incomplete})
-            AND NOT EXISTS (SELECT 1 FROM ${providerUsage}
+          costliest.cost,
+          costliest.cost::text AS cost_usd,
+          NOT EXISTS (SELECT 1 FROM ${turns} JOIN part ON part.id = ${turns.sessionId}
+              WHERE ${turns.sessionId} = ${sessions.id} AND ${incomplete}
+                AND ${parts.turn("part")})
+            AND NOT EXISTS (SELECT 1 FROM ${providerUsage} JOIN part ON part.id = ${providerUsage.sessionId}
               WHERE ${providerUsage.sessionId} = ${sessions.id}
-                AND ${providerUsage.priceUnknown}) AS cost_complete,
-          ${sessions.providerTokens} AS provider_tokens,
-          coalesce((SELECT round(sum(${runSeconds})) FROM ${turns}
-            WHERE ${turns.sessionId} = ${sessions.id} AND ${ran}), 0)::bigint
-            AS run_seconds
+                AND ${providerUsage.priceUnknown}
+                AND ${providerUsage.recordedAt} >= part.part_since
+                AND ${providerUsage.recordedAt} < part.part_until) AS cost_complete,
+          costliest.provider_tokens,
+          coalesce((SELECT round(sum(${parts.seconds("part")})) FROM ${turns}
+            JOIN part ON part.id = ${turns.sessionId}
+            WHERE ${turns.sessionId} = ${sessions.id} AND ${ran}
+              AND ${parts.turn("part")}), 0)::bigint AS run_seconds
         FROM costliest
         JOIN ${sessions} ON ${sessions.id} = costliest.id
         LEFT JOIN ${agentReleases} r ON r.id = ${sessions.agentReleaseId}

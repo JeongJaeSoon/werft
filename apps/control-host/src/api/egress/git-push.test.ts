@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,23 +23,19 @@ import {
   createAuthorizationPolicy,
   createGitHubGate,
   createPullRequestService,
-  createPushExecutor,
-  createPushRequestService,
   createPushSender,
   createSessionPush,
+  createSessionPushPolicy,
   GitHubGateError,
   type GitHubMcpSessionState,
   type PullRequestStore,
-  type PushOutcome,
-  type PushRequestStore,
-  repositoryBinding,
+  type PushCommand,
   type SessionCatalog,
   type SessionPushRecord,
   signBuiltinMcpGrant,
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
-import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { defaultGitRunner, type GitCommandRunner } from "@werft-ai/system";
 import {
   type FakeGitHub,
@@ -48,6 +51,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { routeGitPush } from "./git-push.ts";
+
+// Every case runs git itself several times over.
+setDefaultTimeout(30_000);
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = keys.privateKey
@@ -81,21 +87,14 @@ afterAll(async () => {
   await rm(root, { force: true, recursive: true });
 });
 
-const PLATFORM_AUTHOR: AttributionExpectation = {
-  author: { name: "platform", email: "platform@example.test" },
-  coAuthor: null,
-  agentSession: null,
-};
-
 type Session = {
   state: Partial<GitHubMcpSessionState> | null;
   lendRefusal: "not_lent" | "access_lost" | "budget_spent" | null;
-  /** What the push request store says of the session. */
+  /** What the session is judged on. */
   policy: Record<string, unknown>;
   fenced: boolean;
   workflows: boolean;
   ceiling: GitHubCeiling;
-  issued: AttributionExpectation[] | Error;
   /** The catalog's own branch of the repository. */
   base: string;
   /** Stands in front of the pusher's git. */
@@ -104,8 +103,16 @@ type Session = {
   unjudged: boolean;
   /** Fails the record of the branches agents pushed to. */
   unrecorded: boolean;
+  /** Fails the session's own record of its pushes, at one of its ends. */
+  unwritten: "begin" | "end" | null;
   /** What the secret scan finds, or answers instead. */
   scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
+  /** What the disk has room for; all of it when null. */
+  room: number | null;
+  /** The repository is on github.com, not on an Enterprise Server. */
+  githubCom: boolean;
+  /** GitHub has the App installed on the repository. */
+  installed: boolean;
 };
 
 type Push = ReturnType<typeof createSessionPush>;
@@ -132,13 +139,13 @@ function sharedHost() {
           at(input.sessionId).store.recordRequesterRefusal(input),
       },
       lendRefusal: (attempt) => at(attempt.sessionId).lendRefusal(attempt),
-      pushRequests: (authorization) => ({
-        judgeSessionPush: (actor, id, repository) =>
-          at(id)
-            .pushRequests(authorization)
-            .judgeSessionPush(actor, id, repository),
-      }),
-      record: (record) => at(record.sessionId).record(record),
+      policy: (authorization) => (actor, id, repository) =>
+        at(id).policy(authorization)(actor, id, repository),
+      records: {
+        begin: (record) => at(record.sessionId).records.begin(record),
+        end: (record) => at(record.sessionId).records.end(record),
+        list: async () => [],
+      },
       sender: {
         access: (target) => at(target.sessionId).sender.access(target),
         send: (target, ...rest) =>
@@ -152,15 +159,28 @@ function sharedHost() {
 const packet = (text: string) =>
   `${(text.length + 4).toString(16).padStart(4, "0")}${text}`;
 
+/** The body of a push, for what no git client would send. */
+function bodyOf(
+  commands: ReadonlyArray<
+    readonly [from: string | null, to: string | null, ref: string]
+  >,
+  pack: Uint8Array,
+) {
+  const lines = commands.map(([from, to, ref], at) =>
+    packet(
+      `${from ?? NONE} ${to ?? NONE} ${ref}${at === 0 ? "\0report-status" : ""}\n`,
+    ),
+  );
+  return Buffer.concat([Buffer.from(`${lines.join("")}0000`), pack]);
+}
+
 let made = 0;
 
 /** A session with one repository, on the fake GitHub and in a working copy. */
 async function session(
   change: Partial<Session> = {},
-  host: {
-    pushTimeMs?: number;
-    push?: (sessionId: string, deps: Deps) => Push;
-  } = {},
+  hosted: (sessionId: string, deps: Deps) => Push = (_, deps) =>
+    createSessionPush(deps),
 ) {
   made += 1;
   const name = `app-${made}`;
@@ -173,12 +193,15 @@ async function session(
     fenced: true,
     workflows: false,
     ceiling: GITHUB_CEILING_NONE,
-    issued: [],
     base: "main",
     git: defaultGitRunner,
     unjudged: false,
     unrecorded: false,
+    unwritten: null,
     scan: {},
+    room: null,
+    githubCom: true,
+    installed: true,
     ...change,
   };
   const directory = join(root, name);
@@ -189,39 +212,28 @@ async function session(
   await runTestGit(["init", "--quiet", "--initial-branch", "main"], work);
   const git = async (...args: string[]) =>
     (await runTestGit(args, work)).trim();
-  const commit = async (
-    files: Record<string, string>,
-    author?: AttributionExpectation["author"],
-  ) => {
+  const commit = async (files: Record<string, string>) => {
     for (const [path, contents] of Object.entries(files)) {
       await mkdir(dirname(join(work, path)), { recursive: true });
       await writeFile(join(work, path), contents);
     }
-    await commitAll(
-      work,
-      "change",
-      author && {
-        GIT_AUTHOR_NAME: author.name,
-        GIT_AUTHOR_EMAIL: author.email,
-        GIT_COMMITTER_NAME: author.name,
-        GIT_COMMITTER_EMAIL: author.email,
-      },
-    );
+    await commitAll(work, "change");
     return await git("rev-parse", "HEAD");
   };
-  const bundleOf = async (branch: string) => {
-    const file = join(directory, "out.bundle");
-    await git("bundle", "create", "--quiet", file, branch);
-    return {
+  /** Puts what `from` holds on a branch of GitHub's, as a person would. */
+  const seed = async (branch: string, from = "main") => {
+    const file = join(directory, "seed.bundle");
+    await git("bundle", "create", "--quiet", file, from);
+    await github.seedBranch("acme", name, branch, {
       bytes: await Bun.file(file).bytes(),
-      ref: `refs/heads/${branch}`,
+      ref: `refs/heads/${from}`,
       sha256: "",
-      commit: await git("rev-parse", branch),
-    };
+      commit: await git("rev-parse", from),
+    });
   };
   await github.createRepository("acme", name, { "README.md": "hello\n" });
   const first = await commit({ "README.md": "hello\n" });
-  await github.seedBranch("acme", name, "main", await bundleOf("main"));
+  await seed("main");
 
   const catalog: SessionCatalog = {
     connections: {},
@@ -249,8 +261,9 @@ async function session(
     // The fake serves on localhost; workflows run on github.com only.
     connections: (id, role) => {
       const found = connect(id, role);
+      const { githubCom } = settings;
       return found?.kind === "fixed"
-        ? { ...found, connection: { ...found.connection, githubCom: true } }
+        ? { ...found, connection: { ...found.connection, githubCom } }
         : found;
     },
     store: {
@@ -284,32 +297,27 @@ async function session(
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
-      holdForRun: async (...branch) => {
+      holdForRun: async (...run) => {
         if (settings.unrecorded) throw new Error("down");
-        return await pushedBranches.holdForRun(...branch);
+        return await pushedBranches.holdForRun(...run);
       },
       ownPullRequest: async () => ({ repositoryId: "app", opened: true }),
       recordReceipt: async () => crypto.randomUUID(),
     },
   });
-  const branches = {
-    markPushed: async (repository: number, branch: string) => {
+  const branches: Pick<
+    AgentPushedBranches,
+    "markPushed" | "startMerge" | "endMerge"
+  > = {
+    markPushed: async (...pushed) => {
       if (settings.unrecorded) throw new Error("down");
-      return await pushedBranches.markPushed(repository, branch);
+      return await pushedBranches.markPushed(...pushed);
     },
-    startMerge: async (repository: number, branch: string) => {
+    startMerge: async (...into) => {
       if (settings.unrecorded) throw new Error("down");
-      return await pushedBranches.startMerge(repository, branch);
+      return await pushedBranches.startMerge(...into);
     },
     endMerge: pushedBranches.endMerge,
-  };
-  const attributions = {
-    record: async () => {},
-    recordTurnCoAuthor: async () => {},
-    list: async () => {
-      if (settings.issued instanceof Error) throw settings.issued;
-      return settings.issued;
-    },
   };
   const argv: string[][] = [];
   const pusher = createGitPusher({
@@ -322,10 +330,13 @@ async function session(
   });
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
+  /** What was on record ahead of each send, and GitHub's refs at the time. */
+  const begun: Array<
+    PushCommand & { id: string; remote: Record<string, string> }
+  > = [];
   const calls: string[] = [];
   let judged = 0;
   const deps: Deps = {
-    ...(host.pushTimeMs === undefined ? {} : { pushTimeMs: host.pushTimeMs }),
     store: {
       sessionState: async () =>
         settings.state === null
@@ -344,7 +355,7 @@ async function session(
               ...settings.state,
             } as GitHubMcpSessionState),
       recordToolCall: async ({ tool }) => {
-        if (!settings.fenced) return { outcome: "fenced" } as never;
+        if (!settings.fenced) return { outcome: "stale_epoch" };
         calls.push(tool);
         return { outcome: "recorded", receiptId: crypto.randomUUID() };
       },
@@ -357,42 +368,54 @@ async function session(
       if (settings.unjudged) throw new Error("down");
       return settings.lendRefusal;
     },
-    pushRequests: (authorization) =>
-      createPushRequestService({
+    policy: (authorization) =>
+      createSessionPushPolicy({
         authorization,
-        store: {
-          findSession: async () => ({
-            repositoryId: "app",
-            attached: null,
-            push: "allow",
-            policyApproval: {
-              releaseId: release.id,
-              source: "agent",
-              settingsRevision: 3,
-            },
-            policyFields: {
-              policy_source: "agent",
-              agent_settings_revision: 3,
-            },
-            ...settings.policy,
-          }),
-        } as unknown as PushRequestStore,
-        intents: undefined as never,
-        source: undefined as never,
+        targets: {
+          findSession: async () =>
+            ({
+              repositoryId: "app",
+              attached: null,
+              push: "allow",
+              policyApproval: {
+                releaseId: release.id,
+                source: "agent",
+                settingsRevision: 3,
+              },
+              policyFields: {
+                policy_source: "agent",
+                agent_settings_revision: 3,
+              },
+              ...settings.policy,
+            }) as never,
+        },
         catalog,
+        installations: { installed: async () => settings.installed },
       }),
-    record: async (record) => {
-      records.push(record);
+    records: {
+      begin: async ({ command }) => {
+        if (settings.unwritten === "begin") throw new Error("down");
+        const id = crypto.randomUUID();
+        begun.push({
+          id,
+          ...command,
+          remote: await github.refs("acme", name),
+        });
+        return id;
+      },
+      end: async (record) => {
+        if (settings.unwritten === "end") throw new Error("down");
+        records.push(record);
+      },
+      list: async () => [],
     },
-    sender: createPushSender({ gate, pusher, attributions, branches, logger }),
+    sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
     logger,
     tempRoot: spool,
+    roomOf: async () => settings.room ?? Number.MAX_SAFE_INTEGER,
   };
-  const push = (host.push ?? ((_, own) => createSessionPush(own)))(
-    sessionId,
-    deps,
-  );
+  const push = hosted(sessionId, deps);
   const grantKey = randomBytes(32);
   const server = await startGitHttpServer({
     intercept: routeGitPush(
@@ -412,12 +435,12 @@ async function session(
     first,
     git,
     commit,
-    bundleOf,
+    seed,
     argv,
+    begun,
     records,
     calls,
     url,
-    authorization,
     push,
     attempt: { sessionId, attemptId },
     /** Takes `settings.base` into the catalog, as a saved change does. */
@@ -427,17 +450,6 @@ async function session(
     /** How often the session has been judged. */
     judged: () => judged,
     left: () => readdir(spool),
-    /** What the push's own directories hold, in bytes. */
-    async held() {
-      const files = await readdir(spool, {
-        recursive: true,
-        withFileTypes: true,
-      });
-      const sizes = files
-        .filter((file) => file.isFile())
-        .map((file) => Bun.file(join(file.parentPath, file.name)).size);
-      return sizes.reduce((sum, size) => sum + size, 0);
-    },
     remote: () => github.refs("acme", name),
     /** Pushes the fake GitHub was sent for this repository. */
     sentTo: () =>
@@ -477,18 +489,11 @@ async function session(
       ]);
       return { code, said };
     },
-    /** A push request written by hand, for what no git client would send. */
-    async raw(
-      commands: Array<[from: string, to: string, ref: string]>,
-      pack: Uint8Array,
-    ) {
-      const lines = commands.map(([from, to, ref], at) =>
-        packet(`${from} ${to} ${ref}${at === 0 ? "\0report-status" : ""}\n`),
-      );
+    async raw(body: Uint8Array<ArrayBuffer> | string) {
       const response = await fetch(`${url}/git-receive-pack`, {
         method: "POST",
         headers: { authorization: authorization() },
-        body: Buffer.concat([Buffer.from(`${lines.join("")}0000`), pack]),
+        body,
       });
       return await response.text();
     },
@@ -533,7 +538,6 @@ async function session(
       github.workflowRuns("acme", name).map(({ head_branch }) => head_branch),
     /** Opens a pull request of `head` into `base` and merges it, as the tools do. */
     async mergeInto(base: string, head: string) {
-      const id = crypto.randomUUID();
       const opening = await gate.grant({ sessionId, purpose: "pull_request" });
       if (opening === null) throw new Error("no grant");
       // Not by the client, which leaves three seconds between pull requests.
@@ -553,11 +557,13 @@ async function session(
             visibleTo: async () => true,
             originOf: async () => null,
             cleanedUp: async () => null,
+            hiddenByAdmin: async () => false,
           },
         }),
         catalog,
         gate,
         branches,
+        checkText: async () => null,
         redact: (line) => line,
         attribution: undefined as never,
         consoleOrigin: null,
@@ -565,16 +571,9 @@ async function session(
         store: {
           previewAgent: async () => null,
           isFrozenSession: async () => false,
-          findSource: async () => ({
-            id,
-            sessionId,
-            repositoryId: "app",
-            state: "pushed",
-            targetBranch: head,
-            gitCommit: opened.head.sha,
-          }),
+          repositoryOf: async () => "app",
+          findPush: async () => ({ turnSequence: 1 }),
           findPullRequest: async () => ({
-            push_request_id: id,
             session_id: sessionId,
             repository_id: "app",
             number: opened.number,
@@ -600,7 +599,8 @@ async function session(
           ownerId: owner,
         },
         sessionId,
-        id,
+        opened.number,
+        { readBody: async () => ({ commit_sha: opened.head.sha }) },
       );
     },
     /** The merges the fake GitHub was asked for. */
@@ -611,53 +611,21 @@ async function session(
           path.startsWith(`/repos/acme/${name}/`) &&
           path.endsWith("/merge-async"),
       ).length,
-    /** The same commit through a push request, the platform's other way. */
-    async pushRequest(branch: string): Promise<PushOutcome | undefined> {
-      const bundle = await bundleOf("main");
-      let ended: PushOutcome | undefined;
-      const executor = createPushExecutor({
-        store: {
-          claimNextApproved: async () => ({
-            id: crypto.randomUUID(),
-            ownerId: "owner-a",
-            sessionId,
-            repositoryId: "app",
-            repositoryBinding: repositoryBinding("app", entry),
-            checkpointRevision: 1,
-            gitCommit: bundle.commit,
-            targetBranch: branch,
-            attempt: 1,
-          }),
-          stillAllowed: async () => true,
-          finish: async (_job: unknown, outcome: PushOutcome) => {
-            ended = outcome;
-            return true;
-          },
-        } as unknown as PushRequestStore,
-        catalog,
-        gate,
-        bundles: {
-          async spoolPushBundles({ directory: into }) {
-            const file = join(into, "push.bundle");
-            await writeFile(file, bundle.bytes);
-            return { status: "ready", files: [file] };
-          },
-        },
-        pusher,
-        attributions,
-        branches,
-        logger,
-        tempRoot: spool,
-      });
-      await executor.runOnce();
-      return ended;
-    },
   };
 }
 
 const NONE = "0".repeat(40);
 /** Stands for a secret in what is pushed. */
 const MARKED = `marked-${randomBytes(12).toString("hex")}`;
+const TOPIC = "refs/heads/topic";
+
+/** A git whose `command` ends so, with nothing run. */
+const ending =
+  (command: string, exitCode: number, stdout = "", stderr = "") =>
+  async (...given: Parameters<GitCommandRunner>) =>
+    given[0].includes(command)
+      ? { exitCode, stdout, stderr }
+      : defaultGitRunner(...given);
 
 /** A git that waits at `command` until `release`, and says who has come. */
 function heldAt(command: string) {
@@ -688,17 +656,17 @@ async function until(holds: () => boolean, what: string) {
   }
 }
 
-describe("[보안] a session's own git push", () => {
+describe("a session's own git push", () => {
   test("reaches GitHub in the App's name, with a write token for that one repository, and leaves its line", async () => {
     const own = await session();
     const commit = await own.commit({ "a.txt": "a\n" });
     const tokens = github.tokenRequests.length;
-    const pushed = await own.gitPush("HEAD:refs/heads/topic");
+    const pushed = await own.gitPush(`HEAD:${TOPIC}`);
     expect(pushed.said).toContain("[new branch]");
     expect(pushed.code).toBe(0);
     expect(await own.remote()).toEqual({
       "refs/heads/main": own.first,
-      "refs/heads/topic": commit,
+      [TOPIC]: commit,
     });
     // A token GitHub issued, not what the client carried.
     expect(own.sentTo()).toMatchObject([{ token: expect.any(Number) }]);
@@ -720,271 +688,236 @@ describe("[보안] a session's own git push", () => {
         sessionId: own.sessionId,
         turnId: "1",
         repositoryId: "app",
-        command: { ref: "refs/heads/topic", commit },
+        command: { ref: TOPIC, previous: null, commit },
         reason: null,
-        outcome: expect.objectContaining({
-          state: "pushed",
-          previousCommit: null,
-        }),
+        unknown: false,
+        outcome: expect.objectContaining({ state: "pushed" }),
       }),
     ]);
-
-    const next = await own.commit({ "a.txt": "b\n" });
-    expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
-    expect(own.records.at(-1)).toMatchObject({
-      command: { commit: next },
-      outcome: { state: "pushed", previousCommit: commit },
-    });
     // A branch on a commit GitHub has already: the client sends no object.
+    await own.commit({ "a.txt": "b\n" });
+    expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
     expect((await own.gitPush("HEAD~1:refs/heads/older")).code).toBe(0);
     expect((await own.remote())["refs/heads/older"]).toBe(commit);
     expect(await own.left()).toEqual([]);
   });
 
-  test("pushes several branches at once, each judged alone, and a body sent in chunks", async () => {
-    const own = await session();
-    // Past git's 1 MiB http.postBuffer, so it probes and sends chunks.
-    await own.commit({
-      "big.bin": randomBytes(1_200_000).toString("base64"),
-    });
-    await own.git("tag", "v1");
-    const pushed = await own.gitPush(
-      "HEAD:refs/heads/one",
-      "HEAD:refs/heads/main",
-      "refs/tags/v1",
-    );
-    expect(pushed.code).not.toBe(0);
-    expect(pushed.said).toMatch(/\[new branch\].*one/);
-    expect(pushed.said).toContain("default branch");
-    expect(pushed.said).toContain("never a tag");
-    expect(await own.remote()).toEqual({
-      "refs/heads/main": own.first,
-      "refs/heads/one": await own.git("rev-parse", "HEAD"),
-    });
-    expect(own.records.map(({ outcome }) => outcome.state)).toEqual([
-      "failed",
-      "pushed",
-      "failed",
-    ]);
-  });
-
-  test("a branch is not deleted and a tag not pushed, with the reason", async () => {
-    const own = await session();
-    await own.commit({ "a.txt": "a\n" });
-    expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
-    const before = await own.remote();
-    const deleted = await own.gitPush("--delete", "topic");
-    expect(deleted.code).not.toBe(0);
-    expect(deleted.said).toContain("branches are not deleted from a session");
-    await own.git("tag", "v1");
-    const tagged = await own.gitPush("v1");
-    expect(tagged.code).not.toBe(0);
-    expect(tagged.said).toContain("never a tag");
-    expect(await own.remote()).toEqual(before);
-    expect(own.sentTo()).toHaveLength(1);
-    expect(own.records.slice(1).map(({ outcome }) => outcome)).toMatchObject([
-      { state: "failed", refusal: "target_refused" },
-      { state: "failed", refusal: "target_refused" },
-    ]);
-  });
-
-  describe("a push that would drop commits of a branch does not go, however it is forced", () => {
-    const unread: GitCommandRunner = async (args, options) =>
-      args.includes("--is-ancestor")
-        ? { exitCode: 128, stdout: "", stderr: "" }
-        : defaultGitRunner(args, options);
-    const forms: Array<
-      [string, (from: string, branch: string, there: string) => string[]]
-    > = [
-      ["--force", (from, branch) => ["--force", `${from}:${branch}`]],
-      [
-        "--force-with-lease, on the commit that is there",
-        (from, branch, there) => [
-          `--force-with-lease=${branch}:${there}`,
-          `${from}:${branch}`,
-        ],
-      ],
-      ["a + refspec", (from, branch) => [`+${from}:${branch}`]],
-    ];
-    for (const [form, args] of forms) {
-      test(form, async () => {
-        const own = await session();
-        await own.commit({ "a.txt": "a\n" });
-        const there = await own.commit({ "a.txt": "b\n" });
-        const branches = [`agent/${own.sessionId}`, "topic"].map(
-          (name) => `refs/heads/${name}`,
-        );
-        for (const branch of branches) {
-          expect((await own.gitPush(`HEAD:${branch}`)).code).toBe(0);
-        }
-        const before = await own.remote();
-        await own.git("checkout", "--quiet", "-b", "rewritten", "HEAD~1");
-        await own.commit({ "a.txt": "c\n" });
-        const refused = async (from: string, branch: string) => {
-          const pushed = await own.gitPush(...args(from, branch, there));
-          expect(pushed.code).not.toBe(0);
-          expect(pushed.said).toContain(
-            "the platform never force-pushes; fetch the branch, build on it and push again",
-          );
-          expect(own.records.at(-1)?.outcome).toMatchObject({
-            state: "failed",
-            refusal: "non_fast_forward",
-          });
-        };
-        for (const branch of branches) {
-          await refused("rewritten", branch);
-          await refused("rewritten~1", branch);
-        }
-        // What cannot be told to build on the branch does not go either.
-        own.settings.git = unread;
-        await own.git("checkout", "--quiet", "main");
-        await own.commit({ "a.txt": "d\n" });
-        await refused("main", "refs/heads/topic");
-        expect(await own.remote()).toEqual(before);
-        expect(own.sentTo()).toHaveLength(branches.length);
-        // Seven pushes, each of several git processes.
-      }, 30_000);
-    }
-  });
-
-  describe("answers as a push request does on the same commit, branch and settings", () => {
-    const workflowRefused: GitCommandRunner = (args, options) =>
-      args.includes("push")
-        ? Promise.resolve({
-            exitCode: 1,
-            stdout: `!\t${args.at(-1)}\t[remote rejected] (refusing to allow a GitHub App to create or update workflow \`.github/workflows/x.yml\` without \`workflows\` permission)\n`,
-            stderr: "",
-          })
-        : defaultGitRunner(args, options);
-    type Own = Awaited<ReturnType<typeof session>>;
-    /** A person's commit under the session's, on `feature` of `repository`. */
-    const personsBranch = async (own: Own, repository = own.name) => {
-      const commit = await own.commit({ "person.txt": "p\n" });
-      await github.seedBranch(
-        "acme",
-        repository,
-        "feature",
-        await own.bundleOf("main"),
+  describe("is on record before it is sent", () => {
+    test("with its ref and what it held before and after, and only when it is sent", async () => {
+      const own = await session({ scan: { secrets: [MARKED] } });
+      const one = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      const two = await own.commit({ "a.txt": "b\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      expect((await own.gitPush("--delete", "topic")).code).toBe(0);
+      expect(own.begun).toMatchObject([
+        { ref: TOPIC, previous: null, commit: one },
+        { ref: TOPIC, previous: one, commit: two },
+        { ref: TOPIC, previous: two, commit: null },
+      ]);
+      expect(own.begun.map(({ remote }) => remote[TOPIC])).toEqual([
+        undefined,
+        one,
+        two,
+      ]);
+      expect(own.records.map(({ id, unknown }) => [id, unknown])).toEqual(
+        own.begun.map(({ id }) => [id, false]),
       );
-      return commit;
-    };
-    const branchesUnread: GitCommandRunner = (args, options) =>
-      args.includes("+refs/heads/*:refs/push/branches/*")
-        ? Promise.resolve({ exitCode: 128, stdout: "", stderr: "" })
-        : defaultGitRunner(args, options);
+      await own.commit({ "a.txt": MARKED });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).not.toBe(0);
+      expect(own.begun).toHaveLength(3);
+      expect(own.records.at(-1)?.id).toBeNull();
+    });
+
+    test("and is not sent when it cannot be written", async () => {
+      const own = await session({ unwritten: "begin" });
+      await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush(`HEAD:${TOPIC}`);
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("so it was not sent");
+      expect(own.sentTo()).toEqual([]);
+      expect(await own.remote()).toEqual({ "refs/heads/main": own.first });
+    });
+
+    test("and a push whose result is not known is said to be so, not failed", async () => {
+      const own = await session({ git: ending("push", 128) });
+      await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush(`HEAD:${TOPIC}`);
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("whether it moved is not known");
+      expect(own.records).toMatchObject([
+        { id: own.begun[0]?.id, unknown: true },
+      ]);
+    });
+
+    test("and one GitHub turned down has failed, with what GitHub said of that branch", async () => {
+      const own = await session();
+      own.settings.git = async (args, options) =>
+        args.includes("push") && args.at(-1)?.endsWith("/closed")
+          ? {
+              exitCode: 1,
+              stdout: `To https://github.com/acme/app.git\n!\t${args.at(-1)}\t[remote rejected] (protected branch hook declined)\n`,
+              stderr:
+                "remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.\n",
+            }
+          : defaultGitRunner(args, options);
+      const commit = await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush(
+        "HEAD:refs/heads/closed",
+        "HEAD:refs/heads/open",
+      );
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toMatch(
+        /closed .*GitHub turned this down: protected branch hook declined .*Changes must be made through a pull request/,
+      );
+      expect((await own.remote())["refs/heads/open"]).toBe(commit);
+      expect(own.records).toMatchObject([
+        {
+          id: own.begun[0]?.id,
+          unknown: false,
+          outcome: { state: "failed", refusal: "remote_rejected" },
+        },
+        { outcome: { state: "pushed" } },
+      ]);
+    });
+
+    test("and its end not being written does not fail it", async () => {
+      const own = await session({ unwritten: "end" });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      expect(own.begun).toMatchObject([{ commit }]);
+    });
+  });
+
+  describe("does what a git push does", () => {
+    test("to the default branch, a tag and another branch at once, and deletes them", async () => {
+      const own = await session();
+      // Past git's 1 MiB http.postBuffer, so it probes and sends chunks.
+      const commit = await own.commit({
+        "big.bin": randomBytes(1_200_000).toString("base64"),
+      });
+      await own.git(
+        ...["-c", "user.name=t", "-c", "user.email=t@example.test"],
+        ...["tag", "-a", "v1", "-m", "first"],
+      );
+      const tag = await own.git("rev-parse", "v1");
+      expect(tag).not.toBe(commit);
+      const pushed = await own.gitPush(
+        "HEAD:refs/heads/main",
+        `HEAD:${TOPIC}`,
+        "refs/tags/v1",
+      );
+      expect(pushed.code).toBe(0);
+      expect(await own.remote()).toEqual({
+        "refs/heads/main": commit,
+        [TOPIC]: commit,
+        "refs/tags/v1": tag,
+      });
+      expect((await own.gitPush("--delete", "topic", "v1")).code).toBe(0);
+      expect(await own.remote()).toEqual({ "refs/heads/main": commit });
+      expect(own.records.map(({ command }) => command)).toEqual([
+        { ref: "refs/heads/main", previous: own.first, commit },
+        { ref: TOPIC, previous: null, commit },
+        { ref: "refs/tags/v1", previous: null, commit: tag },
+        { ref: TOPIC, previous: commit, commit: null },
+        { ref: "refs/tags/v1", previous: tag, commit: null },
+      ]);
+    });
+
+    test("a branch written anew goes when it is forced, and drops nobody's commit unseen", async () => {
+      const own = await session();
+      await own.commit({ "a.txt": "a\n" });
+      const seen = await own.commit({ "a.txt": "b\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      await own.git("checkout", "--quiet", "-b", "anew", "HEAD~1");
+      const anew = await own.commit({ "a.txt": "c\n" });
+      // Not forced, git itself does not send it.
+      expect((await own.gitPush(`anew:${TOPIC}`)).code).not.toBe(0);
+      const forced = await own.gitPush(
+        `--force-with-lease=${TOPIC}:${seen}`,
+        `anew:${TOPIC}`,
+      );
+      expect(forced.code).toBe(0);
+      expect((await own.remote())[TOPIC]).toBe(anew);
+
+      const theirs = await github.appendCommit("acme", own.name, "topic");
+      await own.commit({ "a.txt": "d\n" });
+      const late = await own.gitPush(
+        `--force-with-lease=${TOPIC}:${anew}`,
+        `anew:${TOPIC}`,
+      );
+      expect(late.code).not.toBe(0);
+      expect((await own.remote())[TOPIC]).toBe(theirs);
+    });
+
+    test("to a GitHub Enterprise Server", async () => {
+      const own = await session({ githubCom: false });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+      expect((await own.remote())[TOPIC]).toBe(commit);
+    });
+
+    test("of any number of branches", async () => {
+      const own = await session();
+      const commit = await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush(
+        ...Array.from({ length: 51 }, (_, n) => `HEAD:refs/heads/b${n}`),
+      );
+      expect(pushed.code).toBe(0);
+      const there = Object.values(await own.remote());
+      expect(there.filter((id) => id === commit)).toHaveLength(51);
+      // Each is checked and sent by several git processes.
+    }, 60_000);
+  });
+
+  describe("goes nowhere, with the reason, when it holds", () => {
+    const workflowRefused: GitCommandRunner = (args, options) =>
+      ending(
+        "push",
+        1,
+        `!\t${args.at(-1)}\t[remote rejected] (refusing to allow a GitHub App to create or update workflow \`.github/workflows/x.yml\` without \`workflows\` permission)\n`,
+      )(args, options);
     const cases: Array<{
       name: string;
       change?: Partial<Session>;
       files?: Record<string, string>;
-      /** Who the session's own commit is by; absent, not the issued author. */
-      by?: AttributionExpectation["author"];
-      remote?: (own: Own, branch: string) => Promise<unknown>;
-      orphan?: true;
+      /** Changes the work after the files are committed. */
+      prepare?: (own: Awaited<ReturnType<typeof session>>) => Promise<unknown>;
+      to?: string;
       ends: Record<string, unknown>;
-      said?: string;
+      said: string;
     }> = [
-      { name: "a new branch", ends: { state: "pushed", previousCommit: null } },
       {
-        name: "a branch that fast-forwards",
-        remote: async (own, branch) =>
-          github.seedBranch("acme", own.name, branch, {
-            ...(await own.bundleOf("main")),
-          }),
-        ends: { state: "pushed", previousCommit: expect.any(String) },
-      },
-      {
-        name: "a branch that moved on",
-        remote: (own, branch) =>
-          github.writeUnrelatedCommit("acme", own.name, branch),
-        ends: { state: "failed", refusal: "non_fast_forward" },
-        said: "never force-pushes",
-      },
-      {
-        name: "a history of another repository",
-        orphan: true,
-        ends: { state: "failed", refusal: "unrelated_history" },
+        name: "the history of another repository",
+        prepare: async (own) => {
+          await own.git("checkout", "--quiet", "--orphan", "fresh");
+          await own.commit({ "other.txt": "x\n" });
+        },
+        ends: { refusal: "unrelated_history" },
         said: "shares no history",
       },
       {
-        name: "a commit without the issued author",
-        change: { issued: [PLATFORM_AUTHOR] },
-        ends: { state: "failed", refusal: "attribution_mismatch" },
-        said: "author, committer",
-      },
-      {
-        name: "work on top of a person's branch",
-        change: { issued: [PLATFORM_AUTHOR] },
-        by: PLATFORM_AUTHOR.author,
-        remote: (own) => personsBranch(own),
-        ends: { state: "pushed", previousCommit: null },
-      },
-      {
-        name: "a commit without the issued author on top of a person's branch",
-        change: { issued: [PLATFORM_AUTHOR] },
-        remote: (own) => personsBranch(own),
-        ends: {
-          refusal: "attribution_mismatch",
-          mismatches: [
-            { commit: expect.any(String), problems: ["author", "committer"] },
-          ],
+        name: "the history of another repository, for the default branch",
+        prepare: async (own) => {
+          await own.git("checkout", "--quiet", "--orphan", "fresh");
+          await own.commit({ "other.txt": "x\n" });
         },
-      },
-      {
-        name: "another's commit the repository does not have",
-        change: { issued: [PLATFORM_AUTHOR] },
-        by: PLATFORM_AUTHOR.author,
-        remote: (own) => own.commit({ "person.txt": "p\n" }),
-        ends: { refusal: "attribution_mismatch" },
-      },
-      {
-        name: "another's commit only a pull request's ref has",
-        change: { issued: [PLATFORM_AUTHOR] },
-        by: PLATFORM_AUTHOR.author,
-        remote: async (own) => {
-          const commit = await personsBranch(own);
-          const set = (ref: string, to: string | null) =>
-            github.setRef("acme", own.name, ref, to);
-          await set("refs/pull/1/head", commit);
-          await set("refs/heads/feature", null);
-        },
-        ends: { refusal: "attribution_mismatch" },
-      },
-      {
-        name: "another's commit only another repository's branch has",
-        change: { issued: [PLATFORM_AUTHOR] },
-        by: PLATFORM_AUTHOR.author,
-        remote: async (own) => {
-          const other = `${own.name}-other`;
-          await github.createRepository("acme", other, { "README.md": "x\n" });
-          await personsBranch(own, other);
-        },
-        ends: { refusal: "attribution_mismatch" },
-      },
-      {
-        name: "work on top of a person's branch while the branches cannot be read",
-        change: { issued: [PLATFORM_AUTHOR], git: branchesUnread },
-        by: PLATFORM_AUTHOR.author,
-        remote: (own) => personsBranch(own),
-        ends: { state: "failed", refusal: "push_failed" },
+        to: "refs/heads/main",
+        ends: { refusal: "unrelated_history" },
+        said: "shares no history",
       },
       {
         name: "a lockfile with the installation's own address",
         files: {
           "bun.lock": "http://proxy.internal:3129/packages/npm/left-pad\n",
         },
-        ends: {
-          state: "failed",
-          refusal: "internal_registry_address",
-          files: ["bun.lock"],
-        },
+        ends: { refusal: "internal_registry_address", files: ["bun.lock"] },
         said: "bun.lock",
       },
       {
         name: "a secret in a file",
-        change: { scan: { secrets: [MARKED] } },
         files: { "config.ts": `first\nconst key = "${MARKED}";\n` },
         ends: {
-          state: "failed",
           refusal: "secret_found",
           files: [
             expect.stringMatching(/^config\.ts:2 \(test-secret, commit /),
@@ -993,10 +926,23 @@ describe("[보안] a session's own git push", () => {
         said: "config.ts:2 (test-secret, commit ",
       },
       {
+        name: "a secret in a file, for the default branch",
+        files: { "config.ts": `const key = "${MARKED}";\n` },
+        to: "refs/heads/main",
+        ends: { refusal: "secret_found" },
+        said: "config.ts:1 (test-secret, commit ",
+      },
+      {
+        name: "a secret in a file, for a tag",
+        files: { "config.ts": `const key = "${MARKED}";\n` },
+        to: "refs/tags/v1",
+        ends: { refusal: "secret_found" },
+        said: "config.ts:1 (test-secret, commit ",
+      },
+      {
         name: "a file whose name says it is a secret",
         files: { ".env": "PORT=3000\n" },
         ends: {
-          state: "failed",
           refusal: "secret_found",
           files: [expect.stringMatching(/^\.env \(secret file name, commit /)],
         },
@@ -1004,26 +950,19 @@ describe("[보안] a session's own git push", () => {
       },
       {
         name: "a secret in a file's name",
-        change: { scan: { secrets: [MARKED] } },
         files: { [`${MARKED}.txt`]: "a\n" },
-        ends: {
-          state: "failed",
-          refusal: "secret_found",
-          files: [
-            expect.stringMatching(/^the name of a file \(test-secret, commit /),
-          ],
-        },
+        ends: { refusal: "secret_found" },
         said: "the name of a file (test-secret, commit ",
       },
       {
-        name: "as many files with long names as an answer lists, and how to go on",
+        name: "secrets in as many files with long names as an answer lists",
         files: Object.fromEntries(
           Array.from({ length: 25 }, (_, at) => [
             `${`${"long-".repeat(40)}/`.repeat(2)}${at}/.env`,
             "PORT=3000\n",
           ]),
         ),
-        ends: { state: "failed", refusal: "secret_found" },
+        ends: { refusal: "secret_found" },
         said: "git reset ",
       },
       {
@@ -1031,17 +970,32 @@ describe("[보안] a session's own git push", () => {
         change: {
           scan: { answer: () => ({ kind: "failed", reason: "timeout" }) },
         },
-        ends: { state: "failed", refusal: "secret_check_unfinished" },
+        ends: { refusal: "secret_check_unfinished" },
         said: "could not be checked for secrets",
       },
       {
-        name: "a workflow file with workflows off",
+        name: "a workflow file, with workflows off",
         change: { git: workflowRefused },
         ends: { refusal: "push_failed", reasonCode: "workflows_both_off" },
         said: "no workflows permission (workflows_both_off)",
       },
       {
-        name: "a workflow file GitHub refuses with workflows on",
+        name: "a workflow file, with workflows off in the agent's settings alone",
+        change: {
+          git: workflowRefused,
+          ceiling: { ...GITHUB_CEILING_NONE, workflows: true },
+        },
+        ends: { refusal: "push_failed", reasonCode: "workflows_off" },
+        said: "workflows_off",
+      },
+      {
+        name: "a workflow file, with workflows off in the workspace alone",
+        change: { git: workflowRefused, workflows: true },
+        ends: { refusal: "push_failed", reasonCode: "workflows_ceiling_off" },
+        said: "workflows_ceiling_off",
+      },
+      {
+        name: "a workflow file GitHub refuses, with workflows on",
         change: {
           git: workflowRefused,
           workflows: true,
@@ -1055,94 +1009,64 @@ describe("[보안] a session's own git push", () => {
       },
     ];
     for (const each of cases) {
-      const { name, change, files, by, remote, orphan, ends, said } = each;
+      const { name, change, files, prepare, to = TOPIC, ends, said } = each;
       test(name, async () => {
-        const prepare = async () => {
-          const own = await session(change);
-          const branch = `agent/${own.sessionId}`;
-          await remote?.(own, branch);
-          if (orphan) {
-            await own.git("checkout", "--quiet", "--orphan", "fresh");
-            await own.commit({ "other.txt": "x\n" });
-            await own.git("branch", "--force", "main", "fresh");
-          } else await own.commit(files ?? { "a.txt": "a\n" }, by);
-          return { own, branch };
-        };
-        const [one, two] = [await prepare(), await prepare()];
-        const requested = await one.own.pushRequest(one.branch);
+        const own = await session({ scan: { secrets: [MARKED] }, ...change });
+        await own.commit(files ?? { "a.txt": "a\n" });
+        await prepare?.(own);
         // Forced, or git itself would not send what does not fast-forward.
-        const pushed = await two.own.gitPush(`+main:refs/heads/${two.branch}`);
-        expect(requested).toMatchObject(ends);
-        expect(two.own.records.at(-1)?.outcome).toMatchObject(ends);
-        expect(pushed.code === 0).toBe(ends.state === "pushed");
-        if (said !== undefined) expect(pushed.said).toContain(said);
-        expect(
-          JSON.stringify([pushed, one.own.records, requested]),
-        ).not.toContain(MARKED);
-        const of = (refs: Record<string, string>, branch: string) =>
-          refs[`refs/heads/${branch}`] !== undefined;
-        expect(of(await one.own.remote(), one.branch)).toBe(
-          of(await two.own.remote(), two.branch),
-        );
-        expect(one.own.sentTo()).toHaveLength(two.own.sentTo().length);
+        const pushed = await own.gitPush(`+HEAD:${to}`);
+        expect(pushed.code).not.toBe(0);
+        expect(pushed.said).toContain(said);
+        expect(own.records).toMatchObject([
+          { unknown: false, outcome: { state: "failed", ...ends } },
+        ]);
+        expect(JSON.stringify([pushed, own.records])).not.toContain(MARKED);
+        expect(await own.remote()).toEqual({ "refs/heads/main": own.first });
+        expect(own.sentTo()).toEqual([]);
       });
     }
-
-    test("the default branch, GitHub's and the catalog's own", async () => {
-      const own = await session({ base: "release" });
-      await own.commit({ "a.txt": "a\n" });
-      for (const branch of ["main", "release"]) {
-        const pushed = await own.gitPush(`HEAD:refs/heads/${branch}`);
-        expect(pushed.code).not.toBe(0);
-        expect(pushed.said).toContain("default branch");
-        expect(own.records.at(-1)?.outcome).toMatchObject({
-          refusal: "default_branch",
-        });
-      }
-      expect(own.sentTo()).toEqual([]);
-      expect(await own.remote()).toEqual({ "refs/heads/main": own.first });
-    });
   });
 
   describe("what was checked is what goes", () => {
     test("exactly the commit named, to exactly the ref named", async () => {
       const own = await session();
       const commit = await own.commit({ "a.txt": "a\n" });
-      await own.gitPush("HEAD:refs/heads/topic");
+      await own.gitPush(`HEAD:${TOPIC}`);
       const sent = own.argv.filter((args) => args.includes("push"));
-      expect(sent.map((args) => args.at(-1))).toEqual([
-        `${commit}:refs/heads/topic`,
-      ]);
+      expect(sent.map((args) => args.at(-1))).toEqual([`${commit}:${TOPIC}`]);
       expect(sent.flat()).not.toContain("--force");
 
       // One commit named, another sent: the name decides, and it is nowhere.
       const other = await own.commit({ "a.txt": "b\n" });
       const pack = await own.pack(other, commit);
       const absent = "1".repeat(40);
-      const answer = await own.raw([[NONE, absent, "refs/heads/x"]], pack);
-      expect(answer).toContain("ng refs/heads/x ");
-      // A ref git would split into two halves of a refspec.
-      const split = await own.raw(
-        [[NONE, other, "refs/heads/x:refs/heads/main"]],
-        pack,
-      );
-      expect(split).toContain("ng refs/heads/x:refs/heads/main");
+      for (const [from, to, ref] of [
+        [null, absent, "refs/heads/x"],
+        // Not what the branch holds: someone else moved it, as far as git knows.
+        [absent, other, TOPIC],
+        // A ref git would split into two halves of a refspec.
+        [null, other, "refs/heads/x:refs/heads/main"],
+        [null, other, "refs/notes/x"],
+        [null, other, "HEAD"],
+      ] as const) {
+        expect(await own.raw(bodyOf([[from, to, ref]], pack))).toContain(
+          `ng ${ref} `,
+        );
+      }
+      expect(own.records.at(-1)?.outcome).toMatchObject({
+        refusal: "target_refused",
+      });
       expect(await own.remote()).toEqual({
         "refs/heads/main": own.first,
-        "refs/heads/topic": commit,
+        [TOPIC]: commit,
       });
       expect(own.sentTo()).toHaveLength(1);
     });
 
-    const failing =
-      (wanted: string): GitCommandRunner =>
-      async (args, options) =>
-        args.includes(wanted)
-          ? { exitCode: 128, stdout: "", stderr: "" }
-          : defaultGitRunner(args, options);
     const unchecked: Array<[string, Partial<Session>]> = [
-      ["the pack does not index", { git: failing("index-pack") }],
-      ["the commits do not walk", { git: failing("rev-list") }],
+      ["the pack does not index", { git: ending("index-pack", 128) }],
+      ["the commits do not walk", { git: ending("rev-list", 128) }],
       [
         "the list of commits is cut off",
         {
@@ -1152,15 +1076,15 @@ describe("[보안] a session's own git push", () => {
           }),
         },
       ],
-      ["the new lines do not read", { git: failing("diff") }],
-      ["the remote does not list", { git: failing("--symref") }],
-      ["the ledger does not answer", { issued: new Error("down") }],
+      ["the new lines do not read", { git: ending("diff", 128) }],
+      ["the remote does not list", { git: ending("--symref", 128) }],
+      ["the common history does not read", { git: ending("merge-base", 128) }],
     ];
     for (const [why, change] of unchecked) {
       test(`nothing goes when ${why}`, async () => {
         const own = await session(change);
         await own.commit({ "a.txt": "a\n" });
-        const pushed = await own.gitPush("HEAD:refs/heads/topic");
+        const pushed = await own.gitPush(`HEAD:${TOPIC}`);
         expect(pushed.code).not.toBe(0);
         expect(pushed.said).toContain("[remote rejected]");
         expect(own.sentTo()).toEqual([]);
@@ -1177,7 +1101,7 @@ describe("[보안] a session's own git push", () => {
       for (const there of [true, false]) {
         const own = await session();
         await own.commit({ "a.txt": "a\n" });
-        if (there) await own.gitPush("HEAD:refs/heads/topic");
+        if (there) await own.gitPush(`HEAD:${TOPIC}`);
         await own.commit({ "a.txt": "b\n" });
         let theirs = "";
         own.settings.git = async (args, options) => {
@@ -1190,13 +1114,13 @@ describe("[보안] a session's own git push", () => {
           }
           return defaultGitRunner(args, options);
         };
-        const pushed = await own.gitPush("HEAD:refs/heads/topic");
+        const pushed = await own.gitPush("--force", `HEAD:${TOPIC}`);
         expect(pushed.code).not.toBe(0);
         expect(theirs).not.toBe("");
-        expect((await own.remote())["refs/heads/topic"]).toBe(theirs);
-        expect(own.records.at(-1)?.outcome).toMatchObject({
-          state: "failed",
-          refusal: "non_fast_forward",
+        expect((await own.remote())[TOPIC]).toBe(theirs);
+        expect(own.records.at(-1)).toMatchObject({
+          unknown: false,
+          outcome: { state: "failed", refusal: "non_fast_forward" },
         });
       }
     });
@@ -1204,26 +1128,17 @@ describe("[보안] a session's own git push", () => {
     test("a shallow copy's push builds on what GitHub has, and a stray body on nothing", async () => {
       const own = await session();
       const second = await own.commit({ "a.txt": "a\n" });
-      await own.gitPush("HEAD:refs/heads/topic");
+      await own.gitPush(`HEAD:${TOPIC}`);
       const third = await own.commit({ "a.txt": "b\n" });
-      const response = await fetch(`${own.url}/git-receive-pack`, {
-        method: "POST",
-        headers: { authorization: own.authorization() },
-        body: Buffer.concat([
-          Buffer.from(
-            `${packet(`shallow ${second}\n`)}${packet(`${second} ${third} refs/heads/topic\0report-status\n`)}0000`,
-          ),
-          await own.pack(third, second),
+      const shallow = await own.raw(
+        Buffer.concat([
+          Buffer.from(packet(`shallow ${second}\n`)),
+          bodyOf([[second, third, TOPIC]], await own.pack(third, second)),
         ]),
-      });
-      expect(await response.text()).toContain("ok refs/heads/topic");
+      );
+      expect(shallow).toContain(`ok ${TOPIC}`);
       for (const body of ["", "zzzz", "0010not a command", "ffff"]) {
-        const stray = await fetch(`${own.url}/git-receive-pack`, {
-          method: "POST",
-          headers: { authorization: own.authorization() },
-          body,
-        });
-        expect(await stray.text()).toContain("could not be read");
+        expect(await own.raw(body)).toContain("could not be read");
       }
       expect(own.sentTo()).toHaveLength(2);
     });
@@ -1231,7 +1146,7 @@ describe("[보안] a session's own git push", () => {
 
   describe("is judged as things are when it goes", () => {
     const changes: Array<[Partial<Session>, string]> = [
-      [{ lendRefusal: "not_lent" }, "does not reach GitHub here"],
+      [{ lendRefusal: "not_lent" }, "does not reach GitHub from this session"],
       [{ lendRefusal: "access_lost" }, "can no longer use this session"],
       [{ lendRefusal: "budget_spent" }, "monthly budget is 0 or spent"],
       [
@@ -1249,26 +1164,24 @@ describe("[보안] a session's own git push", () => {
     const cannotTell: Partial<Session> = { unjudged: true };
 
     test("after it waited for its turn", async () => {
-      const push = sharedHost();
+      const host = sharedHost();
       const holding = heldAt("push");
       const holders = await Promise.all(
-        [1, 2].map(() => session({ git: holding.git }, { push })),
+        [1, 2].map(() => session({ git: holding.git }, host)),
       );
       const waiters = await Promise.all(
         [...changes, [cannotTell, ""] as const].map(async ([change, said]) => ({
           change,
           said,
-          own: await session({}, { push }),
+          own: await session({}, host),
         })),
       );
       for (const own of [...holders, ...waiters.map(({ own }) => own)]) {
         await own.commit({ "a.txt": "a\n" });
       }
-      const held = holders.map((own) => own.gitPush("HEAD:refs/heads/topic"));
+      const held = holders.map((own) => own.gitPush(`HEAD:${TOPIC}`));
       await until(() => holding.state.waiting === 2, "both turns taken");
-      const waited = waiters.map(({ own }) =>
-        own.gitPush("HEAD:refs/heads/topic"),
-      );
+      const waited = waiters.map(({ own }) => own.gitPush(`HEAD:${TOPIC}`));
       // Asked for its refs and arrived: judged twice, and allowed both times.
       await until(
         () => waiters.every(({ own }) => own.judged() === 2),
@@ -1285,11 +1198,12 @@ describe("[보안] a session's own git push", () => {
         expect(own.sentTo()).toEqual([]);
         expect(own.calls).not.toContain("git_push");
       }
-      // The host opens every session's pack with the git of one of them.
+      // The host opens every session's pack with the git of one of them, and
+      // reads each twice: only the two that went were opened.
       const opened = [...holders, ...waiters.map(({ own }) => own)]
         .flatMap(({ argv }) => argv)
         .filter((args) => args.includes("index-pack"));
-      expect(opened).toHaveLength(2);
+      expect(opened).toHaveLength(holders.length * 2);
     }, 60_000);
 
     // The last thing read of the commits, and the send of the first branch.
@@ -1297,7 +1211,7 @@ describe("[보안] a session's own git push", () => {
       ["while its commits were checked", "diff", []],
       ["between two branches", "push", ["refs/heads/one"]],
     ] as const) {
-      test(`after something changed ${when}`, async () => {
+      test(`after a change ${when}`, async () => {
         await Promise.all(
           [
             ...changes,
@@ -1346,83 +1260,30 @@ describe("[보안] a session's own git push", () => {
         );
       }, 60_000);
     }
-  });
 
-  describe("takes no more of the server than its own share", () => {
-    test("one branch's copy of the repository is gone before the next one's comes", async () => {
-      const own = await session();
-      const at: number[] = [];
-      own.settings.git = async (args, options) => {
-        if (args.includes("push")) at.push(await own.held());
-        return defaultGitRunner(args, options);
-      };
-      await own.commit({
-        "big.bin": randomBytes(1_000_000).toString("base64"),
-      });
-      const branches = Array.from(
-        { length: 6 },
-        (_, n) => `HEAD:refs/heads/b${n}`,
-      );
-      expect((await own.gitPush(...branches)).code).toBe(0);
-      expect(at).toHaveLength(6);
-      expect(Math.min(...at)).toBeGreaterThan(1_000_000);
-      expect(Math.max(...at)).toBeLessThan(Math.min(...at) * 1.1);
-      expect(await own.left()).toEqual([]);
-    }, 30_000);
-
-    test("50 branches are one push, and more are asked for in parts, with one line for them all", async () => {
-      const own = await session();
+    test("and one its client hung up on sends no further branch", async () => {
+      const holding = heldAt("push");
+      const own = await session({ git: holding.git });
       const commit = await own.commit({ "a.txt": "a\n" });
-      const tags = (count: number) =>
-        Array.from({ length: count }, (_, n): [string, string, string] => [
-          NONE,
-          commit,
-          `refs/tags/v${n}`,
-        ]);
-      const pack = await own.pack(commit, own.first);
-      expect((await own.raw(tags(50), pack)).match(/ng refs/g)).toHaveLength(
-        50,
+      const body = bodyOf(
+        [
+          [null, commit, "refs/heads/one"],
+          [null, commit, "refs/heads/two"],
+        ],
+        await own.pack(commit, own.first),
       );
-      expect(own.records).toHaveLength(50);
-      for (const count of [51, 5_000]) {
-        const before = own.records.length;
-        expect(await own.raw(tags(count), pack)).toContain(
-          "at most 50 branches; push them in parts",
-        );
-        expect(own.records).toHaveLength(before + 1);
-      }
-      // What git prints of it.
-      const pushed = await own.gitPush(
-        ...Array.from({ length: 51 }, (_, n) => `HEAD:refs/heads/b${n}`),
+      const client = new AbortController();
+      const answer = own.push.receive(
+        own.attempt,
+        "app",
+        new Blob([body]).stream(),
+        client.signal,
       );
-      expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("push them in parts");
-      expect(own.records.at(-1)).toMatchObject({
-        command: null,
-        outcome: { state: "failed", refusal: "target_refused" },
-      });
-      expect(own.sentTo()).toEqual([]);
-      expect(own.argv.flat()).not.toContain("index-pack");
-    });
-
-    test("branches left when its time is over end at once, with nothing asked of GitHub", async () => {
-      const own = await session({}, { pushTimeMs: 4_000 });
-      const commit = await own.commit({ "a.txt": "a\n" });
-      let after = Number.POSITIVE_INFINITY;
-      own.settings.git = async (args, options) => {
-        if (!args.includes("push")) return defaultGitRunner(args, options);
-        const result = await defaultGitRunner(args, options);
-        await Bun.sleep(4_000);
-        after = own.argv.length;
-        return result;
-      };
-      const pushed = await own.gitPush(
-        "HEAD:refs/heads/one",
-        "HEAD:refs/heads/two",
-        "HEAD:refs/heads/three",
-      );
-      expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("ran out of time before this branch");
+      await until(() => holding.state.waiting === 1, "the first of them");
+      client.abort();
+      holding.release();
+      // The first was on its way and has gone; it is on record as pushed.
+      expect(await answer).toContain("ng refs/heads/two the push was cut off");
       expect(await own.remote()).toEqual({
         "refs/heads/main": own.first,
         "refs/heads/one": commit,
@@ -1430,22 +1291,40 @@ describe("[보안] a session's own git push", () => {
       expect(own.records.map(({ outcome }) => outcome.state)).toEqual([
         "pushed",
         "failed",
-        "failed",
       ]);
-      expect(own.argv).toHaveLength(after);
-    }, 30_000);
+    });
+  });
+
+  describe("takes no more of the server than its own share", () => {
+    test("one the disk has no room for is told so, and leaves nothing there", async () => {
+      const own = await session({ room: 0 });
+      await own.commit({
+        "big.bin": randomBytes(1_200_000).toString("base64"),
+      });
+      const pushed = await own.gitPush(`HEAD:${TOPIC}`);
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("disk has no room left for this push");
+      expect(own.records).toMatchObject([
+        { command: null, outcome: { state: "failed", refusal: "push_failed" } },
+      ]);
+      expect(own.argv.flat()).not.toContain("index-pack");
+      expect(own.sentTo()).toEqual([]);
+      expect(await own.left()).toEqual([]);
+      own.settings.room = null;
+      expect((await own.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
+    });
 
     test("a session's pushes go one at a time, and another session's go meanwhile", async () => {
-      const push = sharedHost();
+      const host = sharedHost();
       const holding = heldAt("push");
-      const many = await session({ git: holding.git }, { push });
-      const other = await session({}, { push });
+      const many = await session({ git: holding.git }, host);
+      const other = await session({}, host);
       for (const own of [many, other]) await own.commit({ "a.txt": "a\n" });
       const held = ["one", "two", "three"].map((branch) =>
         many.gitPush(`HEAD:refs/heads/${branch}`),
       );
       await until(() => holding.state.waiting === 1, "the first of them");
-      expect((await other.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
+      expect((await other.gitPush(`HEAD:${TOPIC}`)).code).toBe(0);
       expect(holding.state.most).toBe(1);
       holding.release();
       for (const pushed of await Promise.all(held)) expect(pushed.code).toBe(0);
@@ -1455,51 +1334,39 @@ describe("[보안] a session's own git push", () => {
 
     test("the body of a push that waits behind the session's own is not read, and one hung up leaves the line", async () => {
       const own = await session();
-      let release = (_: Uint8Array | null) => {};
-      const first = own.push.receive(
-        own.attempt,
-        "app",
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-        new AbortController().signal,
-      );
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const read: string[] = [];
-      const next = (name: string, signal: AbortSignal) =>
-        own.push.receive(
-          own.attempt,
-          "app",
-          async () => {
-            read.push(name);
-            return null;
-          },
-          signal,
-        );
+      const next = (name: string, signal = new AbortController().signal) => {
+        async function* body() {
+          read.push(name);
+          if (name === "first") await held;
+          yield Buffer.from("0000");
+        }
+        return own.push.receive(own.attempt, "app", body(), signal);
+      };
+      const first = next("first");
       const hangUp = new AbortController();
       const gone = next("gone", hangUp.signal).catch(() => "hung up");
-      const behind = next("behind", new AbortController().signal);
+      const behind = next("behind");
       hangUp.abort();
       expect(await gone).toBe("hung up");
-      const last = next("last", new AbortController().signal);
+      const last = next("last");
       await Bun.sleep(20);
-      expect(read).toEqual([]);
-      release(null);
-      expect(await Promise.all([first, behind, last])).toEqual([
-        null,
-        null,
-        null,
-      ]);
-      expect(read).toEqual(["behind", "last"]);
+      expect(read).toEqual(["first"]);
+      release();
+      // The request git sends ahead of a large push has nothing to be told.
+      expect(await Promise.all([first, behind, last])).toEqual(["", "", ""]);
+      expect(read).toEqual(["first", "behind", "last"]);
     });
 
     test("branches are listed for four sessions at once, and once for each", async () => {
-      const push = sharedHost();
+      const host = sharedHost();
       const holding = heldAt("ls-remote");
       const sessions = await Promise.all(
-        Array.from({ length: 6 }, () =>
-          session({ git: holding.git }, { push }),
-        ),
+        Array.from({ length: 6 }, () => session({ git: holding.git }, host)),
       );
       const [first] = sessions;
       if (first === undefined) throw new Error("no session");
@@ -1517,24 +1384,39 @@ describe("[보안] a session's own git push", () => {
     }, 30_000);
   });
 
-  describe("a branch a session has pushed to runs no workflow", () => {
+  describe("a name a session has pushed to runs no workflow", () => {
     test("whichever session asks, while one nobody pushed to runs", async () => {
       const own = await session();
-      await github.seedBranch(
-        "acme",
-        own.name,
-        "release/people",
-        await own.bundleOf("main"),
-      );
+      await own.seed("release/people");
       await own.commit({ "a.txt": "a\n" });
       expect((await own.gitPush("HEAD:refs/heads/release/one")).code).toBe(0);
+      expect((await own.gitPush("HEAD:refs/tags/release/two")).code).toBe(0);
+      await own.seed("release/two");
       const other = crypto.randomUUID();
-      expect(await own.startRun("release/one")).toBe("pushed_ref_refused");
-      expect(await own.startRun("release/one", other)).toBe(
-        "pushed_ref_refused",
-      );
+      for (const [name, by] of [
+        ["release/one", own.sessionId],
+        ["release/one", other],
+        ["release/two", other],
+      ] as const) {
+        expect(await own.startRun(name, by)).toBe("pushed_ref_refused");
+      }
       expect(await own.startRun("release/people", other)).toBe("started");
       expect(own.runs()).toEqual(["release/people"]);
+    });
+
+    test("the default branch and a tag", async () => {
+      const own = await session();
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect((await own.remote())["refs/heads/main"]).toBe(commit);
+      expect(await own.startRun("main")).toBe("started");
+      expect((await own.gitPush("HEAD:refs/tags/main")).code).not.toBe(0);
+      await database.exec(
+        "UPDATE agent_pushed_branches SET run_starts_before = now() - interval '1 second'",
+      );
+      expect((await own.gitPush("HEAD:refs/tags/main")).code).toBe(0);
+      expect(await own.startRun("main")).toBe("pushed_ref_refused");
+      expect(own.runs()).toEqual(["main"]);
     });
 
     test("when how the push ended is not known", async () => {
@@ -1572,6 +1454,7 @@ describe("[보안] a session's own git push", () => {
       await own.grantRun("release/one");
       expect((await push()).said).toContain("takes no push for a minute");
       expect(own.sentTo()).toEqual([]);
+      expect(own.begun).toEqual([]);
       // Another branch is not kept waiting.
       expect((await own.gitPush("HEAD:refs/heads/release/two")).code).toBe(0);
       await database.exec(
@@ -1609,19 +1492,9 @@ describe("[보안] a session's own git push", () => {
     /** `release/x` is a person's branch; the session's change is on `work`. */
     const ready = async (change: Partial<Session> = {}) => {
       const own = await session(change);
-      await github.seedBranch(
-        "acme",
-        own.name,
-        "release/x",
-        await own.bundleOf("main"),
-      );
+      await own.seed("release/x");
       await own.commit({ "a.txt": "a\n" });
-      await github.seedBranch(
-        "acme",
-        own.name,
-        "work",
-        await own.bundleOf("main"),
-      );
+      await own.seed("work");
       return own;
     };
 
@@ -1630,6 +1503,7 @@ describe("[보안] a session's own git push", () => {
       expect(await own.mergeInto("release/x", "work")).toMatchObject({
         merged: true,
         changed: true,
+        method: "squash",
       });
       expect(await own.startRun("release/x")).toBe("pushed_ref_refused");
       expect(await own.startRun("release/x", crypto.randomUUID())).toBe(
@@ -1675,9 +1549,9 @@ describe("[보안] a session's own git push", () => {
   describe("goes nowhere, asked for its refs or sent alone, when", () => {
     const rows: Array<[string, Partial<Session>, string]> = [
       [
-        "the App's name is not lent: GitHub off, an archived agent, a private session",
+        "the App's name is not lent: GitHub off, an archived agent",
         { lendRefusal: "not_lent" },
-        "does not reach GitHub here",
+        "does not reach GitHub from this session",
       ],
       [
         "whoever asked lost the session",
@@ -1714,6 +1588,11 @@ describe("[보안] a session's own git push", () => {
         { policy: { agentDeleted: true } },
         "agent_deleted",
       ],
+      [
+        "the App is no longer installed on the repository",
+        { installed: false },
+        "GitHub",
+      ],
     ];
     for (const [when, change, said] of rows) {
       test(when, async () => {
@@ -1724,16 +1603,16 @@ describe("[보안] a session's own git push", () => {
         expect(advertised.slice(4, 8)).toBe("ERR ");
         expect(advertised).toContain(said);
         const answer = await own.raw(
-          [[NONE, commit, "refs/heads/topic"]],
-          await own.pack(commit, own.first),
+          bodyOf([[null, commit, TOPIC]], await own.pack(commit, own.first)),
         );
-        expect(answer).toContain("ng refs/heads/topic ");
+        expect(answer).toContain(`ng ${TOPIC} `);
         expect(answer).toContain(said);
         expect(github.tokenRequests).toHaveLength(tokens);
         expect(own.argv).toEqual([]);
         expect(own.calls).not.toContain("git_push");
         // A refusal of the policy's leaves its receipt, one of who asked its own.
-        const policy = change.policy !== undefined;
+        const policy =
+          change.policy !== undefined || change.installed === false;
         expect(own.records).toHaveLength(policy ? 2 : 0);
       });
     }
@@ -1741,7 +1620,7 @@ describe("[보안] a session's own git push", () => {
     test("the attempt no longer holds the session", async () => {
       const own = await session({ fenced: false });
       await own.commit({ "a.txt": "a\n" });
-      const pushed = await own.gitPush("HEAD:refs/heads/topic");
+      const pushed = await own.gitPush(`HEAD:${TOPIC}`);
       expect(pushed.code).not.toBe(0);
       expect(pushed.said).toContain("no longer holds the session");
       expect(own.sentTo()).toEqual([]);
@@ -1749,14 +1628,16 @@ describe("[보안] a session's own git push", () => {
 
     test("no grant of this listener's comes with it, and other paths are not taken", async () => {
       const own = await session();
-      for (const authorization of [
+      for (const token of [
         undefined,
-        "Bearer something",
-        `Bearer ${signBuiltinMcpGrant(randomBytes(32), { sessionId: own.sessionId, attemptId: "a" }, Date.now())}`,
+        "none",
+        signBuiltinMcpGrant(randomBytes(32), own.attempt, Date.now()),
       ]) {
         const response = await fetch(
           `${own.url}/info/refs?service=git-receive-pack`,
-          { headers: authorization === undefined ? {} : { authorization } },
+          token === undefined
+            ? {}
+            : { headers: { authorization: `Bearer ${token}` } },
         );
         expect(response.status).toBe(401);
       }

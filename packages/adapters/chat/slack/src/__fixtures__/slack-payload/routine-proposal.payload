@@ -52,7 +52,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 scheduled runs on, about 5 runs a day",
+              "text": "This agent would have 2 routines on, about 5 runs a day",
               "type": "plain_text"
             }
           ],
@@ -75,7 +75,7 @@
           "type": "actions"
         }
       ],
-      "text": "Scheduled run draft: Weekly CI report"
+      "text": "Routine draft: Weekly CI report"
     },
     "ja": {
       "blocks": [
@@ -129,7 +129,7 @@
             },
             {
               "emoji": false,
-              "text": "このエージェントで有効な定期実行 2件、1日の予定 5回（これを開始した場合）",
+              "text": "このエージェントで有効なルーティン 2件、1日の予定 5回（これを開始した場合）",
               "type": "plain_text"
             }
           ],
@@ -152,7 +152,7 @@
           "type": "actions"
         }
       ],
-      "text": "定期実行の下書き: Weekly CI report"
+      "text": "ルーティンの下書き: Weekly CI report"
     },
     "ko": {
       "blocks": [
@@ -206,7 +206,7 @@
             },
             {
               "emoji": false,
-              "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+              "text": "이 에이전트에 켜진 루틴 2개, 하루 예상 5번 (이것을 켜면)",
               "type": "plain_text"
             }
           ],
@@ -229,7 +229,7 @@
           "type": "actions"
         }
       ],
-      "text": "정해진 시간 실행 초안: Weekly CI report"
+      "text": "루틴 초안: Weekly CI report"
     }
   },
   "expired": {
@@ -284,7 +284,7 @@
           },
           {
             "emoji": false,
-            "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+            "text": "이 에이전트에 켜진 루틴 2개, 하루 예상 5번 (이것을 켜면)",
             "type": "plain_text"
           }
         ],
@@ -301,7 +301,7 @@
         "type": "context"
       }
     ],
-    "text": "정해진 시간 실행 초안: Weekly CI report"
+    "text": "루틴 초안: Weekly CI report"
   },
   "look-around": {
     "en": {
@@ -369,7 +369,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 scheduled runs on, about 5 runs a day",
+              "text": "This agent would have 2 routines on, about 5 runs a day",
               "type": "plain_text"
             }
           ],
@@ -459,7 +459,7 @@
             },
             {
               "emoji": false,
-              "text": "このエージェントで有効な定期実行 2件、1日の予定 5回（これを開始した場合）",
+              "text": "このエージェントで有効なルーティン 2件、1日の予定 5回（これを開始した場合）",
               "type": "plain_text"
             }
           ],
@@ -549,7 +549,7 @@
             },
             {
               "emoji": false,
-              "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+              "text": "이 에이전트에 켜진 루틴 2개, 하루 예상 5번 (이것을 켜면)",
               "type": "plain_text"
             }
           ],
@@ -627,7 +627,7 @@
           },
           {
             "emoji": false,
-            "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+            "text": "이 에이전트에 켜진 루틴 2개, 하루 예상 5번 (이것을 켜면)",
             "type": "plain_text"
           }
         ],
@@ -643,7 +643,7 @@
         "type": "context"
       }
     ],
-    "text": "정해진 시간 실행 초안: Weekly CI report"
+    "text": "루틴 초안: Weekly CI report"
   },
   "thread-token-max": {
     "en": {
@@ -698,7 +698,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 scheduled runs on, about 5 runs a day",
+              "text": "This agent would have 2 routines on, about 5 runs a day",
               "type": "plain_text"
             },
             {
@@ -726,7 +726,7 @@
           "type": "actions"
         }
       ],
-      "text": "Scheduled run draft: Weekly CI report"
+      "text": "Routine draft: Weekly CI report"
     },
     "ja": {
       "blocks": [
@@ -780,7 +780,7 @@
             },
             {
               "emoji": false,
-              "text": "このエージェントで有効な定期実行 2件、1日の予定 5回（これを開始した場合）",
+              "text": "このエージェントで有効なルーティン 2件、1日の予定 5回（これを開始した場合）",
               "type": "plain_text"
             },
             {
@@ -808,7 +808,7 @@
           "type": "actions"
         }
       ],
-      "text": "定期実行の下書き: Weekly CI report"
+      "text": "ルーティンの下書き: Weekly CI report"
     },
     "ko": {
       "blocks": [
@@ -862,7 +862,7 @@
             },
             {
               "emoji": false,
-              "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+              "text": "이 에이전트에 켜진 루틴 2개, 하루 예상 5번 (이것을 켜면)",
               "type": "plain_text"
             },
             {
@@ -890,7 +890,7 @@
           "type": "actions"
         }
       ],
-      "text": "정해진 시간 실행 초안: Weekly CI report"
+      "text": "루틴 초안: Weekly CI report"
     }
   }
 }

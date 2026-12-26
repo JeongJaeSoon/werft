@@ -1,31 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
   type GitHubPullRequestOutcomeMetadata,
-  OPEN_PULL_REQUEST_STAGES,
-  type OpenPullRequestRequest,
   PULL_REQUEST_OUTCOME_TITLE_MAX_LENGTH,
   type PullRequest,
   type PullRequestReceiptResult,
-  type PullRequestRefusal,
-  type PullRequestStage,
-  type PushRequestState,
-  WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
 import {
   PULL_REQUEST_REFUSAL_ERRORS,
   type PullRequestReceipt,
   type PullRequestStore,
-  type ScheduleOutcome,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
-import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
+import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
   pullRequests,
-  pushIntents,
-  pushRequests,
   sessionOutcomes,
+  sessionPushes,
   sessions,
 } from "../schema.ts";
 import {
@@ -36,9 +27,9 @@ import {
 
 type Row = typeof pullRequests.$inferSelect;
 
-function publicPullRequest(row: Row): PullRequest {
+/** Null for a row of the first versions, which kept its URL alone. */
+function publicPullRequest(row: Row): PullRequest | null {
   if (
-    row.pushRequestId === null ||
     row.sessionId === null ||
     row.repositoryId === null ||
     row.number === null ||
@@ -47,10 +38,9 @@ function publicPullRequest(row: Row): PullRequest {
     row.receiptId === null ||
     row.createdAt === null
   ) {
-    throw new Error("pull request row predates push requests");
+    return null;
   }
   return {
-    push_request_id: row.pushRequestId,
     session_id: row.sessionId,
     repository_id: row.repositoryId,
     number: row.number,
@@ -64,10 +54,7 @@ function publicPullRequest(row: Row): PullRequest {
 
 async function insertReceipt(
   tx: Database,
-  // Null for the schedule of a push intent that has no push request yet.
-  input: Omit<PullRequestReceipt, "pushRequestId"> & {
-    pushRequestId: string | null;
-  },
+  input: PullRequestReceipt,
 ): Promise<string> {
   const id = randomUUID();
   const { refusal } = input.result;
@@ -78,7 +65,7 @@ async function insertReceipt(
     targetRef: {
       session_id: input.sessionId,
       turn_id: null,
-      request_id: input.result.push_request_id,
+      request_id: null,
     },
     status: refusal === null ? "succeeded" : "failed",
     result: input.result,
@@ -175,90 +162,36 @@ export async function insertPullRequestOutcome(
   if (inserted.length > 0) await queueAchievementJudgment(tx, input.sessionId);
 }
 
-// Every push request of a session shares its branch, and so its pull request.
-async function lockSession(tx: Database, id: string): Promise<void> {
+/** The write behind the store's, for a caller that holds the transaction. */
+export async function savePullRequest(
+  tx: Database,
+  input: Parameters<PullRequestStore["savePullRequest"]>[0],
+): Promise<{ pullRequest: PullRequest; created: boolean; receiptId: string }> {
+  const { sessionId, url } = input;
+  const isIt = and(
+    eq(pullRequests.sessionId, sessionId),
+    eq(pullRequests.url, url),
+  );
+  // Two calls at once record one pull request.
   await tx
     .select({ id: sessions.id })
     .from(sessions)
-    .where(eq(sessions.id, id))
+    .where(eq(sessions.id, sessionId))
     .for("update");
-}
-
-async function findSessionRowByUrl(
-  tx: Database,
-  sessionId: string,
-  url: string,
-): Promise<Row | undefined> {
-  const [row] = await tx
-    .select()
-    .from(pullRequests)
-    .where(
-      and(eq(pullRequests.sessionId, sessionId), eq(pullRequests.url, url)),
-    )
-    .limit(1);
-  return row;
-}
-
-export async function findPullRequest(
-  tx: Database,
-  ownerId: string,
-  pushRequestId: string,
-): Promise<PullRequest | null> {
-  const [row] = await tx
-    .select()
-    .from(pullRequests)
-    .where(
-      and(
-        eq(pullRequests.pushRequestId, pushRequestId.toLowerCase()),
-        eq(pullRequests.ownerId, ownerId),
-      ),
-    )
-    .limit(1);
-  return row ? publicPullRequest(row) : null;
-}
-
-/**
- * What to hold once `content` is asked for as well, or null when that changes
- * nothing: the first content stays, but the last `base` named counts.
- */
-function heldContent(
-  held: unknown,
-  content: OpenPullRequestRequest,
-): OpenPullRequestRequest | null {
-  if (held === null) return content;
-  const first = held as OpenPullRequestRequest;
-  const { base } = content;
-  return base === undefined || base === first.base ? null : { ...first, base };
-}
-
-type SavePullRequestInput = Parameters<PullRequestStore["savePullRequest"]>[0];
-
-/**
- * The write behind `savePullRequest`, for a caller that holds the
- * transaction (the pull request drain settles the stage in the same one).
- */
-export async function savePullRequestIn(
-  tx: Database,
-  input: SavePullRequestInput,
-): Promise<{ pullRequest: PullRequest; created: boolean; receiptId: string }> {
-  await lockSession(tx, input.sessionId);
-  const same = await findSessionRowByUrl(tx, input.sessionId, input.url);
-  const recorded =
-    (await findPullRequest(tx, input.ownerId, input.pushRequestId)) ??
-    (same?.pushRequestId != null ? publicPullRequest(same) : null);
+  const [same] = await tx.select().from(pullRequests).where(isIt).limit(1);
+  const recorded = same === undefined ? null : publicPullRequest(same);
+  const created = same === undefined && input.created;
   const shown = recorded ?? {
     repository_id: input.repositoryId,
     number: input.number,
-    url: input.url,
+    url,
     head: input.head,
     base: input.base,
   };
-  const created = recorded === null && same === undefined && input.created;
   const receiptId = await insertReceipt(tx, {
     ...input,
     operation: "open_pull_request",
     result: {
-      push_request_id: input.pushRequestId,
       verdict: "allow",
       refusal: null,
       repository_id: shown.repository_id,
@@ -274,35 +207,27 @@ export async function savePullRequestIn(
     return { pullRequest: recorded, created: false, receiptId };
   }
   const values = {
-    sessionId: input.sessionId,
-    url: input.url,
-    pushRequestId: input.pushRequestId,
+    sessionId,
+    url,
     ownerId: input.ownerId,
     repositoryId: input.repositoryId,
     number: input.number,
     head: input.head,
     base: input.base,
     receiptId,
+    createdAt: sql`now()`,
   };
-  // A row from before push requests is filled in, not duplicated.
+  // A row that has its URL alone is filled in, not written twice.
   const [row] =
     same === undefined
       ? await tx.insert(pullRequests).values(values).returning()
-      : await tx
-          .update(pullRequests)
-          .set({ ...values, createdAt: new Date() })
-          .where(
-            and(
-              eq(pullRequests.sessionId, input.sessionId),
-              eq(pullRequests.url, input.url),
-            ),
-          )
-          .returning();
-  if (!row) throw new Error("pull request insert returned no row");
+      : await tx.update(pullRequests).set(values).where(isIt).returning();
+  const pullRequest = row && publicPullRequest(row);
+  if (!pullRequest) throw new Error("the pull request was not recorded");
   await insertPullRequestOutcome(tx, {
     ownerId: input.ownerId,
-    sessionId: input.sessionId,
-    url: input.url,
+    sessionId,
+    url,
     repositoryId: input.repositoryId,
     number: input.number,
     title: input.title,
@@ -310,245 +235,26 @@ export async function savePullRequestIn(
     base: input.base,
     adopted: !input.created,
     receiptId,
-    createdAt: row.createdAt ?? new Date(),
+    createdAt: new Date(pullRequest.created_at),
   });
-  return { pullRequest: publicPullRequest(row), created, receiptId };
+  return { pullRequest, created, receiptId };
 }
 
 export function createPostgresPullRequests(db: Database): PullRequestStore {
+  /** The session, for an owner that has it. */
+  const ownSession = (ownerId: string, sessionId: string) =>
+    and(
+      eq(sessions.id, sessionId.toLowerCase()),
+      eq(sessions.ownerId, ownerId),
+    );
+
   return {
-    schedule({
-      ownerId,
-      sessionId: rawSessionId,
-      ref,
-      content,
-      actor,
-      principal,
-    }) {
-      const sessionId = rawSessionId.toLowerCase();
-      const refused = (
-        refusal: PullRequestRefusal,
-        extra: Partial<Extract<ScheduleOutcome, { kind: "refused" }>> = {},
-      ): ScheduleOutcome => ({ kind: "refused", refusal, ...extra });
-      return db.transaction(async (tx): Promise<ScheduleOutcome> => {
-        // Fixed at create, so read before the session lock: a preview's
-        // requester rows are taken first, in the order requester-locks.ts gives.
-        const [kind] = await tx
-          .select({
-            preview: sessions.preview,
-            workspaceId: sessions.workspaceId,
-            agentReleaseId: sessions.agentReleaseId,
-          })
-          .from(sessions)
-          .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
-          .limit(1);
-        const requester =
-          kind?.preview && principal !== undefined
-            ? await lockRequester(tx, principal, "sessions:write")
-            : null;
-        // Lock order: session row, intent row, push request row.
-        const [session] = await tx
-          .select({ id: sessions.id })
-          .from(sessions)
-          .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
-          .limit(1)
-          .for("update");
-        if (!session) return refused("not_found");
-        if (
-          kind?.preview &&
-          (principal === undefined ||
-            !(await lockPreviewFeed(tx, principal, requester, kind)))
-        ) {
-          return { kind: "preview_refused" };
-        }
-        const scheduled = async (
-          repositoryId: string,
-          pushRequestId: string | null,
-          pushIntentId: string | null,
-        ): Promise<ScheduleOutcome> => ({
-          kind: "scheduled",
-          pushRequestId,
-          pushIntentId,
-          receiptId: await insertReceipt(tx, {
-            ownerId,
-            sessionId,
-            pushRequestId,
-            actor,
-            operation: "open_pull_request",
-            result: {
-              push_request_id: pushRequestId,
-              verdict: "allow",
-              refusal: null,
-              repository_id: repositoryId,
-              number: null,
-              url: null,
-              head: null,
-              base: null,
-              created: null,
-            },
-          }),
-        });
-        let requestId: string;
-        let intentId: string | null = null;
-        if (ref.pushIntentId !== undefined) {
-          const [intent] = await tx
-            .select()
-            .from(pushIntents)
-            .where(
-              and(
-                eq(pushIntents.id, ref.pushIntentId.toLowerCase()),
-                eq(pushIntents.sessionId, sessionId),
-                eq(pushIntents.ownerId, ownerId),
-              ),
-            )
-            .limit(1)
-            .for("update");
-          if (!intent) return refused("not_found");
-          if (intent.pushRequestId === null) {
-            if (
-              !(WAITING_PUSH_INTENT_STATUSES as readonly string[]).includes(
-                intent.status,
-              )
-            ) {
-              return refused("intent_ended", {
-                details: { intent_refusal: intent.refusalCode },
-              });
-            }
-            const next = heldContent(intent.pullRequest, content);
-            if (next !== null) {
-              await tx
-                .update(pushIntents)
-                .set({ pullRequest: next, updatedAt: sql`now()` })
-                .where(eq(pushIntents.id, intent.id));
-            }
-            return await scheduled(intent.repositoryId, null, intent.id);
-          }
-          requestId = intent.pushRequestId;
-          intentId = intent.id;
-        } else {
-          requestId = ref.pushRequestId.toLowerCase();
-        }
-        const [request] = await tx
-          .select()
-          .from(pushRequests)
-          .where(
-            and(
-              eq(pushRequests.id, requestId),
-              eq(pushRequests.sessionId, sessionId),
-              eq(pushRequests.ownerId, ownerId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!request) return refused("not_found");
-        const stage = request.prState;
-        // A recorded pull request or a finished stage is the open path's to
-        // answer; a scheduled call never moves either back.
-        // A pushed request made on the legacy flow, with no stage, still
-        // opens at once as it always did.
-        if (
-          (await findPullRequest(tx, ownerId, request.id)) !== null ||
-          (stage !== null &&
-            !(OPEN_PULL_REQUEST_STAGES as readonly string[]).includes(stage)) ||
-          (request.state === "pushed" &&
-            request.flow === "legacy" &&
-            stage === null)
-        ) {
-          return { kind: "open_now", pushRequestId: request.id };
-        }
-        // Only the actions flow schedules. A legacy request that is not
-        // pushed yet is refused as it was before scheduling existed (flag
-        // off is every legacy request), even when an earlier build stored
-        // content on it: the follow-up turn opens its pull request, and a
-        // due stage would have the drain open it as well.
-        if (
-          request.state === "rejected" ||
-          request.state === "failed" ||
-          request.flow === "legacy"
-        ) {
-          return refused("not_pushed", {
-            pushRequestState: request.state as PushRequestState,
-            details: { push_request_id: request.id },
-          });
-        }
-        const [later] = await tx
-          .select({ id: pushRequests.id })
-          .from(pushRequests)
-          .where(
-            and(
-              eq(pushRequests.sessionId, sessionId),
-              eq(pushRequests.repositoryId, request.repositoryId),
-              eq(pushRequests.targetBranch, request.targetBranch),
-              // Compared inside the database: a JavaScript Date keeps only
-              // milliseconds, and two requests may share one.
-              sql`${pushRequests.createdAt} > (SELECT created_at FROM push_requests WHERE id = ${request.id})`,
-              ne(pushRequests.id, request.id),
-            ),
-          )
-          .orderBy(asc(pushRequests.createdAt))
-          .limit(1);
-        if (later) {
-          return refused("superseded", {
-            details: { push_request_id: later.id },
-          });
-        }
-        const next = heldContent(request.pullRequestIntent, content);
-        // The claim read what was held and may be past the create.
-        if (next !== null && stage === "opening") {
-          return refused("base_differs", {
-            details: { push_request_id: request.id },
-          });
-        }
-        const due = request.state === "pushed" && stage === null;
-        if (next !== null || due) {
-          await tx
-            .update(pushRequests)
-            .set({
-              pullRequestIntent: next ?? request.pullRequestIntent,
-              ...(due ? { prState: "due", prNextAttemptAt: null } : {}),
-            })
-            .where(eq(pushRequests.id, request.id));
-        }
-        return await scheduled(request.repositoryId, request.id, intentId);
-      });
-    },
-
-    async scheduleTarget(ownerId, sessionId, ref) {
-      const [table, id] =
-        ref.pushIntentId === undefined
-          ? [pushRequests, ref.pushRequestId]
-          : [pushIntents, ref.pushIntentId];
-      const [row] = await db
-        .select({
-          id: table.id,
-          sessionId: table.sessionId,
-          repositoryId: table.repositoryId,
-          targetBranch: table.targetBranch,
-        })
-        .from(table)
-        .where(
-          and(
-            eq(table.id, id.toLowerCase()),
-            eq(table.sessionId, sessionId),
-            eq(table.ownerId, ownerId),
-          ),
-        )
-        .limit(1);
-      return row ?? null;
-    },
-
     async previewAgent(ownerId, sessionId) {
       const [row] = await db
         .select({ agentId: agentReleases.agentId })
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-        .where(
-          and(
-            eq(sessions.id, sessionId.toLowerCase()),
-            eq(sessions.ownerId, ownerId),
-            eq(sessions.preview, true),
-          ),
-        )
+        .where(and(ownSession(ownerId, sessionId), eq(sessions.preview, true)))
         .limit(1);
       return row?.agentId ?? null;
     },
@@ -557,90 +263,57 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       const [row] = await db
         .select({ id: sessions.id })
         .from(sessions)
-        .where(
-          and(
-            eq(sessions.id, sessionId),
-            eq(sessions.ownerId, ownerId),
-            sessionFrozen(),
-          ),
-        )
+        .where(and(ownSession(ownerId, sessionId), sessionFrozen()))
         .limit(1);
       return row !== undefined;
     },
 
-    async listPullRequestSources(ownerId, sessionId) {
-      const rows = await db
-        .select({ id: pushRequests.id })
-        .from(pushRequests)
-        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
-        .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
-        .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
-      return rows.map((row) => row.id);
+    async repositoryOf(ownerId, sessionId) {
+      const [row] = await db
+        .select({ repositoryId: sessions.repositoryId })
+        .from(sessions)
+        .where(ownSession(ownerId, sessionId))
+        .limit(1);
+      return row?.repositoryId ?? null;
     },
 
-    async findSource(ownerId, sessionId, pushRequestId) {
-      const [row] = await db
-        .select()
-        .from(pushRequests)
+    async findPush(sessionId, repositoryId, branch, commit) {
+      const rows = await db
+        .select({
+          commit: sessionPushes.commit,
+          turnSequence: sessionPushes.turnSequence,
+        })
+        .from(sessionPushes)
         .where(
           and(
-            eq(pushRequests.id, pushRequestId.toLowerCase()),
-            eq(pushRequests.sessionId, sessionId.toLowerCase()),
-            eq(pushRequests.ownerId, ownerId),
+            eq(sessionPushes.sessionId, sessionId.toLowerCase()),
+            eq(sessionPushes.repositoryId, repositoryId),
+            eq(sessionPushes.ref, `refs/heads/${branch}`),
+            isNotNull(sessionPushes.commit),
+            ne(sessionPushes.state, "refused"),
           ),
         )
-        .limit(1);
-      if (!row) return null;
-      return {
-        id: row.id,
-        sessionId: row.sessionId,
-        repositoryId: row.repositoryId,
-        repositoryBinding: row.repositoryBinding,
-        state: row.state as PushRequestState,
-        targetBranch: row.targetBranch,
-        gitCommit: row.gitCommit,
-        prState: row.prState as PullRequestStage | null,
-        prError: row.prError,
-        prErrorDetails:
-          (row.prErrorDetails as Record<string, unknown> | null) ?? null,
-      };
+        .orderBy(desc(sessionPushes.sentAt));
+      const sent = rows.find((row) => row.commit === commit);
+      if (sent) return { turnSequence: sent.turnSequence };
+      return rows.length > 0 ? "another" : null;
     },
 
-    async failHeadMoved({ ownerId, pushRequestId, details }) {
-      await db.transaction(async (tx) => {
-        const [row] = await tx
-          .select({ id: pushRequests.id })
-          .from(pushRequests)
-          .where(
-            and(
-              eq(pushRequests.id, pushRequestId),
-              eq(pushRequests.ownerId, ownerId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        if (!row || (await findPullRequest(tx, ownerId, row.id)) !== null) {
-          return;
-        }
-        await tx
-          .update(pushRequests)
-          .set({
-            prState: "failed",
-            prError: "head_moved",
-            prErrorDetails: details,
-            prNextAttemptAt: null,
-            prClaimToken: null,
-            prLeaseExpiresAt: null,
-          })
-          .where(eq(pushRequests.id, row.id));
-      });
+    async listPullRequests(ownerId, sessionId) {
+      const rows = await db
+        .select()
+        .from(pullRequests)
+        .where(
+          and(
+            eq(pullRequests.ownerId, ownerId),
+            eq(pullRequests.sessionId, sessionId.toLowerCase()),
+          ),
+        )
+        .orderBy(desc(pullRequests.createdAt), desc(pullRequests.url));
+      return rows.flatMap((row) => publicPullRequest(row) ?? []);
     },
 
-    findPullRequest(ownerId, pushRequestId) {
-      return findPullRequest(db, ownerId, pushRequestId);
-    },
-
-    async findBranchPullRequest(ownerId, sessionId, repositoryId, head) {
+    async findPullRequest(ownerId, sessionId, repositoryId, number) {
       const [row] = await db
         .select()
         .from(pullRequests)
@@ -649,11 +322,9 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             eq(pullRequests.ownerId, ownerId),
             eq(pullRequests.sessionId, sessionId.toLowerCase()),
             eq(pullRequests.repositoryId, repositoryId),
-            eq(pullRequests.head, head),
-            isNotNull(pullRequests.pushRequestId),
+            eq(pullRequests.number, number),
           ),
         )
-        .orderBy(desc(pullRequests.createdAt))
         .limit(1);
       return row ? publicPullRequest(row) : null;
     },
@@ -700,7 +371,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
     },
 
     savePullRequest(input) {
-      return db.transaction((tx) => savePullRequestIn(tx, input));
+      return db.transaction((tx) => savePullRequest(tx, input));
     },
   };
 }

@@ -145,6 +145,41 @@ function PersonalNotice(props: {
   );
 }
 
+/** Every change is named, so that a later one does not cover an earlier one. */
+function LoginMethodChanges(props: {
+  changes: NonNullable<
+    NonNullable<AuthMeResponse["user"]>["login_methods_changed"]
+  >;
+  when: (at: string) => string;
+}) {
+  const { t, locale } = useI18n();
+  const nameOf = (method: string | null) =>
+    method ?? t("loginMethods.password");
+  const [latest, ...earlier] = props.changes;
+  if (latest === undefined) return null;
+  if (earlier.length === 0) {
+    return t(
+      latest.change === "linked"
+        ? "shell.loginMethods.linked"
+        : "shell.loginMethods.unlinked",
+      { when: props.when(latest.at), name: nameOf(latest.method) },
+    );
+  }
+  return t("shell.loginMethods.many", {
+    count: props.changes.length,
+    changes: new Intl.ListFormat(locale).format(
+      props.changes.map(({ change, method }) =>
+        t(
+          change === "linked"
+            ? "shell.loginMethods.many.linked"
+            : "shell.loginMethods.many.unlinked",
+          { name: nameOf(method) },
+        ),
+      ),
+    ),
+  });
+}
+
 /**
  * How often `me` is read again: as long as the server waits before it asks
  * Slack again, and only while the account could not be checked.
@@ -226,6 +261,12 @@ export function InstallationNotices() {
     "werft.primaryOwnerNoticeClosed",
     user?.primary_owner_since,
   );
+  const deletions = user?.booked_deletions;
+  const released = user?.deletions_released;
+  const closeReleased = useLoginNotice(
+    "werft.deletionsReleasedNoticeClosed",
+    released?.at,
+  );
   const revokedKeys = user?.api_keys_revoked ?? [];
   const closeKeysNotice = useDatedNotice(
     "werft.keysRevokedNoticeClosed",
@@ -241,6 +282,11 @@ export function InstallationNotices() {
     "werft.slackNoticesEndedNoticeClosed",
     slackEnded?.at,
   );
+  const changes = user?.login_methods_changed ?? [];
+  const closeChanges = useLoginNotice(
+    "werft.loginMethodsNoticeClosed",
+    changes[0]?.at,
+  );
   const when = (at: string) =>
     new Intl.DateTimeFormat(locale, {
       month: "long",
@@ -253,6 +299,8 @@ export function InstallationNotices() {
     lost ||
     closeGiven !== undefined ||
     closeSlackEnded !== undefined ||
+    closeReleased !== undefined ||
+    closeChanges !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined;
@@ -296,6 +344,20 @@ export function InstallationNotices() {
           )}
         </PersonalNotice>
       ) : null}
+      {closeChanges ? (
+        <PersonalNotice
+          slot="login-methods-changed"
+          close={closeChanges}
+          closeLabel={t("shell.loginMethods.close")}
+        >
+          <LoginMethodChanges changes={changes} when={when} />{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/account" hash="login-methods">
+              {t("shell.loginMethods.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
       {slackEnded && closeSlackEnded ? (
         <PersonalNotice
           slot="slack-notices-ended"
@@ -311,6 +373,25 @@ export function InstallationNotices() {
           <Link asChild underline="always">
             <RouterLink to="/settings/workspace/integrations/slack">
               {t("shell.slackEnded.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {released && closeReleased ? (
+        <PersonalNotice
+          slot="deletions-released"
+          close={closeReleased}
+          closeLabel={t("shell.deletionsReleased.close")}
+        >
+          {t(
+            released.count === 1
+              ? "shell.deletionsReleased.one"
+              : "shell.deletionsReleased",
+            { count: released.count, when: when(released.at) },
+          )}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/sessions/hidden">
+              {t("shell.primaryOwner.deletionsOpen")}
             </RouterLink>
           </Link>
         </PersonalNotice>
@@ -364,7 +445,28 @@ export function InstallationNotices() {
           className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Text className="text-foreground">{t("shell.primaryOwner")}</Text>
+            <Text className="text-foreground">
+              {t("shell.primaryOwner")}
+              {deletions ? (
+                <>
+                  {" "}
+                  {t(
+                    deletions.count === 1
+                      ? "shell.primaryOwner.deletion"
+                      : "shell.primaryOwner.deletions",
+                    {
+                      count: deletions.count,
+                      when: when(deletions.first_at),
+                    },
+                  )}{" "}
+                  <Link asChild underline="always">
+                    <RouterLink to="/sessions/hidden">
+                      {t("shell.primaryOwner.deletionsOpen")}
+                    </RouterLink>
+                  </Link>
+                </>
+              ) : null}
+            </Text>
             <Button
               type="button"
               variant="outline"

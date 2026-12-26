@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
+  LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundProposalInput,
   lookAroundPart,
   lookAroundRunInput,
@@ -22,7 +23,13 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { sessions, taskProposals, turns, users } from "../schema.ts";
+import {
+  routineRuns,
+  sessions,
+  taskProposals,
+  turns,
+  users,
+} from "../schema.ts";
 import { emptiedColumns, TURN_SKELETON } from "../sessions/cleanup-skeleton.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
@@ -30,12 +37,14 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
+import { insertHiddenConversation } from "./hidden-conversation-rows.ts";
 import {
   createPostgresLookAroundProposals,
   lookAroundTargetOf,
@@ -75,9 +84,13 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
   nextRunAt: (routine.nextRunAt ?? Date.now()) + DAY,
 });
 
-/** A routine (look-around on the world's agent unless told) with a run at the session's first turn. */
+/**
+ * A routine (look-around on the world's agent unless told) with a run at the
+ * session's first turn, opened at its time or by a person.
+ */
 async function routineRun(
   overrides: Partial<RoutineCreateInput> = {},
+  opened: "at its time" | "by a person" = "at its time",
 ): Promise<{ routineId: string; runId: string }> {
   const store = createPostgresRoutineStore(db);
   const routine = await store.create(
@@ -87,15 +100,34 @@ async function routineRun(
       ...overrides,
     }),
   );
-  const claim = await store.claim(startDue, { routineId: routine.id });
-  if (claim?.run == null) throw new Error("no run");
-  await store.attachRunSession(claim.run.id, {
+  const runId =
+    opened === "at its time"
+      ? (await store.claim(startDue, { routineId: routine.id }))?.run?.id
+      : await runByHand(routine.id);
+  if (runId === undefined) throw new Error("no run");
+  await store.attachRunSession(runId, {
     sessionId: world.sessionId,
     sessionTokensAtStart: 0,
     turnSequence: 1,
     noticeTs: null,
   });
-  return { routineId: routine.id, runId: claim.run.id };
+  return { routineId: routine.id, runId };
+}
+
+async function runByHand(routineId: string): Promise<string | undefined> {
+  const run = await createPostgresRoutineStore(db).runNowAudited(
+    world.workspaceId,
+    routineId,
+    { block: null, marks: [] },
+    {
+      principal: { ownerId: world.workspaceId },
+      receiptId: crypto.randomUUID(),
+      teamChangedAt: null,
+    },
+  );
+  return typeof run === "object" && run !== null && "runId" in run
+    ? run.runId
+    : undefined;
 }
 
 async function turn(
@@ -122,6 +154,7 @@ const proposeTask = () =>
   lookAroundPart({
     store: store(),
     readTarget: async () => "open",
+    readChange: async () => LOOK_AROUND_CHANGE_UNREAD,
     logger: { warn: () => {} },
   }).tools?.[0];
 
@@ -137,7 +170,7 @@ const proposal = (
   proposalId: crypto.randomUUID() as TaskProposalId,
   sourceId: ISSUES.id,
   item: { kind: "issue", number: 7 },
-  changedAt: Date.now() - 60_000,
+  change: { at: Date.now() - 60_000, undated: "" },
   draft: {
     goal: "fix the flaky test",
     doneWhen: "CI is green",
@@ -478,6 +511,23 @@ describe("a look-around run's turn", () => {
         }),
       ).toStartWith("Proposed.");
     });
+
+    test("is refused in the same words once an admin hid its thread", async () => {
+      const { attemptId, teamId } = await watching();
+      await insertHiddenConversation(db, {
+        id: crypto.randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: null,
+        topicId: crypto.randomUUID(),
+        thread: { teamId, channelId: SUPPORT.channelId, threadTs: POST },
+        reason: "mistake",
+        userId: null,
+        saw: false,
+        at: new Date(),
+      });
+      expect(await answerOf(attemptId, {})).toContain("was deleted since");
+      expect(await states()).toEqual([]);
+    });
   });
 
   test("a place the routine does not watch, or an item no such place has, is refused and writes nothing", async () => {
@@ -497,32 +547,37 @@ describe("a look-around run's turn", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("a change it reports later than now counts as now, so an early-expired proposal is not made again", async () => {
-    const { routineId, runId } = await routineRun();
-    const attemptId = crypto.randomUUID();
-    await turn("running", attemptId, { kind: "routine", id: routineId });
-    // Expired by a press before its time, so its expiry is still ahead.
-    await db.insert(taskProposals).values({
-      id: crypto.randomUUID() as TaskProposalId,
-      workspaceId: world.workspaceId,
-      agentId: world.agentId,
-      sourceKind: "look_around",
-      routineRunId: runId,
-      targetKey: JSON.stringify([ISSUES.id, "number", 7]) as never,
-      draft: { goal: "g", doneWhen: "d", repository: null },
-      state: "expired",
-      openedAt: new Date(Date.now() - DAY),
-      expiresAt: new Date(Date.now() + 3_600_000),
-      endedAt: new Date(),
-    });
-    expect(
-      await store().propose(
-        callOf(attemptId),
-        proposal({ changedAt: Date.now() + 2 * 3_600_000 }),
-      ),
-    ).toEqual({ outcome: "skipped", reason: "expired_without_change" });
-    expect(await rows()).toHaveLength(1);
-  });
+  test.each(["at its time", "by a person"] as const)(
+    "a change it reports later than now counts as now, so a run opened %s does not make an early-expired proposal again",
+    async (opened) => {
+      const { routineId, runId } = await routineRun({}, opened);
+      const attemptId = crypto.randomUUID();
+      await turn("running", attemptId, { kind: "routine", id: routineId });
+      // Expired by a press before its time, so its expiry is still ahead.
+      await db.insert(taskProposals).values({
+        id: crypto.randomUUID() as TaskProposalId,
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sourceKind: "look_around",
+        routineRunId: runId,
+        targetKey: JSON.stringify([ISSUES.id, "number", 7]) as never,
+        draft: { goal: "g", doneWhen: "d", repository: null },
+        state: "expired",
+        openedAt: new Date(Date.now() - DAY),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        endedAt: new Date(),
+      });
+      expect(
+        await store().propose(
+          callOf(attemptId),
+          proposal({
+            change: { at: Date.now() + 2 * 3_600_000, undated: "" },
+          }),
+        ),
+      ).toEqual({ outcome: "skipped", reason: "expired_without_change" });
+      expect(await rows()).toHaveLength(1);
+    },
+  );
 });
 
 describe("any other turn", () => {
@@ -805,8 +860,11 @@ describe("a look-around proposal's target, read again", () => {
     });
     const attemptId = crypto.randomUUID();
     await turn("running", attemptId, { kind: "routine", id: routineId });
-    const again = (changedAt: number) =>
-      store().propose(callOf(attemptId), proposal({ changedAt }));
+    const again = (at: number) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({ change: { at, undated: "" } }),
+      );
     expect(await again(startedAt + 1)).toEqual({
       outcome: "skipped",
       reason: "open_work",
@@ -820,6 +878,85 @@ describe("a look-around proposal's target, read again", () => {
       reason: "started_without_change",
     });
     expect((await again(startedAt + 1)).outcome).toBe("opened");
+  });
+
+  test("one ignored with a change of no certain time is proposed again once that change is another, and not while it is the same", async () => {
+    const { routineId } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const propose = (undated: string) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({ change: { at: 0, undated } }),
+      );
+    const ignore = () =>
+      db
+        .update(taskProposals)
+        .set({
+          state: "expired",
+          openedAt: new Date(Date.now() - DAY),
+          expiresAt: new Date(Date.now() - 60_000),
+          endedAt: new Date(),
+        })
+        .where(eq(taskProposals.state, "open"));
+    const same = {
+      outcome: "skipped",
+      reason: "expired_without_change",
+    } as const;
+    expect((await propose("one")).outcome).toBe("opened");
+    await ignore();
+    expect(await propose("one")).toEqual(same);
+    expect((await propose("two")).outcome).toBe("opened");
+    // One ignored before the mark was kept says nothing of it.
+    await ignore();
+    await db.update(taskProposals).set({ undatedChanges: null });
+    expect((await propose("two")).outcome).toBe("opened");
+  });
+
+  test("one proposed before whose change could not be read is left to the next run, which opens whatever its marks; a first one is proposed", async () => {
+    const { routineId, runId } = await routineRun();
+    const marks = [{ sourceId: ISSUES.id, mark: "same" }];
+    await db
+      .update(routineRuns)
+      .set({ marks })
+      .where(eq(routineRuns.id, runId));
+    await insert(runId, 7, {
+      state: "expired",
+      openedAt: new Date(Date.now() - DAY),
+      expiresAt: new Date(Date.now() - 60_000),
+      endedAt: new Date(),
+    });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const propose = (number: number) =>
+      store().propose(
+        callOf(attemptId),
+        proposal({
+          item: { kind: "issue", number },
+          change: LOOK_AROUND_CHANGE_UNREAD,
+        }),
+      );
+    expect((await propose(8)).outcome).toBe("opened");
+    const runs = createPostgresRoutineStore(db);
+    const unread = async () =>
+      (await runs.runPage(routineId, { viewer: RUN_READER, size: 1 })).runs[0]
+        ?.proposals.unread;
+    expect(await unread()).toBe(0);
+    // Asked twice in one run, it is one target.
+    for (let i = 0; i < 2; i += 1) {
+      expect(await propose(7)).toEqual({
+        outcome: "skipped",
+        reason: "change_unread",
+      });
+    }
+    expect(await unread()).toBe(1);
+    await runs.finishRun(runId, "ended");
+    expect(await runs.lastMarks(routineId)).toBeNull();
+    await db
+      .update(routineRuns)
+      .set({ unreadTargets: [] })
+      .where(eq(routineRuns.id, runId));
+    expect(await runs.lastMarks(routineId)).toEqual(marks);
   });
 
   test("one pressed whose task never opened does not hold back a new proposal of that target", async () => {

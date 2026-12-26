@@ -27,6 +27,7 @@ import {
   type PassContext,
   pinnedTo,
   refOf,
+  resourceRefOf,
   seenIncarnation,
   storedIntentOf,
   storedSpecOf,
@@ -42,6 +43,7 @@ import type {
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
 import { replace, teardown } from "./replace.ts";
+import { markGiven } from "./warm-pass.ts";
 
 // The worker's error line for a claim answered with a 403 that is not the
 // gateway's. What answered follows only from a worker that relays it; an
@@ -170,7 +172,10 @@ async function stillRunning(
     (await store.listKillRequests(backend.kind)).map(keyOf),
   );
   for (const execution of active) {
-    const resource = listed.get(keyOf(execution));
+    const resource = listed.get(keyOf(resourceRefOf(execution)));
+    if (execution.warm && resource?.sessionId === null) {
+      await markGiven(ctx, execution);
+    }
     if (
       resource == null ||
       resource.state !== "running" ||
@@ -220,7 +225,7 @@ async function reconcile(
     await kill(ctx, execution);
     return;
   }
-  const observed = await backend.inspect(ref);
+  const observed = await backend.inspect(resourceRefOf(execution));
   if (observed.logTail !== undefined) {
     // Every path below may remove the resource, and its output with it;
     // this line is where the tail survives. Logged again by each pass
@@ -565,7 +570,10 @@ async function reconcile(
       // Pinned to the exited resource that was inspected, like `teardown`:
       // under the same name there may by now be a replacement another
       // pass built, and reclaiming that would also release its binding.
-      outcome = await backend.terminate(ref, pinnedTo(observed));
+      outcome = await backend.terminate(
+        resourceRefOf(execution),
+        pinnedTo(observed),
+      );
     } catch (error) {
       logger.error("Reclaiming exited execution resource failed", {
         ...fieldsOf(ref),

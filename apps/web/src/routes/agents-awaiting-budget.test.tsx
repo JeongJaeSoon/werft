@@ -232,7 +232,7 @@ test("상세의 상태도 켜진 에이전트만 예산을 기다리는 중으�
   };
   expect(word(base)).toBe("예산을 기다리는 중");
   expect(word({ ...base, awaiting_budget: null })).toBe("켜짐");
-  expect(word({ ...base, active_release_id: null })).toBe("게시 전");
+  expect(word({ ...base, active_settings_id: null })).toBe("게시 전");
   expect(word({ ...base, status: "paused" })).toBe("일시 정지");
   expect(word(unbudgeted(workAgent("멈춘 것", { stopped: true })))).toBe(
     "긴급 정지됨",

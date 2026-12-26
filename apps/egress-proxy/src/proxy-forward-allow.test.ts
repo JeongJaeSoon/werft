@@ -271,7 +271,7 @@ describe("a destination off the lists, asked about", () => {
       host: "api.example.com",
       port: 443,
       client: "127.0.0.1",
-      features: ["entry-rules"],
+      features: ["entry-rules", "reads-only"],
     };
     expect(authority.asked).toEqual([asked, asked]);
     second.socket.end();
@@ -734,6 +734,28 @@ describe("an address whose entries name methods or paths", () => {
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain("which a tunnel does not carry");
     expect(dialled).toEqual([]);
+  });
+
+  test("[보안] an attempt that only reads is let through a plain GET and no POST, though no entry narrows the address", async () => {
+    authority.forward = () => ({
+      status: 200,
+      body: { ...PUBLIC, reads_only: true },
+    });
+    expect(
+      await (await client(proxy.port)).send(plain("GET", "/")),
+    ).toStartWith("HTTP/1.1 200");
+    const written = await (await client(proxy.port)).send(
+      plain("POST", "/", "content-length: 0"),
+    );
+    expect(written).toStartWith("HTTP/1.1 403");
+    expect(written).toContain("a look-around run only reads");
+    // This proxy ends no TLS, so it could not hold a tunnel to it.
+    const tunnelled = await (await client(proxy.port)).send(
+      connect("api.example.com:443"),
+    );
+    expect(tunnelled).toStartWith("HTTP/1.1 403");
+    expect(tunnelled).toContain("a look-around run only reads");
+    expect(dialled).toEqual(["93.184.216.34"]);
   });
 
   test("a kept connection's next request is judged by the rules told then", async () => {

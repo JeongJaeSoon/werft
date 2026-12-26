@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
+import { wokenForUser } from "./turn-asks.ts";
 
 // A conversation turn as its tools are judged by, read alike wherever one is
 // asked about: a tool call, a decision, and an answer about to be posted.
@@ -30,6 +31,7 @@ export type ToolTurnRow = {
   slack_channel_id: string | null;
   slack_thread_ts: string | null;
   introduction: boolean;
+  woken: boolean;
   report_channel_id: string | null;
   report_asked_at: Date | string | null;
 };
@@ -43,6 +45,7 @@ export const toolTurnColumns = () => sql`
   tp.slack_team_id, tp.slack_channel_id, tp.slack_thread_ts,
   EXISTS (SELECT 1 FROM channel_introductions ci
     WHERE ci.turn_id = t.id) AS introduction,
+  ${wokenForUser(sql`t.id`)} AS woken,
   lc.channel_id AS report_channel_id, lc.created_at AS report_asked_at`;
 
 export const toolTurnTables = sql`conversation_turns t
@@ -84,6 +87,7 @@ export function toolTurnOf(
           }
         : null,
     ...(row.introduction ? { introduction: true as const } : {}),
+    ...(row.woken ? { woken: true as const } : {}),
     ...(row.report_channel_id === null
       ? {}
       : {

@@ -381,6 +381,49 @@ describe("[보안] importing a settings file", () => {
     expect(within(left).queryByText("old-gateway")).toBeNull();
   });
 
+  test.each([
+    [
+      "audit_export_enabled",
+      true,
+      "object_store_disabled",
+      "이 설치에 파일 저장소가 없어 가져오지 않았습니다. 설치 관리자가 저장소를 연결한 뒤 설정에서 켜세요.",
+    ],
+    [
+      "budget_time_zone",
+      "Asia/Seoul",
+      "unknown_time_zone",
+      "이 설치가 그 시간대를 몰라 가져오지 않았습니다. 설정에서 시간대를 골라 주세요.",
+    ],
+  ] as const)(
+    "%s left out says why and what to do",
+    async (id, value, reason, says) => {
+      renderAt(
+        PAGE,
+        routes(() =>
+          answered(
+            plan({
+              leave: [
+                {
+                  kind: "setting",
+                  id,
+                  address: null,
+                  value,
+                  reason,
+                  fields: [],
+                  primary_owner: false,
+                },
+              ],
+            }),
+            "dry_run",
+          ),
+        ),
+      );
+      await choose(fileOf(DOCUMENT));
+      const left = await screen.findByRole("table", { name: "빼는 것" });
+      within(left).getByText(says);
+    },
+  );
+
   test("with nothing to add the button stays off", async () => {
     const { api } = renderAt(
       PAGE,
@@ -675,12 +718,22 @@ describe("after an import", () => {
             {
               id: FX_ID,
               name: "exchange-rate",
-              hosts: [{ host: "api.fx.example.com", port: 443 }],
+              hosts: [
+                {
+                  host: "api.fx.example.com",
+                  port: 443,
+                  closes_on_delete: true,
+                },
+              ],
               fields: [field(1, "FX_KEY"), field(4, "FX_ACCOUNT")],
               opens_hosts: true,
+              has_key: true,
               updated_at: "2026-12-25T00:00:00.000Z",
               updated_by: null,
-              last_used_at: null,
+              updated_by_name: null,
+              last_used_on: null,
+              used_by: [],
+              replaced_by: [],
             },
           ],
         }),

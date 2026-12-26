@@ -3,6 +3,7 @@ import {
   addUpModelCallDays,
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresConversationDeletion,
   createPostgresConversationRuntimeTokenStore,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
@@ -20,7 +21,9 @@ import {
   expireOverdueTerminations,
   expireParkedGroups,
   finishEarlierRecordDeletes,
+  forgetRestartedNotes,
   interruptRevokedTurns,
+  noteDatabaseInUse,
   parkDueRequests,
   processedSlackInboundPayloadPurge,
   projectToolCalls,
@@ -65,6 +68,7 @@ import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import { createAuditExportStep } from "./audit-export.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -109,6 +113,7 @@ const purgeProcessedPayloads = processedSlackInboundPayloadPurge({
   budgetMs: 2_000,
   restMs: 24 * 60 * 60_000,
 });
+const runAuditExport = createAuditExportStep();
 
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
@@ -250,7 +255,14 @@ export async function reconcilerPass(
   await runWaitWakePass({
     logger,
     dryRun,
-    wake: (onError) => runWaitWakes(db, onError),
+    wake: async (onError) => {
+      await forgetRestartedNotes(db);
+      return runWaitWakes(
+        db,
+        await installationConfigOf(db, logger).sessionBudget(),
+        onError,
+      );
+    },
   });
   await runSessionEndingPass({
     logger,
@@ -269,9 +281,23 @@ export async function reconcilerPass(
     store: createPostgresConversationRuntimeTokenStore(db),
   });
   if (!dryRun) {
-    await withDeletionRecords(logger, environment, (records) =>
-      runPendingDeletionRecords({ db, logger, records }),
-    );
+    await withDeletionRecords(logger, environment, async (records) => {
+      await runPendingDeletionRecords({ db, logger, records });
+      await noteDatabaseInUse(db);
+      const deleted = await createPostgresConversationDeletion(db, records).run(
+        (error) =>
+          logger.warn(purgeFailure("Conversation deletion", error), {
+            error: String(error),
+          }),
+      );
+      if (Object.values(deleted).some((n) => n > 0)) {
+        logger.info("Hidden conversations deleted", {
+          finished_count: deleted.finished,
+          waiting_count: deleted.waiting,
+          failed_count: deleted.failed,
+        });
+      }
+    });
     const finished = await finishEarlierRecordDeletes(db, {
       budgetMs: EARLIER_DELETES_BUDGET_MS,
       onFailure: (conversationId, error) =>
@@ -300,6 +326,13 @@ export async function reconcilerPass(
     dryRun,
     logger,
     addUp: (options) => addUpModelCallDays(db, options),
+  });
+  await runAuditExport({
+    db,
+    dryRun,
+    enabled: () => installationConfigOf(db, logger).get("audit_export_enabled"),
+    environment,
+    logger,
   });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({

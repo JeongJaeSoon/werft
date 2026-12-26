@@ -285,7 +285,7 @@ function workerOn(input: {
       gateway,
       instructionsCommit: () => prepared.instructionsCommit(),
       logger,
-      objectPrefix: prefix,
+      objectPrefix: () => prefix,
       objects: scopedCheckpointObjectStore(input.bucket, prefix),
       workspaceRoot: workspace,
       instructionsFile: "CLAUDE.md",

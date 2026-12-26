@@ -13,6 +13,14 @@ import { z } from "zod";
  */
 export const SOURCE_SET_LIMIT = 256;
 
+/** Told a conversation turn whose reads overflowed: no task starts from it. */
+export const TURN_READ_TOO_MUCH =
+  "You have now read more messages than one answer can be traced back to. You can still answer, but no task can start or be proposed from here. If one is needed, say that this is why, and ask to be asked again about fewer channels or a shorter time.";
+
+/** Told a session opened from reads that overflowed (`textAuthorsFor`). */
+export const SESSION_READ_TOO_MUCH =
+  "More messages were read for this work than their writers can be confirmed for, so your GitHub tools, your workspace MCP servers and your memory are off. If you need them, say that this is why, and that a member of the workspace can ask you to go on.";
+
 /** Where a Slack message is: what a delete mark names. */
 export type SourcePlace = { teamId: string; channelId: string; ts: string };
 

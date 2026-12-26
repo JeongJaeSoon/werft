@@ -13,6 +13,7 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresDecisionLog,
+  createPostgresManagingTeamStore,
   createPostgresTeamStore,
   memberships,
   users,
@@ -22,6 +23,7 @@ import {
   createAgentService,
   createAgentUsageService,
   createAuthorizationPolicy,
+  createManagingTeamService,
   createTeamService,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -100,6 +102,10 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
             createAgentAdminService({
               authorization,
               store: createPostgresAgentAdminStore(db),
+            }),
+            createManagingTeamService({
+              authorization,
+              store: createPostgresManagingTeamStore(db),
             }),
             // Nothing here searches Slack.
             {} as SlackChannelSearchService,
@@ -388,7 +394,11 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         name: "managing team",
         method: "PUT",
         path: `/v1/agents/${agentId}/managing-team`,
-        body: { team_id: otherManagingId },
+        // The admins the requests around it add and take back go over.
+        body: {
+          team_id: otherManagingId,
+          keep: { admin_user_ids: [adminVictim], admin_team_ids: [lentId] },
+        },
       },
       {
         name: "usage",
@@ -414,12 +424,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         method: "PUT",
         path: `/v1/teams/${teamId}/managing-slack-channel`,
         body: { channel_id: channelId },
-      },
-      {
-        name: "team budget limit",
-        method: "PUT",
-        path: `/v1/teams/${teamId}/budget-limit`,
-        body: { cost_usd: 5, tokens: null },
       },
       {
         name: "assign ownerless agent admin",
@@ -478,7 +482,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     // The team requests, then the agent's: removing the agent's admin last,
     // so the agent still has the admin the later requests need. Deleting a
     // team is the very last.
-    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 9]) {
+    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 9]) {
       await adminSuccess(index);
     }
     const created2 = await send("POST", "/v1/teams", asCookie(owner), {
@@ -524,14 +528,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
       .from(schema.memberTeams)
       .where(eq(schema.memberTeams.id, teamId));
     expect(teamRow).toEqual({ name: "renamed", channel: channelId });
-    const [budgetRow] = await db
-      .select({
-        costUsd: schema.budgetLimits.costUsd,
-        tokens: schema.budgetLimits.tokens,
-      })
-      .from(schema.budgetLimits)
-      .where(eq(schema.budgetLimits.subjectId, teamId));
-    expect(budgetRow).toEqual({ costUsd: 5, tokens: null });
     const [doomedRow] = await db
       .select({ archivedAt: schema.memberTeams.archivedAt })
       .from(schema.memberTeams)
@@ -574,7 +570,14 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     const asAgentAdmin: [string, string, unknown, HeadersInit?][] = [
       ["POST", `/v1/agents/${agentId}/admins`, { user_id: spare }],
       ["DELETE", `/v1/agents/${agentId}/admins/users/${spare}`, undefined],
-      ["PUT", `/v1/agents/${agentId}/managing-team`, { team_id: managingId }],
+      [
+        "PUT",
+        `/v1/agents/${agentId}/managing-team`,
+        {
+          team_id: managingId,
+          keep: { admin_user_ids: [agentAdmin], admin_team_ids: [loanId] },
+        },
+      ],
       [
         "PUT",
         `/v1/agents/${agentId}/usage`,

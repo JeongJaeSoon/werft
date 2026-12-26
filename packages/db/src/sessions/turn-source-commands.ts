@@ -100,3 +100,46 @@ export async function renameTurnSources(
         WHERE id = ${row.id}::bigint`);
   }
 }
+
+/**
+ * Rewrites, as `name` gives them, the sources of the turn and of every turn
+ * of its session after it.
+ */
+export async function nameTurnSourcesFrom(
+  tx: Database,
+  from: { sessionId: string; turnRowId: number },
+  name: (
+    stored: unknown,
+    turnRowId: number,
+  ) => (typeof turns.$inferSelect)["sources"],
+): Promise<void> {
+  const rows = await tx
+    .select({ id: turns.id, sources: turns.sources })
+    .from(turns)
+    .where(
+      sql`${turns.sessionId} = ${from.sessionId}::uuid AND ${turns.id} >= ${from.turnRowId}`,
+    );
+  for (const row of rows) {
+    await tx
+      .update(turns)
+      .set({ sources: name(row.sources, row.id) })
+      .where(eq(turns.id, row.id));
+  }
+}
+
+/**
+ * Has the collection of stored objects look again at the workspace's sessions
+ * a turn of which names the source directly, one it had settled included.
+ */
+export async function collectObjectsAgain(
+  tx: Database,
+  workspaceId: string,
+  source: { team_id: string; channel_id: string; ts: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE sessions SET checkpoint_collection_settled_at = NULL
+    WHERE workspace_id = ${workspaceId}::uuid
+      AND checkpoint_collection_settled_at IS NOT NULL
+      AND id IN (SELECT t.session_id FROM turns t
+        WHERE t.sources @> ${JSON.stringify({ direct: [source] })}::jsonb)`);
+}

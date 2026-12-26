@@ -34,7 +34,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam } from "./testing/fixture-team.ts";
+import { fixtureTeam, managedAllAlong } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -275,7 +275,7 @@ integration("agent access on PostgreSQL", () => {
       { caller: lead, role: "lead" },
       { caller: member },
     ]);
-    const { agentId, releaseId } = await agent(ws);
+    const { agentId, releaseId } = await agent(ws, managing);
     await db
       .insert(agentAdmins)
       .values({ workspaceId: ws, agentId, userId: idOf(admin) });
@@ -359,10 +359,7 @@ integration("agent access on PostgreSQL", () => {
       name: "Unassigned agents",
       holdsUnassigned: true,
     });
-    await db
-      .update(agents)
-      .set({ managingTeamId: holding })
-      .where(eq(agents.id, c.agentId));
+    await managedAllAlong(db, c.agentId, holding);
     expect(await whoSees(c)).toEqual(everyone);
     expect(await shares().get(c.ws, c.id)).toMatchObject({
       scope: "workspace",
@@ -418,13 +415,9 @@ integration("agent access on PostgreSQL", () => {
     );
   });
 
-  test("naming a managing team takes the agent's workspace sessions, old ones too, from those outside it", async () => {
+  test("an agent's workspace sessions are closed to those outside it", async () => {
     const c = await cast();
     // The holder is outside the agent too, yet keeps their own session.
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
     expect(await whoSees(c)).toEqual(insideOnly);
     expect(await shares().get(c.ws, c.id)).toMatchObject({
       scope: "workspace",
@@ -446,10 +439,6 @@ integration("agent access on PostgreSQL", () => {
 
   test("a people or team share still reaches those it names outside the agent", async () => {
     const c = await cast();
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
     const shareWith = async (
       scope: "people" | "team",
       target: { userId?: string; teamId?: string },
@@ -483,35 +472,30 @@ integration("agent access on PostgreSQL", () => {
     });
   });
 
-  test("moving the managing team moves who sees the sessions at once", async () => {
+  test("moving the managing team leaves the sessions before it to the old team and gives the new one those after", async () => {
     const c = await cast();
     const newcomer = await person(c.ws);
     const next = await team(c.ws, [{ caller: newcomer }]);
     await db
       .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
-    expect(await sees(c.ws, c.id, viewer(c.member))).toBe(true);
-    expect(await sees(c.ws, c.id, viewer(newcomer))).toBe(false);
-    await db
-      .update(agents)
       .set({ managingTeamId: next })
       .where(eq(agents.id, c.agentId));
-    expect(await sees(c.ws, c.id, viewer(c.member))).toBe(false);
-    expect(await sees(c.ws, c.id, viewer(c.lead))).toBe(false);
-    expect(await sees(c.ws, c.id, viewer(newcomer))).toBe(true);
-    expect(await reaches(c.ws, c.id, viewer(c.member), "member")).toBe(
-      "not_found",
-    );
-    expect(await reaches(c.ws, c.id, viewer(newcomer), "member")).toBe("ok");
+    const after = await session(c.ws, c.holder, c.releaseId);
+    for (const [id, who, seen] of [
+      [c.id, c.member, true],
+      [c.id, newcomer, false],
+      [after, c.member, false],
+      [after, newcomer, true],
+    ] as const) {
+      expect(await sees(c.ws, id, viewer(who))).toBe(seen);
+      expect(await reaches(c.ws, id, viewer(who), "member")).toBe(
+        seen ? "ok" : "not_found",
+      );
+    }
   });
 
   test("a stored retired visibility setting gives no session back to those outside the agent", async () => {
     const c = await cast();
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
     for (const value of ["workspace", "managing_team", "everyone"]) {
       await setVisibility(c.ws, value);
       expect(await whoSees(c), value).toEqual(insideOnly);
@@ -528,10 +512,6 @@ integration("agent access on PostgreSQL", () => {
 
   test("a member leaving the managing team loses the sessions at the next read", async () => {
     const c = await cast();
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
     expect(await sees(c.ws, c.id, viewer(c.member))).toBe(true);
     await db
       .update(memberTeamMembers)
@@ -550,10 +530,6 @@ integration("agent access on PostgreSQL", () => {
 
   test("an agent key is inside its own agent only; a personal key reads as its creator", async () => {
     const c = await cast();
-    await db
-      .update(agents)
-      .set({ managingTeamId: c.managing })
-      .where(eq(agents.id, c.agentId));
     const other = await agent(c.ws, c.managing);
     const own = await key(c.ws, { agentId: c.agentId });
     const foreign = await key(c.ws, { agentId: other.agentId });
@@ -603,10 +579,6 @@ integration("agent access on PostgreSQL", () => {
 
     test("whoever the agent's usage lets in starts it, whatever the retired setting says", async () => {
       const c = await cast();
-      await db
-        .update(agents)
-        .set({ managingTeamId: c.managing })
-        .where(eq(agents.id, c.agentId));
       const before = await db.$count(
         sessions,
         eq(sessions.agentReleaseId, c.releaseId),

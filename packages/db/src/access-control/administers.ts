@@ -20,6 +20,7 @@ import {
   agentAdmins,
   agentAdminTeams,
   agents,
+  agentTeamPeriods,
   agentUsage,
   agentUsageTargets,
   memberships,
@@ -414,9 +415,10 @@ export type NameReader = {
  * The one answer to "is this agent named to `who`", its id included: every
  * read that lists sessions, usage or requests by agent asks it. A person is
  * told of the agents they may use (`agentUsable`; a guest, of those they are
- * inside), and of one the holding team of migration 0243 still holds, whose
- * sessions reach every member (session-shares.ts) though its own page stays
- * closed. A key no person stands behind is told of its own agent alone.
+ * inside), and of two whose sessions reach them (session-team.ts) though its
+ * own page stays closed: one the holding team of migration 0243 still holds,
+ * and one a team they are in managed before. A key no person stands behind is
+ * told of its own agent alone.
  */
 export function agentNamedInSession(
   db: Database,
@@ -440,6 +442,32 @@ export function agentNamedInSession(
         and(eq(heldAgent.id, agentId), eq(heldTeam.holdsUnassigned, true)),
       ),
   );
+  const managedBefore = exists(
+    db
+      .select({ one: sql`1` })
+      .from(agentTeamPeriods)
+      .innerJoin(
+        heldTeam,
+        and(
+          eq(heldTeam.id, agentTeamPeriods.teamId),
+          isNull(heldTeam.archivedAt),
+        ),
+      )
+      .innerJoin(
+        memberTeamMembers,
+        and(
+          eq(memberTeamMembers.teamId, heldTeam.id),
+          isNull(memberTeamMembers.removedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(agentTeamPeriods.agentId, agentId),
+          sql`${agentTeamPeriods.endedAt} < 'infinity'`,
+          eq(memberTeamMembers.userId, userId),
+        ),
+      ),
+  );
   return or(
     own,
     and(
@@ -449,6 +477,7 @@ export function agentNamedInSession(
           ? agentUsable(db, workspaceId, { userId, keyAgentId }, agentId)
           : insideAgent(db, workspaceId, userId, agentId),
         held,
+        managedBefore,
       ),
     ),
   ) as SQL;

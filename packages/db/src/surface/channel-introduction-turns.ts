@@ -39,9 +39,10 @@ import {
 } from "./channel-introductions.ts";
 import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
 import { heardListen } from "./dm-rows.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { cardLocale, noticeLocale } from "./notice-locale.ts";
 import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
+import { hearsEmoji } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
@@ -64,7 +65,10 @@ type Row = {
   state: DueChannelIntroduction["state"];
   created_at: Date | string;
   inviter_slack_user_id: string | null;
+  emoji: boolean | null;
   quiet: boolean;
+  fixed_language: UserLocale | null;
+  inviter_language: UserLocale | null;
   queued_at: Date | string;
   updated_at: Date | string;
   attempt: number;
@@ -84,7 +88,10 @@ const dueOf = (row: Row): DueChannelIntroduction => ({
   state: row.state,
   invitedAt: ms(row.created_at),
   invited: row.inviter_slack_user_id !== null,
+  emoji: row.emoji === true,
   quiet: row.quiet,
+  fixedLanguage: row.fixed_language,
+  inviterLanguage: row.inviter_language,
   queuedAt: ms(row.queued_at),
   changedAt: ms(row.updated_at),
   attempt: Number(row.attempt),
@@ -143,14 +150,19 @@ async function withdraw(tx: Database, intro: DueChannelIntroduction) {
  * owed it ends with it, and the channel is not told it apart. `openForMs`:
  * how long the tasks it offers stay open once posted, as the installation
  * says for a thread's proposals. `greetingText`: what a team with no budget
- * has its channel told in the agent's language, with no turn behind it.
+ * has its channel told, with no turn behind it. Both are written in the
+ * introduction's language.
  */
 export function createPostgresChannelIntroductionTurns(
   db: Database,
   options: {
-    noticeText: string;
+    noticeText: (locale: UserLocale) => string;
     openForMs: () => Promise<number>;
-    greetingText: (agentName: string, locale: UserLocale) => string;
+    greetingText: (
+      agentName: string,
+      locale: UserLocale,
+      emoji: boolean,
+    ) => string;
   },
 ): ChannelIntroductionTurnStore {
   return {
@@ -177,7 +189,20 @@ export function createPostgresChannelIntroductionTurns(
             ci.inviter_slack_user_id, ci.queued_at,
             ci.updated_at, ci.attempt, ci.turn_id, ci.conversation_id,
             ci.topic_id,
-            coalesce(${heardListen("b")} <> 'free', false) AS quiet
+            (SELECT ${hearsEmoji(sql`sa`)} FROM slack_apps sa
+              WHERE sa.app_id = i.app_id AND sa.agent_id = ci.agent_id) AS emoji,
+            coalesce(${heardListen("b")} <> 'free', false) AS quiet,
+            ${noticeLocale(
+              sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ci.agent_id)`,
+              sql`NULL`,
+            )} AS fixed_language,
+            (SELECT u.locale FROM linked_accounts la
+              JOIN users u ON u.id = la.user_id
+              WHERE la.workspace_id = ci.workspace_id
+                AND la.provider = 'slack' AND la.status <> 'revoked'
+                AND la.external_tenant = i.team_id
+                AND la.external_user_id = ci.inviter_slack_user_id)
+              AS inviter_language
           FROM channel_introductions ci
           JOIN slack_installations i ON i.id = ci.installation_id
           LEFT JOIN surface_bindings b
@@ -378,7 +403,7 @@ export function createPostgresChannelIntroductionTurns(
               )} AS locale
             FROM conversation_turns t
             WHERE t.id = ${intro.turnId}::uuid AND t.state = 'decided'
-              AND t.decision = 'introduce'`),
+              AND t.decision = 'introduce' AND t.given_up_at IS NULL`),
         );
         if (
           turn?.answer_text == null ||
@@ -389,6 +414,9 @@ export function createPostgresChannelIntroductionTurns(
           return "withdrawn";
         }
         const owed = await slackChannelNoticeOwed(tx, intro);
+        const locale =
+          cardLocale(turn.locale, turn.answer_text, intro.inviterLanguage) ??
+          DEFAULT_USER_LOCALE;
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: intro.workspaceId,
           agentId: intro.agentId,
@@ -407,9 +435,9 @@ export function createPostgresChannelIntroductionTurns(
               title: draft.title,
               goal: draft.goal,
             })),
-            ...(owed ? { notice: options.noticeText } : {}),
+            ...(owed ? { notice: options.noticeText(locale) } : {}),
             ...(carried === null ? {} : { publish: carried.publish }),
-            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            locale,
           },
           dedupeKey: channelIntroductionDedupeKey(intro.turnId),
           sources: turn.sources,
@@ -428,7 +456,7 @@ export function createPostgresChannelIntroductionTurns(
         return "posting";
       }),
 
-    greetAtomic: (intro) =>
+    greetAtomic: (intro, locale) =>
       db.transaction(async (tx) => {
         // As the wake takes them: the agent's day of listening, its row, the
         // channel's binding, then its own row.
@@ -445,15 +473,18 @@ export function createPostgresChannelIntroductionTurns(
         const [said] = rowsOf<{
           name: string;
           slack_app_id: string | null;
-          locale: UserLocale | null;
+          emoji: boolean | null;
         }>(
           await tx.execute(sql`
             SELECT a.name,
+              (SELECT ${hearsEmoji(sql`sa`)} FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = ${intro.installationId}::uuid
+                  AND sa.agent_id = a.id) AS emoji,
               (SELECT sa.id FROM slack_installations i
                 JOIN slack_apps sa ON sa.app_id = i.app_id
                 WHERE i.id = ${intro.installationId}::uuid
-                  AND sa.agent_id = a.id) AS slack_app_id,
-              ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS locale
+                  AND sa.agent_id = a.id) AS slack_app_id
             FROM agents a WHERE a.id = ${intro.agentId}::uuid`),
         );
         if (agent.stopped || live === null || !said?.slack_app_id) {
@@ -464,7 +495,6 @@ export function createPostgresChannelIntroductionTurns(
           await beginShadowDay(tx, intro, new Date(intro.queuedAt));
         }
         const owed = await slackChannelNoticeOwed(tx, intro);
-        const locale = said.locale ?? undefined;
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: intro.workspaceId,
           agentId: intro.agentId,
@@ -477,13 +507,10 @@ export function createPostgresChannelIntroductionTurns(
           sessionLinkId: null,
           sessionId: null,
           body: {
-            text: options.greetingText(
-              said.name,
-              locale ?? DEFAULT_USER_LOCALE,
-            ),
-            ...(owed ? { notice: options.noticeText } : {}),
+            text: options.greetingText(said.name, locale, said.emoji === true),
+            ...(owed ? { notice: options.noticeText(locale) } : {}),
             ...(carried === null ? {} : { publish: carried.publish }),
-            ...(locale === undefined ? {} : { locale }),
+            locale,
           },
           dedupeKey: channelIntroductionGreetingKey(intro),
         });

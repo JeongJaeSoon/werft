@@ -1,8 +1,7 @@
 /**
  * Whether a session's commits carry the attribution the platform expects.
- * One judgment shared by the worker (the checkpoint manifest, the repair
- * tool's own check) and the control-host's push, so they cannot disagree.
- * Pure: callers run git and hand in the commits' facts.
+ * The worker writes the answer into the checkpoint manifest; no push waits on
+ * it. Pure: callers run git and hand in the commits' facts.
  */
 
 export type CommitIdentity = { name: string; email: string };
@@ -66,17 +65,7 @@ export function workingTreeSnapshotMismatch(
   return { commit, problems: [] };
 }
 
-/** Whether `mismatches` says `commit` is a working-tree snapshot. */
-export function namesWorkingTreeSnapshot(
-  mismatches: readonly AttributionMismatch[],
-  commit: string,
-): boolean {
-  return mismatches.some(
-    (mismatch) => mismatch.commit === commit && mismatch.problems.length === 0,
-  );
-}
-
-/** At most this many commits are listed in a refusal's details. */
+/** At most this many commits are listed in a manifest. */
 export const MAX_REPORTED_MISMATCHES = 20;
 
 /**
@@ -218,8 +207,6 @@ export type RangeAttribution =
  * Judges the commits that `tip` reaches and none of `not` does (object ids,
  * refs or `--remotes`): the ones this session made. Oldest first, at most
  * MAX_REPORTED_MISMATCHES listed; `checked` counts every commit looked at.
- * The worker (the checkpoint manifest) and the control host's push both call
- * this, each with its own git.
  */
 export async function rangeAttribution(
   git: RangeGit,

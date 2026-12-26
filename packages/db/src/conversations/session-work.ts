@@ -1,5 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
-import { joinSession } from "../sessions/index.ts";
+import {
+  closedUnstarted,
+  joinSession,
+  type SessionAlias,
+  sessionNarrowed,
+} from "../sessions/index.ts";
 
 export { sessionWorkClosed } from "@werft-ai/platform";
 
@@ -26,15 +31,41 @@ const threadWork =
     ${heldAt === undefined ? sql`` : sql`AND (${heldAt} IS NULL OR l.created_at <= ${heldAt})`}
   ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`;
 
+const detachedOf = (session: SQL) => sql`EXISTS (
+    SELECT 1 FROM session_links dl
+    WHERE dl.session_id = ${session}.id AND dl.revoked_at IS NOT NULL)`;
+// Not `sessionAlias`: `sessions/` may still be loading when this module is.
+const detached = detachedOf(sql.raw("s"));
+
+/**
+ * Whether `session`, asked for in a channel, has left its thread there: a
+ * narrower share detaches it for good. What a conversation of the channel
+ * reads has none, whoever asks: everyone in the thread reads the answer.
+ */
+export const leftItsThread = (session: SessionAlias) =>
+  sql`(${sessionNarrowed(session)} OR ${detachedOf(session)})`;
+
 /**
  * The admission of session row `s` as its Slack thread reads it: work whose
  * thread was detached goes on elsewhere, so to the thread it is closed.
  */
-export const workAdmission = sql`(CASE WHEN EXISTS (
-    SELECT 1 FROM session_links dl
-    WHERE dl.session_id = s.id AND dl.revoked_at IS NOT NULL)
+export const workAdmission = sql`(CASE WHEN ${detached}
   THEN 'closed' ELSE s.admission_state END)`;
 
 export const threadWorkAdmission = threadWork(workAdmission);
+
+/**
+ * Whether the thread's work is over with nothing of it left to arm again; not
+ * so of a task started over before its first turn, which that closed.
+ */
+export const threadWorkOver = (agentId: SQL, topicId: SQL): SQL =>
+  threadWork(sql`(${workAdmission} = 'closed' AND NOT ${closedUnstarted})`)(
+    agentId,
+    topicId,
+  );
 export const threadWorkSession = threadWork(sql`l.session_id`);
+/** The same, null once its thread was detached. */
+export const threadAttachedSession = threadWork(
+  sql`CASE WHEN NOT ${detached} THEN s.id END`,
+);
 export const threadWorkLinkedAt = threadWork(sql`l.created_at`);

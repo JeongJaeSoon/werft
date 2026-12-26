@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import {
   type EntryRule,
   judgeEntryRequest,
+  READ_ONLY_METHODS,
 } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
 import { withDeadline } from "./deadline.ts";
@@ -9,9 +10,10 @@ import {
   denialHintOf,
   type EgressDenial,
   type EgressDenialReason,
+  egressTraceIdOf,
   reportedMethodOf,
-  reportTokenOf,
 } from "./denial-report.ts";
+import { isGitHubGraphql, readableByGitHubClients } from "./github-reply.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -124,8 +126,10 @@ export function createHelloGate(deps: {
 export type ReadTarget = {
   host: string;
   port: number;
-  /** The attempt's `egress_report` token; without one nothing is reported. */
+  /** The attempt's egress trace ID; without one nothing is reported. */
   token: string | undefined;
+  /** The attempt only reads: no writing method, whatever the rules allow. */
+  readsOnly?: true | undefined;
 };
 
 type ReadDeps = {
@@ -153,10 +157,11 @@ function reportRead(
 
 /**
  * A request this proxy read, plain or inside TLS it ended, judged by its
- * address's entry rules: null when they let it through, else the client's
- * answer, logged and reported already. Never the path, in the line or the
- * report: some carry secrets. A request that asks to leave HTTP is refused
- * whatever the rules say, since nothing after the switch could be read.
+ * address's entry rules and then, for an attempt that only reads, by its
+ * methods: null when they let it through, else the client's answer, logged
+ * and reported already. Never the path, in the line or the report: some carry
+ * secrets. A request that asks to leave HTTP is refused whatever the rules
+ * say, since nothing after the switch could be read.
  */
 export function refuseRead(
   deps: ReadDeps,
@@ -170,6 +175,7 @@ export function refuseRead(
   },
 ): UnlistedReply | null {
   const { methods, path, rawPath } = request;
+  const asked = { host: target.host, path };
   const refuse = (
     reason: EgressDenialReason,
     message: string,
@@ -191,11 +197,11 @@ export function refuseRead(
       ...reportedMethodOf(method),
       ...(hint === undefined ? {} : { hint }),
     });
-    return {
+    return readableByGitHubClients(asked, {
       kind: "reply",
       status: 403,
       message: `egress denied: ${message} (${describe(target)})`,
-    };
+    });
   };
   if (request.upgrade === true) {
     return refuse(
@@ -204,7 +210,19 @@ export function refuseRead(
     );
   }
   const verdict = judgeEntryRequest(rules, { methods, path, rawPath });
-  if (verdict.pass) return null;
+  if (verdict.pass) {
+    const writing = methods.find(
+      (method) => !(READ_ONLY_METHODS as readonly string[]).includes(method),
+    );
+    if (!target.readsOnly || writing === undefined) return null;
+    return refuse(
+      "look_around",
+      isGitHubGraphql(asked)
+        ? "a look-around run reads GitHub only through its REST API, and `gh issue`, `gh pr` and `gh api graphql` use GraphQL; read with `gh api repos/OWNER/REPO/...` instead, such as `gh api repos/OWNER/REPO/issues/1`"
+        : `a look-around run only reads, and method ${writing} may write`,
+      writing,
+    );
+  }
   const failing =
     methods.find(
       (method) =>
@@ -357,12 +375,12 @@ export function createInterceptor(deps: InterceptDeps) {
     request: UnlistedRequest & { upgrade?: true },
   ): UnlistedReply | null {
     const { methods = [], path = "", rawPath = "" } = request;
-    return refuseRead(deps, inspect, inspect.rules, {
-      methods,
-      path,
-      rawPath,
-      upgrade: request.upgrade === true,
-    });
+    return refuseRead(
+      deps,
+      { ...inspect, readsOnly: inspect.opened.readsOnly },
+      inspect.rules,
+      { methods, path, rawPath, upgrade: request.upgrade === true },
+    );
   }
 
   async function begin(
@@ -443,7 +461,7 @@ export function createInterceptor(deps: InterceptDeps) {
       rules,
       decision: opened.decision,
       opened,
-      token: reportTokenOf(request.proxyAuthorization()),
+      token: egressTraceIdOf(request.proxyAuthorization()),
       named: false,
       shaken: false,
       failed: false,

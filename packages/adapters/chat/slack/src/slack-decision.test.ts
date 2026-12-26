@@ -123,6 +123,7 @@ const deps = () => ({
         return { creatorUserId: userId(1), creatorApiKeyId: null };
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     },
     agents: {
       async agentOf(_workspaceId, resource) {

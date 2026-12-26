@@ -411,8 +411,13 @@ export const M1_MODEL_REASON_VALUES = [
 ] as const;
 export type M1ModelReason = (typeof M1_MODEL_REASON_VALUES)[number];
 
-/** Why a judgment stopped before the model: it was never called. */
+/**
+ * Why a judgment stopped before the model: it was never called. All but
+ * `addressed_to_other_agent`, a post that names other agents or bots alone and
+ * is theirs to answer, are of a judgment that could not be made.
+ */
 export const JUDGMENT_NOT_CALLED_REASON_VALUES = [
+  "addressed_to_other_agent",
   "budget_refused",
   "concurrency_limited",
   "rate_limited",
@@ -471,6 +476,25 @@ export const JUDGMENT_ANSWER_VALUES = [
   "not_started",
 ] as const;
 export type JudgmentAnswer = (typeof JUDGMENT_ANSWER_VALUES)[number];
+
+/**
+ * What became of an answer a judgment decided on and nothing started: judged
+ * again, or not, as its post was too old or deleted or its text was gone (the
+ * agent no longer listens there). Of one whose send Slack never confirmed:
+ * sent again, as Slack does not hold it, or not, as that could not be told.
+ * `stopped`: given up by an emergency stop before it was in Slack.
+ * Kept for operators, never said in Slack.
+ */
+export const ANSWER_RESUME_VALUES = [
+  "judged_again",
+  "too_late",
+  "source_deleted",
+  "text_gone",
+  "sent_again",
+  "unconfirmed",
+  "stopped",
+] as const;
+export type AnswerResume = (typeof ANSWER_RESUME_VALUES)[number];
 
 /** A judgment's result: what a record with a decision has. */
 export const JUDGMENT_OUTCOME_VALUES = [
@@ -537,7 +561,7 @@ export type JudgmentRule =
  * system text changes, so judgments under other rules are never compared
  * as one.
  */
-export const M1_PROMPT_VERSION = 5;
+export const M1_PROMPT_VERSION = 6;
 
 /**
  * What became of the summary line a batch judgment gave: added; not added

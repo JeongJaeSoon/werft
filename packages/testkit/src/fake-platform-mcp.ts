@@ -31,6 +31,8 @@ export function startFakePlatformMcp(options: {
   handshakeDelayMs?: number;
   /** Nothing to serve: its instructions alone, no tool, resource or prompt. */
   bare?: boolean;
+  /** The tool's name instead of `probe`. */
+  tool?: string;
   /** The `_meta` of `probe`'s entry in `tools/list`, read at each request. */
   probeMeta?: () => Record<string, unknown> | undefined;
 }): FakePlatformMcp {
@@ -75,7 +77,7 @@ export function startFakePlatformMcp(options: {
   function serve(mcp: McpServer) {
     const meta = options.probeMeta?.();
     mcp.registerTool(
-      "probe",
+      options.tool ?? "probe",
       {
         description: "Says the platform server answered",
         ...(meta === undefined ? {} : { _meta: meta }),

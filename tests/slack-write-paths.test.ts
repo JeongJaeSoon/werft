@@ -55,6 +55,10 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // Asks for a new thread, and says nothing of the hidden one.
+    [`${slack}/slack-hidden-work.ts`]: 1,
+    // To the one who asked to be told: a link, sent while they may open it.
+    [`${slack}/slack-finish-tell.ts`]: 1,
     // Said in a conversation's thread in place of an answer it may not have.
     [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
@@ -66,10 +70,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${slack}/slack-welcome.ts`]: 1,
     // To the requester alone.
     [`${db}/action-notices.ts`]: 1,
+    [`${db}/address-requests-cancelled-notices.ts`]: 1,
     // What the conversation itself says, not a session.
     [`${db}/channel-introduction-turns.ts`]: 2,
     [`${db}/conversation-proposals.ts`]: 1,
-    [`${db}/conversation-reactions.ts`]: 1,
     [`${db}/conversation-replies.ts`]: 1,
     [`${db}/conversation-rollout.ts`]: 1,
     [`${db}/conversation-routes.ts`]: 1,
@@ -82,6 +86,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/routine-run-notices.ts`]: 3,
     // The one line that says the thread's part has ended.
     [`${db}/detached-threads.ts`]: 1,
+    // Of work handed on: who may see its sessions is judged as it is sent.
+    [`${db}/handoff-lines.ts`]: 1,
+    // That a stop word ended work handed on, and nothing of the work.
+    [`${slack}/slack-stop-request.ts`]: 1,
     // Of the agent and its channels.
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
@@ -94,11 +102,13 @@ test("each outbox row that names no session is one of these", () => {
 
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
-    [`${db}/action-notices.ts`]: 3,
+    [`${db}/action-notices.ts`]: 2,
+    [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,
     [`${db}/ending-notices.ts`]: 1,
+    [`${db}/handoff-lines.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
@@ -109,6 +119,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-channel-notices.ts`]: 1,
     // An input's mirror again, as it was.
     [`${db}/slack-input-mirrors.ts`]: 1,
+    // A stop word's line, with the stop of what the thread handed on.
+    [`${db}/slack-thread-conversation.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
     // Names its session and link.
@@ -126,12 +138,13 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
+    [`${slack}/slack-emoji-ask.ts`]: 1,
+    // The window of an exchange: only the work its presser may see.
+    [`${slack}/slack-handoff-line.ts`]: 3,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,
-    // What Slack answered to a request for a code channel; names no session.
-    [`${slack}/slack-code-channel-trial.ts`]: 1,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,
@@ -140,8 +153,6 @@ test("each call that writes in Slack is one of these", () => {
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 7,
-    // Example posts of one trial agent; nothing of a session is in them.
-    [`${slack}/slack-fold-trial.ts`]: 3,
     [`${slack}/slack-thread-commands.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.

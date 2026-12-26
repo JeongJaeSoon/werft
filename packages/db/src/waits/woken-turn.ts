@@ -1,5 +1,14 @@
+import type { WaitId } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
-import { budgetRefusedOnTurn } from "../sessions/index.ts";
+import { CANCELLED_TRY } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import { sqlList } from "../schema-shared.ts";
+import {
+  budgetRefusedOnTurn,
+  UNSETTLED_TURN_STATUSES,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { lastWoken } from "./stop-holds.ts";
 
 const wokenByWait = sql`"turns".requester_auth ->> 'method' = 'wait'`;
 
@@ -20,3 +29,32 @@ export const turnEndsWait = sql<boolean>`coalesce(${wokenByWait}
     WHERE w.session_id = "turns".session_id
       AND w.armed_turn_sequence = "turns".sequence
       AND w.end_reason IS DISTINCT FROM 'cancelled_by_agent'), false)`;
+
+/**
+ * Whether a turn the ended wait woke was at work as it ended, which goes on
+ * to its end. A thread's turn is at work until what it decided is done, so
+ * its answer may still come.
+ */
+export async function workWentOn(db: Database, id: WaitId): Promise<boolean> {
+  const [row] = rowsOf<{ went_on: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM turns t
+        WHERE t.session_id = w.session_id
+          AND t.requester_auth ->> 'method' = 'wait'
+          AND t.requester_auth ->> 'wait_id' = w.id::text
+          AND (t.status IN (${sql.raw(sqlList(UNSETTLED_TURN_STATUSES))})
+            OR t.ended_at > w.ended_at)
+      ) OR EXISTS (
+        SELECT 1 FROM conversation_turns t
+        WHERE t.id = ${lastWoken}
+          AND t.end_reason IS DISTINCT FROM ${CANCELLED_TRY}
+          AND (t.state IN ('received', 'running') OR t.ended_at > w.ended_at
+            OR (t.state = 'decided'
+              AND coalesce(t.slack_status_reset_at > w.ended_at, true)))
+      ) AS went_on
+      FROM agent_waits w
+      WHERE w.id = ${id}::uuid AND w.state = 'ended'`),
+  );
+  return row?.went_on === true;
+}

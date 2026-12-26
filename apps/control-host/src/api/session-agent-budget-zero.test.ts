@@ -145,7 +145,7 @@ const start = () =>
   post("/v1/sessions", {
     repository_id: "sample-app",
     message: "Fix the flaky test.",
-    agent_release_id: releaseId,
+    agent_id: agentId,
   });
 
 const rows = async () => {

@@ -1,11 +1,11 @@
 export const agentFollowUpsKo = {
   "agent.followUps.title": "지켜보는 일",
   "agent.followUps.hint":
-    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
+    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
   "agent.followUps.loading": "지켜보는 일을 불러오는 중",
   "agent.followUps.emptyOpen": "지켜보는 일이 없습니다",
   "agent.followUps.emptyOpenHint":
-    "에이전트가 PR의 소식을 기다리거나 Slack 스레드에서 다시 보기로 하면 여기에 보입니다.",
+    "에이전트가 PR의 소식이나 스레드의 답글을 기다리거나, Slack 스레드에서 다시 보기로 하면 여기에 보입니다.",
   "agent.followUps.column.what": "무엇을 지켜보나",
   "agent.followUps.column.state": "상태",
   "agent.followUps.column.when": "언제",
@@ -48,6 +48,7 @@ export const agentFollowUpsKo = {
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
   "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
+  "agent.followUps.reason.restarted": "세션을 새로 시작해 끝났습니다",
   "agent.followUps.cancelOf": "{name} 끄기 ({time}에 건 것)",
   "agent.followUps.cancelBody":
     "에이전트가 이 스레드를 다시 확인하지 않습니다. 스레드에서 다시 부르면 새로 걸 수 있습니다.",
@@ -58,11 +59,11 @@ export const agentFollowUpsKo = {
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "Watching",
   "agent.followUps.hint":
-    "What this agent set for itself while working. It goes on when a pull request has news. For a thread it said it would look at again, Werft for now only records when the time comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
+    "What this agent set for itself while working. It goes on when a pull request has news or a reply it waits for comes. For a thread it said it would look at again, Werft for now only records when the time comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
   "agent.followUps.loading": "Loading what the agent is watching",
   "agent.followUps.emptyOpen": "Nothing is being watched",
   "agent.followUps.emptyOpenHint":
-    "When the agent waits for news on a pull request, or says it will look at a Slack thread again, it shows here.",
+    "When the agent waits for news on a pull request or a reply in a thread, or says it will look at a Slack thread again, it shows here.",
   "agent.followUps.column.what": "What it watches",
   "agent.followUps.column.state": "Status",
   "agent.followUps.column.when": "When",
@@ -108,6 +109,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.server_down":
     "Its time passed while the server was down",
   "agent.followUps.reason.thread_quiet": "No new post in the thread for 7 days",
+  "agent.followUps.reason.restarted": "Ended when the session started over",
   "agent.followUps.cancelOf": "Turn off {name} (set {time})",
   "agent.followUps.cancelBody":
     "The agent will not check this thread again. Mention it in the thread to set a new one.",
@@ -118,11 +120,11 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "見守っていること",
   "agent.followUps.hint":
-    "このエージェントが作業の途中で設定したものです。PRに動きがあれば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
+    "このエージェントが作業の途中で設定したものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
   "agent.followUps.loading": "見守っていることを読み込み中",
   "agent.followUps.emptyOpen": "見守っていることはありません",
   "agent.followUps.emptyOpenHint":
-    "エージェントがPRの動きを待つか、Slack スレッドをもう一度見ると決めると、ここに表示されます。",
+    "エージェントがPRの動きやスレッドの返信を待つか、Slack スレッドをもう一度見ると決めると、ここに表示されます。",
   "agent.followUps.column.what": "見守る内容",
   "agent.followUps.column.state": "状態",
   "agent.followUps.column.when": "日時",
@@ -168,6 +170,8 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "サーバーが止まっている間に時刻が過ぎました",
   "agent.followUps.reason.thread_quiet":
     "7 日間スレッドに新しい投稿がありません",
+  "agent.followUps.reason.restarted":
+    "セッションを最初からやり直したため終わりました",
   "agent.followUps.cancelOf": "{name} をオフにする（{time} に設定）",
   "agent.followUps.cancelBody":
     "エージェントはこのスレッドを再確認しなくなります。スレッドで呼べば、また設定できます。",

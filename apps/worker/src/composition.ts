@@ -58,7 +58,6 @@ import {
   releasePackageDirectories,
   writePackageManagerConfig,
 } from "./package-managers.ts";
-import { createPushPrecheck } from "./push-precheck.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -66,6 +65,11 @@ import {
   createIngestTelemetry,
   type TelemetryFactory,
 } from "./telemetry/session.ts";
+import {
+  makeTurnFilesDirectory,
+  sessionTurnFiles,
+  turnFilesDirectory,
+} from "./turn-files.ts";
 import {
   OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
@@ -133,20 +137,28 @@ export function createWorkerHost(
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
   const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
-  const workspace =
-    overrides.workspace ??
-    new GitWorkspace(
-      config.runtime.cwd,
-      instructionFiles,
-      credentialRelay.originFor,
-      config.attachLimits,
-      egressBind.bound,
-    );
-  const objectToken = new ObjectStoreToken();
+  const checkout = new GitWorkspace(
+    config.runtime.cwd,
+    instructionFiles,
+    credentialRelay.originFor,
+    config.attachLimits,
+    egressBind.bound,
+  );
+  const workspace = overrides.workspace ?? checkout;
+  const objectToken = new ObjectStoreToken(config.objectStore.scope);
   // Built before the host that learns the claim's secrets, so it asks the
   // host for them at each line.
   let host: WorkerHost | undefined;
   const checkpointLogger = scrubbingLogger(logger, () => host?.secrets);
+  const objects =
+    overrides.objectStore ??
+    createWorkerObjectStore(
+      config.objectStore,
+      () => objectToken.current(),
+      () => host?.ownershipUnconfirmed,
+      (message, fields) => checkpointLogger.warn(message, fields),
+      () => objectToken.prefix(),
+    );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   host = new WorkerHost({
@@ -164,26 +176,19 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   repositoryTransport: credentialRelay.originFor,
-                  egressReportToken: egressBind.bound(),
+                  egressTraceId: egressBind.bound(),
                 }),
               remoteBase: {
                 repositoryTransport: credentialRelay.originFor,
-                egressReportToken: () => egressBind.bound(),
+                egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
-                  workspace.prepare({ descriptor, restore: null, signal }),
+                  checkout.replace({ descriptor, signal }),
               },
             }
           : {}),
         logger: checkpointLogger,
-        objectPrefix: config.objectStore.scope,
-        objects:
-          overrides.objectStore ??
-          createWorkerObjectStore(
-            config.objectStore,
-            () => objectToken.current(),
-            () => host?.ownershipUnconfirmed,
-            (message, fields) => checkpointLogger.warn(message, fields),
-          ),
+        objectPrefix: () => objectToken.prefix(),
+        objects,
         transcriptWrites: {
           answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
           // Held for as long as a failed publish holds the next input.
@@ -239,6 +244,12 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
+    turnFiles: sessionTurnFiles({
+      home: config.runtime.home,
+      gateway,
+      objects,
+      warn: (message, fields) => logger.warn(message, fields),
+    }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -333,13 +344,16 @@ export function workerRuntimeRegistry(
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
-        precheckTool: createPushPrecheck(config.runtime.cwd),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
       });
       return {
-        start: (launch) => runtime.start(runtimeStart(config, module, launch)),
+        start: (launch) => {
+          const start = runtimeStart(config, module, launch);
+          makeTurnFilesDirectory(config.runtime.home);
+          return runtime.start(start);
+        },
       };
     },
   };
@@ -381,6 +395,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.follow_user_language === true
+        ? { followUserLanguage: true }
+        : {}),
       ...(launch.runtimeConfig.agents_md === undefined
         ? {}
         : { agentInstructions: launch.runtimeConfig.agents_md }),
@@ -396,6 +413,8 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
+      ...(launch.hideAsk === undefined ? {} : { hideAsk: launch.hideAsk }),
+      readableDirectories: [turnFilesDirectory(config.runtime.home)],
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
@@ -408,9 +427,9 @@ export function runtimeStart(
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
-      ...(launch.egressReportToken === undefined
+      ...(launch.egressTraceId === undefined
         ? {}
-        : { egressReportToken: launch.egressReportToken }),
+        : { egressTraceId: launch.egressTraceId }),
     },
     bindings: {
       ...profile.bindings,
@@ -422,6 +441,9 @@ export function runtimeStart(
     ...(launch.toolDecisions === undefined
       ? {}
       : { toolDecisions: launch.toolDecisions }),
+    ...(launch.repositoryEnvironments === undefined
+      ? {}
+      : { repositoryEnvironments: launch.repositoryEnvironments }),
   };
 }
 

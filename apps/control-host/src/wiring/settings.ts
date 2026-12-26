@@ -81,3 +81,24 @@ export const SETTING_SECTIONS: readonly SettingSection<Database>[] = [
   credentialLifetimesSection,
   installationConfigSection,
 ];
+
+const AUDIT_EXPORT: string = INSTALLATION_CONFIG.audit_export_enabled.id;
+
+/**
+ * The sections of an API without an object store: a file turns the audit
+ * export on there no more than the console does.
+ */
+export const SECTIONS_WITHOUT_OBJECT_STORE = SETTING_SECTIONS.map((section) =>
+  section === installationConfigSection
+    ? {
+        ...installationConfigSection,
+        refused: async (tx: Database, values: ReadonlyMap<string, unknown>) =>
+          new Map([
+            ...((await installationConfigSection.refused?.(tx, values)) ?? []),
+            ...(values.get(AUDIT_EXPORT) === true
+              ? [[AUDIT_EXPORT, "object_store_disabled"] as const]
+              : []),
+          ]),
+      }
+    : section,
+);

@@ -3,6 +3,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  type Routine,
+  type RoutineDetail,
   SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -26,8 +28,11 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   createRoutineService,
+  type RoutineRunBlock,
+  type RoutineRunPlace,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp } from "./app.ts";
@@ -36,8 +41,9 @@ import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 
 // A routine is made by a signed-in person: an API key, a personal one of the
 // agent's own admin or the agent's, is turned away by the /v1 middleware and
-// no routine is written.
-describe("POST /v1/agents/{id}/routines, with the real stores and policy", () => {
+// no routine is written. Who then edits it and runs it now, and what two of
+// them at once come to.
+describe("routines, with the real stores and policy", () => {
   let pool: PGlite;
   let db: schema.Database;
   const workspaceId = crypto.randomUUID();
@@ -45,6 +51,10 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
   const bindingId = crypto.randomUUID();
   const adminId = crypto.randomUUID();
   const agentAdminId = crypto.randomUUID();
+  const memberId = crypto.randomUUID();
+  const privateBindingId = crypto.randomUUID();
+  /** Why no run may open now, as the place is read. */
+  let block: RoutineRunBlock | null = null;
   const keys = { personal: generateApiKey(), agent: generateApiKey() };
   const web = fakeWebSessions(workspaceId);
   let app: ReturnType<typeof createApiApp>;
@@ -80,6 +90,7 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
     for (const [who, id, role] of [
       ["admin", adminId, "admin"],
       ["agentadmin", agentAdminId, "member"],
+      ["member", memberId, "member"],
     ] as const) {
       await db
         .insert(users)
@@ -102,14 +113,19 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
       "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ROUTINE', 'T0ROUTINE')",
       [installationId, workspaceId],
     );
-    await pool.query(
-      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-        installation_id, external_surface_id, surface_kind, mode, listen,
-        ceiling_actions, ceiling_disclosure, status)
-       VALUES ($1, $2, $3, 'slack', $4, 'C0ROUTINE', 'public_channel', 'on',
-        'free', '{}', 'full', 'ready')`,
-      [bindingId, workspaceId, agentId, installationId],
-    );
+    for (const [id, channel, kind] of [
+      [bindingId, "C0ROUTINE", "public_channel"],
+      [privateBindingId, "C0PRIVATE", "private_channel"],
+    ]) {
+      await pool.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+          installation_id, external_surface_id, surface_kind, mode, listen,
+          ceiling_actions, ceiling_disclosure, status)
+         VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on',
+          'free', '{}', 'full', 'ready')`,
+        [id, workspaceId, agentId, installationId, channel, kind],
+      );
+    }
     for (const kind of ["personal", "agent"] as const) {
       await createApiKey(db, {
         id: crypto.randomUUID(),
@@ -135,10 +151,17 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
+      channelNames: async () => new Set(),
       sharingOf: async () => "internal",
       watchChannel: async () => null,
+      runs: {
+        placeOf: async () =>
+          block === null ? { block, place: {} as RoutineRunPlace } : { block },
+        watched: async () => [],
+      },
       members: {
-        answerMembership: async () => "member",
+        answerMembership: async ({ userId }) =>
+          userId === agentAdminId ? "member" : "not_member",
         cachedMembership: async () => "member",
       },
     });
@@ -173,13 +196,161 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
     });
   }
 
+  const signedIn = (role: "admin" | "member", userId: string) => ({
+    Cookie: web.cookieFor(role, { userId }),
+    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+  });
+
   test("an admin's cookie creates the routine", async () => {
     const before = await routineCount();
-    const response = await create({
-      Cookie: web.cookieFor("admin", { userId: adminId }),
-      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-    });
+    const response = await create(signedIn("admin", adminId));
     expect(response.status).toBe(201);
     expect(await routineCount()).toBe(before + 1);
+  });
+
+  describe("PUT /v1/routines/{id} and POST /v1/routines/{id}/run", () => {
+    const send = (
+      method: "PUT" | "POST",
+      path: string,
+      who: Record<string, string>,
+      payload?: unknown,
+    ) =>
+      app.request(path, {
+        method,
+        headers: { ...who, "Content-Type": "application/json" },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+      });
+    const madeIn = async (channelBinding = bindingId) => {
+      const response = await app.request(`/v1/agents/${agentId}/routines`, {
+        method: "POST",
+        headers: {
+          ...signedIn("member", agentAdminId),
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({ ...body(), binding_id: channelBinding }),
+      });
+      return ((await response.json()) as { routine: Routine }).routine;
+    };
+    const edited = (
+      routine: Routine,
+      changed: Record<string, unknown> = {},
+    ) => ({
+      name: routine.name,
+      instructions: routine.instructions,
+      schedule: routine.schedule,
+      time_zone: routine.time_zone,
+      revision: routine.revision,
+      ...changed,
+    });
+    const answered = async (response: Response) => {
+      if (response.ok) return response.status;
+      const { error } = (await response.json()) as {
+        error: { code: string; details: { reason_code?: string } | null };
+      };
+      return `${response.status} ${error.details?.reason_code ?? error.code}`;
+    };
+
+    test("the agent's admin who made it and a workspace admin do both; one out of its private channel, whoever they are, and another member do neither", async () => {
+      const open = await madeIn();
+      const closed = await madeIn(privateBindingId);
+      const tried: Record<string, unknown[]> = {};
+      for (const [name, who, routine] of [
+        ["maker", signedIn("member", agentAdminId), open],
+        ["admin", signedIn("admin", adminId), open],
+        [
+          "maker in the private channel",
+          signedIn("member", agentAdminId),
+          closed,
+        ],
+        [
+          "admin out of the private channel",
+          signedIn("admin", adminId),
+          closed,
+        ],
+        ["another member", signedIn("member", memberId), open],
+      ] as const) {
+        const before = await db
+          .select({ revision: routines.revision })
+          .from(routines)
+          .where(eq(routines.id, routine.id));
+        const run = await send("POST", `/v1/routines/${routine.id}/run`, who);
+        tried[name] = [
+          await answered(
+            await send(
+              "PUT",
+              `/v1/routines/${routine.id}`,
+              who,
+              edited(routine, { revision: before[0]?.revision }),
+            ),
+          ),
+          await answered(run),
+        ];
+        await pool.query(
+          "UPDATE routine_runs SET state = 'ended', ended_at = now()",
+        );
+      }
+      expect(tried).toEqual({
+        maker: [200, 201],
+        admin: [200, 201],
+        "maker in the private channel": [200, 201],
+        "admin out of the private channel": [
+          "403 not_channel_member",
+          "403 not_channel_member",
+        ],
+        "another member": ["404 NOT_FOUND", "404 NOT_FOUND"],
+      });
+    });
+
+    test("two edits from the same reading: the later one is refused; a schedule that cannot run is too", async () => {
+      const routine = await madeIn();
+      const who = signedIn("member", agentAdminId);
+      const path = `/v1/routines/${routine.id}`;
+      const first = await send(
+        "PUT",
+        path,
+        who,
+        edited(routine, { schedule: { kind: "daily", time: "21:30" } }),
+      );
+      const now = ((await first.json()) as { routine: Routine }).routine;
+      expect([now.schedule, now.next_run_at === routine.next_run_at]).toEqual([
+        { kind: "daily", time: "21:30" },
+        false,
+      ]);
+      expect([
+        await answered(await send("PUT", path, who, edited(routine))),
+        await answered(
+          await send("PUT", path, who, edited(now, { time_zone: "Mars/Base" })),
+        ),
+      ]).toEqual(["409 routine_changed", "400 bad_time_zone"]);
+    });
+
+    test("two presses at once open one run; a paused routine runs and stays paused; one that may not run says why and keeps no run", async () => {
+      const routine = await madeIn();
+      const who = signedIn("member", agentAdminId);
+      const path = `/v1/routines/${routine.id}`;
+      await send("POST", `${path}/pause`, who);
+      const both = await Promise.all(
+        [1, 2].map(() => send("POST", `${path}/run`, who)),
+      );
+      expect((await Promise.all(both.map(answered))).sort()).toEqual([
+        201,
+        "409 previous_run_open",
+      ]);
+      await pool.query(
+        "UPDATE routine_runs SET state = 'ended', ended_at = now()",
+      );
+      block = "budget_zero";
+      expect(await answered(await send("POST", `${path}/run`, who))).toBe(
+        "409 budget_zero",
+      );
+      block = null;
+      const read = await app.request(path, { headers: who });
+      const detail = (await read.json()) as RoutineDetail;
+      expect([
+        detail.routine.state,
+        detail.runs.map((run) => [run.manual, run.state]),
+      ]).toEqual(["paused", [[true, "ended"]]]);
+    });
   });
 });

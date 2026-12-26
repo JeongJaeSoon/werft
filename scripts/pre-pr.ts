@@ -10,8 +10,6 @@
 //      also see the pull request's labels, so its verdict may differ.
 //   4. The CI integration job that runs each changed test file.
 //   5. A trial merge with origin/main, which fails on a conflict.
-//   6. If the branch changes a database migration, `db:restack --check`. It
-//      fails unless the branch already contains origin/main.
 //
 // Commit your work first. The full typecheck and the full test suite are left to
 // CI.
@@ -120,15 +118,6 @@ export function checkBeforePullRequest(
 
     start("merge with origin/main");
     output(["git", "merge-tree", "--write-tree", "HEAD", "origin/main"]);
-
-    start("migration");
-    if (
-      [...changed].some((file) => file.startsWith("packages/db/migrations/"))
-    ) {
-      output(["bun", "run", "--cwd", "packages/db", "db:restack", "--check"]);
-    } else {
-      log("skipped: the branch changes no migration");
-    }
   } catch (error) {
     log(`\nfailed: ${step} (${(error as Error).message})`);
     return 1;

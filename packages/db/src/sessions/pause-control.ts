@@ -46,8 +46,9 @@ type SessionRow = typeof sessions.$inferSelect;
 /**
  * Why the session cannot be called paused yet, or null when it can: no turn
  * is open, and a trusted committed checkpoint exists that was taken at or
- * after the last turn that ran. A close (`closing`) needs no restore point
- * for a session that never ran a turn: nothing will be restored.
+ * after the last turn that ran, or the last one left unsaved. A close
+ * (`closing`) needs no restore point for a session that never ran a turn, or
+ * left every one unsaved: nothing will be restored.
  */
 export async function pauseBlocker(
   tx: Database,
@@ -58,6 +59,7 @@ export async function pauseBlocker(
     | "checkpointFallbackRevision"
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
+    | "unsavedTurnSequence"
     | "pauseReason"
   >,
   options: { closing?: boolean } = {},
@@ -104,9 +106,9 @@ export async function pauseBlocker(
   // A start_fresh watermark does not count here: a pause needs a checkpoint
   // to resume from, not a gap an operator already accepted.
   if (!hasRestorePoint(session)) {
-    return options.closing &&
-      (await contextCoverage(tx, session)).lastRanTurn === null
-      ? null
+    // With no checkpoint to cover a turn, only one left unsaved is no loss.
+    return options.closing
+      ? pauseCoverageBlocker(await contextCoverage(tx, session))
       : "checkpoint_unavailable";
   }
   // After a fallback restore it is the earlier revision the session runs

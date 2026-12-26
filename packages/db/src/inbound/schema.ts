@@ -87,6 +87,10 @@ export const inboundEvents = pgTable(
     ),
     index("inbound_events_agent_idx").on(table.agentId, table.receivedAt),
     index("inbound_events_target_idx").on(table.targetId, table.receivedAt),
+    // What woke a conversation's turn: whose request it carries on.
+    index("inbound_events_conversation_turn_idx")
+      .on(table.conversationTurnId)
+      .where(sql`${table.conversationTurnId} IS NOT NULL`),
     index("inbound_events_open_idx")
       .on(table.receivedAt)
       .where(sql`${table.state} = 'received'`),

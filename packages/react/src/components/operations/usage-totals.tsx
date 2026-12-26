@@ -2,8 +2,9 @@ import type {
   UsageBreakdownResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { Card, cn, StatValue } from "@werft-ai/ui";
-import { Fragment, type JSX, type ReactNode } from "react";
+import { Card, cn, OPENS_ROW, RowLink, StatValue } from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
+import { Fragment, type JSX, type ReactElement, type ReactNode } from "react";
 
 import type { UsageTotalsMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
@@ -44,7 +45,7 @@ export interface UsageTotalsCardProps {
    */
   readonly mix: Mix | null | undefined;
   /** The tokens and the cache hits as links to the calls they are of. */
-  readonly callsLink?: ((children: ReactNode) => ReactNode) | undefined;
+  readonly callsLink?: ((children: ReactNode) => ReactElement) | undefined;
   readonly messages?: Partial<UsageTotalsMessages> | undefined;
 }
 
@@ -69,36 +70,60 @@ const breakAtCommas = (figure: string): ReactNode =>
 /**
  * The mockup's .stat: label, figure and note one line each, so a tile is as
  * tall in every language. A one-line text ends in "…" with the whole in its
- * title; a note of several lines (the prices not known) keeps them all.
+ * title; a note of several lines (the prices not known) keeps them all. One
+ * with a `link` opens as a whole and says so with an arrow after its label.
  */
 function Tile({
   label,
   value,
   long = false,
   note,
+  link,
 }: {
   readonly label: string;
   readonly value: ReactNode;
   readonly long?: boolean | undefined;
   readonly note: ReactNode;
+  readonly link?: UsageTotalsCardProps["callsLink"];
 }) {
   const line = typeof note === "string";
   return (
     <Card
       data-slot="stat-card"
       variant="inset"
-      className="min-w-0 gap-1 border-0 bg-surface-sunken p-4 max-md:p-3"
+      className={cn(
+        "min-w-0 gap-1 border-0 bg-surface-sunken p-4 max-md:p-3",
+        link && OPENS_ROW,
+      )}
     >
-      <span
-        title={label}
-        className="truncate text-caption text-muted-foreground leading-4"
-      >
-        {label}
+      <span className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground leading-4">
+        <span title={label} className="truncate">
+          {label}
+        </span>
+        {link ? (
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={1.5}
+            className="size-3.5 flex-none"
+          />
+        ) : null}
       </span>
       <StatValue
         className={cn("text-title", long ? undefined : "whitespace-nowrap")}
       >
-        {value}
+        {link ? (
+          // Named by what its figure is, not by the figure alone.
+          <RowLink>
+            {link(
+              <>
+                <span className="sr-only">{label} </span>
+                {value}
+              </>,
+            )}
+          </RowLink>
+        ) : (
+          value
+        )}
       </StatValue>
       <span
         title={line ? note : undefined}
@@ -150,17 +175,6 @@ export function UsageTotalsCard({
   };
   const hit = mix ? cacheHitRate(mix) : null;
   const unpriced = unknownPriceNote(notes);
-  // The link is named by what its figure is, not by the figure alone.
-  const linked = (label: string, value: ReactNode) =>
-    callsLink === undefined
-      ? value
-      : callsLink(
-          <>
-            <span className="sr-only">{label} </span>
-            {value}
-          </>,
-        );
-  const tokens = figure("7ch", (t) => format.tokens(t.token_count));
   return (
     <UsageCard card="totals" title={messages.title}>
       {/* Two a row in its grid cell; all six in one row across a whole one. */}
@@ -203,19 +217,19 @@ export function UsageTotalsCard({
           />
           <Tile
             label={kpis.messages.tokens}
-            {...tokens}
-            value={linked(kpis.messages.tokens, tokens.value)}
+            {...figure("7ch", (t) => format.tokens(t.token_count))}
             note={tokensNote(totals, notes)}
+            link={callsLink}
           />
           <Tile
             label={messages.cacheHit}
-            value={linked(
-              messages.cacheHit,
+            value={
               <Value loading={mix === undefined} width="7ch">
                 {hit === null ? "—" : format.percent(hit, 1)}
-              </Value>,
-            )}
+              </Value>
+            }
             note={messages.cacheHitNote}
+            link={callsLink}
           />
         </div>
       </div>

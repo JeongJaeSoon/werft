@@ -83,8 +83,8 @@ export function receiptTitle(receipt: Receipt, t: Translate): string {
     change?: string;
   };
   if (receipt.operation === "set_agent_github") {
-    if (result.change === "settings") {
-      return t("agentGitHub.activity.set_agent_github.settings");
+    if (result.change === "settings" || result.change === "managing_team") {
+      return t(`agentGitHub.activity.set_agent_github.${result.change}`);
     }
     return t(
       result.enabled

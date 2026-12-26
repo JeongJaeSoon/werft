@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { GitHubAgentContext } from "../github/ports/github-gate.ts";
 import { lookAroundWatch } from "./look-around-watch.ts";
+import type { LookAroundMarkStore } from "./ports/look-around-mark-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 
 const catalog = {
@@ -37,9 +38,16 @@ const agent = (over: Partial<GitHubAgentContext> = {}): GitHubAgentContext =>
 const watch = (
   context: GitHubAgentContext | null,
   servers: { serverId: string; on: boolean; unchecked?: boolean }[] | null = [],
+  marks: Awaited<ReturnType<LookAroundMarkStore["fresh"]>> = [],
 ) => {
   const asked: string[] = [];
   const watched = lookAroundWatch({
+    marks: {
+      fresh: async (workspaceId, repositoryIds) => {
+        asked.push(`marks ${workspaceId} ${repositoryIds}`);
+        return marks;
+      },
+    },
     agents: {
       agentContext: async () => {
         asked.push("github");
@@ -71,7 +79,26 @@ const LINEAR = {
 const PAST = { id: "s-past", kind: "past_tasks" } as const;
 
 describe("lookAroundWatch", () => {
-  test("places the agent may read give a null mark each, so the run opens", async () => {
+  test("a repository's place gives its own kind's mark, and issues count only where the routine watches them", async () => {
+    const marks = [
+      { repositoryId: "werft", kind: "code" as const, mark: "sha" },
+      { repositoryId: "werft", kind: "issues" as const, mark: "issues-1" },
+      { repositoryId: "other", kind: "ci" as const, mark: "another's" },
+    ];
+    const { of, asked } = watch(agent(), [], marks);
+    const ISSUES = { ...CODE, id: "s-issues", kind: "issues" } as const;
+    expect(await of([CODE, CI, ISSUES])).toEqual([
+      { sourceId: "s-code", kind: "code", mark: "sha" },
+      { sourceId: "s-ci", kind: "ci", mark: null },
+      { sourceId: "s-issues", kind: "issues", mark: "issues-1" },
+    ]);
+    expect(asked).toEqual(["github", "marks w werft,werft,werft"]);
+    expect(await of([CODE])).toEqual([
+      { sourceId: "s-code", kind: "code", mark: "sha" },
+    ]);
+  });
+
+  test("places the agent may read with no mark read lately give null each, so the run opens", async () => {
     const { of } = watch(agent(), [{ serverId: "linear", on: true }]);
     expect(await of([CODE, CI, LINEAR, PAST])).toEqual([
       { sourceId: "s-code", kind: "code", mark: null },

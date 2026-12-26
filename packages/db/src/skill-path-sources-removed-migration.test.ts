@@ -8,7 +8,6 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// Found by name: its number moves as other migrations land first.
 const REMOVED = (
   JSON.parse(
     readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8"),

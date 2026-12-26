@@ -19,10 +19,6 @@ export const workspaceSlackSystemKo = {
   "slackSystem.broken.hint":
     "{at}에 확인했습니다. 그동안의 알림은 콘솔에 남아 있고, 다시 설치해도 지난 알림을 DM으로 다시 보내지는 않습니다.",
   "slackSystem.broken.action": "다시 설치",
-  "slackSystem.uncertain.title": "앱을 새로 만들까요?",
-  "slackSystem.uncertain.hint":
-    "앞서 앱을 만들 때 Slack의 답을 받지 못했습니다. api.slack.com/apps에 이 이름의 앱이 없는지 먼저 확인하세요. 있는데 새로 만들면 같은 이름의 앱이 둘이 됩니다.",
-  "slackSystem.uncertain.action": "새로 만들고 설치",
   "slackSystem.reach": "DM을 받을 수 있는 구성원",
   "slackSystem.reach.hint":
     "Slack 계정을 연결한 활성 구성원에게만 보냅니다. 연결하지 않은 사람은 콘솔에서 봅니다. 이메일이 같다고 짐작해 보내지 않습니다.",
@@ -66,6 +62,21 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.ended": "다른 어드민이 Werft 앱을 해제하거나 삭제함",
   "slackSystem.notices.ended.who": "프라이머리 오너",
   "slackSystem.notices.ended.where": "콘솔 위 알림 띠, 감사 기록",
+  "slackSystem.notices.hidden": "어드민이 대화를 숨김",
+  "slackSystem.notices.hidden.who": "프라이머리 오너",
+  "slackSystem.notices.hidden.where": "세션 > 숨긴 대화",
+  "slackSystem.notices.hiddenYours": "말하던 대화를 어드민이 숨김",
+  "slackSystem.notices.hiddenYours.who": "그 대화에서 말한 사람",
+  "slackSystem.notices.hiddenYours.where": "그 대화의 주소",
+  "slackSystem.notices.hideDone": "숨겨 달라고 부탁한 대화를 숨김",
+  "slackSystem.notices.hideDone.who": "부탁한 사람",
+  "slackSystem.notices.hideDone.where": "그 대화의 주소",
+  "slackSystem.notices.hideRefused": "숨겨 달라고 부탁한 대화를 숨기지 않음",
+  "slackSystem.notices.hideRefused.who": "부탁한 사람",
+  "slackSystem.notices.hideRefused.where": "그 대화가 그대로 보임",
+  "slackSystem.notices.hideAsked": "대화 숨기기 부탁이 옴",
+  "slackSystem.notices.hideAsked.who": "부탁한 사람이 아닌 어드민 모두",
+  "slackSystem.notices.hideAsked.where": "세션 > 숨긴 대화",
   "slackSystem.installed":
     "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
   "slackSystem.back": "Slack 설정으로",
@@ -108,10 +119,6 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.broken.hint":
     "Found on {at}. Notices since then are in the console. Reinstalling does not send past notices again.",
   "slackSystem.broken.action": "Reinstall",
-  "slackSystem.uncertain.title": "Create the app again?",
-  "slackSystem.uncertain.hint":
-    "Slack did not answer when Werft created the app earlier. First check api.slack.com/apps for an app with this name. If it is there, creating again leaves two apps with the same name.",
-  "slackSystem.uncertain.action": "Create and install",
   "slackSystem.reach": "Members who can get a DM",
   "slackSystem.reach.hint":
     "Only active members who linked their Slack account. Others see notices in the console. Werft never guesses a person from a matching email.",
@@ -159,6 +166,23 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.ended.who": "The primary owner",
   "slackSystem.notices.ended.where":
     "The bar at the top of the console, Audit log",
+  "slackSystem.notices.hidden": "An admin hid a conversation",
+  "slackSystem.notices.hidden.who": "The primary owner",
+  "slackSystem.notices.hidden.where": "Sessions > Hidden conversations",
+  "slackSystem.notices.hiddenYours": "An admin hid a conversation you spoke in",
+  "slackSystem.notices.hiddenYours.who": "Who spoke in it",
+  "slackSystem.notices.hiddenYours.where": "The conversation's address",
+  "slackSystem.notices.hideDone":
+    "A conversation asked to be hidden was hidden",
+  "slackSystem.notices.hideDone.who": "The person who asked",
+  "slackSystem.notices.hideDone.where": "The conversation's address",
+  "slackSystem.notices.hideRefused":
+    "A conversation asked to be hidden stays visible",
+  "slackSystem.notices.hideRefused.who": "The person who asked",
+  "slackSystem.notices.hideRefused.where": "The conversation, still there",
+  "slackSystem.notices.hideAsked": "Someone asked to hide a conversation",
+  "slackSystem.notices.hideAsked.who": "Every admin but the one who asked",
+  "slackSystem.notices.hideAsked.where": "Sessions > Hidden conversations",
   "slackSystem.installed":
     "Installed the Werft app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
@@ -201,10 +225,6 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.broken.hint":
     "{at} に確認しました。その間の通知はコンソールに残っています。再インストールしても、過去の通知は DM で再送しません。",
   "slackSystem.broken.action": "再インストール",
-  "slackSystem.uncertain.title": "アプリを作り直しますか？",
-  "slackSystem.uncertain.hint":
-    "以前アプリを作成したとき、Slack から応答がありませんでした。まず api.slack.com/apps にこの名前のアプリがないか確認してください。残っている場合に作り直すと、同じ名前のアプリが2つになります。",
-  "slackSystem.uncertain.action": "作成してインストール",
   "slackSystem.reach": "DM を受け取れるメンバー",
   "slackSystem.reach.hint":
     "Slack アカウントを連携した有効なメンバーにのみ送ります。連携していない人はコンソールで確認します。メールアドレスの一致から推測して送ることはありません。",
@@ -248,6 +268,21 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.ended": "ほかの管理者が Werft アプリを解除または削除",
   "slackSystem.notices.ended.who": "プライマリーオーナー",
   "slackSystem.notices.ended.where": "コンソール上部の通知バー、監査ログ",
+  "slackSystem.notices.hidden": "管理者が会話を非表示",
+  "slackSystem.notices.hidden.who": "プライマリーオーナー",
+  "slackSystem.notices.hidden.where": "セッション > 非表示の会話",
+  "slackSystem.notices.hiddenYours": "参加していた会話を管理者が非表示",
+  "slackSystem.notices.hiddenYours.who": "その会話で発言した人",
+  "slackSystem.notices.hiddenYours.where": "その会話の URL",
+  "slackSystem.notices.hideDone": "依頼された会話を非表示",
+  "slackSystem.notices.hideDone.who": "依頼した人",
+  "slackSystem.notices.hideDone.where": "その会話の URL",
+  "slackSystem.notices.hideRefused": "依頼された会話を非表示にしないと決定",
+  "slackSystem.notices.hideRefused.who": "依頼した人",
+  "slackSystem.notices.hideRefused.where": "その会話がそのまま表示される",
+  "slackSystem.notices.hideAsked": "会話を非表示にする依頼が届いた",
+  "slackSystem.notices.hideAsked.who": "依頼した人を除くすべての管理者",
+  "slackSystem.notices.hideAsked.where": "セッション > 非表示の会話",
   "slackSystem.installed":
     "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
   "slackSystem.back": "Slack の設定へ",

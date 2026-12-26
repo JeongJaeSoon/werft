@@ -1,5 +1,6 @@
 import type { SlackNotice } from "@werft-ai/contracts";
 import type { BoundReplyStore, HiddenWork } from "@werft-ai/platform";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import {
   SESSION_CLEANUP_NOTICE_KEY_PREFIX,
@@ -29,12 +30,84 @@ export function hiddenWorkNotice(
   };
 }
 
+/**
+ * The once-key of the line a thread an admin hid is told: once a hiding, by
+ * whichever of its agents hears a post first. The outbox lets a row of this
+ * key alone go to a hidden thread (packages/db hidden-threads.ts).
+ */
+export const adminHiddenLineKey = (hiddenId: string): string =>
+  `hidden_thread:${hiddenId}`;
+
 /** The earliest of a post's ts and those of the posts it goes with. */
 export function earliestTs(ts: string, others: readonly string[]): string {
   return others.reduce(
     (first, other) => (slackTsBefore(other, first) ? other : first),
     ts,
   );
+}
+
+type ThreadPost = {
+  workspaceId: string;
+  agentId: string;
+  installationId: string;
+  slackAppId: string;
+  teamId: string;
+  channelId: string;
+  threadTs: string;
+  surfaceRef: string;
+  ts: string;
+  /** The posts this one goes with, as one batch. */
+  batchTs: readonly string[];
+  slackUserId: string;
+  fromBot: boolean;
+};
+
+/**
+ * A post in a hidden thread, told of it: true when it is one. Where an admin
+ * hid it, a person is asked to write in a new thread, without why, and a bot
+ * hears nothing; the cleanup's is `tellHiddenWork`.
+ */
+export async function tellHiddenThread(
+  deps: Parameters<typeof tellHiddenWork>[0] & {
+    boundReplies: Pick<BoundReplyStore, "hiddenByAdmin" | "hiddenWork">;
+    logger: Pick<SlackInboxLogger, "info">;
+  },
+  ids: Record<string, string>,
+  post: ThreadPost,
+): Promise<boolean> {
+  const { installationId, channelId, threadTs } = post;
+  const hiding = await deps.boundReplies.hiddenByAdmin({
+    installationId,
+    channelId,
+    threadTs,
+  });
+  if (hiding !== null) {
+    deps.logger.info("Slack input to a hidden thread", ids);
+    if (post.fromBot) return true;
+    await deps.notices.recordInThread({
+      workspaceId: post.workspaceId,
+      agentId: post.agentId,
+      installationId,
+      slackAppId: post.slackAppId,
+      teamId: post.teamId,
+      channelId,
+      threadTs,
+      sessionId: null,
+      sessionLinkId: null,
+      notice: { message: "writeInNewThread" },
+      onceKey: adminHiddenLineKey(hiding),
+      readerSlackUserId: post.slackUserId,
+    });
+    return true;
+  }
+  const hidden = await deps.boundReplies.hiddenWork(
+    installationId,
+    post.surfaceRef,
+  );
+  if (hidden === null) return false;
+  deps.logger.info("Slack input to hidden work", ids);
+  await tellHiddenWork(deps, { ...post, hidden });
+  return true;
 }
 
 /**
@@ -50,22 +123,7 @@ export async function tellHiddenWork(
     boundReplies: Pick<BoundReplyStore, "deletedPosts" | "holdFrom">;
     notices: Pick<SlackNoticeSink, "recordInThread">;
   },
-  post: {
-    hidden: HiddenWork;
-    workspaceId: string;
-    agentId: string;
-    installationId: string;
-    slackAppId: string;
-    teamId: string;
-    channelId: string;
-    threadTs: string;
-    surfaceRef: string;
-    ts: string;
-    /** The posts this one goes with, as one batch. */
-    batchTs: readonly string[];
-    slackUserId: string;
-    fromBot: boolean;
-  },
+  post: ThreadPost & { hidden: HiddenWork },
 ): Promise<void> {
   if (post.fromBot) return;
   const deleted = await deps.boundReplies.deletedPosts(

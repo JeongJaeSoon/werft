@@ -91,8 +91,8 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
       code: result.exitCode,
       err: result.stderr.toString(),
     }).toEqual({ code: 0, err: "" });
-    expect(result.stdout.toString()).toStartWith(
-      "werft-docker-gate: boot_id=4c1f-boot kernel=",
+    expect(result.stdout.toString()).toMatch(
+      /^werft-docker-gate: boot_id=4c1f-boot kernel=\S+\nwerft-docker-gate: devices_clear\n$/,
     );
     expect(
       readFileSync(join(guest, "calls"), "utf8").trim().split("\n"),

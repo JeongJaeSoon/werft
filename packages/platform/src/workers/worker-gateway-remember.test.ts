@@ -457,16 +457,19 @@ describe("an answer remembered for the session, across worker versions", () => {
     }
   });
 
-  test("only a claim that announces classifier_approval is told to ask a person for a call auto mode refused", async () => {
+  test.each([
+    ["classifier_approval", "to ask a person for a call auto mode refused"],
+    ["session_allow_rules", "to report the rules a session allow covered by"],
+  ] as const)("only a claim that announces %s is told %s", async (key) => {
     const announced = bootstrapClaimResponseSchema.parse(
-      await wired().claim({ classifier_approval: true }),
+      await wired().claim({ [key]: true }),
     );
-    expect(announced.runtime_config.classifier_approval).toBe(true);
+    expect(announced.runtime_config[key]).toBe(true);
     for (const response of [
       await wired().claim(BOUND),
       await wired().claim(),
     ]) {
-      expect(response.runtime_config).not.toHaveProperty("classifier_approval");
+      expect(response.runtime_config).not.toHaveProperty(key);
     }
   });
 

@@ -107,6 +107,7 @@ function world(options: { offline?: boolean } = {}) {
     agents: { agentOf: async () => AGENT },
     apps: apps.store,
     secrets: secrets.store,
+    members: { isMember: async () => false },
     api: createSlackBotApi({
       apiUrl: "http://slack.test/api",
       fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -149,6 +150,22 @@ describe("GET /v1/agents/{id}/slack-channels", () => {
     expect(
       slack.calls.filter((call) => call.method === "conversations.list"),
     ).toHaveLength(0);
+  });
+  test("a private channel answers unknown to a manager who is not in it", async () => {
+    const { slack, service } = world();
+    const [channel] = slack.seedChannels([
+      { name: "board-room", isPrivate: true, members: [APP_ID] },
+    ]);
+    const id = channel?.id;
+    const response = await app(service).request(`${lookupPath}?ids=${id}`, {
+      headers: owner,
+    });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain("board-room");
+    expect(JSON.parse(text)).toEqual({
+      items: [{ id, name: "unknown", state: "unknown" }],
+    });
   });
   test("rejects more than 50 IDs, cursor and missing IDs before Slack", async () => {
     const { slack, service } = world();

@@ -2,6 +2,7 @@ import type {
   ConversationInputId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
+import type { RequesterRefusal } from "./web-inputs.ts";
 
 /**
  * How many times a mention's turn is tried for the model's own end, the first
@@ -141,6 +142,8 @@ export type MentionTurnAttempt = {
    * time out (`PERSON_TURN_TAKE_MS`): no runtime was there all that while.
    */
   waitedOut: boolean;
+  /** Whether its agent is paused or archived now. */
+  agentInactive: boolean;
 };
 
 /**
@@ -154,8 +157,10 @@ export type MentionTurnAttempt = {
  * `provider_refused`, a call its provider refused for the connection's key or
  * its model, and `expired`, no runtime there for its whole wait, each with no
  * try again;
- * `unfinished` once a try its writer never queued ended, the person asked to
- * send it again.
+ * `unfinished` once a try its writer never queued ended, or a turn no longer
+ * tried again for another of those who asked in it, the person asked to send
+ * it again; `author_unconfirmed`, who wrote it not told in time, to them
+ * alone; `agent_inactive`, its agent paused.
  */
 export type MentionTurnLine =
   | "waiting"
@@ -167,7 +172,9 @@ export type MentionTurnLine =
   | "too_large"
   | "provider_refused"
   | "expired"
-  | "unfinished";
+  | "unfinished"
+  | "author_unconfirmed"
+  | "agent_inactive";
 
 export interface MentionTurnRetryStore {
   /** Null for a turn its queue never held. */
@@ -177,10 +184,12 @@ export interface MentionTurnRetryStore {
    * no thread, or Slack app, to say it in; `silent` when the try is not
    * one to speak for: an emergency stop ended it, or (for its last line)
    * its mention is a next try's now, or it holds none (but a reply's budget).
+   * `slackUserId`: said to that person alone, one of those who asked in it.
    */
   tell(
     turnId: ConversationTurnId,
     line: MentionTurnLine,
+    slackUserId?: string,
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
   /**
    * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
@@ -223,4 +232,9 @@ export interface MentionTurnRetryStore {
    * model: the refusal itself is gone once that is put right.
    */
   providerRefused(turnId: ConversationTurnId): Promise<void>;
+  /** Writes on the try's row that none followed it, and why of who asked. */
+  requesterRefused(
+    turnId: ConversationTurnId,
+    refusal: RequesterRefusal,
+  ): Promise<void>;
 }

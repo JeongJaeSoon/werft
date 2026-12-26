@@ -1,10 +1,12 @@
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
+  createPostgresAgentAdminStore,
   createPostgresChannelMemberStore,
   createPostgresConversationAccess,
   createPostgresDecisionLog,
   createPostgresLinkedSlackAccountStore,
+  createPostgresManagingTeamStore,
   createPostgresPermissionStore,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
@@ -16,7 +18,9 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  createAgentAdminService,
   createAuthorizationPolicy,
+  createManagingTeamService,
   createPermissionService,
   createTeamService,
   type SurfaceAppStore,
@@ -123,6 +127,14 @@ export function wireAuthorization(deps: {
     teams: createTeamService({
       authorization,
       store: createPostgresTeamStore(db),
+    }),
+    agentAdmins: createAgentAdminService({
+      authorization,
+      store: createPostgresAgentAdminStore(db),
+    }),
+    managingTeams: createManagingTeamService({
+      authorization,
+      store: createPostgresManagingTeamStore(db),
     }),
   };
 }

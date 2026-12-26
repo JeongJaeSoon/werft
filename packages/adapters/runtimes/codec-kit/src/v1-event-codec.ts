@@ -34,7 +34,14 @@ function block(data: Record<string, unknown>): Record<string, unknown> | null {
 }
 
 function assistantFields(data: Record<string, unknown>) {
-  const b = block(data);
+  const answer = str(asRecord(data.message)?.id);
+  return {
+    ...(answer ? { provider_message_id: answer } : {}),
+    ...blockFields(block(data)),
+  };
+}
+
+function blockFields(b: Record<string, unknown> | null) {
   if (b?.type === "text") return { text: str(b.text) ?? "" };
   if (b?.type === "thinking") return { thinking: str(b.thinking) ?? "" };
   const id = str(b?.id);

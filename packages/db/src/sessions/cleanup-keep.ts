@@ -3,12 +3,15 @@ import { pushRequestUndecided } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
 import type { CleanupKeep } from "./cleanup-verdict.ts";
 import type { SessionCloseParticipation } from "./close-participation.ts";
 
 /**
  * What keeps session `s` from the cleanup, as SQL naming a CleanupKeep, the
  * first that holds:
+ * - hidden: an admin hid it with a conversation. Its days stand still until
+ *   it is brought back (`unhideSessions`).
  * - person: a request it asked that is neither closed nor expired, or a push
  *   request waiting on a decision. One expired is judged on the clock like
  *   any other, and an answer to it starts the clock again.
@@ -23,6 +26,7 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
  *   far off that is: a person set it.
  */
 export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
+  WHEN ${sessionHiddenByAdmin(sql`s.id`)} THEN 'hidden'
   WHEN EXISTS (SELECT 1 FROM pending_requests pr
       WHERE pr.session_id = s.id AND pr.resolved_at IS NULL
         AND pr.expires_at > now())

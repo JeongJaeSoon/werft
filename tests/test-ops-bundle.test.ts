@@ -58,6 +58,7 @@ const EXPECTED_FILES = [
   "packages/db/migrations/0002_thin_victor_mancha.sql",
   "packages/db/migrations/0003_lethal_blue_blade.sql",
   "packages/db/src/app-role.ts",
+  "packages/db/src/sessions/audit-export-key.ts",
   "release-manifest.json",
   "scripts/lib/backup-lib.sh",
   "scripts/lib/test-ops.ts",

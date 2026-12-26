@@ -222,6 +222,7 @@ test("a published agent whose team named a channel and whose app is installed is
     agentId: w.agentId,
     agentName: expect.stringMatching(/^bot-/),
     agentSummary: "Triages issues",
+    emoji: false,
     publisherName: "Ada",
     teamId: w.teamId,
     teamName: expect.stringMatching(/^team-/),

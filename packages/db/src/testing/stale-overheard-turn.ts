@@ -21,7 +21,7 @@ import { createPostgresConversationCalls } from "../conversations/conversation-c
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { createPostgresJudgmentAnswers } from "../surface/m1-judgments.ts";
+import { createPostgresJudgmentAnswers } from "../surface/judgment-answers.ts";
 import { conversationTurnQueueFixture } from "./conversation-turn-queue.ts";
 
 const TEAM = "T0QUEUE";

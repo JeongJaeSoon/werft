@@ -45,11 +45,11 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
   sessionReleases,
   startingInWorkspace,
-  workspaceRelease,
 } from "../testing/releases.ts";
 import { createApiApp, isStorageUnavailable } from "./app.ts";
 import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
@@ -86,22 +86,20 @@ integration("sessions API on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let tight: ReturnType<typeof createApiApp>;
-  // Owners are workspaces: a session runs a release of its own workspace.
+  // Owners are workspaces: a session runs an agent of its own workspace.
   const owner = crypto.randomUUID();
   const stranger = crypto.randomUUID();
-  const releases = new Map<string, Promise<string>>();
-  /** The owner's workspace, its release, and a ceiling naming sample-app. */
-  function releaseOf(ownerId: string): Promise<string> {
-    let made = releases.get(ownerId);
+  const agents = new Map<string, Promise<string>>();
+  /** The owner's workspace, its agent, and a ceiling naming sample-app. */
+  function agentOf(ownerId: string): Promise<string> {
+    let made = agents.get(ownerId);
     if (made === undefined) {
       made = (async () => {
-        const { releaseId } = await workspaceRelease(db, {
-          workspaceId: ownerId,
-        });
+        const agentId = await agentIn(db, ownerId);
         await allowRepositories(db, ownerId, ["sample-app"]);
-        return releaseId;
+        return agentId;
       })();
-      releases.set(ownerId, made);
+      agents.set(ownerId, made);
     }
     return made;
   }
@@ -232,13 +230,13 @@ integration("sessions API on PostgreSQL", () => {
     return rows.map((row) => row.sequence);
   }
 
-  /** A body without a release names the owner's. */
-  async function withRelease(payload: unknown, ownerId: string) {
+  /** A body without an agent names the owner's. */
+  async function withAgent(payload: unknown, ownerId: string) {
     return payload !== null &&
       typeof payload === "object" &&
       !Array.isArray(payload) &&
-      !Object.hasOwn(payload, "agent_release_id")
-      ? { ...payload, agent_release_id: await releaseOf(ownerId) }
+      !Object.hasOwn(payload, "agent_id")
+      ? { ...payload, agent_id: await agentOf(ownerId) }
       : payload;
   }
 
@@ -250,7 +248,7 @@ integration("sessions API on PostgreSQL", () => {
         Authorization: bearerFor(ownerId),
         "Idempotency-Key": key,
       },
-      body: JSON.stringify(await withRelease(payload, ownerId)),
+      body: JSON.stringify(await withAgent(payload, ownerId)),
     });
   }
 
@@ -1325,7 +1323,7 @@ integration("sessions API on PostgreSQL", () => {
         Authorization: bearerFor(owner),
         "Idempotency-Key": "limit-storage-1",
       },
-      body: JSON.stringify(await withRelease(body, owner)),
+      body: JSON.stringify(await withAgent(body, owner)),
     });
     expect(response.status).toBe(413);
     expect(response.headers.get("Retry-After")).toBeNull();
@@ -1550,7 +1548,7 @@ integration("sessions API on PostgreSQL", () => {
           .where(eq(receipts.ownerId, owner))
       )[0]?.n;
     const key = crypto.randomUUID();
-    const payload = (await withRelease(
+    const payload = (await withAgent(
       { message: "Summarize the meeting notes." },
       owner,
     )) as Record<string, unknown>;
@@ -1600,7 +1598,7 @@ integration("sessions API on PostgreSQL", () => {
           .from(sessions)
           .where(eq(sessions.ownerId, owner))
       )[0]?.n;
-    const payload = await withRelease(
+    const payload = await withAgent(
       { message: "Summarize the meeting notes." },
       owner,
     );

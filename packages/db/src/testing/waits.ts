@@ -13,13 +13,15 @@ import type {
 import {
   type Caller,
   ciFailureShape,
+  type SessionBudget,
   type WaitReading,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { saveBudgetLimit } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { pushIntents, pushRequests, turns } from "../schema.ts";
+import { budgetLimits, pushIntents, pushRequests, turns } from "../schema.ts";
+import { createPostgresInstallationConfigStore } from "../sessions/installation-config.ts";
 import { armWait, type WaitArmInput } from "../waits/wait-store.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
@@ -68,18 +70,44 @@ export async function waitSession(
   return sessionId;
 }
 
-export function setWaitBudget(
+/** null leaves the agent with no budget row, as one no admin set one for. */
+export async function setWaitBudget(
   db: Database,
   world: Pick<WaitWorld, "workspaceId" | "agentId">,
   costUsd: number | null,
 ) {
-  return saveBudgetLimit(
+  if (costUsd === null) {
+    await db
+      .delete(budgetLimits)
+      .where(eq(budgetLimits.subjectId, world.agentId));
+    return;
+  }
+  await saveBudgetLimit(
     db,
     world.workspaceId,
     { kind: "agent", agentId: world.agentId },
-    costUsd === null ? null : { costUsd, tokens: null },
+    { costUsd },
   );
 }
+
+/** What every session is held to where a test says nothing else. */
+export const WAIT_SESSION_BUDGET: SessionBudget = { costUsd: 50, tokens: null };
+
+/** An admin saves the installation's session limit, as the console does. */
+export const saveSessionLimit = (
+  db: Database,
+  world: Pick<WaitWorld, "workspaceId" | "asker">,
+  costUsd: number,
+) =>
+  createPostgresInstallationConfigStore(db).setValues({
+    values: { session_cost_limit_usd: costUsd },
+    audit: {
+      userId: idOf(world.asker),
+      workspaceId: world.workspaceId,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    },
+  });
 
 export async function endTurn(
   db: Database,
@@ -101,7 +129,10 @@ export const turnsOf = (db: Database, sessionId: SessionId) =>
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
 
-/** A wait on the checks of a pull request, armed by turn 1 and due now. */
+/**
+ * A wait on the checks of a pull request, armed by turn 1 and due now. One on
+ * a `push` is as an earlier version left it: no turn arms one any more.
+ */
 export async function armedWait(
   db: Database,
   world: WaitWorld,

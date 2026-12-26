@@ -226,12 +226,15 @@ export type EgressGrant = Billed & {
 /**
  * What an exchange is told of the call since its grant. `line`: the time the
  * call stood in its provider's line before this exchange, for its log lines
- * (lineWaited), nothing when it did not.
+ * (lineWaited), nothing when it did not. `again`: asks for the
+ * installation's hosts once, a connection standing; `told`: waits, with none
+ * open, until they are told, false when they were not or the call may not wait.
  */
 export type ExchangeSince = {
   denied: () => readonly string[];
   unsure: () => boolean;
   again?: () => Promise<boolean>;
+  told?: () => Promise<boolean>;
   caught?: (provider: Response) => number;
   line?: () => LineWait | Record<string, never>;
   // True as the request starts to go; false again if none of it was written.
@@ -406,6 +409,41 @@ export function denyOf(value: unknown): string[] | null {
     hosts.push(key);
   }
   return hosts;
+}
+
+/**
+ * The installation's own hosts as the authorizer tells them now, or null
+ * when it does not: asked once a connection to a registered private
+ * upstream stands. No token of the call's goes with it, so a call whose one
+ * grant used its token up (a session title) is asked about as any other.
+ */
+export async function deniedNow(
+  privateDenyUrl: URL,
+  authorizerToken: string,
+  timeoutMs: number,
+): Promise<string[] | null> {
+  try {
+    const response = await fetch(privateDenyUrl, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${authorizerToken}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return null;
+    }
+    const body: unknown = await response.json().catch(() => null);
+    const deny = denyOf((body as { deny?: unknown } | null)?.deny);
+    // A list that names nothing is not one: the API always holds itself.
+    return deny === null || deny.length === 0 ? null : deny;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether the grant's upstream is dialled under the registered private rules. */

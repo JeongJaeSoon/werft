@@ -3922,5 +3922,6 @@
       "tag": "0734_session_found_by_search",
       "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

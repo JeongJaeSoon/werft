@@ -9,11 +9,15 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  authMeResponseSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   LOGIN_FLOW_COOKIE_NAME,
   LOGIN_FLOW_TTL_MINUTES,
+  listMyLoginMethodsResponseSchema,
+  loginProviderResponseSchema,
+  parseSessionId,
   providerLoginCallbackResponseSchema,
   startProviderLoginResponseSchema,
   WEB_SESSION_COOKIE_NAME,
@@ -23,6 +27,7 @@ import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import {
   createAuthorizationPolicy,
+  createConversationHidingService,
   derivedSecretKey,
   SecretKey,
 } from "@werft-ai/platform";
@@ -32,18 +37,22 @@ import {
   startMockOidcServer,
 } from "@werft-ai/testkit/fakes/oidc";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { hashWebSessionToken } from "./auth.ts";
+import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { GOOGLE_ISSUER } from "./oidc/index.ts";
 import { PasswordChecks } from "./password-checks.ts";
+import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
+import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
+import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 
 // Signing in again to hand the primary owner role on, over the real stores
 // and policy: a refusal is checked by what the database still says.
@@ -62,20 +71,19 @@ const PAT = "pat@example.com";
 const SAM = "sam@example.com";
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
-const samAt = (sub: string): MockOidcClaims => ({ sub, email: SAM });
+const samAt = (sub: string) => ({ sub, email: SAM });
 const SAM_AT_A = samAt("sam-at-a");
 const SAM_AT_B = samAt("sam-at-b");
 
 type Provider = { id: string; idp: MockOidcServer };
-type Init = { body?: unknown; cookies?: string[] };
+type Init = { body?: unknown; cookies?: string[]; ifMatch?: number };
 
 let client: PGlite;
 let db: Database;
 let app: ReturnType<typeof createApiApp>;
-let providers: ReturnType<typeof createProviderLogin>;
-let loginMethods: ReturnType<typeof schema.createPostgresLoginMethodStore>;
 let a: Provider;
 let b: Provider;
+let c: Provider;
 let workspaceId = "";
 /** Signed in with a password. */
 let pat = { id: "", session: "" };
@@ -93,6 +101,9 @@ const request = (method: string, path: string, init: Init = {}) =>
         ? {}
         : { "Content-Type": "application/json" }),
       ...(init.cookies ? { Cookie: init.cookies.join("; ") } : {}),
+      ...(init.ifMatch === undefined
+        ? {}
+        : { "If-Match": String(init.ifMatch) }),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -121,9 +132,10 @@ async function answered(
 ) {
   expect(response.status).toBe(200);
   const flowCookie = cookieOf(response, LOGIN_FLOW_COOKIE_NAME);
-  const { authorization_url } = startProviderLoginResponseSchema.parse(
-    await response.json(),
-  );
+  // A start's answer, or that of a flow that leads on to the next one.
+  const { authorization_url } = (await response.json()) as {
+    authorization_url: string;
+  };
   const back = await provider.idp.authorize(authorization_url, claims);
   return (cookies: string[]) =>
     request("POST", "/v1/auth/oidc/callback", {
@@ -132,44 +144,24 @@ async function answered(
     });
 }
 
+const linkStart = (session: string, to: Provider) =>
+  request("POST", START, {
+    body: { action: { kind: "link_login_method", provider_id: to.id } },
+    cookies: [session],
+  });
+/** Signs in again at `from`, as `claims`, to connect an account of `to`. */
+const confirmLink = async (
+  session: string,
+  from: Provider,
+  claims: MockOidcClaims,
+  to: Provider,
+) => (await answered(await linkStart(session, to), from, claims))([session]);
+
 const transferTo = (userId: string) => ({
   action: { kind: "transfer_primary_owner", user_id: userId },
 });
-const ask = (session: string, userId: string) =>
+const start = (session: string, userId: string) =>
   request("POST", START, { body: transferTo(userId), cookies: [session] });
-
-/**
- * A flow of this session, opened past the route, which refuses the transfer:
- * what the callback does with one stays under test.
- */
-async function start(session: string, userId: string) {
-  const tokenHash = hashWebSessionToken(
-    session.slice(session.indexOf("=") + 1),
-  );
-  const [row] = await db
-    .select({
-      sessionId: schema.webSessions.id,
-      userId: schema.webSessions.userId,
-    })
-    .from(schema.webSessions)
-    .where(eq(schema.webSessions.tokenHash, tokenHash));
-  if (!row) throw new Error("no such session");
-  const method = await loginMethods.reauthMethod(row);
-  if (method?.kind !== "provider") throw new Error("no provider to ask");
-  const flow = await providers.startReauth({
-    ...row,
-    providerId: method.providerId,
-    action: { kind: "transfer_primary_owner", user_id: userId },
-  });
-  return Response.json(
-    { authorization_url: flow.authorizationUrl },
-    {
-      headers: {
-        "Set-Cookie": `${LOGIN_FLOW_COOKIE_NAME}=${flow.cookieValue}`,
-      },
-    },
-  );
-}
 
 /** Sam asks to hand the role to Pat and comes back as `claims`. */
 const samReturns = async (claims: MockOidcClaims, provider = a) =>
@@ -226,32 +218,76 @@ async function inviteAdmin(email: string) {
   return token;
 }
 
+/** A new admin whose one way to sign in is their account at `a`. */
+async function joinAtA(claims: { sub: string; email: string }) {
+  const body = { invite_token: await inviteAdmin(claims.email) };
+  const joined = await (
+    await answered(
+      await request("POST", `/v1/auth/providers/${a.id}/invite/start`, {
+        body,
+      }),
+      a,
+      claims,
+    )
+  )([]);
+  const { user_id } = await joined.json();
+  return {
+    id: user_id as string,
+    session: cookieOf(joined, WEB_SESSION_COOKIE_NAME),
+  };
+}
+
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   const identity = new schema.DatabaseIdentityStore(db);
-  loginMethods = schema.createPostgresLoginMethodStore(db);
-  providers = createProviderLogin({
+  const authorization = createAuthorizationPolicy({
+    identity: schema.createDatabaseIdentityReader(db),
+  });
+  const admin = schema.createPostgresLoginProviderAdminStore(db, KEY);
+  // On loopback, so the stand-in providers' plain http is allowed.
+  const consoleOrigin = "http://localhost:5173";
+  const providers = createProviderLogin({
     providers: schema.createPostgresLoginProviderStore(db, KEY),
-    // On loopback, so the stand-in providers' plain http is allowed.
-    consoleOrigin: "http://localhost:5173",
+    admin,
+    consoleOrigin,
     flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
     now: () => Date.now() + clockAheadMs,
   });
   const auth = {
     identity,
+    scheduleDeletion: createConversationHidingService({
+      authorization,
+      store: schema.createPostgresConversationHiding(db, "disabled"),
+    }).scheduleDeletion,
     passwords: new PasswordChecks(),
-    loginMethods,
-    authorization: createAuthorizationPolicy({
-      identity: schema.createDatabaseIdentityReader(db),
-    }),
+    loginMethods: schema.createPostgresLoginMethodStore(db),
+    authorization,
     providers,
   };
   app = createApiApp({
     keyStore: { find: async () => null },
     identity,
     registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-    registerRoutes: (router) => registerAuthRoutes(router, auth),
+    registerRoutes: (router) => {
+      registerAuthRoutes(router, auth);
+      registerLoginProviderRoutes(
+        router,
+        createProviderAdmin({
+          authorization,
+          store: admin,
+          login: providers,
+          consoleOrigin,
+        }),
+      );
+      registerLoginSettingsRoutes(
+        router,
+        createLoginSettingsAdmin({
+          authorization,
+          store: schema.createPostgresLoginSettingsStore(db),
+        }),
+      );
+    },
   });
 
   const created = await request("POST", "/v1/auth/bootstrap", {
@@ -294,24 +330,18 @@ beforeAll(async () => {
   };
   a = await provider("A");
   b = await provider("B");
+  c = await provider("C");
 
-  const joined = await (
-    await answered(
-      await request("POST", `/v1/auth/providers/${a.id}/invite/start`, {
-        body: { invite_token: await inviteAdmin(SAM) },
-      }),
-      a,
-      SAM_AT_A,
-    )
-  )([]);
-  const { user_id } = await joined.json();
-  sam = { id: user_id, session: cookieOf(joined, WEB_SESSION_COOKIE_NAME) };
+  sam = await joinAtA(SAM_AT_A);
   // Sam's second way in, at another provider.
   const linked = await (
     await answered(
-      await request("POST", `/v1/auth/me/login-methods/${b.id}/link/start`, {
-        cookies: [sam.session],
-      }),
+      await confirmLink(
+        sam.session,
+        a,
+        { ...SAM_AT_A, auth_time: nowSeconds() },
+        b,
+      ),
       b,
       SAM_AT_B,
     )
@@ -322,6 +352,7 @@ beforeAll(async () => {
 afterAll(async () => {
   a?.idp.stop();
   b?.idp.stop();
+  c?.idp.stop();
   await client?.close();
 });
 
@@ -331,22 +362,9 @@ beforeEach(async () => {
 });
 
 describe("starting to sign in again", () => {
-  test("a primary owner without a password is refused and starts nothing", async () => {
-    for (const session of [sam.session, await signIn(b, SAM_AT_B)]) {
-      const refused = await ask(session, pat.id);
-      expect(refused.headers.getSetCookie()).toEqual([]);
-      const { status, code, message } = {
-        status: refused.status,
-        ...(await refused.json()).error,
-      };
-      expect({ status, code }).toEqual({ status: 403, code: "FORBIDDEN" });
-      expect(message).toContain("admin set-primary-owner");
-      expect(await primaryOwner()).toBe(sam.id);
-    }
-  });
-
   test("the session's provider is asked for a fresh sign-in and its time", async () => {
     const response = await start(sam.session, pat.id);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     const { authorization_url } = startProviderLoginResponseSchema.parse(
       await response.json(),
     );
@@ -398,7 +416,7 @@ describe("starting to sign in again", () => {
 
   test("an account with a password is told to use it", async () => {
     await nameOwner(PAT);
-    expect(await refusalOf(await ask(pat.session, sam.id))).toEqual({
+    expect(await refusalOf(await start(pat.session, sam.id))).toEqual({
       status: 409,
       code: "REVISION_CONFLICT",
       reason: "password_required",
@@ -407,7 +425,7 @@ describe("starting to sign in again", () => {
 
   test("only the primary owner starts a transfer, from their own session", async () => {
     await nameOwner(PAT);
-    const refused = await ask(sam.session, sam.id);
+    const refused = await start(sam.session, sam.id);
     expect(refused.status).toBe(403);
     expect(cookieOf(refused, LOGIN_FLOW_COOKIE_NAME)).toBe("");
     const nobody = await request("POST", START, { body: transferTo(pat.id) });
@@ -435,7 +453,7 @@ describe("starting to sign in again", () => {
     expect(oversized.status).toBe(413);
   });
 
-  test("a provider that is gone, off or not set up cannot confirm anyone", async () => {
+  test("a provider that is off or not set up cannot confirm anyone", async () => {
     const setProvider = (
       values: Partial<typeof schema.loginProviders.$inferInsert>,
     ) =>
@@ -443,26 +461,17 @@ describe("starting to sign in again", () => {
         .update(schema.loginProviders)
         .set(values)
         .where(eq(schema.loginProviders.id, a.id));
-    const kind = () =>
-      start(sam.session, pat.id).then(
-        () => "started",
-        (error) => error.kind,
-      );
-    await setProvider({ deletedAt: new Date(), deletedBy: pat.id });
-    try {
-      expect((await ask(sam.session, pat.id)).status).toBe(404);
-    } finally {
-      await setProvider({ deletedAt: null, deletedBy: null });
-    }
     await setProvider({ enabled: false });
     try {
-      expect(await kind()).toBe("not_found");
+      expect((await start(sam.session, pat.id)).status).toBe(404);
     } finally {
       await setProvider({ enabled: true });
     }
     await setProvider({ authorizationEndpoint: "http://idp.example.com/a" });
     try {
-      expect(await kind()).toBe("unavailable");
+      const unavailable = await start(sam.session, pat.id);
+      expect(unavailable.status).toBe(503);
+      expect((await unavailable.json()).error.retryable).toBe(true);
     } finally {
       await setProvider({ authorizationEndpoint: `${a.idp.issuer}/authorize` });
     }
@@ -697,17 +706,8 @@ describe("handing the role on after signing in again", () => {
   });
 
   test("a recipient who stopped being an admin meanwhile does not get it", async () => {
-    const token = await inviteAdmin("kim@example.com");
-    const joined = await (
-      await answered(
-        await request("POST", `/v1/auth/providers/${a.id}/invite/start`, {
-          body: { invite_token: token },
-        }),
-        a,
-        { sub: "kim-at-a", email: "kim@example.com" },
-      )
-    )([]);
-    const { user_id: kim } = await joined.json();
+    const at = { sub: "kim-at-a", email: "kim@example.com" };
+    const { id: kim } = await joinAtA(at);
     const finish = await answered(await start(sam.session, kim), a, {
       ...SAM_AT_A,
       auth_time: nowSeconds(),
@@ -721,5 +721,680 @@ describe("handing the role on after signing in again", () => {
       code: "REVISION_CONFLICT",
       reason: "not_eligible",
     });
+  });
+});
+
+describe("connecting one more way to sign in", () => {
+  const fresh = (claims: { sub: string; email: string }) => ({
+    ...claims,
+    auth_time: nowSeconds(),
+  });
+  /** A new person, their account at `a`, and one of theirs elsewhere. */
+  const newcomer = async (name: string) => {
+    const at = { sub: `${name}-at-a`, email: `${name}@example.com` };
+    const elsewhere = { sub: `${name}-elsewhere`, email: at.email };
+    return { ...(await joinAtA(at)), at, elsewhere };
+  };
+  /** Goes on to `to` from a confirmation, and comes back as `claims`. */
+  const connect = async (
+    session: string,
+    goesOn: Response,
+    to: Provider,
+    claims: MockOidcClaims,
+  ) => (await answered(goesOn, to, claims))([session]);
+  const outcomeOf = async (response: Response) =>
+    providerLoginCallbackResponseSchema.parse(await response.json());
+  const connected = async (userId: string) =>
+    (
+      await db
+        .select({
+          id: schema.loginMethods.id,
+          issuer: schema.loginMethods.issuer,
+          confirmed: schema.loginMethods.confirmed,
+        })
+        .from(schema.loginMethods)
+        .where(
+          and(
+            eq(schema.loginMethods.userId, userId),
+            isNull(schema.loginMethods.deletedAt),
+          ),
+        )
+    ).filter((row) => row.issuer !== a.idp.issuer);
+  const linkReceipts = async (userId: string) =>
+    (
+      await db
+        .select()
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, "link_login_method"))
+    ).filter(
+      ({ actor }) =>
+        (actor as { actor_user_id?: string } | null)?.actor_user_id === userId,
+    );
+
+  test("signing in again leads on to the next provider, and what is connected there confirms its person too", async () => {
+    const lee = await newcomer("lee");
+    const goesOn = await confirmLink(lee.session, a, fresh(lee.at), b);
+    expect(goesOn.headers.get("Cache-Control")).toBe("no-store");
+    const next = await outcomeOf(goesOn.clone());
+    expect(next).toMatchObject({ outcome: "link_started", provider_id: b.id });
+    expect(
+      (next as { authorization_url: string }).authorization_url,
+    ).toStartWith(`${b.idp.issuer}/authorize?`);
+    // Nothing yet: they have only shown who they are.
+    expect(await connected(lee.id)).toEqual([]);
+    const linked = await connect(lee.session, goesOn, b, lee.elsewhere);
+    expect(await outcomeOf(linked)).toEqual({
+      outcome: "linked",
+      provider_id: b.id,
+    });
+    expect(cookieOf(linked, WEB_SESSION_COOKIE_NAME)).toBe("");
+    expect(await connected(lee.id)).toMatchObject([{ confirmed: true }]);
+    const written = await linkReceipts(lee.id);
+    expect(written).toMatchObject([{ result: { confirmed_with: "provider" } }]);
+    expect(JSON.stringify(written)).not.toContain(lee.at.sub);
+    expect(JSON.stringify(written)).not.toContain("auth_time");
+
+    await nameOwner(lee.at.email);
+    const viaB = await signIn(b, lee.elsewhere);
+    const handed = await (
+      await answered(await start(viaB, pat.id), b, fresh(lee.elsewhere))
+    )([viaB]);
+    expect(handed.status).toBe(200);
+    expect(await primaryOwner()).toBe(pat.id);
+  });
+
+  test("a provider that does not say when they signed in leaves it unconfirmed: it signs them in, and hands nothing on", async () => {
+    const mia = await newcomer("mia");
+    const goesOn = await confirmLink(mia.session, a, mia.at, b);
+    const linked = await connect(mia.session, goesOn, b, mia.elsewhere);
+    expect(linked.status).toBe(200);
+    const [method] = await connected(mia.id);
+    expect(method?.confirmed).toBe(false);
+    expect(await linkReceipts(mia.id)).toMatchObject([
+      { result: { confirmed_with: null } },
+    ]);
+    const viaB = await signIn(b, mia.elsewhere);
+    const listed = await request("GET", "/v1/auth/me/login-methods", {
+      cookies: [viaB],
+    });
+    const { methods } = await listed.json();
+    expect(methods.map((row: { confirmed: boolean }) => row.confirmed)).toEqual(
+      [true, false],
+    );
+
+    const unconfirmed = {
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "method_unconfirmed",
+    };
+    await nameOwner(mia.at.email);
+    const refused = await start(viaB, pat.id);
+    expect(cookieOf(refused, LOGIN_FLOW_COOKIE_NAME)).toBe("");
+    expect(await refusalOf(refused)).toEqual(unconfirmed);
+    // Nor when it is only found out at the end.
+    const mark = (confirmed: boolean) =>
+      db
+        .update(schema.loginMethods)
+        .set({ confirmed })
+        .where(eq(schema.loginMethods.id, method?.id ?? ""));
+    await mark(true);
+    const finish = await answered(
+      await start(viaB, pat.id),
+      b,
+      fresh(mia.elsewhere),
+    );
+    await mark(false);
+    expect(await expectNothingMoved(() => finish([viaB]))).toEqual(unconfirmed);
+    // Their first way in still confirms them.
+    const first = await (
+      await answered(await start(mia.session, pat.id), a, fresh(mia.at))
+    )([mia.session]);
+    expect(first.status).toBe(200);
+  });
+
+  test("a way in that is unconfirmed confirms no other", async () => {
+    const noa = await newcomer("noa");
+    const goesOn = await confirmLink(noa.session, a, noa.at, b);
+    await connect(noa.session, goesOn, b, noa.elsewhere);
+    const viaB = await signIn(b, noa.elsewhere);
+    const again = await confirmLink(viaB, b, fresh(noa.elsewhere), c);
+    expect((await connect(viaB, again, c, noa.elsewhere)).status).toBe(200);
+    expect((await connected(noa.id)).map((row) => row.confirmed)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  test("a sign-in time still to come, past what clocks may differ by, connects nothing", async () => {
+    const rio = await newcomer("rio");
+    const ahead = async (seconds: number) =>
+      await confirmLink(
+        rio.session,
+        a,
+        { ...rio.at, auth_time: nowSeconds() + seconds },
+        b,
+      );
+    expect(await refusalOf(await ahead(3600))).toEqual({
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "login_time_stale",
+    });
+    expect(await connected(rio.id)).toEqual([]);
+    expect((await ahead(30)).status).toBe(200);
+  });
+
+  describe("an account joined by its address", () => {
+    const unconfirmed = {
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "method_unconfirmed",
+    };
+    const mine = async (session: string) => {
+      const listed = await request("GET", "/v1/auth/me/login-methods", {
+        cookies: [session],
+      });
+      const { methods } = listMyLoginMethodsResponseSchema.parse(
+        await listed.json(),
+      );
+      const own = methods.find((method) => method.current);
+      return { methods, own, others: methods.filter((row) => row !== own) };
+    };
+    const remove = (session: string, id = "") =>
+      request("DELETE", `/v1/auth/me/login-methods/${id}`, {
+        cookies: [session],
+      });
+
+    test("signs its person in, and hands nothing on", async () => {
+      const una = await newcomer("una");
+      const viaB = await signIn(b, una.elsewhere);
+      const { own, others } = await mine(viaB);
+      expect(own).toMatchObject({ kind: "oidc", confirmed: false });
+      expect(others).toMatchObject([{ confirmed: true, current: false }]);
+      await nameOwner(una.at.email);
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("an invite's link that joins an account confirms nobody either", async () => {
+      const vic = await newcomer("vic");
+      const started = await request(
+        "POST",
+        `/v1/auth/providers/${b.id}/invite/start`,
+        { body: { invite_token: await inviteAdmin(vic.at.email) } },
+      );
+      const joined = await (await answered(started, b, vic.elsewhere))([]);
+      expect(joined.status).toBe(200);
+      expect(await connected(vic.id)).toMatchObject([{ confirmed: false }]);
+    });
+
+    test("a provider set up from its session joins unconfirmed as well", async () => {
+      const wes = await newcomer("wes");
+      await nameOwner(wes.at.email);
+      const viaB = await signIn(b, wes.elsewhere);
+      const idp = await startMockOidcServer({
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_KEY,
+      });
+      try {
+        const admin = async (
+          method: string,
+          path: string,
+          init: Omit<Init, "cookies"> = {},
+        ) => {
+          const response = await request(method, `/v1/login-providers${path}`, {
+            ...init,
+            cookies: [viaB],
+          });
+          expect(response.status, `${method} ${path}`).toBeLessThan(300);
+          return response;
+        };
+        const revisionOf = async (response: Response) =>
+          loginProviderResponseSchema.parse(await response.json()).provider;
+        const made = await revisionOf(
+          await admin("POST", "", {
+            body: { display_name: "New", issuer: idp.issuer },
+          }),
+        );
+        const own: Provider = { id: made.id, idp };
+        await admin("PATCH", `/${own.id}`, {
+          body: {
+            client_id: CLIENT_ID,
+            token_auth_method: "client_secret_post",
+          },
+          ifMatch: made.revision,
+        });
+        await admin("PUT", `/${own.id}/client-secret`, {
+          body: { value: CLIENT_KEY },
+        });
+        const claims = { sub: "wes-at-new", email: wes.at.email };
+        const tested = await answered(
+          await admin("POST", `/${own.id}/test/start`),
+          own,
+          claims,
+        );
+        expect(await (await tested([viaB])).json()).toMatchObject({
+          test: { passed: true },
+        });
+        await admin("POST", `/${own.id}/enable`);
+
+        const viaOwn = await signIn(own, claims);
+        expect(await expectNothingMoved(() => start(viaOwn, pat.id))).toEqual(
+          unconfirmed,
+        );
+        // Nor does it vouch for the next one connected from there.
+        const next = await confirmLink(viaOwn, own, fresh(claims), c);
+        await connect(viaOwn, next, c, wes.elsewhere);
+        const after = await connected(wes.id);
+        expect(after).toHaveLength(3);
+        expect(after.every((row) => row.confirmed === false)).toBe(true);
+      } finally {
+        idp.stop();
+      }
+    });
+
+    test("the password stays when another emergency admin is named from its session", async () => {
+      const xan = { id: randomUUID(), email: "xan@example.com" };
+      await db.insert(schema.users).values({
+        ...xan,
+        passwordHash: "argon2id$placeholder",
+        displayName: "Xan",
+      });
+      await db
+        .insert(schema.memberships)
+        .values({ workspaceId, userId: xan.id, role: "admin" });
+      await db
+        .insert(schema.loginMethods)
+        .values({ id: randomUUID(), userId: xan.id, kind: "password" });
+      await db
+        .update(schema.loginSettings)
+        .set({ emergencyAdminUserId: xan.id });
+      await nameOwner(xan.email);
+      const viaB = await signIn(b, { sub: "xan-at-b", email: xan.email });
+      const { others } = await mine(viaB);
+      expect(others).toMatchObject([{ kind: "password", confirmed: true }]);
+      const changed = await request("PATCH", "/v1/login-settings", {
+        body: { emergency_admin_user_id: pat.id },
+        cookies: [viaB],
+      });
+      expect(changed.status).toBe(200);
+      expect(await refusalOf(await remove(viaB, others[0]?.id))).toEqual(
+        unconfirmed,
+      );
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toMatchObject(
+        { reason: "password_required" },
+      );
+      // An account without a password: the same way in is still unconfirmed.
+      await db
+        .update(schema.users)
+        .set({ passwordHash: null })
+        .where(eq(schema.users.id, xan.id));
+      expect(await expectNothingMoved(() => start(viaB, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("its session removes that account alone, and signing in with it again changes nothing", async () => {
+      const yan = await newcomer("yan");
+      await nameOwner(yan.at.email);
+      const viaB = await signIn(b, yan.elsewhere);
+      const { own, others } = await mine(viaB);
+      expect(await refusalOf(await remove(viaB, others[0]?.id))).toEqual(
+        unconfirmed,
+      );
+      expect((await mine(yan.session)).methods).toHaveLength(2);
+      expect((await remove(viaB, own?.id)).status).toBe(200);
+      const again = await signIn(b, yan.elsewhere);
+      expect(await connected(yan.id)).toMatchObject([{ confirmed: false }]);
+      expect(await expectNothingMoved(() => start(again, pat.id))).toEqual(
+        unconfirmed,
+      );
+    });
+
+    test("its session sets no password", async () => {
+      const zoe = await newcomer("zoe");
+      const viaB = await signIn(b, zoe.elsewhere);
+      const reset = await request(
+        "POST",
+        `/v1/workspaces/${workspaceId}/members/${zoe.id}/password-reset`,
+        { body: { current_password: made() }, cookies: [viaB] },
+      );
+      expect(reset.status).toBe(403);
+      const named = await request("PATCH", "/v1/auth/me", {
+        body: { password: made() },
+        cookies: [viaB],
+      });
+      expect(named.status).toBe(400);
+      const [row] = await db
+        .select({ hash: schema.users.passwordHash })
+        .from(schema.users)
+        .where(eq(schema.users.id, zoe.id));
+      expect(row?.hash).toBeNull();
+    });
+
+    test("removed and connected again by someone confirmed, it confirms its person", async () => {
+      const amy = await newcomer("amy");
+      const { own } = await mine(await signIn(b, amy.elsewhere));
+      expect((await remove(amy.session, own?.id)).status).toBe(200);
+      const goesOn = await confirmLink(amy.session, a, fresh(amy.at), b);
+      await connect(amy.session, goesOn, b, amy.elsewhere);
+      expect(await connected(amy.id)).toMatchObject([{ confirmed: true }]);
+      await nameOwner(amy.at.email);
+      const viaB = await signIn(b, amy.elsewhere);
+      const handed = await (
+        await answered(await start(viaB, pat.id), b, fresh(amy.elsewhere))
+      )([viaB]);
+      expect(handed.status).toBe(200);
+      expect(await primaryOwner()).toBe(pat.id);
+    });
+  });
+
+  test("another account, or a sign-in from before, connects nothing and leads nowhere", async () => {
+    const ola = await newcomer("ola");
+    for (const [claims, reason] of [
+      [fresh(SAM_AT_A), "other_account"],
+      [SAM_AT_A, "other_account"],
+      [{ ...ola.at, auth_time: nowSeconds() - 3600 }, "login_time_stale"],
+    ] as const) {
+      const refused = await confirmLink(ola.session, a, claims, b);
+      expect(cookieOf(refused, LOGIN_FLOW_COOKIE_NAME)).toBe("");
+      expect(await refusalOf(refused)).toEqual({
+        status: 403,
+        code: "FORBIDDEN",
+        reason,
+      });
+    }
+    expect(await connected(ola.id)).toEqual([]);
+  });
+
+  test("the person is told of each way in connected or removed, and nobody else is", async () => {
+    const told = async (session: string) =>
+      authMeResponseSchema
+        .parse(
+          await (
+            await request("GET", "/v1/auth/me", { cookies: [session] })
+          ).json(),
+        )
+        .user?.login_methods_changed?.map(({ change, method }) => [
+          change,
+          method,
+        ]);
+    const kai = await newcomer("kai");
+    const other = await newcomer("jun");
+    expect(await told(kai.session)).toBeUndefined();
+    // By its address alone, from the login page.
+    await signIn(b, kai.elsewhere);
+    expect(await told(kai.session)).toEqual([["linked", "B"]]);
+    const [joined] = await connected(kai.id);
+    const goesOn = await confirmLink(kai.session, a, fresh(kai.at), c);
+    await connect(kai.session, goesOn, c, kai.elsewhere);
+    const removed = await request(
+      "DELETE",
+      `/v1/auth/me/login-methods/${joined?.id}`,
+      { cookies: [kai.session] },
+    );
+    expect(removed.status).toBe(200);
+    expect(await told(kai.session)).toEqual([
+      ["unlinked", "B"],
+      ["linked", "C"],
+      ["linked", "B"],
+    ]);
+    expect(await told(other.session)).toBeUndefined();
+  });
+
+  test("one confirmation connects one way in", async () => {
+    const pia = await newcomer("pia");
+    const goesOn = await confirmLink(pia.session, a, fresh(pia.at), b);
+    // Two sign-ins at the next provider, for the one flow.
+    const first = await answered(goesOn.clone(), b, pia.elsewhere);
+    const second = await answered(goesOn, b, pia.elsewhere);
+    expect((await first([pia.session])).status).toBe(200);
+    const [method] = await connected(pia.id);
+    const removed = await request(
+      "DELETE",
+      `/v1/auth/me/login-methods/${method?.id}`,
+      { cookies: [pia.session] },
+    );
+    expect(removed.status).toBe(200);
+    expect((await refusalOf(await second([pia.session]))).status).toBe(401);
+    expect(await connected(pia.id)).toEqual([]);
+  });
+
+  test("it starts from a session made just now, and ends in that session alone", async () => {
+    const qui = await newcomer("qui");
+    const age = () =>
+      db
+        .update(schema.webSessions)
+        .set({ createdAt: new Date(Date.now() - 11 * 60_000) })
+        .where(eq(schema.webSessions.userId, qui.id));
+    const goesOn = await confirmLink(qui.session, a, fresh(qui.at), b);
+    const finish = await answered(goesOn, b, qui.elsewhere);
+    for (const cookies of [[], [sam.session]]) {
+      expect((await finish(cookies)).status).toBe(401);
+    }
+    const signedOut = await signIn(a, qui.at);
+    const other = await answered(
+      await confirmLink(signedOut, a, fresh(qui.at), b),
+      b,
+      qui.elsewhere,
+    );
+    await request("POST", "/v1/auth/logout", { cookies: [signedOut] });
+    expect((await other([signedOut])).status).toBe(401);
+    expect(await connected(qui.id)).toEqual([]);
+
+    await age();
+    const refused = await linkStart(qui.session, c);
+    expect(cookieOf(refused, LOGIN_FLOW_COOKIE_NAME)).toBe("");
+    expect(await refusalOf(refused)).toEqual({
+      status: 403,
+      code: "FORBIDDEN",
+      reason: "session_too_old",
+    });
+    // One under way goes on: they signed in again in it.
+    expect((await finish([qui.session])).status).toBe(200);
+  });
+
+  test("a password confirms it, and only a password for whoever has one", async () => {
+    expect(await refusalOf(await linkStart(pat.session, b))).toEqual({
+      status: 409,
+      code: "REVISION_CONFLICT",
+      reason: "password_required",
+    });
+    const byPassword = (session: string, current_password: string) =>
+      request("POST", `/v1/auth/me/login-methods/${b.id}/link/start`, {
+        body: { current_password },
+        cookies: [session],
+      });
+    const incorrect = { status: 403, code: "FORBIDDEN", reason: undefined };
+    expect(await refusalOf(await byPassword(pat.session, made()))).toEqual(
+      incorrect,
+    );
+    // Sam has none to be right about.
+    expect(await refusalOf(await byPassword(sam.session, made()))).toEqual(
+      incorrect,
+    );
+    const linked = await connect(
+      pat.session,
+      await byPassword(pat.session, PAT_WORD),
+      b,
+      { sub: "pat-elsewhere", email: PAT },
+    );
+    expect(linked.status).toBe(200);
+    expect(
+      (await connected(pat.id)).filter((row) => row.issuer !== null),
+    ).toMatchObject([{ confirmed: true }]);
+    const written = await linkReceipts(pat.id);
+    expect(written).toMatchObject([{ result: { confirmed_with: "password" } }]);
+    expect(JSON.stringify(written)).not.toContain(PAT_WORD);
+  });
+});
+
+describe("deleting a hidden conversation after signing in again", () => {
+  const hidden = async () => {
+    const id = randomUUID();
+    await db.insert(schema.hiddenConversations).values({
+      id,
+      workspaceId,
+      sessionId: parseSessionId(randomUUID()),
+      state: "hidden",
+      reason: "sensitive",
+      hiderSaw: true,
+      hiddenAt: new Date(),
+    });
+    return id;
+  };
+  const booked = async (id: string) =>
+    (
+      await db
+        .select({
+          state: schema.hiddenConversations.state,
+          reason: schema.hiddenConversations.deleteReason,
+          by: schema.hiddenConversations.deleteByUserId,
+        })
+        .from(schema.hiddenConversations)
+        .where(eq(schema.hiddenConversations.id, id))
+    )[0];
+  const UNBOOKED = { state: "hidden", reason: null, by: null } as const;
+  const action = (id: string) => ({
+    action: {
+      kind: "delete_conversation",
+      hidden_id: id,
+      reason: "secret",
+      session_count: 0,
+    },
+  });
+  const begin = (id: string, session = sam.session) =>
+    request("POST", START, { body: action(id), cookies: [session] });
+  const byPassword = (id: string, current_password: string, who = pat) =>
+    request("POST", `/v1/admin/hidden-conversations/${id}/deletion`, {
+      body: { reason: "secret", session_count: 0, current_password },
+      cookies: [who.session],
+    });
+
+  test("a password books it, and a wrong one, another admin's or a second one does not", async () => {
+    await nameOwner(PAT);
+    const id = await hidden();
+    expect((await byPassword(id, made())).status).toBe(403);
+    expect((await byPassword(id, made(), sam)).status).toBe(403);
+    expect(await booked(id)).toEqual(UNBOOKED);
+    expect((await byPassword(randomUUID(), PAT_WORD)).status).toBe(404);
+    expect((await byPassword(id, PAT_WORD)).status).toBe(204);
+    expect(await booked(id)).toEqual({
+      state: "delete_scheduled",
+      reason: "secret",
+      by: pat.id,
+    });
+    expect(await refusalOf(await byPassword(id, PAT_WORD))).toEqual({
+      status: 409,
+      code: "REQUEST_STALE",
+      reason: "wrong_state",
+    });
+    expect((await byPassword(randomUUID(), PAT_WORD)).status).toBe(404);
+    expect((await byPassword(id, "")).status).toBe(400);
+    expect((await byPassword(id, "x".repeat(65 * 1024))).status).toBe(413);
+    // Who has a password does not go round it by a provider.
+    expect(await refusalOf(await begin(await hidden(), pat.session))).toEqual({
+      status: 409,
+      code: "REVISION_CONFLICT",
+      reason: "password_required",
+    });
+  });
+
+  test("without a password a fresh sign-in at the provider books it, and nothing else does", async () => {
+    const id = await hidden();
+    for (const [claims, reason] of [
+      [SAM_AT_A, "login_time_missing"],
+      [{ ...SAM_AT_A, auth_time: nowSeconds() - 90 }, "login_time_stale"],
+      [{ ...samAt("alex-at-a"), auth_time: nowSeconds() }, "other_account"],
+    ] as const) {
+      const finish = await answered(await begin(id), a, claims);
+      expect(await refusalOf(await finish([sam.session]))).toMatchObject({
+        status: 403,
+        reason,
+      });
+    }
+    expect(await booked(id)).toEqual(UNBOOKED);
+
+    const fresh = { ...SAM_AT_A, auth_time: nowSeconds() };
+    const response = await (await answered(await begin(id), a, fresh))([
+      sam.session,
+    ]);
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { outcome: "reauthenticated", ...action(id) },
+    ]);
+    expect(await booked(id)).toMatchObject({
+      state: "delete_scheduled",
+      by: sam.id,
+    });
+  });
+
+  test("a session hidden with it while they signed in books nothing", async () => {
+    const id = await hidden();
+    const finish = await answered(await begin(id), a, {
+      ...SAM_AT_A,
+      auth_time: Math.floor(Date.now() / 1000),
+    });
+    const sessionId = parseSessionId(randomUUID());
+    await db.insert(schema.sessions).values({
+      id: sessionId,
+      ownerId: workspaceId,
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      status: "stopped",
+    });
+    await db
+      .insert(schema.hiddenSessions)
+      .values({ sessionId, hiddenId: id, relation: "own" });
+    expect(await refusalOf(await finish([sam.session]))).toEqual({
+      status: 409,
+      code: "REQUEST_STALE",
+      reason: "sessions_changed",
+    });
+    expect(await booked(id)).toEqual(UNBOOKED);
+  });
+
+  test("a way to sign in that is not confirmed books nothing, whether found at the start or at the end", async () => {
+    const id = await hidden();
+    const mark = (confirmed: boolean) =>
+      db
+        .update(schema.loginMethods)
+        .set({ confirmed })
+        .where(eq(schema.loginMethods.userId, sam.id));
+    const finish = await answered(await begin(id), a, {
+      ...SAM_AT_A,
+      auth_time: Math.floor(Date.now() / 1000),
+    });
+    await mark(false);
+    for (const refused of [await finish([sam.session]), await begin(id)]) {
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        error: { details: { reason_code: "method_unconfirmed" } },
+      });
+    }
+    expect(await booked(id)).toEqual(UNBOOKED);
+    await mark(true);
+  });
+
+  test("the primary owner's alone: a role that moved while they signed in books nothing", async () => {
+    const id = await hidden();
+    const finish = await answered(await begin(id), a, {
+      ...SAM_AT_A,
+      auth_time: nowSeconds(),
+    });
+    await nameOwner(PAT);
+    expect((await finish([sam.session])).status).toBe(403);
+    expect((await begin(id)).status).toBe(403);
+    expect(await booked(id)).toEqual(UNBOOKED);
+  });
+
+  // Last here: it leaves Pat's failure window full.
+  test("wrong passwords count against the login failure window", async () => {
+    await nameOwner(PAT);
+    const id = await hidden();
+    for (let i = 0; i < 5; i += 1) await byPassword(id, made());
+    expect((await byPassword(id, PAT_WORD)).status).toBe(429);
+    expect(await booked(id)).toEqual(UNBOOKED);
   });
 });

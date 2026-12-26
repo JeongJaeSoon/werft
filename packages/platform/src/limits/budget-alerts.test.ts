@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { BudgetRootKind } from "@werft-ai/contracts";
+import type { BudgetLimit } from "./budget-accounts.ts";
 import { budgetAlertLines } from "./budget-alerts.ts";
 
 const lines = (input: {
@@ -7,12 +8,11 @@ const lines = (input: {
   spent: number;
   reserved?: number;
   refused?: boolean;
-  limit?: { costUsd: number | null; tokens: number | null } | null;
+  limit?: BudgetLimit | null;
 }) =>
   budgetAlertLines({
     rootKind: input.rootKind,
-    limit:
-      input.limit === undefined ? { costUsd: 10, tokens: null } : input.limit,
+    limit: input.limit === undefined ? { costUsd: 10 } : input.limit,
     held: {
       spent: { costUsd: input.spent, tokens: 0 },
       reserved: { costUsd: 0, tokens: 0 },
@@ -50,11 +50,7 @@ describe("budgetAlertLines", () => {
   });
 
   test("a budget of 0, or none, reaches no line, refused or not", () => {
-    for (const limit of [
-      null,
-      { costUsd: null, tokens: null },
-      { costUsd: 0, tokens: null },
-    ]) {
+    for (const limit of [null, { costUsd: 0 }]) {
       for (const refused of [true, false]) {
         for (const rootKind of ["none", "user"] as const) {
           expect(lines({ rootKind, spent: 100, refused, limit })).toEqual([]);

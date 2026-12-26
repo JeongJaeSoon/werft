@@ -10,6 +10,7 @@ export const budgetZeroKo = {
   "budgetZero.set": "월 예산 정하기",
   "budgetZero.change": "예산 바꾸기",
   "budgetZero.view": "예산 보기",
+  "budgetZero.newSession": "월 예산이 없어 새 세션을 시작할 수 없습니다.",
   "budgetZero.composer": "예산이 정해지면 글을 보낼 수 있습니다.",
   "budgetZero.session":
     "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
@@ -43,6 +44,8 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.set": "Set a budget",
   "budgetZero.change": "Change the budget",
   "budgetZero.view": "View the budget",
+  "budgetZero.newSession":
+    "It has no monthly budget, so no new session can start.",
   "budgetZero.composer": "You can write once a budget is set.",
   "budgetZero.session":
     "This agent has no monthly budget, so the session stopped. You can go on once one is set.",
@@ -76,6 +79,8 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.set": "予算を設定",
   "budgetZero.change": "予算を変更",
   "budgetZero.view": "予算を見る",
+  "budgetZero.newSession":
+    "月間予算がないため、新しいセッションを開始できません。",
   "budgetZero.composer": "予算が設定されるとメッセージを送れます。",
   "budgetZero.session":
     "このエージェントに月間予算がないため、セッションが止まりました。予算が設定されると続けられます。",

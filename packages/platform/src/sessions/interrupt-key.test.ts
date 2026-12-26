@@ -85,6 +85,7 @@ function policy(identity: IdentityReader) {
         return { creatorUserId: null, creatorApiKeyId: KEY };
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       async requestPlace(_ownerId, sessionId, requestId) {
         return sessionId === SESSION && requestId === REQUEST
           ? {

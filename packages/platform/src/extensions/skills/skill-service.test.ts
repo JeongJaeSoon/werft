@@ -836,7 +836,7 @@ describe("an upload passes the checks a repository's version passes", () => {
       reason_code: "skill_invalid",
       issues: [
         {
-          path: "SKILL.md",
+          path: "SKILL.md:5",
           code: "secret",
           message: "The automatic check refused this file.",
         },
@@ -886,7 +886,7 @@ describe("an upload passes the checks a repository's version passes", () => {
         operation: "register_extension",
         name: "notes",
         bundleId: null,
-        blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md"] }],
+        blocks: [{ rule: "secret", paths: ["skills/notes/SKILL.md:5"] }],
       },
     ]);
     gate.secrets = [];
@@ -904,7 +904,7 @@ describe("an upload passes the checks a repository's version passes", () => {
       operation: "approve_extension",
       name: "other",
       bundleId: first.version.id,
-      blocks: [{ rule: "secret", paths: ["skills/other/SKILL.md"] }],
+      blocks: [{ rule: "secret", paths: ["skills/other/SKILL.md:5"] }],
     });
     // A gate with no answer is no verdict: nothing is recorded.
     gate.answers = false;
@@ -1003,7 +1003,7 @@ describe("an upload passes the checks a repository's version passes", () => {
       reason_code: "skill_invalid",
       issues: [
         {
-          path: "SKILL.md",
+          path: "SKILL.md:5",
           code: "secret",
           message: "The automatic check refused this file.",
         },
@@ -1455,7 +1455,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     expect(await seen(service.register(web, upload("notes")))).toEqual(
       INVALID([
         {
-          path: "SKILL.md",
+          path: "SKILL.md:5",
           code: "secret",
           message: "The automatic check refused this file.",
         },

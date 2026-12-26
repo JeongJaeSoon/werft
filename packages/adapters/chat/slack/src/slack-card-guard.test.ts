@@ -353,13 +353,13 @@ describe("a link a cut runs into", () => {
     ).not.toContain("T0OTHER001");
   });
 
-  test("in a push tool's branch, first drawn and settled", () => {
-    const branch = `${"x".repeat(199 - u.length)}/${u.slice(8)}/tail`;
+  test("in a repository's name, first drawn and settled", () => {
+    const repository = `${"x".repeat(199 - u.length)}/${u.slice(8)}/tail`;
     const asked = {
       ...permission,
-      tool: "mcp__github__request_push",
+      tool: "mcp__github__attach_repository",
       input: {},
-      context: { branch } as never,
+      context: { repository },
     };
     expect(said(slackPromptMessage(asked, options))).toContain("T0OTHER001");
     expect(
@@ -368,9 +368,9 @@ describe("a link a cut runs into", () => {
     const settled = slackSettledCard(
       promptCard({
         kind: "permission",
-        tool: "mcp__github__request_push",
+        tool: "mcp__github__attach_repository",
         input: {},
-        context: { branch },
+        context: { repository },
         state: "answered",
         decision: "allow",
         decidedByUserId: "019a0000-0000-7000-8000-00000000d0e1",
@@ -425,8 +425,8 @@ describe("a card redrawn", () => {
         targetBranch: "agent/x",
         gitCommit: "a".repeat(40),
         state: "rejected",
+        endedUnsent: false,
         decidedByUserId: null,
-        createdAt: "2026-11-03T00:00:00Z",
       }),
       guard,
     );
@@ -502,6 +502,67 @@ describe("a card redrawn", () => {
 });
 
 describe("enqueueSlackPrompts", () => {
+  const text = (words: string) => ({
+    type: "assistant",
+    payload: { text: words },
+  });
+  const call = (name: string) => ({
+    type: "tool_use",
+    payload: { tool_call: { id: name, name, input: {} } },
+  });
+
+  test.each([
+    ["the answer", [text("Added it.")], "Added it."],
+    [
+      "the last thing said, though more was done",
+      [text("Looking."), call("Bash"), text("Added it."), call("note")],
+      "Added it.",
+    ],
+    ["nothing said since", [call("Bash")], null],
+  ])("a question asked again: %s goes up first", async (_what, since, said) => {
+    const enqueued: SurfaceOutboxEntry[] = [];
+    const ask = call("AskUserQuestion");
+    await enqueueSlackPrompts({
+      outbox: {
+        unpromptedRequests: async () =>
+          [
+            {
+              sessionLinkId: "link-1",
+              sessionId: "s-1",
+              workspaceId: "w",
+              agentId: "a",
+              slackAppId: "A",
+              installationId: "i",
+              channelId: HERE,
+              threadTs: "1.0",
+              locale: "en",
+              sources: null,
+              sourcesTurn: 3,
+              requesterSlackUserId: "U0ASKER",
+              prompt: permission,
+              events: [text("I will ask."), ask, ...since, ask],
+            },
+          ] as never,
+        enqueue: async (entry) => {
+          enqueued.push(entry);
+          return true as never;
+        },
+      },
+      consoleOrigin: null,
+      limit: 10,
+    });
+    expect(enqueued.map(({ kind }) => kind)).toEqual(
+      said === null ? ["input_notice"] : ["reply", "input_notice"],
+    );
+    if (said !== null) {
+      expect(enqueued[0]).toMatchObject({
+        body: { text: said, mention_user_ids: ["U0ASKER"] },
+        dedupeKey: `reply:link-1:3:${permission.requestId}`,
+        sourcesTurn: 3,
+      });
+    }
+  });
+
   test("guards each card in its row's conversation scope", async () => {
     const enqueued: SurfaceOutboxEntry[] = [];
     const row = {

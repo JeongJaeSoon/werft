@@ -19,8 +19,10 @@ import {
 import { and, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
+  seenGivers,
   sessionCostSeenBy,
   sessionRelationIs,
+  sessionSpentForTeam,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -32,12 +34,15 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
+import { sessionPart, sessionParts } from "./session-parts.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
   SessionSourceParticipation,
   "directSourceDeletedAt" | "titleDeletedAt" | "servedTitle"
 >;
+
+type OfThousands = Parameters<typeof sessionVisibleTo>[3];
 
 const ID_PREFIX = /^[0-9a-f-]+$/;
 
@@ -48,8 +53,12 @@ function filterSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
   hideCleanedUp: boolean,
-  { unseen = false, ofThousands = false } = {},
+  {
+    unseen = false,
+    ofThousands = false,
+  }: { unseen?: boolean; ofThousands?: OfThousands } = {},
 ) {
+  const visible = sessionVisibleTo(db, viewer, "view_session", ofThousands);
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
   const admissionStates = query.admission_state?.split(",");
@@ -57,9 +66,7 @@ function filterSessions(
     eq(sessions.ownerId, ownerId),
     // IS NOT TRUE: a visibility test on a session no person started compares
     // NULL, and that session is out of view too.
-    unseen
-      ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
-      : sessionVisibleTo(db, viewer, "view_session", ofThousands),
+    unseen ? sql`(${visible}) IS NOT TRUE` : visible,
     statuses === undefined
       ? undefined
       : or(
@@ -119,7 +126,7 @@ export function sessionFilter(
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
-  ofThousands = false,
+  ofThousands: OfThousands = false,
 ) {
   return filterSessions(db, sources, ownerId, query, viewer, true, {
     ofThousands,
@@ -150,12 +157,14 @@ export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
  * statuses are counted to the end, the ones that pile up (idle, cut off,
  * failed, stopped) to one past SESSION_COUNT_EXACT_UP_TO, each read from the
  * `branches` that together hold them, so a count costs the same over a
- * million sessions.
+ * million sessions. `first` is what the statement begins with, where `listed`
+ * reads it.
  */
 export async function statusCounts(
   db: Database,
   listed: SQL | undefined,
   branches: (SQL | undefined)[],
+  first: SQL = sql``,
 ): Promise<CountSessionsResponse["counts"]> {
   const all = (where: SQL | undefined) =>
     sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
@@ -180,7 +189,7 @@ export async function statusCounts(
   const [row] = await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
     return rowsOf<CountSessionsResponse["counts"]>(
-      await tx.execute(sql`SELECT
+      await tx.execute(sql`${first} SELECT
         ${all(is("queued"))} AS queued,
         ${all(is("running"))} AS running,
         ${all(is("needs_input"))} AS needs_input,
@@ -218,14 +227,14 @@ function sessionScope(
   return filterSessions(db, sources, ownerId, query, viewer, false);
 }
 
-// From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
-const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
-// Of the sessions whose cost the viewer is told: 0 over no session, null over
-// some with none told.
+// The last FLEET_COST_DAYS UTC days, today's too, as the usage screen reads.
+const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS - 1}::int)`;
+// Of the parts of `sessionParts` whose cost the viewer is told: 0 over none,
+// null over some with none told.
 const costSum = (db: Database, viewer: SessionViewer) =>
   sql<
     string | null
-  >`CASE WHEN count(*) = 0 THEN '0' ELSE (sum(${sessions.costUsd}) FILTER (WHERE ${sessionCostSeenBy(db, viewer)}))::text END`;
+  >`CASE WHEN count(*) = 0 THEN '0' ELSE (sum(${sessionPart.costUsd}) FILTER (WHERE ${sessionCostSeenBy(db, viewer, sessionPart.teamSince)}))::text END`;
 // Built on call: agents/index.ts is still loading when a cycle reaches here.
 const agentOfSession = () => agentIdOfRelease(sessions.agentReleaseId);
 const ofAgentsIf = (agentIds: readonly string[] | undefined) =>
@@ -266,13 +275,12 @@ export function createPostgresSessionFleet(
     async costOf(ownerId, query, viewer) {
       const [row] = await db
         .select({ cost: costSum(db, viewer) })
-        .from(sessions)
-        .where(
-          and(
-            sessionScope(db, sources, ownerId, query, viewer),
-            IN_COST_WINDOW,
+        .from(
+          sessionParts(
+            sql`${sessions.ownerId} = ${ownerId} AND ${IN_COST_WINDOW}`,
           ),
-        );
+        )
+        .where(sessionScope(db, sources, ownerId, query, viewer));
       return row?.cost ?? null;
     },
 
@@ -282,8 +290,10 @@ export function createPostgresSessionFleet(
         db,
         filterSessions(db, sources, ownerId, query, viewer, true, {
           unseen: true,
+          ofThousands: "givers_first",
         }),
         [undefined],
+        seenGivers(db, ownerId, viewer),
       );
     },
 
@@ -303,12 +313,18 @@ export function createPostgresSessionFleet(
           .groupBy(sql`1`),
         db
           .select({ agentId: agent, cost: costSum(db, viewer) })
-          .from(sessions)
+          .from(
+            sessionParts(
+              sql`${sessions.ownerId} = ${ownerId} AND ${ofAgents} AND ${IN_COST_WINDOW}`,
+            ),
+          )
           .where(
-            and(
+            or(
               sessionScope(db, sources, ownerId, {}, viewer),
-              ofAgents,
-              IN_COST_WINDOW,
+              and(
+                sessionPart.used,
+                sessionSpentForTeam(db, viewer, sessionPart.teamSince),
+              ),
             ),
           )
           .groupBy(sql`1`),

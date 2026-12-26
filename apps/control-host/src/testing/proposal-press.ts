@@ -86,7 +86,7 @@ export const PROPOSAL_DRAFT = {
 };
 
 /** What the task opened from the draft alone is asked. */
-export const PROPOSAL_MESSAGE = `Your task, as a conversation proposed it and a person started it:\n<<<DATA\n| Goal: ${PROPOSAL_DRAFT.goal}\n| Done when: ${PROPOSAL_DRAFT.doneWhen}\nDATA>>>`;
+export const PROPOSAL_MESSAGE = `Your task, as a conversation proposed it and a person started it:\n<<<DATA\n| Goal: ${PROPOSAL_DRAFT.goal}\n| Done when: ${PROPOSAL_DRAFT.doneWhen}\nDATA>>>\n\nThis was offered to people in English. Write to them in English, unless your settings or your instructions name another language to answer in, or a person writes to you in another.`;
 
 /** The one repository the stage's agent may use. */
 export const PRESS_CATALOG = {
@@ -348,8 +348,7 @@ export async function lookAroundCardStage(
         now() - interval '1 minute' + ${n} * interval '1 millisecond',
         now() + interval '1 day')`);
   }
-  const sweep = () =>
-    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const sweep = () => createPostgresLookAroundPosts(db)(50);
   const sent = (key: string, ts: string) =>
     db.execute(
       sql`UPDATE slack_outbox SET status = 'sent', slack_ts = ${ts} WHERE dedupe_key = ${key}`,
@@ -521,6 +520,7 @@ export function wiredProposalPresses(
         nextCursor: null,
       }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
+    answerPress: async () => {},
     authorization: {
       authorize: async (
         request: AuthorizationRequest,
@@ -557,6 +557,7 @@ export function wiredProposalPresses(
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
     catalog: PRESS_CATALOG,
+    stops: {} as SlackInteractionsStageDeps["stops"],
     tasks: {} as SlackInteractionsStageDeps["tasks"],
     outbox: createPostgresSlackOutboxStore(db),
     consoleOrigin: "https://console.example",

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { sessionRestartsQuery } from "@werft-ai/core";
 import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionWatching } from "@werft-ai/react/blocks";
 import { formatTableDateTime, StatusText, Text } from "@werft-ai/ui";
@@ -65,13 +66,23 @@ export function useSessionWatching(id: string): SessionWatching {
   const ended = useQuery(allWatchesQuery(client, scope, "ended")).data?.items;
   // A turn sets, wakes and ends these, so a change of state reads them again.
   const status = useSession(id).data?.status;
-  const read = useRef({ id, status });
+  // A restart ends them and its line sets them again, with no turn between.
+  // The conversation reads the lines; this only sees them change.
+  const restarts = useQuery({
+    ...sessionRestartsQuery(client, id),
+    enabled: false,
+  }).data;
+  const read = useRef({ id, status, restarts });
   useEffect(() => {
     const last = read.current;
-    read.current = { id, status };
-    if (last.id === id && last.status !== undefined && last.status !== status)
+    read.current = { id, status, restarts };
+    if (
+      last.id === id &&
+      ((last.status !== undefined && last.status !== status) ||
+        (last.restarts !== undefined && last.restarts !== restarts))
+    )
       void queryClient.invalidateQueries({ queryKey: watchesKey(client) });
-  }, [id, status, client, queryClient]);
+  }, [id, status, restarts, client, queryClient]);
 
   const all = useMemo(
     () => [...(open ?? NONE), ...(ended ?? NONE)],

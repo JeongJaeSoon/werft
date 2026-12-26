@@ -171,6 +171,19 @@ export async function lockSessionWhere(
     : { agentReleaseId: session.agent_release_id };
 }
 
+/**
+ * Holds the session row against a stop, as a row naming it would: for a
+ * writer that takes a conversation turn first and names the session after.
+ */
+export async function holdSessionKey(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<void> {
+  await tx.execute(sql`
+        SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid
+        FOR KEY SHARE`);
+}
+
 /** Holds the session row for update, or fails with lock_not_available. */
 export async function holdSessionNowait(
   tx: Database,

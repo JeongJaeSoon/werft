@@ -62,7 +62,7 @@ const DEFINITIONS: TransferDefinitions = {
 const now = (over: Partial<SettingsNow> = {}): SettingsNow => ({
   lists: new Map(),
   values: new Map(),
-  refused: new Set(),
+  refused: new Map(),
   holds: () => true,
   ...over,
 });

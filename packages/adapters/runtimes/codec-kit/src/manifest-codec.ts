@@ -13,6 +13,7 @@ import {
   type CheckpointManifest,
   type CompatibilityMismatch,
   type CompatibilityVerdict,
+  MAX_CHECKPOINT_MERGED,
   MAX_CHECKPOINT_SOURCES,
   MAX_REPORTED_MISMATCHES,
   type ObjectRef,
@@ -219,7 +220,22 @@ function manifestSchemaOf(engine: string) {
           bundle: objectRefSchema,
           gitCommit: z.string().regex(/^[0-9a-f]{40}$/),
           remoteBase: z
-            .object({ commits: commitListSchema, needs: commitListSchema })
+            .object({
+              commits: commitListSchema,
+              needs: commitListSchema,
+              merged: z
+                .array(
+                  z
+                    .object({
+                      commit: z.string().regex(/^[0-9a-f]{40}$/),
+                      branch: z.string().min(1).max(255).optional(),
+                    })
+                    .strict(),
+                )
+                .min(1)
+                .max(MAX_CHECKPOINT_MERGED)
+                .optional(),
+            })
             .strict()
             .optional(),
           sources: z

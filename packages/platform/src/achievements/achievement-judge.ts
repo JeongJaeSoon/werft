@@ -316,6 +316,15 @@ export function createAchievementJudge(deps: {
     claimed: ClaimedJudgment,
   ): Promise<JudgmentResult | null> {
     const context = await store.context(claimed);
+    if (context === null) {
+      return {
+        status: "skipped",
+        errorCode: null,
+        rules: [],
+        evidenceIds: [],
+        achievements: [],
+      };
+    }
     let files: { path: string; bytes: number }[] = [];
     let outputsUnavailable = false;
     if (context.rules.some((rule) => rule.evidenceKind === "out_file")) {

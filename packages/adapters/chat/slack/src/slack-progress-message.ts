@@ -1,0 +1,411 @@
+import {
+  type ProgressNoteText,
+  SLACK_INTERACTION_ACTIONS,
+  type SlackWerftWord,
+  slackClock,
+  slackWerftWord,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  readProgressState,
+  type SurfaceOutboxBody,
+  type SurfaceProgressDue,
+} from "@werft-ai/platform";
+import { button, escapeMrkdwn } from "./slack-prompts.ts";
+import { slackOneLine, slackTextSections } from "./slack-sections.ts";
+
+// A thread's one progress message: the agent's own note in its own words, and
+// under it the grey line that is Werft's, with [Stop] while work goes on.
+
+type NotePart = "now" | "changed" | "learned" | "stoppedAt" | "stop";
+
+const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
+  {
+    ko: {
+      now: "지금",
+      changed: "바꾼 것",
+      learned: "알아낸 것",
+      stoppedAt: "멈춘 곳",
+      stop: "멈추기",
+    },
+    ja: {
+      now: "今",
+      changed: "変えたこと",
+      learned: "わかったこと",
+      stoppedAt: "止まったところ",
+      stop: "停止",
+    },
+    en: {
+      now: "Now",
+      changed: "What changed",
+      learned: "What I found",
+      stoppedAt: "Where it stopped",
+      stop: "Stop",
+    },
+  };
+
+/**
+ * Where an update's state has the work: its first words, what it names, and
+ * how many of its files could not be read.
+ */
+export function slackProgressState(state: string): {
+  stage: string;
+  detail: string | undefined;
+  unreadFiles: number;
+} {
+  const { mark, unreadFiles } = readProgressState(state);
+  const [stage = "", , detail] = mark.split(":");
+  // A last turn that did not complete finished nothing.
+  return stage === "idle" && detail === "cut"
+    ? { stage: "halted", detail: undefined, unreadFiles }
+    : { stage, detail, unreadFiles };
+}
+
+// The stages a person can stop: something runs, will, or is waited for.
+const STOPPABLE = new Set([
+  "running",
+  "queued",
+  "reconnecting",
+  "fresh",
+  "capacity_wait",
+  "provider_wait",
+  "needs_input",
+  "waiting",
+]);
+
+const OUTSIDE_WAITS: Readonly<
+  Record<string, readonly [SlackWerftWord, SlackWerftWord?]>
+> = {
+  pr_checks: ["checksWait"],
+  pr_review: ["reviewWait", "reviewWaitOf"],
+  pr_merged: ["mergeWait"],
+  slack_reply: ["replyWait"],
+};
+
+/**
+ * What Werft's line says of an update: a word for where the work stands,
+ * with the person it names, and when.
+ */
+function progressLine(
+  row: Pick<
+    SurfaceProgressDue,
+    "state" | "note" | "startedAt" | "since" | "personName"
+  >,
+  locale: UserLocale,
+  linkUrl: string | undefined,
+  nowSeconds: number,
+): { text: string; named?: string } {
+  const { stage, detail } = slackProgressState(row.state);
+  const say = (
+    word: SlackWerftWord,
+    values?: Parameters<typeof slackWerftWord>[2],
+  ) => slackWerftWord(locale, word, values);
+  const updated = say("updated", { at: slackClock(nowSeconds) });
+  const line = (...parts: string[]) => parts.join(" · ");
+  const link = (word: SlackWerftWord) =>
+    linkUrl === undefined ? [] : [`<${linkUrl}|${say(word)}>`];
+  // The word with a person's name where one is known, and without it.
+  const of = (
+    unnamed: SlackWerftWord,
+    named: SlackWerftWord | undefined,
+    values: { at?: string },
+    ...rest: string[]
+  ) => ({
+    text: line(say(unnamed, values), ...rest),
+    ...(row.personName === null || named === undefined
+      ? {}
+      : {
+          named: line(
+            say(named, { ...values, name: escapeMrkdwn(row.personName) }),
+            ...rest,
+          ),
+        }),
+  });
+  switch (stage) {
+    case "queued":
+      return { text: say("queued") };
+    case "capacity_wait":
+      return { text: say("capacityWait") };
+    case "provider_wait":
+      return { text: say("providerWait") };
+    case "reconnecting":
+      return { text: line(say("reconnecting"), updated) };
+    case "fresh":
+      return { text: line(say("fresh"), updated) };
+    case "running": {
+      const blocked = row.note?.blockedOn;
+      if (blocked != null) {
+        const thing = escapeMrkdwn(blocked);
+        return { text: line(say("blocked", { thing }), updated) };
+      }
+      const begun = row.startedAt !== null && row.note?.now == null;
+      return {
+        text: line(
+          say("running"),
+          begun
+            ? say("started", { at: slackClock(row.startedAt ?? nowSeconds) })
+            : updated,
+        ),
+      };
+    }
+    case "needs_input":
+      return detail === "permission"
+        ? of("approvalWait", "approvalWaitOf", {}, updated)
+        : of("answerWait", "answerWaitOf", {}, updated);
+    case "waiting": {
+      const [unnamed, named] = OUTSIDE_WAITS[detail ?? ""] ?? ["replyWait"];
+      return of(unnamed, named, {}, updated);
+    }
+    case "stopped":
+      return of("stopped", "stoppedBy", {
+        at: slackClock(row.since ?? nowSeconds),
+      });
+    case "paused":
+      return { text: line(say("paused"), ...link("resumeOnWeb")) };
+    case "recovery":
+      return { text: line(say("recovery"), ...link("decideOnWeb")) };
+    case "halted":
+      return { text: line(say("halted"), updated) };
+    case "source_deleted":
+      return { text: line(say("sourceDeleted"), slackClock(nowSeconds)) };
+    case "idle":
+      return { text: line(say("done"), updated) };
+    case "closed":
+      return {
+        text:
+          detail === "cancelled"
+            ? line(say("cancelled"), slackClock(nowSeconds))
+            : // Closed by the server: why is said on the web alone.
+              detail === "abandoned"
+              ? line(say("closed"), slackClock(nowSeconds))
+              : line(say("done"), updated),
+      };
+    default:
+      throw new Error(`Unknown progress state: ${row.state}`);
+  }
+}
+
+/**
+ * How many files the work could not read, to end Werft's line with; empty for
+ * none. Which and why are said by the agent and on the web, never here.
+ */
+export const slackUnreadFilesNote = (count: number, locale: UserLocale) =>
+  count === 0
+    ? ""
+    : ` · ${slackWerftWord(locale, "unreadFiles", { count: String(count) })}`;
+
+/** The note's parts in the order they show, each under its heading. */
+function noteParts(
+  note: ProgressNoteText,
+  stage: string,
+  ended: boolean,
+  locale: UserLocale,
+): { heading: string | null; words: string }[] {
+  const words = WORDS[locale];
+  const lead =
+    note.now === null
+      ? note.plan === null
+        ? []
+        : [{ heading: ended ? words.stoppedAt : null, words: note.plan }]
+      : [
+          {
+            heading: ended ? words.stoppedAt : isDone(stage) ? null : words.now,
+            words: note.now,
+          },
+        ];
+  return [
+    ...lead,
+    ...(note.changed === null
+      ? []
+      : [{ heading: words.changed, words: note.changed }]),
+    ...(note.learned === null
+      ? []
+      : [{ heading: words.learned, words: note.learned }]),
+  ];
+}
+
+const isDone = (stage: string) => stage === "idle" || stage === "done";
+
+/**
+ * The stage as the row keeps it: a close reads as the stop it is, or as the
+ * end of finished work.
+ */
+function shownStage(state: string): string {
+  const { stage, detail } = slackProgressState(state);
+  if (stage !== "closed") return stage;
+  return detail === undefined ? "done" : "ended";
+}
+
+const ENDED = new Set(["stopped", "halted", "source_deleted", "ended"]);
+const AT_WORK = new Set([
+  "running",
+  "queued",
+  "provider_wait",
+  "capacity_wait",
+  "reconnecting",
+  "fresh",
+]);
+
+/** An update as its outbox row holds it, drawn when it is sent. */
+export function slackProgressBody(input: {
+  row: Pick<
+    SurfaceProgressDue,
+    | "state"
+    | "note"
+    | "startedAt"
+    | "since"
+    | "personName"
+    | "sessionId"
+    | "sessionLinkId"
+    | "channelId"
+  >;
+  locale: UserLocale;
+  linkUrl?: string | undefined;
+  nowSeconds: number;
+}): SurfaceOutboxBody {
+  const { row, locale } = input;
+  const { unreadFiles } = slackProgressState(row.state);
+  const unread = slackUnreadFilesNote(unreadFiles, locale);
+  const { text, named } = progressLine(
+    row,
+    locale,
+    input.linkUrl,
+    input.nowSeconds,
+  );
+  const said = {
+    text: `${text}${unread}`,
+    named: named === undefined ? undefined : `${named}${unread}`,
+  };
+  const stage = shownStage(row.state);
+  const { note } = row;
+  const parts =
+    note === null ? [] : noteParts(note, stage, ENDED.has(stage), locale);
+  const direct = row.channelId.startsWith("D");
+  return {
+    // All of the note, for a reader or a client the blocks do not reach.
+    text:
+      parts
+        .map(({ heading, words }) =>
+          heading === null ? words : `**${heading}**\n${words}`,
+        )
+        .join("\n\n") || firstWords(stage, said.text, locale),
+    locale,
+    foot:
+      said.named === undefined
+        ? { text: said.text }
+        : direct
+          ? { text: said.named }
+          : { text: said.text, for_members: said.named },
+    progress: {
+      stage,
+      note,
+      ...(STOPPABLE.has(stage)
+        ? { stop: { s: row.sessionId, r: row.sessionLinkId } }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The words a message with no note is told by where only its text shows: the
+ * line's own first words, a stop's without its time.
+ */
+const firstWords = (stage: string, line: string, locale: UserLocale) =>
+  stage === "stopped"
+    ? slackWerftWord(locale, "halted")
+    : (line.split(" · ")[0] ?? line);
+
+/** The longest [now] shown beside a status mark, which holds plain text. */
+const CARD_TITLE_MAX = 150;
+// Formatting, a link, a mention or a line break a plain title would show raw.
+const NOT_PLAIN = /[`*_~<>[\]\n]|https?:\/\//;
+
+/** The most of a part shown on its one line, once the work is past it. */
+const PAST_PART_MAX = 100;
+
+/**
+ * The note as blocks, `said` turning an agent's words into what Slack reads:
+ * where the work is now shown whole, the parts after it on one line each. All
+ * of them stand in the call that wrote the note, in the session on the web.
+ * With `plain`, no block a workspace may refuse. Null when a part cannot be
+ * shown in sections.
+ */
+export function slackProgressNoteBlocks(
+  progress: NonNullable<SurfaceOutboxBody["progress"]>,
+  locale: UserLocale,
+  said: (words: string) => string,
+  // The same words where Slack reads no mrkdwn.
+  title: (words: string) => string,
+  plain: boolean,
+): unknown[] | null {
+  const { stage, note } = progress;
+  if (note === null) return [];
+  const blocks: unknown[] = [];
+  for (const [index, part] of noteParts(
+    note,
+    stage,
+    ENDED.has(stage),
+    locale,
+  ).entries()) {
+    const status = isDone(stage)
+      ? "complete"
+      : AT_WORK.has(stage)
+        ? note.blockedOn === null
+          ? "in_progress"
+          : "error"
+        : null;
+    if (
+      index === 0 &&
+      note.now !== null &&
+      status !== null &&
+      !plain &&
+      note.now.length <= CARD_TITLE_MAX &&
+      !NOT_PLAIN.test(note.now)
+    ) {
+      if (part.heading !== null) {
+        blocks.push({
+          type: "section",
+          text: { type: "mrkdwn", text: `*${part.heading}*` },
+        });
+      }
+      blocks.push({
+        type: "task_card",
+        task_id: "now",
+        title: title(note.now),
+        status,
+      });
+      continue;
+    }
+    const lead = index === 0;
+    const words = lead
+      ? said(part.words)
+      : slackOneLine(said(part.words), PAST_PART_MAX);
+    const sections = slackTextSections(
+      part.heading === null ? words : `*${part.heading}*\n${words}`,
+      lead,
+    );
+    if (sections === null) return null;
+    blocks.push(...sections);
+  }
+  return blocks;
+}
+
+/** The buttons under Werft's line; none once there is nothing to stop. */
+export function slackProgressActions(
+  progress: NonNullable<SurfaceOutboxBody["progress"]>,
+  locale: UserLocale,
+): unknown[] {
+  if (progress.stop === undefined) return [];
+  return [
+    {
+      type: "actions",
+      elements: [
+        button(
+          WORDS[locale].stop,
+          SLACK_INTERACTION_ACTIONS.workStop,
+          JSON.stringify(progress.stop),
+        ),
+      ],
+    },
+  ];
+}

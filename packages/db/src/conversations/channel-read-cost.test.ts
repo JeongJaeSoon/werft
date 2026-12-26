@@ -243,9 +243,7 @@ for (const analyzed of [false, true]) {
         ]),
       "a channel's turn": () => lookAround.turnOf(turnId),
       "what look-arounds have to post": () =>
-        createPostgresLookAroundPosts(db, {
-          enqueue: () => Promise.resolve("enqueued"),
-        } as never)(20),
+        createPostgresLookAroundPosts(db)(20),
     };
     const costs: Record<string, number> = {};
     for (const [name, read] of Object.entries(reads)) {

@@ -37,6 +37,24 @@ const toldOf = (link: SQL) => sql`(
   ORDER BY k.seen_at DESC, (k.kind = 'member') LIMIT 1)`;
 
 /**
+ * A user's account in a Slack team, as a row to select from, with what they
+ * are told to be now: the one linked, else the last taken off, whose reading
+ * says why its person is refused.
+ */
+export const slackAccountOf = (of: {
+  workspaceId: SQL;
+  teamId: SQL;
+  userId: SQL;
+}) => sql`(
+  SELECT la.id AS account_id, la.revision, la.external_user_id AS slack_user_id,
+    told.kind
+  FROM ${linkedAccounts} la
+  LEFT JOIN LATERAL ${toldOf(sql`la`)} told ON true
+  WHERE la.provider = 'slack' AND la.workspace_id = ${of.workspaceId}
+    AND la.external_tenant = ${of.teamId} AND la.user_id::text = ${of.userId}
+  ORDER BY (la.status = 'revoked'), la.created_at DESC LIMIT 1)`;
+
+/**
  * Whether what is told of `la`'s account still says what its person is: the
  * link stands, or was taken off with no later one in its team that is to the
  * same account or told to be a member's.

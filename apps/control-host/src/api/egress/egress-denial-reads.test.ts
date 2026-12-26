@@ -12,6 +12,7 @@ import {
   users,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import { cameToItsTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -345,6 +346,31 @@ describe("one agent's refused destinations", () => {
     ).toEqual([
       [agentsOf.a1, "api.example.com", 443, 3],
       [agentsOf.a1, "docs.example.com", 8443, 1],
+    ]);
+  });
+
+  test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
+    // A turn that went on through the change, refused before it and after.
+    await pool.query(
+      "UPDATE egress_denials SET first_at = $1, last_at = $2 WHERE created_at = $3",
+      [at(2), at(7), at(7)],
+    );
+    await cameToItsTeam(db, agentsOf.a1, new Date(at(5)));
+    const read = async (reader: Caller) =>
+      (
+        await denials.listAgentEgressDenials(reader, agentsOf.a1, { limit: 50 })
+      ).items.map((item) => [
+        item.host,
+        item.first_denied_at,
+        item.last_denied_at,
+        item.denied_turns,
+      ]);
+    expect(await read(agentAdmin())).toEqual([
+      ["api.example.com", at(5), at(7), 2],
+    ]);
+    expect(await read(admin())).toEqual([
+      ["api.example.com", at(1), at(7), 3],
+      ["docs.example.com", at(3), at(3), 1],
     ]);
   });
 

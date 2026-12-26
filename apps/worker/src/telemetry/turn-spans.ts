@@ -1,5 +1,6 @@
 import type { SessionEventPayload } from "@werft-ai/contracts";
 import {
+  conversationTurnTraceId,
   formatTraceparent,
   parseTraceparent,
   SPAN_ATTRIBUTES,
@@ -117,10 +118,9 @@ export interface TurnStart {
   readonly queued?: { readonly at: number; readonly until: number };
 }
 
-export interface SpanEmitterOptions {
+interface TurnSpanOptions {
   readonly tracer: Tracer;
   readonly masker: ContentMasker;
-  readonly scope: AttemptScope;
   readonly now?: () => number;
   readonly dropped?: () => number;
   /**
@@ -129,6 +129,29 @@ export interface SpanEmitterOptions {
    * stores the event, after the worker has sent it.
    */
   readonly neutralize?: (event: SessionEventPayload) => SessionEventPayload;
+}
+
+export interface SpanEmitterOptions extends TurnSpanOptions {
+  readonly scope: AttemptScope;
+}
+
+/**
+ * The spans of one conversation turn, all in the turn's own trace. They name
+ * no turn, agent or conversation: the ingest listener stamps those from the
+ * turn's row.
+ */
+export function conversationTurnSpans(
+  options: TurnSpanOptions,
+  turnId: string,
+  policy: ContentPolicy,
+): TurnSpans {
+  const now = options.now ?? Date.now;
+  const root = options.tracer.startSpan(SPAN_NAMES.turn, {
+    parent: "root",
+    traceId: conversationTurnTraceId(turnId),
+    startTime: now(),
+  });
+  return guarded(new ActiveTurn(options, {}, root, policy, now));
 }
 
 /**
@@ -206,6 +229,7 @@ export class SpanEmitter {
     this.previousTurn = root.context;
     const turn = new ActiveTurn(
       this.options,
+      { "werft.attempt_id": this.options.scope.attemptId },
       root,
       policy,
       now,
@@ -247,6 +271,8 @@ function approvalOutcome(decision: string): {
 
 class ActiveTurn implements TurnSpans {
   private llm: Span | undefined;
+  /** The provider's number for the answer `llm` is of. */
+  private llmMessage: string | undefined;
   private lastBlockAt: number;
   private readonly tools = new Map<string, Span>();
   private readonly toolInputs = new Map<string, unknown>();
@@ -256,11 +282,13 @@ class ActiveTurn implements TurnSpans {
   private ended = false;
 
   constructor(
-    private readonly options: SpanEmitterOptions,
+    private readonly options: TurnSpanOptions,
+    /** What every child span carries. */
+    private readonly attributes: Readonly<Record<string, string>>,
     private readonly root: Span,
     private readonly policy: ContentPolicy,
     private readonly now: () => number,
-    engineStart: { start: number; end: number } | undefined,
+    engineStart?: { start: number; end: number } | undefined,
   ) {
     this.lastBlockAt = now();
     if (engineStart !== undefined) {
@@ -429,13 +457,27 @@ class ActiveTurn implements TurnSpans {
       case "assistant":
       case "tool_use": {
         const at = this.now();
-        this.llm ??= this.child(
-          SPAN_NAMES.llmRequest,
-          this.root,
-          this.lastBlockAt,
-        );
+        const message = asRecord(data.message);
+        const id = typeof message?.id === "string" ? message.id : undefined;
+        // Another answer's block is another call's: two agents of one turn
+        // may be answered at once.
+        if (id !== this.llmMessage) this.closeLlm();
+        if (this.llm === undefined) {
+          this.llm = this.child(
+            SPAN_NAMES.llmRequest,
+            this.root,
+            this.lastBlockAt,
+          );
+          this.llmMessage = id;
+          if (id !== undefined) {
+            this.llm.setAttribute(
+              SPAN_ATTRIBUTES.messageId,
+              this.options.masker.mask(id),
+            );
+          }
+        }
         this.lastBlockAt = at;
-        this.usage(this.llm, asRecord(data.message)?.usage);
+        this.usage(this.llm, message?.usage);
         if (event.event === "assistant" && typeof data.text === "string") {
           this.answer.push(data.text);
         }
@@ -507,7 +549,7 @@ class ActiveTurn implements TurnSpans {
     return this.options.tracer.startSpan(name, {
       parent: parent.context,
       startTime,
-      attributes: { "werft.attempt_id": this.options.scope.attemptId },
+      attributes: this.attributes,
     });
   }
 

@@ -8,7 +8,6 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// Found by name: their numbers move as other migrations land first.
 const tagEndingIn = (suffix: string) =>
   (
     JSON.parse(

@@ -56,6 +56,11 @@ export type RuntimeHostDeps = {
    * give at once from where the engine runs; it is never a security gate.
    */
   precheckTool?: ToolPrecheck;
+  /**
+   * Asked as each tool call ends: true ends the engine's turn there, with no
+   * model call on the result. The session goes on with its next input.
+   */
+  endsTurn?: () => boolean;
 };
 
 export type ToolPrecheck = (

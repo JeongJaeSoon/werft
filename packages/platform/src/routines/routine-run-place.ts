@@ -57,7 +57,7 @@ export function routineRunPlaces(deps: {
     const hold = await deps.holdOf(routine.id);
     if (hold !== null) return { block: hold };
     const detail = await deps.agents.get(workspaceId, agentId);
-    const release = detail?.active_release ?? null;
+    const release = detail?.active_settings ?? null;
     if (
       detail === null ||
       detail.agent.status !== "active" ||

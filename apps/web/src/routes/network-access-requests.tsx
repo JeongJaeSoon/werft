@@ -87,6 +87,8 @@ function useRequestWrite<V, R>(
         scopedKey(client, "egress-destinations"),
         scopedKey(client, "agent-egress-allow-requests"),
         scopedKey(client, "agent-egress-destinations"),
+        // An address opened now is open to the secrets that go there too.
+        scopedKey(client, "agent-api-connections"),
       ],
       after: "settled",
     },
@@ -244,7 +246,11 @@ function RequestRow({
                       ? "networkAccess.requests.state.allowedAgent"
                       : "networkAccess.requests.state.allowedWorkspace",
                   )
-                : t("networkAccess.requests.state.returned")}
+                : t(
+                    request.state === "cancelled"
+                      ? "agentEgress.state.cancelled"
+                      : "networkAccess.requests.state.returned",
+                  )}
             </Badge>
           )}
         </div>

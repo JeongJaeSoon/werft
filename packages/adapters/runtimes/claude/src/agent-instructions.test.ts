@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
+import { hidingIsAskedFor } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
 const AGENT_HEADING =
@@ -43,13 +44,34 @@ const appended = (agentInstructions?: string) =>
     { onPermission: async () => ({ behavior: "allow" }) },
   ).systemPrompt;
 
+test("the words on hiding are as the start says its person asks, and outside the fingerprint", () => {
+  const hideAsk = { locale: "ja", page: false, mention: true } as const;
+  const plain = start();
+  const asked: RuntimeStart = {
+    ...plain,
+    config: { ...plain.config, hideAsk },
+  };
+  expect(
+    buildSdkOptions(claudeStartConfig(asked, { stateDir: "/tenant" }), {
+      onPermission: async () => ({ behavior: "allow" }),
+    }).systemPrompt,
+  ).toMatchObject({
+    append: `Platform paragraph.\n\n${hidingIsAskedFor(hideAsk)}\n\n${REPO_HEADING}\n\nrepo rules`,
+  });
+  for (const scheme of [1, 2]) {
+    expect(claudeRuntimeModule.fingerprint(asked, scheme)).toEqual(
+      claudeRuntimeModule.fingerprint(plain, scheme),
+    );
+  }
+});
+
 describe("the agent's instructions", () => {
   test("sit in the system prompt between the platform's words and the repository's", () => {
     expect(appended("Review like a release manager.")).toMatchObject({
-      append: `Platform paragraph.\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${AGENT_HEADING}\n\nReview like a release manager.\n\n${REPO_HEADING}\n\nrepo rules`,
     });
     expect(appended()).toMatchObject({
-      append: `Platform paragraph.\n\n${REPO_HEADING}\n\nrepo rules`,
+      append: `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
     });
   });
 

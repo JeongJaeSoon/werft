@@ -57,14 +57,17 @@ export type ForwardGrant = {
   connection?: { headers: string[] };
   /** Public web read opened it, so no one named this destination. */
   webRead?: true;
+  /** The attempt only reads: no request that writes passes, whatever the entries allow. */
+  readsOnly?: true;
 };
 
 /**
  * What this proxy keeps to, told in every question. With "entry-rules" the
  * API answers an address an entry narrows with its rules, rather than not
- * at all.
+ * at all. With "reads-only" it answers an attempt that only reads with
+ * `reads_only`, rather than not at all.
  */
-export const FORWARD_FEATURES = ["entry-rules"];
+export const FORWARD_FEATURES = ["entry-rules", "reads-only"];
 
 export type ForwardAnswer =
   | { kind: "allow"; grant: ForwardGrant }
@@ -194,6 +197,7 @@ export function forwardAnswerOf(
     rules,
     connection,
     web_read,
+    reads_only,
   } = body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
@@ -204,6 +208,7 @@ export function forwardAnswerOf(
   if (network !== "public" && network !== "private") return null;
   if (recheck !== undefined && recheck !== true) return null;
   if (web_read !== undefined && web_read !== true) return null;
+  if (reads_only !== undefined && reads_only !== true) return null;
   const denied = denyOf(deny);
   // A list that names nothing is not one: the API always holds itself.
   if (denied === null || denied.length === 0) return null;
@@ -231,13 +236,18 @@ export function forwardAnswerOf(
         ? {}
         : { connection: { headers: headers as string[] } }),
       ...(web_read === true ? { webRead: true as const } : {}),
+      ...(reads_only === true ? { readsOnly: true as const } : {}),
     },
   };
 }
 
 /** What judges the grant's requests, as one string, to tell a change. */
 const rulesKey = (grant: ForwardGrant): string =>
-  JSON.stringify([grant.rules ?? null, grant.connection ?? null]);
+  JSON.stringify([
+    grant.rules ?? null,
+    grant.connection ?? null,
+    grant.readsOnly ?? false,
+  ]);
 
 // The peer is part of the key: a question from another address shares no
 // answer in flight and no recheck, so the API sees every address that asks.
@@ -644,9 +654,9 @@ export function createForwardAllow(options: {
     } catch {}
     const fields = { outcome: bound, status };
     if (bound === "unread") {
-      logger.warn("Egress token bind could not be asked", fields);
+      logger.warn("Egress trace ID bind could not be asked", fields);
     } else {
-      logger.info("Egress token bind asked", fields);
+      logger.info("Egress trace ID bind asked", fields);
     }
     return bound;
   }

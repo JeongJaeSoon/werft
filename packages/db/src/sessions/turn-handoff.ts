@@ -1,14 +1,19 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
-import { failedActionsLine } from "../action/index.ts";
+import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
+import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  workLeftUnsaved,
+} from "./cut-off-input.ts";
 import {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -25,9 +30,10 @@ export type HandoffSources = InputSources &
   AskerKindParticipation;
 
 /**
- * A woken turn with the person it carries on as they are now, not as they
- * were when it was queued: `turn` keeps it, for all that reads their kind
- * while it runs, and `judged` is what they are judged on.
+ * A turn that a wait or another agent's words began, with the person it
+ * carries on as they are now, not as they were when they asked: `turn` keeps
+ * it, for all that reads their kind while it runs, and `judged` is what they
+ * are judged on.
  */
 async function wokenTurnNow(
   tx: Database,
@@ -36,7 +42,28 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
-  if (auth?.method !== "wait") return { turn, judged: turn };
+  if (auth?.method === "slack_link" && auth.via !== undefined) {
+    const { root, known } = await askerNow(
+      tx,
+      workspaceId,
+      {
+        requester_kind: turn.requesterKind,
+        requester_id: turn.requesterId,
+        requester_auth: auth,
+        via: [],
+      },
+      sources,
+    );
+    // Unknown, they are judged as in a message of their own.
+    if (!known || root.requester_auth === auth) return { turn, judged: turn };
+    const requesterAuth = root.requester_auth;
+    await tx.update(turns).set({ requesterAuth }).where(eq(turns.id, turn.id));
+    const now = { ...turn, requesterAuth };
+    return { turn: now, judged: now };
+  }
+  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+    return { turn, judged: turn };
+  }
   const now = await askerNow(tx, workspaceId, auth.root, sources);
   if (now.root === auth.root) return { turn, judged: turn };
   const requesterAuth: RequesterAuth = { ...auth, root: now.root };
@@ -104,12 +131,15 @@ export async function prepareTurnHandoff(
       attemptId: attempt.id,
       workspaceId: session.workspaceId,
       redelivery,
+      unsaved: await workLeftUnsaved(tx, session),
     },
     sources,
   );
-  const failed = await failedActionsLine(tx, turn);
-  if (failed !== null) {
-    delivered.message = `${failed}\n\n${delivered.message}`;
+  const named = await agentsNamedIn(tx, session.id, [delivered.message]);
+  delivered.message = named(delivered.message);
+  const ended = await endedByUpdateLine(tx, turn);
+  if (ended !== null) {
+    delivered.message = `${ended}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;

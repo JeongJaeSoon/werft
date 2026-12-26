@@ -78,7 +78,7 @@ export async function unspentGrants(
 
 // The rules a person agreed to keep for the session: the offer the row was
 // registered with, only when the stored answer asked to remember it.
-function rememberedOffer(
+export function rememberedOffer(
   payload: unknown,
   answer: unknown,
 ): PendingRememberRule[] | undefined {

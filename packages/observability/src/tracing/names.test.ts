@@ -28,5 +28,7 @@ test("attribute names are the strings operators search by", () => {
     errorRetryable: "werft.error.retryable",
     dbQueryCount: "werft.db.query_count",
     dbDurationMs: "werft.db.duration_ms",
+    messageId: "gen_ai.response.id",
+    exchangeId: "werft.exchange_id",
   });
 });

@@ -18,6 +18,7 @@ export const UNITS = {
   times: { times: 1 },
   usd: { usd: 1 },
   tokens: { token: 1 },
+  seats: { seat: 1 },
 } as const;
 type UnitOf<T> = T extends unknown ? keyof T : never;
 export type Unit = UnitOf<(typeof UNITS)[keyof typeof UNITS]>;
@@ -90,6 +91,7 @@ export const LIMITS = {
     key: "queue_owner_share_percent",
     rule: number("percent", 1, 100),
   },
+  warmSeats: { key: "warm_seats", rule: number("seats", 0, 100) },
   hold: { key: "queue_slot_hold_sec", rule: number("seconds", 0, DAY) },
   longTurn: {
     key: "queue_long_turn_sec",
@@ -140,6 +142,7 @@ export const LIMITS = {
     env: "SESSION_ARCHIVE_DRY_RUN",
     rule: { kind: "choice", values: [true, false] },
   },
+  auditExport: { key: "audit_export_enabled", rule: { kind: "switch" } },
   cleanup: {
     key: "session_cleanup_after_days",
     rule: number("days", 30, 3650, { zero: true }),
@@ -240,7 +243,7 @@ export const limitOf = (
 export const SECTION_ROWS = {
   time: ["wait", "stall", "retries", "idle"],
   cost: ["cost", "tokens", "budgetTimeZone"],
-  share: ["share", "hold", "longTurn", "yield"],
+  share: ["share", "warmSeats", "hold", "longTurn", "yield"],
   keep: [
     "workspaceReuse",
     "stopped",
@@ -252,6 +255,7 @@ export const SECTION_ROWS = {
     "storage",
   ],
   history: ["archive", "archiveMode"],
+  audit: ["auditExport"],
   clean: ["cleanup", "closeLinks"],
   programs: ["packageAge"],
   server: [

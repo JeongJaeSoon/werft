@@ -212,6 +212,9 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_target.list": new Set(["user"]),
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
+  "conversation.hide": new Set(["workspace"]),
+  "conversation.hide_request": new Set(["workspace"]),
+  "conversation.delete": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
   "session.admin_close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
@@ -356,6 +359,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A session the cleanup of unused sessions hid or purged. Answered as
   // not_found; one who could have seen it is told when it was cleaned up.
   "cleaned_up",
+  // A session hidden with its conversation by an admin. Answered as
+  // not_found; one who could have seen it is told that an admin hid it.
+  "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
   // admin stays; the emergency admin stays an enabled admin; the primary
@@ -412,8 +418,8 @@ export const authorizationSurfaceSchema = z
     // The routine whose run this is. It names no person and no bot: the
     // routine is read again, and its agent is who acts.
     routine_id: z.uuid().optional(),
-    // No event of now: what one said earlier, judged again. Only
-    // `givenSubjectSchema` sets it.
+    // No event of now: what one said earlier, judged again. Set by
+    // `givenSubjectSchema`, and where a woken turn reads who asked.
     judged_again: z.literal(true).optional(),
   })
   .strict()

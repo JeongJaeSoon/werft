@@ -203,17 +203,25 @@ describe("refused destinations folded by agent", () => {
   });
 
   test("one agent's lines ask egress_denial.read on that agent and read that agent's alone", async () => {
-    const { read, asked, summarized } = service({ agentId: null });
+    const { read, asked, recorded, summarized } = service({ agentId: null });
     await read.listAgentEgressDenials(
       testCaller(WORKSPACE),
       AGENT.toUpperCase(),
       { limit: 50 },
     );
+    // The second only asks whether they read every agent's, and leaves no record.
     expect(asked).toEqual([
       { action: "egress_denial.read", kind: "agent", id: AGENT },
+      { action: "egress_denial.read", kind: "workspace", id: WORKSPACE },
     ]);
+    expect(recorded).toEqual(["egress_denial.read"]);
     expect(summarized).toEqual([
-      { workspaceId: WORKSPACE, agentId: AGENT, limit: 50 },
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        presentTeamOnly: false,
+        limit: 50,
+      },
     ]);
   });
 

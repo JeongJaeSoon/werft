@@ -19,9 +19,11 @@ import {
   modelCalls,
   sessions,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   askedIn,
   type Calls,
+  hiddenCalls,
   inPeriod,
   inReach,
   listed,
@@ -165,7 +167,9 @@ export async function seenInDays(
 /**
  * Where a period's calls were asked for, by its days added up and, of the
  * others, its calls. A day only partly in it names its places all the same.
- * Null when no day is added up, or its places are not all of its calls'.
+ * Null when no day is added up, or its places are not all of its calls'; and
+ * when a call of it is of a hidden thread, which its conversation's sums hold
+ * with the others.
  */
 async function placesIn(
   db: Database,
@@ -181,6 +185,10 @@ async function placesIn(
     sql`SELECT day::text AS day FROM ${modelCallAddedDays} WHERE ${onDays(period)}`,
   );
   if (marked.length === 0) return null;
+  const hidden = await db.execute(sql`SELECT 1 FROM ${modelCalls} c
+    WHERE c.exchange_id = ANY(${sql.param(await hiddenCalls(db, reader))}::text[])
+      AND ${inPeriod(period)} LIMIT 1`);
+  if (rowsOf(hidden).length > 0) return null;
   const isMarked = new Set(marked.map(({ day }) => day));
   const days = sql`${sql.param([...isMarked])}::date[]`;
   // Where the days not added up begin: what is before is not looked through.

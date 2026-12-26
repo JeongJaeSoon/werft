@@ -98,7 +98,7 @@ async function request() {
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation,
        desired_state, observed_state)
-     VALUES ('exec-1', $1, 'local_docker', 0, 'running', 'running')`,
+     VALUES ('exec-1', $1, 'local_docker', 1, 'running', 'running')`,
     [SESSION],
   );
   await client.query(

@@ -583,6 +583,8 @@ describe("proving yourself with a provider", () => {
     });
     return id;
   };
+  const unconfirm = () =>
+    db.update(schema.loginMethods).set({ confirmed: false });
   const transfer = async (proof: {
     sessionId: string;
     issuer: string;
@@ -668,13 +670,33 @@ describe("proving yourself with a provider", () => {
     );
   });
 
+  test("a way to sign in that was connected unconfirmed moves nothing, and uses nothing up", async () => {
+    const sessionId = await sessionOf(await linkedTo(issuer, "one"));
+    const once = {
+      sessionId,
+      issuer,
+      subject: "one",
+      confirmationId: randomUUID(),
+    };
+    await unconfirm();
+    expect(await transfer(once)).toBe("method_unconfirmed");
+    expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
+    // Whose account it is comes first.
+    expect(await transfer({ ...once, subject: "two" })).toBe("other_account");
+    await db.update(schema.loginMethods).set({ confirmed: true });
+    expect(await transfer(once)).toBe("transferred");
+  });
+
   test("a password is asked of whoever has one, and else the session's own provider", async () => {
     const sessionId = await sessionOf(await linkedTo(issuer, "one"));
     const ask = () => reauthMethod(db, { sessionId, userId: owner });
     // No provider of this installation has the issuer.
     expect(await ask()).toBeNull();
     const { id } = await seedLoginProvider(db, { issuer });
-    expect(await ask()).toEqual({ kind: "provider", providerId: id });
+    const provider = { kind: "provider" as const, providerId: id };
+    expect(await ask()).toEqual({ ...provider, confirmed: true });
+    await unconfirm();
+    expect(await ask()).toEqual({ ...provider, confirmed: false });
     await client.query("UPDATE users SET password_hash = $2 WHERE id = $1", [
       owner,
       randomUUID(),

@@ -425,7 +425,9 @@ describe("starting an approval", () => {
     const before = w.slack.state.calls.length;
     const started = await w.start(agentAdmin, "agent");
     expect(started.status).toBe(200);
+    // Read first: what the app sets that Werft does not goes back as it is.
     expect(w.slack.state.calls.slice(before).map((c) => c.method)).toEqual([
+      "apps.manifest.export",
       "apps.manifest.update",
     ]);
     const url = new URL(

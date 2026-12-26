@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationAction,
+  type HandoffId,
+  type SessionId,
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
 import {
@@ -18,7 +20,7 @@ import {
   emptyPermissionPolicy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
 import {
@@ -478,6 +480,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       othersWait: true,
       closed: false,
@@ -505,11 +508,63 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
     expect(await admission()).toBe("active");
   });
+
+  test.each(["stop", "interrupt"] as const)(
+    "a %s ends only the work the session handed on for them",
+    async (how) => {
+      const receiverAgentId = await agentOf(
+        await makeFixtureRelease(db, { workspaceId }),
+      );
+      const handedFor = async (who: Caller) => {
+        const [made] = await db
+          .insert(schema.agentHandoffs)
+          .values({
+            id: randomUUID() as HandoffId,
+            workspaceId,
+            giverAgentId: await agentOf(releaseId),
+            receiverAgentId,
+            giverSessionId: sessionId as SessionId,
+            giverTurnSequence: 1,
+            sendKey: randomUUID(),
+            askedByUserId: idOf(who),
+            personWroteAt: new Date(),
+            nextOpenAt: new Date(),
+          })
+          .returning({ id: schema.agentHandoffs.id });
+        return async () =>
+          (
+            await db
+              .select({ reason: schema.agentHandoffs.endReason })
+              .from(schema.agentHandoffs)
+              .where(eq(schema.agentHandoffs.id, made?.id as HandoffId))
+          )[0]?.reason;
+      };
+      const [theirs, others] = [
+        await handedFor(user),
+        await handedFor(starter),
+      ];
+      await setTurn(1, { status: "completed", endedAt: new Date() });
+      if (how === "stop") {
+        expect(await stopBy(user)).toMatchObject({ waits: 1 });
+      } else {
+        await createPostgresTurnInterrupts(db).interruptAtomic({
+          principal: user,
+          sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          targetTurnId: "1",
+        });
+      }
+      expect(await theirs()).toBe("giver_stopped");
+      expect(await others()).toBeNull();
+    },
+  );
 
   test("names the running turn to interrupt, whoever asked for it", async () => {
     await sendInput(db, user, sessionId, "mine");
@@ -517,6 +572,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: "1",
       closed: false,
     });
@@ -621,6 +677,76 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await open()).toBe(false);
   });
 
+  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, which who controls the session takes back", async () => {
+    const [turn] = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId));
+    await setTurn(1, {
+      status: "interrupted",
+      startedAt: new Date(),
+      endedAt: new Date(),
+    });
+    const later = new Date(Date.now() + 3_600_000);
+    for (const kind of ["question", "permission"] as const) {
+      await db.insert(schema.pendingRequests).values({
+        sessionId,
+        requestId: randomUUID(),
+        turnId: turn?.id as number,
+        attemptId: randomUUID(),
+        kind,
+        payload: {},
+        inputHash: kind,
+        expiresAt: later,
+        parkedAt: new Date(),
+      });
+    }
+    await db.insert(schema.agentWaits).values({
+      id: randomUUID() as never,
+      workspaceId,
+      agentId: await agentOf(releaseId),
+      sessionId: sessionId as never,
+      armedTurnSequence: 1,
+      targetKind: "pr_checks",
+      repositoryId: "sample-app",
+      pullRequestNumber: 7,
+      state: "waiting",
+      askedByKind: "user",
+      askedById: idOf(starter),
+      expiresAt: later,
+    });
+    const stands = async () => ({
+      requests: (
+        await db
+          .select({ kind: schema.pendingRequests.kind })
+          .from(schema.pendingRequests)
+          .where(
+            and(
+              eq(schema.pendingRequests.sessionId, sessionId),
+              isNull(schema.pendingRequests.settledAt),
+            ),
+          )
+          .orderBy(asc(schema.pendingRequests.kind))
+      ).map((row) => row.kind),
+      wait: (
+        await db
+          .select({ state: schema.agentWaits.state })
+          .from(schema.agentWaits)
+          .where(eq(schema.agentWaits.sessionId, sessionId as never))
+      )[0]?.state,
+    });
+    expect(await stopBy(user)).toMatchObject({
+      outcome: "cancelled",
+      waits: 0,
+    });
+    expect(await stands()).toEqual({
+      requests: ["permission", "question"],
+      wait: "waiting",
+    });
+    expect(await stopBy(admin)).toMatchObject({ waits: 3 });
+    expect(await stands()).toEqual({ requests: [], wait: "ended" });
+  });
+
   describe("in a session that failed for want of its model", () => {
     const stands = async () => ({
       status: (
@@ -712,6 +838,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       expect(await stopBy(by)).toEqual({
         outcome: "cancelled",
         cancelled: 2,
+        waits: 0,
         runningTurnId: null,
         closed: true,
       });

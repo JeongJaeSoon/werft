@@ -6,7 +6,7 @@ import {
   LOST_WORKER_TURN_REASONS,
 } from "./turn-reasons.ts";
 
-test("a lost worker's turn is a cut-off turn; an emergency stop's and a storage outage's are only cut off", () => {
+test("a lost worker's turn is a cut-off turn; an emergency stop's, a storage outage's and a hidden conversation's are only cut off", () => {
   expect([...LOST_WORKER_TURN_REASONS]).toEqual([
     "worker_ownership_lost",
     "worker_gone",
@@ -16,6 +16,7 @@ test("a lost worker's turn is a cut-off turn; an emergency stop's and a storage 
     "worker_gone",
     "emergency_stopped",
     "storage_unavailable",
+    "conversation_hidden",
   ]);
   const read = (reason: string | null | undefined) => [
     isLostWorkerTurnReason(reason),

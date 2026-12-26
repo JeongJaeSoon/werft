@@ -19,6 +19,7 @@ export const sessionRecordKo = {
   "session.record.routineStarted": "시작함",
   "session.record.continued": "이어서 함",
   "session.record.watch": "지켜보는 중",
+  "session.record.lateForSlack": "하루가 지나 Slack에 올리지 않았습니다.",
   "session.record.toolsSkipped.sharedChannel":
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.requester":
@@ -58,6 +59,7 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.routineStarted": "Started",
   "session.record.continued": "Went on",
   "session.record.watch": "Watching",
+  "session.record.lateForSlack": "Not posted to Slack, as a day had passed.",
   "session.record.toolsSkipped.sharedChannel":
     "The channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.requester":
@@ -97,6 +99,8 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.routineStarted": "開始",
   "session.record.continued": "続けて作業",
   "session.record.watch": "見守り中",
+  "session.record.lateForSlack":
+    "1日が過ぎたため、Slack には投稿していません。",
   "session.record.toolsSkipped.sharedChannel":
     "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.requester":

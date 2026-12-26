@@ -1,6 +1,42 @@
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray, notExists } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { memoryMounts } from "../schema.ts";
+import {
+  memoryDocuments,
+  memoryHarvestAnswers,
+  memoryHarvestRefusals,
+  memoryMounts,
+} from "../schema.ts";
+
+/**
+ * Deletes what the sessions tried to write to the memory and did not, for a
+ * deletion of their conversation. A refusal under the path of a file that is
+ * there stays: the file's own page tells by it why a revision was held.
+ */
+export async function forgetUntakenOf(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const ids = [...sessionIds];
+  await tx
+    .delete(memoryHarvestAnswers)
+    .where(inArray(memoryHarvestAnswers.sessionId, ids));
+  await tx.delete(memoryHarvestRefusals).where(
+    and(
+      inArray(memoryHarvestRefusals.sessionId, ids),
+      notExists(
+        tx
+          .select({ id: memoryDocuments.id })
+          .from(memoryDocuments)
+          .where(
+            and(
+              eq(memoryDocuments.agentId, memoryHarvestRefusals.agentId),
+              eq(memoryDocuments.path, memoryHarvestRefusals.path),
+            ),
+          ),
+      ),
+    ),
+  );
+}
 
 /**
  * Deletes the record of what the attempts of a session being purged were

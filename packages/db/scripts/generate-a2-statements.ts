@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   a2Statements,
   recordingDatabase,
+  statementLines,
 } from "../src/testing/a2-statements.ts";
 
 const GOLDEN = join(
@@ -16,5 +17,12 @@ const client = await migratedPGlite();
 const { db, record } = recordingDatabase(client);
 const { statements } = await a2Statements(db, record);
 await client.close();
-await Bun.write(GOLDEN, `${JSON.stringify(statements, null, 2)}\n`);
+const golden = Object.fromEntries(
+  Object.entries(statements).map(([name, texts]) => [
+    name,
+    texts.map(statementLines),
+  ]),
+);
+await Bun.write(GOLDEN, JSON.stringify(golden, null, 2));
+await Bun.$`biome format --write ${GOLDEN}`.quiet();
 console.log(`wrote ${GOLDEN}`);

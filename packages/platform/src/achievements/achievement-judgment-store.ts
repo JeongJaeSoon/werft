@@ -199,9 +199,11 @@ export interface AchievementJudgmentStore {
   claim(input: { max: number; leaseMs: number }): Promise<ClaimedJudgment[]>;
   /**
    * What the judgment pairs: the session, its rules in use, its outcomes,
-   * and the workspace's judge with its spend since UTC midnight.
+   * and the workspace's judge with its spend since UTC midnight. Null when
+   * the session is not judged: a message it came from was deleted, or it is
+   * out of every reader's sight.
    */
-  context(judgment: ClaimedJudgment): Promise<JudgmentContext>;
+  context(judgment: ClaimedJudgment): Promise<JudgmentContext | null>;
   /**
    * Extends the lease by `leaseMs` from now while no one took it over, even
    * once it ran out; false once it was taken over or finished.
@@ -221,7 +223,8 @@ export interface AchievementJudgmentStore {
    * lease; one a rule family already has for the evidence is kept. A "no"
    * takes down only what the window in force counted. When `result.since`
    * is no longer the window in force, the judgment ends as skipped with
-   * `judge_unavailable` and writes no achievement. A retry
+   * `judge_unavailable` and writes no achievement, and when the session is
+   * no longer judged (`context`), as skipped with no code. A retry
    * goes back to queued and a deferral to deferred, or, when the session
    * has another pending judgment already, moves that one's wait instead and
    * ends as `failed`. False when the lease was taken over or the

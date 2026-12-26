@@ -267,12 +267,7 @@ const callCount = async () =>
     .length;
 
 const costOnly = (agentId: string) =>
-  saveBudgetLimit(
-    db,
-    WORKSPACE,
-    { kind: "agent", agentId },
-    { costUsd: 1, tokens: null },
-  );
+  saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, { costUsd: 1 });
 
 describe("a conversation call and a model of unknown price, by account and month", () => {
   test("an account with only a cost limit: a call for a model nothing prices is refused, with nothing held", async () => {
@@ -919,7 +914,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, UNPRICED);
     expect(await turn.call()).toMatchObject({
@@ -951,7 +946,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
@@ -1034,7 +1029,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 0.000001, tokens: null },
+      { costUsd: 0.000001 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     expect(await turn.call()).toMatchObject({
@@ -1119,7 +1114,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
@@ -1149,7 +1144,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     for (let n = 0; n < 3; n++) {

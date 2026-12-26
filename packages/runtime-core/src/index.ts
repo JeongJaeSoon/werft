@@ -35,7 +35,6 @@ export {
   type CommitFacts,
   type CommitIdentity,
   MAX_REPORTED_MISMATCHES,
-  namesWorkingTreeSnapshot,
   parseCommitFacts,
   type RangeAttribution,
   type RangeGit,
@@ -43,7 +42,7 @@ export {
   workingTreeSnapshotMismatch,
 } from "./commit-attribution.ts";
 export type * from "./descriptor.ts";
-export * from "./egress-report.ts";
+export * from "./egress-trace.ts";
 export type * from "./event-codec.ts";
 export * from "./events.ts";
 export * from "./extension-bundle-archive.ts";
@@ -54,6 +53,7 @@ export {
   type GitBundleVerdict,
   gitBundleOffersFrom,
   readGitBundleHeader,
+  readGitBundleHeaderFrom,
 } from "./git-bundle.ts";
 export {
   assertGitEnvironment,
@@ -66,6 +66,7 @@ export * from "./instruction-files.ts";
 export * from "./message-of.ts";
 export * from "./module.ts";
 export * from "./platform-mcp.ts";
+export * from "./restore-refusal.ts";
 export * from "./sha256.ts";
 export type * from "./tool-decision.ts";
 export * from "./transcript-store.ts";

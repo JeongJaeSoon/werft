@@ -97,7 +97,7 @@ const AGENT_NOT_FOUND = error(
 );
 const REQUEST_CLOSED = error(
   "REVISION_CONFLICT",
-  "This request was already allowed or returned",
+  "This request was already allowed, returned or cancelled",
   409,
   { reason_code: "request_closed" },
 );

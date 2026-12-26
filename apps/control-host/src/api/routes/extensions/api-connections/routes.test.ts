@@ -110,6 +110,10 @@ test("each operation reaches the service at the level its path names", async () 
 test("[보안] rejects a malformed key request without echoing its input", async () => {
   let called = false;
   const target = app({
+    create: async () => {
+      called = true;
+      return { id: connectionId };
+    },
     putKey: async () => {
       called = true;
       return { version: 1 };
@@ -127,6 +131,20 @@ test("[보안] rejects a malformed key request without echoing its input", async
         `${path}/${connectionId}/key`,
         body,
       );
+      expect(refused.status).toBe(400);
+      expect((await refused.text()).includes(standIn)).toBe(false);
+    }
+  }
+  const [field] = registration.fields;
+  for (const body of [
+    { ...registration, [standIn]: true },
+    { ...registration, fields: [{ ...field, [standIn]: standIn }] },
+    { ...registration, fields: [{ ...field, value: `${standIn} ` }] },
+    // Where the value goes is one thing only: its address.
+    { ...registration, fields: [{ ...field, value: standIn, use: "file" }] },
+  ]) {
+    for (const [, path] of levels) {
+      const refused = await send(target, "POST", path, body);
       expect(refused.status).toBe(400);
       expect((await refused.text()).includes(standIn)).toBe(false);
     }

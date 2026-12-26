@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
 /**
@@ -252,14 +252,15 @@ export function createAddressPool(
  * no longer on a report than the pool holds one; called again, it is the
  * same stop. With `inspect`, the reports are not of this process: they are
  * what it reads of the containers that report nothing, under a component
- * of their own.
+ * of their own. `db` is that connection, for other small statements of the
+ * process; it takes none once `stop` is called.
  */
 export function startRoleAddressReports(
   component: ReportingComponent | typeof INSPECTED_COMPONENT,
   databaseUrl: string,
   logger: StructuredLogger,
   inspect?: { read: () => Promise<readonly string[]>; watchMs: number },
-): { stop: () => Promise<void> } {
+): { db: NodePgDatabase<typeof schema>; stop: () => Promise<void> } {
   const pool = createAddressPool(
     databaseUrl,
     logger,
@@ -287,6 +288,7 @@ export function startRoleAddressReports(
   });
   let stopping: Promise<void> | null = null;
   return {
+    db,
     stop: () => {
       stopping ??= reports.stop().then(() => pool.end());
       return stopping;

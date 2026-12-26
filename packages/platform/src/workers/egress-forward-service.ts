@@ -7,6 +7,7 @@ import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
   EgressForwardBinding,
+  EgressForwardFinding,
   EgressForwardMark,
   EgressForwardRead,
 } from "./ports/egress-forward.ts";
@@ -34,6 +35,8 @@ export type EgressForwardAnswer =
       recheck?: true;
       /** Public web read opened it: the proxy dials no cloud-internal address. */
       web_read?: true;
+      /** The attempt only reads: the proxy lets out no request that writes. */
+      reads_only?: true;
       /**
        * The agent's API connections have keys for this address: each request
        * is asked about, with the values of these headers.
@@ -83,8 +86,8 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-/** A token shown from an address it is not held to; that ask is refused. */
-export type EgressTokenElsewhere = {
+/** A trace ID shown from an address it is not held to; that ask is refused. */
+export type EgressTraceElsewhere = {
   attemptId: string;
   boundAddress: EgressClientAddress;
   askingAddress: EgressClientAddress;
@@ -113,7 +116,7 @@ export type EgressForwardServiceDeps = {
     allowedBy?: string;
   }) => Promise<unknown>;
   /** The operator's warning; once per attempt and asking address. */
-  shownElsewhere: (shown: EgressTokenElsewhere) => void;
+  shownElsewhere: (shown: EgressTraceElsewhere) => void;
   /** Whether a credential is carried to host:port for the workspace. */
   credentialRoute: (
     workspaceId: string,
@@ -177,6 +180,21 @@ export function egressClientAddressOf(
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}` as EgressClientAddress;
 }
 
+/**
+ * What an admin's row for the very host opens. For a model connection's
+ * endpoint that opens it, with none of our keys, as far as that row says: a
+ * wildcard beside it adds nothing. Any other credential route keeps its
+ * address, as does a model endpoint only a wildcard or public web read names.
+ */
+export function openedByOwnRow(
+  found: Extract<EgressForwardFinding, { outcome: "listed" }>,
+) {
+  return (
+    found.exact ??
+    (found.allowedBy === undefined && !found.connectionOnly ? found : undefined)
+  );
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -203,7 +221,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   // The worker's own bind says which address is the attempt's. An ask from
   // another one is told to the operator, not on the session's list.
   const told = new Set<string>();
-  function tellElsewhere(shown: EgressTokenElsewhere): void {
+  function tellElsewhere(shown: EgressTraceElsewhere): void {
     const pair = `${shown.attemptId} ${shown.askingAddress}`;
     if (told.has(pair)) return;
     if (told.size >= TOLD_ELSEWHERE_MAX) {
@@ -244,6 +262,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       entryRules: boolean;
       /** The proxy asks about each request to an API connection's address. */
       apiConnections?: boolean;
+      /** The proxy holds an attempt that only reads to such requests. */
+      readsOnly?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -257,6 +277,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         port,
         entryRules: question.entryRules,
         apiConnections: question.apiConnections === true,
+        readsOnly: question.readsOnly === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
@@ -287,23 +308,16 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           found.outcome === "unlisted" && found.blocked === true,
         );
       }
-      // An admin's row for a model connection's very endpoint opens it, with
-      // none of our keys, as far as that row says: a wildcard beside it adds
-      // nothing. Any other credential route keeps its address, as does a
-      // model endpoint only a wildcard or public web read names.
-      const own =
-        found.exact ??
-        (found.allowedBy === undefined && !found.connectionOnly
-          ? found
-          : undefined);
+      const own = openedByOwnRow(found);
       const direct =
         own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));
       const judged = direct
         ? { network: own.network, rules: own.rules, allowedBy: undefined }
         : found;
+      const asCredentialHost = direct || found.enterpriseApi === true;
       if (
-        !direct &&
+        !asCredentialHost &&
         (await deps.credentialRoute(found.workspaceId, host, port))
       ) {
         return refuse(tokenHash, host, port, "credential_route");
@@ -313,7 +327,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         deps.credentialHosts(found.workspaceId, port),
       ]);
       // The proxy refuses a host on this list.
-      const credentialHosts = direct
+      const credentialHosts = asCredentialHost
         ? routedHosts.filter((routed) => routed !== host)
         : routedHosts;
       // Untold, a public row waits too: its name may answer one of them.
@@ -358,6 +372,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
+          ...(found.readsOnly ? { reads_only: true as const } : {}),
           ...(found.connectionHeaders === undefined
             ? {}
             : { connection: { headers: found.connectionHeaders } }),

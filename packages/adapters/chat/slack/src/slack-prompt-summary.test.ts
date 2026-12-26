@@ -9,7 +9,6 @@ import {
   summarizeToolRequest,
 } from "./slack-prompt-summary.ts";
 
-const PUSH_ID = "019a0000-0000-7000-8000-0000000000b1";
 const REPO = "JeongJaeSoon/werft-sandbox";
 const BRANCH = "agent/8daa1a1e-0000-7000-8000-000000000000";
 
@@ -54,61 +53,36 @@ describe("summarizeToolRequest", () => {
     });
   });
 
-  test("GitHub tools read the push row and the catalog through their context", () => {
+  test("GitHub tools read the repository's name through their context", () => {
+    const context = { repository: REPO };
+    const said = (tool: GitHubMcpTool, raw: unknown) =>
+      ko(`mcp__github__${tool}`, githubInput(tool, raw), context);
     expect(
-      ko(
-        "mcp__github__request_push",
-        githubInput("request_push", { branch: "docs" }),
-        { repository: REPO, branch: `${BRANCH}-docs` },
-      ),
-    ).toEqual({ verb: "push 요청", target: `${REPO} ← ${BRANCH}-docs` });
-    expect(
-      ko(
-        "mcp__github__open_pull_request",
-        githubInput("open_pull_request", {
-          title: "feat: e2e 추가",
-          push_request_id: PUSH_ID,
-        }),
-        { repository: REPO, branch: BRANCH },
-      ),
+      said("open_pull_request", { title: "feat: e2e 추가", head: BRANCH }),
     ).toEqual({
       verb: "PR 열기",
       target: `feat: e2e 추가 (${REPO} ← ${BRANCH})`,
     });
+    const number = 7;
+    expect(said("update_pull_request", { number, body: "more" })).toEqual({
+      verb: "PR 고치기",
+      target: `${REPO} #7`,
+    });
+    expect(said("update_pull_request", { number, state: "closed" })).toEqual({
+      verb: "PR 닫기",
+      target: `${REPO} #7`,
+    });
+    expect(said("update_pull_request", { number, state: "open" })).toEqual({
+      verb: "PR 다시 열기",
+      target: `${REPO} #7`,
+    });
+    expect(said("comment_pull_request", { number, body: "hi" })).toEqual({
+      verb: "PR에 댓글",
+      target: `${REPO} #7`,
+    });
     expect(
-      ko(
-        "mcp__github__update_pull_request",
-        githubInput("update_pull_request", {
-          body: "more",
-          push_request_id: PUSH_ID,
-        }),
-        { repository: REPO, branch: BRANCH },
-      ),
-    ).toEqual({ verb: "PR 고치기", target: `${REPO} ← ${BRANCH}` });
-    expect(
-      ko(
-        "mcp__github__comment_pull_request",
-        githubInput("comment_pull_request", {
-          body: "hi",
-          push_request_id: PUSH_ID,
-        }),
-        { repository: REPO, branch: BRANCH },
-      ),
-    ).toEqual({ verb: "PR에 댓글", target: `${REPO} ← ${BRANCH}` });
-    expect(
-      ko(
-        "mcp__github__close_pull_request",
-        githubInput("close_pull_request", { push_request_id: PUSH_ID }),
-        { repository: REPO, branch: BRANCH },
-      ),
-    ).toEqual({ verb: "PR 닫기", target: `${REPO} ← ${BRANCH}` });
-    expect(
-      ko(
-        "mcp__github__reopen_pull_request",
-        githubInput("reopen_pull_request", { push_request_id: PUSH_ID }),
-        { repository: REPO, branch: BRANCH },
-      ),
-    ).toEqual({ verb: "PR 다시 열기", target: `${REPO} ← ${BRANCH}` });
+      said("merge_pull_request", { number, commit_sha: "a".repeat(40) }),
+    ).toEqual({ verb: "PR 병합", target: `${REPO} #7` });
     expect(
       ko(
         "mcp__github__attach_repository",
@@ -119,43 +93,32 @@ describe("summarizeToolRequest", () => {
   });
 
   test("opening a PR with no title is still summarized, not a generic line", () => {
-    const input = githubInput("open_pull_request", {
-      push_request_id: PUSH_ID,
-    });
+    const input = githubInput("open_pull_request", { head: BRANCH });
     expect(
-      ko("mcp__github__open_pull_request", input, {
-        repository: REPO,
-        branch: BRANCH,
-      }),
+      ko("mcp__github__open_pull_request", input, { repository: REPO }),
     ).toEqual({ verb: "PR 열기", target: `${REPO} ← ${BRANCH}` });
   });
 
-  test("an unreadable push row leaves out what it would have given", () => {
+  test("a repository whose name is not known is left out", () => {
     const input = githubInput("open_pull_request", {
       title: "feat: x",
-      push_request_id: PUSH_ID,
+      head: BRANCH,
     });
     expect(ko("mcp__github__open_pull_request", input)).toEqual({
       verb: "PR 열기",
-      target: "feat: x",
+      target: `feat: x (${BRANCH})`,
     });
-    // Nothing left to say: the generic remote MCP line.
-    expect(
-      ko(
-        "mcp__github__open_pull_request",
-        githubInput("open_pull_request", { push_request_id: PUSH_ID }),
-      ),
-    ).toEqual({ verb: "github의 open_pull_request 도구 사용", target: null });
+    // Nothing to say: the generic remote MCP line.
+    expect(ko("mcp__github__attach_repository", {})).toEqual({
+      verb: "github의 attach_repository 도구 사용",
+      target: null,
+    });
     expect(
       ko(
         "mcp__github__update_pull_request",
-        githubInput("update_pull_request", {
-          title: "t",
-          push_request_id: PUSH_ID,
-        }),
-        { branch: BRANCH },
+        githubInput("update_pull_request", { title: "t", number: 7 }),
       ),
-    ).toEqual({ verb: "PR 고치기", target: BRANCH });
+    ).toEqual({ verb: "PR 고치기", target: "#7" });
   });
 
   test("the tool and server names are filled into each language's wording", () => {

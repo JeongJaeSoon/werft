@@ -5,7 +5,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -199,7 +199,7 @@ integration("a deleted source on PostgreSQL", () => {
       .where(eq(receipts.id, controlId));
     expect(receipt).toEqual({ actor: null });
 
-    // The queued turn is not handed over.
+    // The turn that waited is not handed over.
     expect(
       (await gateway.nextInput(worker.principal, worker.scope)).input,
     ).toBeNull();
@@ -227,7 +227,7 @@ integration("a deleted source on PostgreSQL", () => {
           .where(eq(turns.sessionId, session.sessionId))
           .orderBy(asc(turns.sequence))
       ).map((row) => row.status),
-    ).toEqual(["interrupted", "queued"]);
+    ).toEqual(["interrupted", "cancelled"]);
     await expect(
       launchSession(db, { sessionId: session.sessionId }),
     ).rejects.toThrow("not launchable");
@@ -267,12 +267,5 @@ integration("a deleted source on PostgreSQL", () => {
     ).toBe("accepted");
     const closed = await sessionRow(session.sessionId);
     expect(closed.admissionState).toBe("closed");
-    const [cancelled] = await db
-      .select({ status: turns.status })
-      .from(turns)
-      .where(
-        sql`${turns.sessionId} = ${session.sessionId} AND ${turns.sequence} = 2`,
-      );
-    expect(cancelled?.status).toBe("cancelled");
   });
 });

@@ -251,6 +251,7 @@ export const deletionReplay = pgTable(
     id: boolean().primaryKey().default(true),
     servedBy: text("served_by").notNull(),
     writtenIn: text("written_in").notNull(),
+    /** Or when it was last seen in use since (noteDatabaseInUse). */
     replayedAt: timestamp("replayed_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

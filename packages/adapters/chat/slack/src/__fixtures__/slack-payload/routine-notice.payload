@@ -8,7 +8,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -17,7 +17,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "'월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+          "text": "'월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
           "threadTs": "100.000100",
           "username": "Notes Agent"
         }
@@ -38,7 +38,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -47,7 +47,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+          "text": "'월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
           "threadTs": "100.000100",
           "username": "Notes Agent"
         }
@@ -68,7 +68,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -77,7 +77,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "'월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+          "text": "'월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
           "threadTs": "100.000100",
           "username": "Notes Agent"
         }
@@ -128,7 +128,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft 안내 · 서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+                  "text": "ℹ️ Werft 안내 · 서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -137,7 +137,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+          "text": "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
           "threadTs": "100.000100",
           "username": "Notes Agent"
         }
@@ -159,7 +159,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft 안내 · 정해진 시간 실행 · 월요일 PR 정리 · 민수",
+                "text": "ℹ️ Werft 안내 · 루틴 · 월요일 PR 정리 · 민수",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -183,7 +183,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "text": "정해진 시간 실행 · 월요일 PR 정리 · 민수",
+        "text": "루틴 · 월요일 PR 정리 · 민수",
         "threadTs": "100.000100"
       }
     ],
@@ -204,7 +204,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft notice · Scheduled run · 월요일 PR 정리 · 민수",
+                  "text": "ℹ️ Werft notice · Routine · 월요일 PR 정리 · 민수",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -228,7 +228,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "Scheduled run · 월요일 PR 정리 · 민수",
+          "text": "Routine · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Notes Agent"
         }
@@ -249,7 +249,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft のお知らせ · 定期実行 · 월요일 PR 정리 · 민수",
+                  "text": "ℹ️ Werft のお知らせ · ルーティン · 월요일 PR 정리 · 민수",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -273,7 +273,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "定期実行 · 월요일 PR 정리 · 민수",
+          "text": "ルーティン · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Notes Agent"
         }
@@ -294,7 +294,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ Werft 안내 · 정해진 시간 실행 · 월요일 PR 정리 · 민수",
+                  "text": "ℹ️ Werft 안내 · 루틴 · 월요일 PR 정리 · 민수",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -318,7 +318,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "text": "정해진 시간 실행 · 월요일 PR 정리 · 민수",
+          "text": "루틴 · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Notes Agent"
         }

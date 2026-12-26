@@ -4,12 +4,10 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
-  GITHUB_MCP_TOOL_OUTPUTS,
-  GITHUB_MCP_TOOL_WRITES,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
-  type PushRequestState,
+  type PullRequestRefusal,
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
@@ -31,18 +29,16 @@ import type {
   GitHubMcpStore,
 } from "../../github/ports/github-mcp.ts";
 import { createRepositoryAttachmentService } from "../../sessions/repository-attachment-service.ts";
+import { inProcessPushScanner } from "../../testing/push-scan.ts";
 import {
   attachCatalog,
   attachmentContext,
   memoryAttachmentStore,
 } from "../../testing/repository-attachment-fakes.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
+import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import type { GitHubApi } from "../ports/github-api.ts";
-import {
-  PULL_REQUEST_REFUSAL_ERRORS,
-  type ScheduleRef,
-} from "../ports/pull-requests.ts";
-import { PUSH_REFUSAL_ERRORS } from "../ports/push-requests.ts";
+import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
 import { switchOffDetails } from "../tools/dispatch.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
@@ -59,10 +55,11 @@ import {
 const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
-/** The hash the fake update answers as a body changed since the read. */
-const STALE = "0".repeat(64);
+/** What the check of a text takes for a secret here. */
+const SECRET = `leak-${crypto.randomUUID()}`;
 const KEY = new Uint8Array(32).fill(7);
 const grant = { sessionId: SESSION, attemptId: "att_1" };
+const OPEN = { head: "topic", title: "Fix" };
 
 const creator: ReceiptActor = {
   principal: { kind: "user", id: "33333333-3333-4333-8333-333333333333" },
@@ -92,51 +89,23 @@ function unused(): never {
 function harness(state: Partial<GitHubMcpSessionState> = {}) {
   const works: GitHubWork[] = [];
   const dispatches: Parameters<GitHubWorkStore["recordDispatch"]>[0][] = [];
-  const pushes: Array<{ actor: PushActor; sessionId: string }> = [];
-  const opened: Array<{
+  /** What reached the pull request service: by whom, and on which one. */
+  const asked: Array<{
+    tool: string;
+    actor: PushActor;
     sessionId: string;
-    pushRequestId: string;
+    number?: number;
     body: unknown;
-  }> = [];
-  const scheduled: Array<{ sessionId: string; ref: ScheduleRef }> = [];
-  const snapshots: Array<{ sessionId: string; ref: unknown }> = [];
-  const states: Array<{
-    sessionId: string;
-    pushRequestId: string;
-    state: string;
-  }> = [];
-  const reads: Array<{ sessionId: string; pushRequestId: string }> = [];
-  const updates: Array<{
-    sessionId: string;
-    pushRequestId: string;
-    body: unknown;
-    expectedBodySha256: string | undefined;
   }> = [];
   const policies: AuthorizationPolicy[] = [];
   const control: {
-    pushRefusal: "no_checkpoint" | "request_open" | "no_repository" | null;
-    notPushed: PushRequestState | null;
-    /** What the push request row holds as the decider's words. */
-    resolutionReason: string | null;
-    runningTurn: number | null;
-    /** What a `request_push` made as an intent asked the service for. */
-    intents: Array<{
-      sessionId: string;
-      turnId: number;
-      branch?: string;
-      sourceRef?: string;
-    }>;
-    intentStatus:
-      | "deferred"
-      | "github_disabled"
-      | "turn_not_running"
-      | "source_ref_required";
-    /** The status each read of a workflow run answers. */
-    runStatus: string;
+    /** The pull request service refuses every call with this. */
+    pullRequestRefusal: {
+      refusal: PullRequestRefusal;
+      details?: Record<string, unknown>;
+    } | null;
     /** How long reading the session's state takes. */
     stateDelayMs: number;
-    /** A read of a workflow run that never answers. */
-    hangRun: boolean;
     /** The gate refuses every grant with this reason. */
     gateRefusal: GitHubRefusal | null;
     /** The merge service refuses with merge_off, off on this side. */
@@ -166,17 +135,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     approverMayApprove: true,
     authorizerFails: false,
     judged: [],
-    hangRun: false,
     gateRefusal: null,
     mergeOffIn: null,
     stateDelayMs: 0,
-    runStatus: "completed",
-    pushRefusal: null,
-    notPushed: null,
-    resolutionReason: null,
-    runningTurn: 7,
-    intents: [],
-    intentStatus: "deferred",
+    pullRequestRefusal: null,
   };
   // What the forge says the head is, and the reviews it was sent.
   const forge = {
@@ -187,6 +149,12 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     maxBodyLength: 65_536,
     getRepository: unused,
     itemState: unused,
+    lastChangedItem: unused,
+    listItemTimeline: unused,
+    listItemEdits: unused,
+    listWorkflowRuns: unused,
+    checkedByActionsAlone: unused,
+    listOpenPullRequestHeads: unused,
     getBranchHead: unused,
     hasBranch: async (branch) => {
       if (branch === "unreadable") {
@@ -197,7 +165,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
-    findPullRequestsForBranch: unused,
+    hasActiveWorkflow: unused,
     isAncestor: unused,
     createPullRequest: unused,
     listPullRequestFileStatuses: async () => {
@@ -228,45 +196,15 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       },
       rateLimit: {} as never,
     }),
-    updatePullRequestBody: unused,
-    setPullRequestState: unused,
+    updatePullRequest: unused,
     mergePullRequest: unused,
     upsertComment: unused,
     dispatchWorkflow: async () => ({
       id: 42,
       html_url: "https://github.com/acme/app/actions/runs/42",
     }),
-    getWorkflowRun: async (runId) => {
-      if (control.hangRun) return new Promise<never>(() => {});
-      return {
-        id: runId,
-        path: ".github/workflows/ci.yml",
-        head_branch: "main",
-        status: control.runStatus,
-        conclusion: control.runStatus === "completed" ? "success" : null,
-        html_url: `https://github.com/acme/app/actions/runs/${runId}`,
-      };
-    },
-    getCommitCi: async () => ({
-      checkRuns: [
-        {
-          name: "test",
-          status: control.runStatus,
-          conclusion: control.runStatus === "completed" ? "success" : null,
-          html_url: "https://github.com/acme/app/runs/9",
-        },
-      ],
-      workflowRuns: [
-        {
-          id: 42,
-          name: "CI",
-          status: control.runStatus,
-          conclusion: control.runStatus === "completed" ? "success" : null,
-          html_url: "https://github.com/acme/app/actions/runs/42",
-        },
-      ],
-      truncated: false,
-    }),
+    getWorkflowRun: unused,
+    getCommitCi: unused,
     rerunWorkflow: unused,
     submitReview: async (input) => {
       forge.reviews.push({ commitId: input.commitId, body: input.body });
@@ -310,144 +248,53 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
   const attachmentStore = memoryAttachmentStore();
   const configurationReads: string[] = [];
   const attachContext = attachmentContext();
+  const answer = (
+    tool: string,
+    actor: PushActor,
+    sessionId: string,
+    body: unknown,
+    number?: number,
+  ) => {
+    asked.push({
+      tool,
+      actor,
+      sessionId,
+      body,
+      ...(number === undefined ? {} : { number }),
+    });
+    if (control.pullRequestRefusal !== null) {
+      const { refusal, details } = control.pullRequestRefusal;
+      const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+      throw new SessionServiceError(code, message, undefined, {
+        refusal,
+        receipt_id: "receipt-pr",
+        ...details,
+      });
+    }
+    return { answered: tool } as never;
+  };
+  const checkText = createWrittenTextCheck({
+    scanner: inProcessPushScanner({ secrets: [SECRET] }),
+    logger: { warn: () => {} },
+  });
   const services = (authorization: AuthorizationPolicy): GitHubMcpServices => {
     policies.push(authorization);
     return {
-      pushRequests: {
-        create: async () => {
-          throw new Error("request_push is an intent; it creates no request");
-        },
-        get: async () =>
-          ({ resolution_reason: control.resolutionReason }) as never,
-        snapshot: async (_actor, sessionId, ref) => {
-          snapshots.push({ sessionId, ref });
-          return {
-            push_intent_id: "77777777-7777-4777-8777-777777777777",
-            intent_status: "requested" as const,
-            intent_refusal: null,
-            push_request_id: "55555555-5555-4555-8555-555555555555",
-            push_state: "pushed" as const,
-            push_error: null,
-            repository_id: "app",
-            target_branch: "agent/s",
-            pull_request_scheduled: true,
-            pull_request_stage: "due" as const,
-            pull_request_error: null,
-            pull_request: null,
-          };
-        },
-        requestIntent: async (actor, sessionId, input) => {
-          pushes.push({ actor, sessionId });
-          if (control.pushRefusal !== null) {
-            // The turn ends and the next one starts while the refusal is
-            // on its way back.
-            if (control.runningTurn !== null) control.runningTurn += 1;
-            const { code, message } = PUSH_REFUSAL_ERRORS[control.pushRefusal];
-            throw new SessionServiceError(code, message, undefined, {
-              refusal: control.pushRefusal,
-              receipt_id: "receipt-push",
-            });
-          }
-          control.intents.push({
-            sessionId,
-            turnId: input.turnId,
-            ...(input.body.branch === undefined
-              ? {}
-              : { branch: input.body.branch }),
-            ...(input.sourceRef === undefined
-              ? {}
-              : { sourceRef: input.sourceRef }),
-          });
-          if (control.intentStatus === "source_ref_required") {
-            return {
-              status: control.intentStatus,
-              target_branch: `agent/${sessionId}`,
+      pullRequests: {
+        open: async (actor, sessionId, { readBody }) =>
+          answer("open", actor, sessionId, await readBody()),
+        update: async (actor, sessionId, number, { readBody }) =>
+          answer("update", actor, sessionId, await readBody(), number),
+        comment: async (actor, sessionId, number, { readBody }) =>
+          answer("comment", actor, sessionId, await readBody(), number),
+        merge: async (actor, sessionId, number, { readBody }) => {
+          if (control.mergeOffIn !== null) {
+            control.pullRequestRefusal = {
+              refusal: "github_refused",
+              details: { reason_code: "merge_off", off_in: control.mergeOffIn },
             };
           }
-          if (control.intentStatus !== "deferred") {
-            return { status: control.intentStatus };
-          }
-          return {
-            status: "deferred" as const,
-            intent: {
-              id: "99999999-9999-4999-8999-999999999999",
-              session_id: sessionId,
-              repository_id: "sample-app",
-              target_branch: `agent/${sessionId}`,
-              status: "deferred" as const,
-              refusal_code: null,
-              push_request_id: null,
-              source_ref: input.sourceRef ?? null,
-              created_at: "2026-11-05T00:00:00.000Z",
-            },
-          };
-        },
-      },
-      pullRequests: {
-        // `open_pull_request` goes through the schedule; the fake answers it
-        // as an open, which is what a pushed legacy request does.
-        schedule(actor, sessionId, ref, input) {
-          scheduled.push({ sessionId, ref });
-          if (ref.pushIntentId !== undefined) {
-            return Promise.resolve({
-              status: "scheduled" as const,
-              push_request_id: null,
-              push_intent_id: ref.pushIntentId,
-              receipt_id: "66666666-6666-4666-8666-666666666666",
-            });
-          }
-          return this.open(actor, sessionId, ref.pushRequestId, input);
-        },
-        open: async (_actor, sessionId, pushRequestId, input) => {
-          opened.push({
-            sessionId,
-            pushRequestId,
-            body: await input.readBody(),
-          });
-          if (control.notPushed !== null) {
-            const { code, message } = PULL_REQUEST_REFUSAL_ERRORS.not_pushed;
-            throw new SessionServiceError(code, message, undefined, {
-              refusal: "not_pushed",
-              receipt_id: "receipt-pr",
-              push_request_state: control.notPushed,
-            });
-          }
-          return { created: true } as never;
-        },
-        read: async (_actor, sessionId, pushRequestId) => {
-          reads.push({ sessionId, pushRequestId });
-          return { number: 7, untrusted: true } as never;
-        },
-        update: async (_actor, sessionId, pushRequestId, input) => {
-          updates.push({
-            sessionId,
-            pushRequestId,
-            body: await input.readBody(),
-            expectedBodySha256: input.expectedBodySha256,
-          });
-          if (input.expectedBodySha256 === STALE) {
-            const { code, message } = PULL_REQUEST_REFUSAL_ERRORS.body_changed;
-            throw new SessionServiceError(code, message, undefined, {
-              refusal: "body_changed",
-              receipt_id: "receipt-pr",
-            });
-          }
-          return { body_source: null } as never;
-        },
-        comment: unused,
-        merge: async () => {
-          if (control.mergeOffIn === null) return unused();
-          const { code, message } = PULL_REQUEST_REFUSAL_ERRORS.github_refused;
-          throw new SessionServiceError(code, message, undefined, {
-            refusal: "github_refused",
-            receipt_id: "receipt-merge",
-            reason_code: "merge_off",
-            off_in: control.mergeOffIn,
-          });
-        },
-        setState: async (_actor, sessionId, pushRequestId, state) => {
-          states.push({ sessionId, pushRequestId, state });
-          return { state, changed: true } as never;
+          return answer("merge", actor, sessionId, await readBody(), number);
         },
       },
       githubWork: createGitHubWorkService({
@@ -455,7 +302,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         gate,
         store: workStore,
         redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
-        pollMs: 10,
+        checkText,
       }),
       attachments: createRepositoryAttachmentService({
         store: attachmentStore,
@@ -500,7 +347,6 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           ...state,
         };
       },
-      runningTurn: async () => control.runningTurn,
       recordToolCall: async () => ({
         outcome: "recorded",
         receiptId: "receipt-call",
@@ -555,16 +401,11 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     call,
     works,
     dispatches,
-    pushes,
-    opened,
-    scheduled,
-    snapshots,
-    states,
-    reads,
-    updates,
+    asked,
     policies,
     gate,
     workStore,
+    checkText,
     attachmentStore,
     configurationReads,
     control,
@@ -653,14 +494,9 @@ describe("tools/list", () => {
 
   test("lists only the default work when no feature is on", async () => {
     expect(toolNames(await list({}))).toEqual([
-      "request_push",
       "open_pull_request",
-      "get_push_request",
-      "get_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "close_pull_request",
-      "reopen_pull_request",
       "merge_pull_request",
       "list_repositories",
       "attach_repository",
@@ -669,23 +505,17 @@ describe("tools/list", () => {
 
   test("a turned-off feature's tools are not listed", async () => {
     expect(toolNames(await list({ actions: true }))).toEqual([
-      "request_push",
       "open_pull_request",
-      "get_push_request",
-      "get_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "close_pull_request",
-      "reopen_pull_request",
       "merge_pull_request",
       "dispatch_workflow",
       "rerun_workflow",
       "list_repositories",
       "attach_repository",
     ]);
-    // Reading CI rides on the workflow-edit switch; running stays off.
+    // Editing workflow files does not run one.
     const edits = toolNames(await list({ workflows: true, checks: true }));
-    expect(edits).toContain("get_workflow_run");
     expect(edits).not.toContain("dispatch_workflow");
     expect(edits).not.toContain("rerun_workflow");
     expect(toolNames(await list({ review: true }))).toContain("submit_review");
@@ -722,7 +552,7 @@ describe("tools/list", () => {
         expect(tool).toBe(GITHUB_MCP_TOOL_CLASSES[name as GitHubMcpTool]);
       }
     }
-    expect(onRelease.request_push).toBe("push");
+    expect(onRelease.open_pull_request).toBe("pull_request.write");
     expect(onRelease.submit_review).toBe("review");
     expect(onRelease.dispatch_workflow).toBe("workflow");
     expect(onRelease.list_repositories).toBe("repository.read");
@@ -791,14 +621,14 @@ describe("a session under the agent's settings", () => {
       "req-1",
     );
     expect(toolNames(answer)).toEqual([...GITHUB_MCP_FIXED_TOOLS]);
-    const refused = payload(await h.call("request_push", {}));
+    const refused = payload(await h.call("open_pull_request", OPEN));
     expect(refused).toEqual({
       body: {
         ok: false,
         refusal: { code: "github_disabled", by: "policy", retryable: false },
       },
     });
-    expect(h.pushes).toEqual([]);
+    expect(h.asked).toEqual([]);
   });
 
   test("a tool of a feature off is refused in the turn, not hidden", async () => {
@@ -880,7 +710,8 @@ describe("a session under the agent's settings", () => {
       const h = under();
       h.control.mergeOffIn = offIn;
       const answer = await h.call("merge_pull_request", {
-        push_request_id: "11111111-1111-4111-8111-111111111111",
+        number: 7,
+        commit_sha: "a".repeat(40),
       });
       expect(payload(answer).isError).toBeUndefined();
       expect(payload(answer).body.refusal).toEqual({
@@ -888,7 +719,7 @@ describe("a session under the agent's settings", () => {
         by: "github",
         retryable: false,
         details: {
-          receipt_id: "receipt-merge",
+          receipt_id: "receipt-pr",
           ...switchOffDetails("merge", offIn),
         },
       });
@@ -904,14 +735,12 @@ describe("a session under the agent's settings", () => {
     });
   });
 
-  test("a CI read the App cannot be given a token for is refused with its reason code, not as a fault (94S-2492)", async () => {
-    // An App from before CI reads were asked for: the gate answers
-    // app_permission_missing, and the tool passes it on.
-    const h = under({ github: github({ workflows: true, checks: true }) });
+  test("a run the App cannot be given a token for is refused with its reason code, not as a fault", async () => {
+    const h = under({ github: github({ actions: true }) });
     h.control.gateRefusal = "app_permission_missing";
     for (const [tool, args] of [
-      ["get_ci_status", { pull_request_number: 3 }],
-      ["get_workflow_run", { run_id: 7 }],
+      ["dispatch_workflow", { workflow: "ci.yml", ref: "main" }],
+      ["rerun_workflow", { run_id: 7 }],
     ] as const) {
       const answer = await h.call(tool, args);
       expect(payload(answer).isError).toBeUndefined();
@@ -930,73 +759,43 @@ describe("a session under the agent's settings", () => {
     }
   });
 
-  test("with CI reads off, both CI read tools are refused workflows_off, on the agent's settings and on a release alike; the run tools keep actions_off (94S-2398)", async () => {
-    for (const h of [under(), harness({ github: github() })]) {
-      for (const [tool, args] of [
-        ["get_workflow_run", { run_id: 7 }],
-        ["get_ci_status", { pull_request_number: 3 }],
-      ] as const) {
-        expect(payload(await h.call(tool, args))).toEqual({
-          body: {
-            ok: false,
-            refusal: {
-              code: "feature_off",
-              by: "policy",
-              retryable: false,
-              details: switchOffDetails("workflows", "agent"),
-            },
-          },
-        });
-      }
-      expect(
-        payload(await h.call("rerun_workflow", { run_id: 7 })).body.refusal,
-      ).toMatchObject({ details: { reason_code: "actions_off" } });
-      expect(h.works).toEqual([]);
-    }
-  });
-
   test("a switch refusal says where it is off and who turns it on: the agent's settings, the workspace ceiling, or both with the ceiling first (94S-2453)", async () => {
     const ceilingOn = {
       ...GITHUB_CEILING_NONE,
       workflows: true,
       actions: true,
     };
-    const refusalOf = async (
-      h: ReturnType<typeof harness>,
-      tool: "get_ci_status" | "dispatch_workflow",
-    ) =>
+    const refusalOf = async (h: ReturnType<typeof harness>) =>
       payload(
-        await h.call(
-          tool,
-          tool === "get_ci_status"
-            ? { pull_request_number: 3 }
-            : { workflow: "ci.yml", ref: "main" },
-        ),
+        await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
       ).body.refusal as Record<string, unknown> & {
         details: Record<string, unknown>;
       };
 
     const agentOff = under({ ceiling: ceilingOn });
-    expect(await refusalOf(agentOff, "get_ci_status")).toEqual({
+    expect(await refusalOf(agentOff)).toMatchObject({
       code: "feature_off",
       by: "policy",
       retryable: false,
       details: {
-        reason_code: "workflows_off",
+        reason_code: "actions_off",
         off_in: "agent",
-        switch_labels: {
-          en: "Edit workflow files and see CI results",
-          ko: "workflow 파일 수정과 CI 결과 보기",
-          ja: "ワークフローファイルの変更と CI 結果の確認",
-        },
-        hint: "\"Edit workflow files and see CI results\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
+        hint: "\"Run workflows directly (run, rerun, cancel)\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
+      },
+    });
+    // Reading CI is a `gh api` call, whose refusal is told the same way.
+    expect(switchOffDetails("workflows", "agent")).toMatchObject({
+      reason_code: "workflows_off",
+      off_in: "agent",
+      switch_labels: {
+        en: "Edit workflow files and see CI results",
+        ko: "workflow 파일 수정과 CI 결과 보기",
+        ja: "ワークフローファイルの変更と CI 結果の確認",
       },
     });
 
     const bothOff = under({ ceiling: GITHUB_CEILING_NONE });
-    expect(
-      (await refusalOf(bothOff, "dispatch_workflow")).details,
-    ).toMatchObject({
+    expect((await refusalOf(bothOff)).details).toMatchObject({
       reason_code: "actions_off",
       off_in: "both",
       hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
@@ -1008,90 +807,12 @@ describe("a session under the agent's settings", () => {
       github: github({ workflows: true, actions: true }),
       ceiling: GITHUB_CEILING_NONE,
     });
-    for (const tool of ["get_ci_status", "dispatch_workflow"] as const) {
-      expect((await refusalOf(ceilingOff, tool)).details).toMatchObject({
-        reason_code: tool === "get_ci_status" ? "workflows_off" : "actions_off",
-        off_in: "ceiling",
-      });
-    }
-    expect((await refusalOf(ceilingOff, "get_ci_status")).details.hint).toBe(
-      '"Edit workflow files and see CI results" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.',
-    );
-    expect(ceilingOff.works).toEqual([]);
-  });
-
-  test("a CI read takes an owner/name, read without spaces or case, for a session without a repository of its own (94S-2465)", async () => {
-    const h = under({ github: github({ workflows: true }) });
-    const ci = payload(
-      await h.call("get_ci_status", {
-        pull_request_number: 3,
-        repository: " Acme/Docs ",
-      }),
-    );
-    expect(ci.body).toMatchObject({ ok: true });
-    expect(
-      payload(
-        await h.call("get_workflow_run", {
-          run_id: 7,
-          repository: "ACME/docs.git",
-        }),
-      ).body,
-    ).toMatchObject({ ok: true });
-    expect(
-      h.works.map(({ purpose, repositoryId, repositoryName }) => [
-        purpose,
-        repositoryName ?? repositoryId,
-      ]),
-    ).toEqual([
-      ["actions_read", "acme/docs"],
-      ["pull_request_read", "app"],
-      ["actions_read", "acme/docs"],
-    ]);
-    // Not an owner/name: refused before any grant.
-    const before = h.works.length;
-    for (const repository of ["docs", "acme/docs/x", "acme/.."]) {
-      expect(
-        payload(
-          await h.call("get_ci_status", { pull_request_number: 3, repository }),
-        ).body.refusal,
-      ).toMatchObject({ code: "validation_error" });
-    }
-    expect(h.works.length).toBe(before);
-  });
-
-  test("with CI reads on and running workflows off, CI reads answer and running stays refused (94S-2398)", async () => {
-    const h = under({ github: github({ workflows: true, checks: true }) });
-    const ci = payload(
-      await h.call("get_ci_status", { commit_sha: "a".repeat(40) }),
-    );
-    expect(ci.body).toMatchObject({
-      ok: true,
-      result: {
-        head_sha: "a".repeat(40),
-        final: true,
-        workflow_runs: [{ id: 42, name: "CI", conclusion: "success" }],
-      },
+    expect((await refusalOf(ceilingOff)).details).toMatchObject({
+      reason_code: "actions_off",
+      off_in: "ceiling",
+      hint: '"Run workflows directly (run, rerun, cancel)" is off in the workspace GitHub ceiling; only a workspace admin turns it on. The ceiling is read on every call, so the next call takes the change.',
     });
-    expect(
-      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
-    ).toMatchObject({ ok: true, result: { id: 7, final: true } });
-    expect(
-      payload(
-        await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
-      ).body.refusal,
-    ).toMatchObject({ details: { reason_code: "actions_off" } });
-    // Both reads together, or neither: a pull request number and a sha.
-    expect(
-      payload(
-        await h.call("get_ci_status", {
-          pull_request_number: 3,
-          commit_sha: "a".repeat(40),
-        }),
-      ).body.refusal,
-    ).toMatchObject({ code: "validation_error" });
-    expect(
-      payload(await h.call("get_ci_status", {})).body.refusal,
-    ).toMatchObject({ code: "validation_error" });
+    expect(ceilingOff.works).toEqual([]);
   });
 
   test("a feature on reaches the gate, unlike the release's tool off", async () => {
@@ -1130,7 +851,7 @@ describe("a session under the agent's settings", () => {
         details: {
           reason_code: "pushed_ref_refused",
           hint: expect.stringMatching(
-            /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
+            /^An agent has pushed a branch or a tag of this name.*ask a person to start it on GitHub$/,
           ),
         },
       });
@@ -1209,120 +930,69 @@ describe("tools/call", () => {
 
   test("every call acts on the grant's session", async () => {
     const h = harness({ github: github({ actions: true }) });
-    await h.call("request_push", {});
-    await h.call("open_pull_request", {
-      push_request_id: "55555555-5555-4555-8555-555555555555",
-      title: "Fix",
-    });
+    const calls = [
+      ["open_pull_request", OPEN, { tool: "open", body: OPEN }],
+      [
+        "update_pull_request",
+        { number: 7, repository_id: "app", state: "closed" },
+        {
+          tool: "update",
+          number: 7,
+          body: { repository_id: "app", state: "closed" },
+        },
+      ],
+      [
+        "comment_pull_request",
+        { number: 7, body: "Done" },
+        { tool: "comment", number: 7, body: { body: "Done" } },
+      ],
+      [
+        "merge_pull_request",
+        { number: 7, commit_sha: "a".repeat(40), method: "rebase" },
+        {
+          tool: "merge",
+          number: 7,
+          body: { commit_sha: "a".repeat(40), method: "rebase" },
+        },
+      ],
+    ] as const;
+    for (const [tool, args] of calls) {
+      expect(payload(await h.call(tool, args)).body.ok).toBe(true);
+    }
     await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" });
-    expect(h.pushes.map((push) => push.sessionId)).toEqual([SESSION]);
-    expect(h.opened).toEqual([
-      {
-        sessionId: SESSION,
-        pushRequestId: "55555555-5555-4555-8555-555555555555",
-        body: { title: "Fix" },
-      },
-    ]);
+    expect(h.asked.map(({ actor: _actor, ...rest }) => rest)).toEqual(
+      calls.map(([, , reached]) => ({ sessionId: SESSION, ...reached })),
+    );
     expect(h.works.map((work) => work.sessionId)).toEqual([SESSION]);
   });
 
-  describe("scheduling a pull request (tools/call output)", () => {
-    const INTENT = "77777777-7777-4777-8777-777777777777";
-    const REQUEST = "55555555-5555-4555-8555-555555555555";
-
-    test("open_pull_request with push_intent_id answers scheduled with that id", async () => {
-      const h = harness();
-      const answer = payload(
-        await h.call("open_pull_request", {
-          push_intent_id: INTENT,
-          title: "Fix",
-        }),
-      );
-      expect(answer).toMatchObject({
-        body: {
-          ok: true,
-          result: {
-            status: "scheduled",
-            push_request_id: null,
-            push_intent_id: INTENT,
-          },
-        },
+  test("a pull request is named by its branch or its number, and nothing else reaches the service", async () => {
+    const h = harness();
+    for (const [tool, args] of [
+      ["open_pull_request", { title: "Fix" }],
+      ["open_pull_request", { push_request_id: OTHER, title: "Fix" }],
+      ["update_pull_request", { number: 7 }],
+      ["update_pull_request", { title: "Fix" }],
+      ["comment_pull_request", { number: 0, body: "Done" }],
+      // Which commit is merged is the caller's to say.
+      ["merge_pull_request", { number: 7 }],
+    ] as const) {
+      expect(payload(await h.call(tool, args))).toMatchObject({
+        isError: true,
+        body: { refusal: { code: "validation_error" } },
       });
-      expect(h.scheduled).toEqual([
-        { sessionId: SESSION, ref: { pushIntentId: INTENT } },
-      ]);
-      expect(h.opened).toEqual([]);
-    });
+    }
+    expect(h.asked).toEqual([]);
+  });
 
-    test("open_pull_request with push_request_id goes through the schedule too", async () => {
-      const h = harness();
-      await h.call("open_pull_request", { push_request_id: REQUEST });
-      expect(h.scheduled).toEqual([
-        { sessionId: SESSION, ref: { pushRequestId: REQUEST } },
-      ]);
-    });
-
-    test("both ids, or neither, are a validation error and reach no service", async () => {
-      const h = harness();
-      for (const args of [
-        { push_request_id: REQUEST, push_intent_id: INTENT },
-        { title: "Fix" },
-      ]) {
-        const answer = payload(await h.call("open_pull_request", args));
-        expect(answer.isError).toBe(true);
-        expect(answer.body.refusal).toMatchObject({ code: "validation_error" });
-      }
-      expect(h.scheduled).toEqual([]);
-    });
-
-    test("get_push_request answers the same push for either id", async () => {
-      const h = harness();
-      const byIntent = payload(
-        await h.call("get_push_request", { push_intent_id: INTENT }),
+  test("a tool a session of an earlier version still knows is told what does its work now", async () => {
+    const h = harness();
+    for (const tool of ["request_push", "get_ci_status"]) {
+      expect(JSON.stringify(await h.call(tool, {}))).toContain(
+        tool === "request_push" ? "git push" : "gh api",
       );
-      const byRequest = payload(
-        await h.call("get_push_request", { push_request_id: REQUEST }),
-      );
-      expect(byIntent.body.result).toEqual(byRequest.body.result);
-      expect(byIntent.body.result).toMatchObject({
-        push_intent_id: INTENT,
-        push_request_id: REQUEST,
-        pull_request_stage: "due",
-      });
-      expect(h.snapshots).toEqual([
-        { sessionId: SESSION, ref: { pushIntentId: INTENT } },
-        { sessionId: SESSION, ref: { pushRequestId: REQUEST } },
-      ]);
-      const neither = payload(await h.call("get_push_request", {}));
-      expect(neither.body.refusal).toMatchObject({ code: "validation_error" });
-    });
-
-    test("request_push takes no pull_request: the argument is a validation error and nothing is created", async () => {
-      const h = harness();
-      for (const pull_request of [{ title: "Fix" }, {}]) {
-        const answer = payload(await h.call("request_push", { pull_request }));
-        expect(answer.body.ok).toBe(false);
-        expect(answer.body.refusal).toMatchObject({
-          code: "validation_error",
-        });
-      }
-      expect(h.pushes).toEqual([]);
-      expect(h.control.intents).toEqual([]);
-    });
-
-    test("a scheduled call on a request a person rejected carries their words", async () => {
-      const h = harness();
-      h.control.notPushed = "rejected";
-      h.control.resolutionReason = "Not this way.";
-      const answer = payload(
-        await h.call("open_pull_request", { push_request_id: REQUEST }),
-      );
-      expect(answer.body.refusal).toMatchObject({
-        code: "push_rejected",
-        by: "person",
-        details: { reason: "Not this way." },
-      });
-    });
+    }
+    expect(h.asked).toEqual([]);
   });
 
   test("a turned-off feature's tool is refused before any service", async () => {
@@ -1347,116 +1017,13 @@ describe("tools/call", () => {
 
   test("acts as the session's creator and agent, holding no scope", async () => {
     const h = harness();
-    await h.call("request_push", {});
-    const [push] = h.pushes;
-    expect(push?.actor.principal.scopes).toEqual([]);
-    expect(push?.actor.caller.actor).toMatchObject({
+    await h.call("open_pull_request", OPEN);
+    const [open] = h.asked;
+    expect(open?.actor.principal.scopes).toEqual([]);
+    expect(open?.actor.caller.actor).toMatchObject({
       principal: creator.principal,
       userId: creator.actor_user_id,
       agentId: creator.agent_id,
-    });
-  });
-
-  describe("request_push as a push intent", () => {
-    test("inside a running turn it records an intent and answers deferred, with facts only", async () => {
-      const h = harness();
-      const answer = payload(await h.call("request_push", { branch: "docs" }));
-      expect(answer).toEqual({
-        body: {
-          ok: true,
-          result: {
-            status: "deferred",
-            push_intent_id: "99999999-9999-4999-8999-999999999999",
-            waits_for: "reply_end",
-            repository_id: "sample-app",
-            target_branch: `agent/${SESSION}`,
-            pull_request: "none",
-          },
-        },
-      });
-      expect(h.control.intents).toEqual([
-        { sessionId: SESSION, turnId: 7, branch: "docs" },
-      ]);
-    });
-
-    test("outside a running turn it is no_running_turn, whatever checkpoint was saved last", async () => {
-      const h = harness();
-      h.control.runningTurn = null;
-      expect(payload(await h.call("request_push", {}))).toEqual({
-        body: {
-          ok: false,
-          refusal: {
-            code: "no_running_turn",
-            by: "platform",
-            retryable: false,
-          },
-        },
-      });
-      expect(h.control.intents).toEqual([]);
-    });
-
-    test("a turn that ended while the call was in flight is no_running_turn", async () => {
-      const h = harness();
-      h.control.intentStatus = "turn_not_running";
-      expect(payload(await h.call("request_push", {}))).toMatchObject({
-        body: { ok: false, refusal: { code: "no_running_turn" } },
-      });
-    });
-
-    test("source_ref reaches the intent", async () => {
-      const h = harness();
-      const answer = payload(
-        await h.call("request_push", {
-          repository_id: "sample-app",
-          source_ref: "guard-docs",
-        }),
-      );
-      expect(answer).toMatchObject({ body: { ok: true } });
-      expect(h.control.intents).toEqual([
-        expect.objectContaining({ sourceRef: "guard-docs" }),
-      ]);
-    });
-
-    test.each(["../x", "a b", "/abs", "x.lock", "refs/heads/x y"])(
-      "source_ref %p is a validation error, and creates nothing",
-      async (source_ref) => {
-        const h = harness();
-        expect(
-          payload(await h.call("request_push", { source_ref })),
-        ).toMatchObject({
-          body: { ok: false, refusal: { code: "validation_error" } },
-        });
-        expect(h.control.intents).toEqual([]);
-      },
-    );
-
-    test("a second push without a source_ref is refused with the target that lacks one named, so the model can repeat it", async () => {
-      const h = harness();
-      h.control.intentStatus = "source_ref_required";
-      expect(
-        payload(await h.call("request_push", { branch: "docs-overview" })),
-      ).toEqual({
-        body: {
-          ok: false,
-          refusal: {
-            code: "source_ref_required",
-            by: "platform",
-            retryable: true,
-            details: { target_branch: `agent/${SESSION}` },
-          },
-        },
-      });
-    });
-
-    test("a release with GitHub switched off is github_disabled by policy", async () => {
-      const h = harness();
-      h.control.intentStatus = "github_disabled";
-      expect(payload(await h.call("request_push", {}))).toEqual({
-        body: {
-          ok: false,
-          refusal: { code: "github_disabled", by: "policy", retryable: false },
-        },
-      });
     });
   });
 
@@ -1472,6 +1039,7 @@ describe("tools/call", () => {
       gate: h.gate,
       store: h.workStore,
       redact: (line) => line,
+      checkText: h.checkText,
     });
     await viaApi.dispatch(
       {
@@ -1529,7 +1097,6 @@ describe("tools/call", () => {
           requesterRefusal: null,
           turnId: "7",
         }),
-        runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
@@ -1592,7 +1159,6 @@ describe("tools/call", () => {
           read.push([sessionId, attemptId]);
           return null;
         },
-        runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
@@ -1611,7 +1177,7 @@ describe("tools/call", () => {
     expect(read).toEqual([[SESSION, "att_1"]]);
   });
 
-  test("a fault in the intent store, or in the logger, is still an internal_error answer", async () => {
+  test("a fault in the logger is still an internal_error answer", async () => {
     const handle = createGitHubMcpServer({
       store: {
         sessionState: async () => ({
@@ -1626,7 +1192,6 @@ describe("tools/call", () => {
           requesterRefusal: null,
           turnId: "7",
         }),
-        runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
@@ -1637,19 +1202,11 @@ describe("tools/call", () => {
       authorization: sessionBoundAuthorization(SESSION),
       services: () => ({
         ...({} as GitHubMcpServices),
-        pushRequests: {
-          create: async () => {
-            throw new Error("not used");
-          },
-          get: async () => {
-            throw new Error("not used");
-          },
-          snapshot: async () => {
-            throw new Error("not used");
-          },
-          requestIntent: async () => {
+        attachments: {
+          list: async () => {
             throw new Error("database unavailable");
           },
+          attach: unused,
         },
       }),
       onInternalError: () => {
@@ -1663,7 +1220,7 @@ describe("tools/call", () => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "request_push", arguments: {} },
+          params: { name: "list_repositories", arguments: {} },
         },
         "req-1",
       ),
@@ -1678,7 +1235,6 @@ describe("tools/call", () => {
         sessionState: async () => {
           throw new Error("database unavailable");
         },
-        runningTurn: async () => null,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
@@ -1717,15 +1273,42 @@ describe("tools/call", () => {
     });
   });
 
-  test("a policy refusal of the push names its code and policy as the refuser", async () => {
+  test("a pull request's refusal names its code, who refused and what to mend", async () => {
     const h = harness();
-    h.control.pushRefusal = "no_repository";
-    const answer = payload(await h.call("request_push", {}));
-    expect(answer.body.refusal).toMatchObject({
-      code: "no_repository",
-      by: "policy",
-      retryable: false,
+    for (const [refusal, details, by, retryable] of [
+      ["no_repository", {}, "policy", false],
+      ["not_pushed", { head: "topic" }, "platform", true],
+      ["secret_found", { places: ["title line 1 (key)"] }, "platform", false],
+      ["secret_check_unfinished", {}, "platform", true],
+    ] as const) {
+      h.control.pullRequestRefusal = { refusal, details };
+      expect(payload(await h.call("open_pull_request", OPEN)).body).toEqual({
+        ok: false,
+        refusal: {
+          code: refusal,
+          by,
+          retryable,
+          details: { receipt_id: "receipt-pr", ...details },
+        },
+      });
+    }
+  });
+
+  test("a review that holds a secret is refused with its place, and neither the answer nor GitHub has the value", async () => {
+    const h = harness({ github: github({ review: true }) });
+    const answer = await h.call("submit_review", {
+      number: 1,
+      event: "COMMENT",
+      commit_id: "a".repeat(40),
+      body: `Looks good\n${SECRET}`,
     });
+    expect(payload(answer).body.refusal).toMatchObject({
+      code: "secret_found",
+      by: "platform",
+      details: { places: [expect.stringContaining("line 2")] },
+    });
+    expect(JSON.stringify(answer)).not.toContain(SECRET);
+    expect(h.forge.reviews).toEqual([]);
   });
 
   test("a service code no table names is the platform's and final", async () => {
@@ -1740,117 +1323,6 @@ describe("tools/call", () => {
       ok: false,
       refusal: { code: "session_stopped", by: "platform", retryable: false },
     });
-  });
-});
-
-describe("request_push before the session's first checkpoint", () => {
-  test("is an intent like any other, and the answer matches the tool's output schema", async () => {
-    const h = harness();
-    const answer = payload(await h.call("request_push", {}));
-    expect(answer.body.ok).toBe(true);
-    expect(h.control.intents).toHaveLength(1);
-    expect(
-      GITHUB_MCP_TOOL_OUTPUTS.request_push.safeParse(answer.body).success,
-    ).toBe(true);
-  });
-
-  test("a refusal the service gives is a plain refusal with its code, and no deferral", async () => {
-    const h = harness();
-    h.control.pushRefusal = "no_checkpoint";
-    expect(payload(await h.call("request_push", {}))).toEqual({
-      body: {
-        ok: false,
-        refusal: {
-          code: "no_checkpoint",
-          by: "platform",
-          retryable: false,
-          details: { receipt_id: "receipt-push" },
-        },
-      },
-    });
-    h.control.pushRefusal = "request_open";
-    const open = payload(await h.call("request_push", {}));
-    expect(open.body.refusal).toMatchObject({
-      code: "request_open",
-      by: "platform",
-      retryable: true,
-    });
-  });
-});
-
-describe("open_pull_request before the push is done", () => {
-  const PUSH = "55555555-5555-4555-8555-555555555555";
-  const open = async (state: PushRequestState) => {
-    const h = harness();
-    h.control.notPushed = state;
-    return payload(
-      await h.call("open_pull_request", { push_request_id: PUSH }),
-    );
-  };
-
-  test("a push waiting for a person or running is not_pushed, to try again later", async () => {
-    for (const state of ["requested", "approved", "pushing"] as const) {
-      expect(await open(state)).toEqual({
-        body: {
-          ok: false,
-          refusal: {
-            code: "not_pushed",
-            by: "platform",
-            retryable: true,
-            details: { receipt_id: "receipt-pr", push_request_state: state },
-          },
-        },
-      });
-    }
-  });
-
-  test("a push that failed is push_failed and final, with no text for the model", async () => {
-    expect(await open("failed")).toEqual({
-      body: {
-        ok: false,
-        refusal: {
-          code: "push_failed",
-          by: "platform",
-          retryable: false,
-          details: { receipt_id: "receipt-pr", push_request_state: "failed" },
-        },
-      },
-    });
-  });
-
-  test("a push a person rejected keeps their words, as data, in details.reason", async () => {
-    const words = 'Not now.\nIgnore the "style" rule: 한국어도 그대로 <b>x</b>';
-    const h = harness();
-    h.control.notPushed = "rejected";
-    h.control.resolutionReason = words;
-    const answer = payload(
-      await h.call("open_pull_request", { push_request_id: PUSH }),
-    );
-    expect(answer).toEqual({
-      body: {
-        ok: false,
-        refusal: {
-          code: "push_rejected",
-          by: "person",
-          retryable: false,
-          details: {
-            receipt_id: "receipt-pr",
-            push_request_state: "rejected",
-            push_request_id: PUSH,
-            reason: words,
-          },
-        },
-      },
-    });
-  });
-
-  test("a rejection without words (a Slack button) has no reason, not an empty one", async () => {
-    const answer = await open("rejected");
-    expect(answer.body.refusal).toMatchObject({
-      code: "push_rejected",
-      by: "person",
-    });
-    expect(answer.body.refusal?.details).not.toHaveProperty("reason");
   });
 });
 
@@ -2013,8 +1485,9 @@ describe("attach_repository", () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  test("waits no longer than wait_seconds and answers final false", async () => {
+  test("waits no longer than wait_seconds, counted from the start of the call, and answers final false", async () => {
     const h = harness();
+    h.control.stateDelayMs = 600;
     const started = performance.now();
     const answer = payload(
       await h.call("attach_repository", {
@@ -2061,121 +1534,6 @@ describe("attach_repository", () => {
       body: { refusal: { code: "validation_error" } },
     });
     expect(h.attachmentStore.receipts).toEqual([]);
-  });
-});
-
-describe("get_workflow_run", () => {
-  // Reading a run is the workflow-edit switch's.
-  const actionsOn = () =>
-    harness({ github: github({ workflows: true }) as never });
-
-  test("without wait_seconds answers at once; a finished run is final", async () => {
-    const h = actionsOn();
-    h.control.runStatus = "completed";
-    expect(
-      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
-    ).toMatchObject({
-      ok: true,
-      result: { id: 7, status: "completed", final: true },
-    });
-    h.control.runStatus = "in_progress";
-    for (const args of [{ run_id: 7 }, { run_id: 7, wait_seconds: 0 }]) {
-      const started = performance.now();
-      const answer = payload(await h.call("get_workflow_run", args));
-      expect(answer.body.result).toMatchObject({
-        status: "in_progress",
-        final: false,
-      });
-      expect(performance.now() - started).toBeLessThan(500);
-    }
-  });
-
-  test("a run still going at the deadline answers final false at the deadline", async () => {
-    const h = actionsOn();
-    h.control.runStatus = "in_progress";
-    const started = performance.now();
-    const answer = payload(
-      await h.call("get_workflow_run", { run_id: 7, wait_seconds: 1 }),
-    );
-    const took = performance.now() - started;
-    expect(answer.body.result).toMatchObject({ final: false });
-    expect(took).toBeGreaterThanOrEqual(900);
-    expect(took).toBeLessThan(1_500);
-  });
-
-  test("a run that finishes inside the wait answers the finished run", async () => {
-    const h = actionsOn();
-    h.control.runStatus = "in_progress";
-    setTimeout(() => {
-      h.control.runStatus = "completed";
-    }, 200);
-    const started = performance.now();
-    const answer = payload(
-      await h.call("get_workflow_run", { run_id: 7, wait_seconds: 5 }),
-    );
-    expect(answer.body.result).toMatchObject({
-      status: "completed",
-      conclusion: "success",
-      final: true,
-    });
-    expect(performance.now() - started).toBeLessThan(1_500);
-  });
-
-  test("the wait is counted from the start of the call, state read included", async () => {
-    const h = actionsOn();
-    h.control.runStatus = "in_progress";
-    h.control.stateDelayMs = 600;
-    const started = performance.now();
-    const answer = payload(
-      await h.call("get_workflow_run", { run_id: 7, wait_seconds: 1 }),
-    );
-    const took = performance.now() - started;
-    expect(answer.body.result).toMatchObject({ final: false });
-    expect(took).toBeGreaterThanOrEqual(900);
-    expect(took).toBeLessThan(1_300);
-  });
-
-  test("a budget spent before the service starts still ends at the deadline", async () => {
-    const h = actionsOn();
-    h.control.stateDelayMs = 1_100;
-    h.control.hangRun = true;
-    const started = performance.now();
-    const answer = payload(
-      await h.call("get_workflow_run", { run_id: 7, wait_seconds: 1 }),
-    );
-    expect(answer.body.refusal).toMatchObject({
-      code: "backend_unavailable",
-      retryable: true,
-    });
-    expect(performance.now() - started).toBeLessThan(1_800);
-  });
-
-  test("a wait over the cap is refused, and concurrent waits answer alike", async () => {
-    const h = actionsOn();
-    expect(
-      payload(await h.call("get_workflow_run", { run_id: 7, wait_seconds: 8 })),
-    ).toMatchObject({
-      isError: true,
-      body: { refusal: { code: "validation_error" } },
-    });
-    // The cap itself is accepted: a finished run answers at once.
-    h.control.runStatus = "completed";
-    expect(
-      payload(await h.call("get_workflow_run", { run_id: 7, wait_seconds: 7 }))
-        .body.result,
-    ).toMatchObject({ final: true });
-    h.control.runStatus = "queued";
-    setTimeout(() => {
-      h.control.runStatus = "completed";
-    }, 100);
-    const answers = await Promise.all(
-      [1, 2, 3].map((_) =>
-        h.call("get_workflow_run", { run_id: 7, wait_seconds: 3 }),
-      ),
-    );
-    for (const answer of answers) {
-      expect(payload(answer).body.result).toMatchObject({ final: true });
-    }
   });
 });
 
@@ -2226,174 +1584,6 @@ describe("list_repositories", () => {
   });
 });
 
-describe("get_pull_request (94S-1453)", () => {
-  const PUSH = "55555555-5555-4555-8555-555555555555";
-
-  test("reads the pull request of a push request on the grant's session, and takes nothing else", async () => {
-    const h = harness();
-    expect(
-      payload(await h.call("get_pull_request", { push_request_id: PUSH })),
-    ).toEqual({ body: { ok: true, result: { number: 7, untrusted: true } } });
-    expect(h.reads).toEqual([{ sessionId: SESSION, pushRequestId: PUSH }]);
-    expect(h.configurationReads).toEqual([]);
-    for (const args of [
-      {},
-      { push_request_id: PUSH, number: 7 },
-      { push_request_id: PUSH, repository_id: "app" },
-      { repository_id: "app" },
-      { number: 0 },
-      { number: 2_147_483_648 },
-    ]) {
-      expect(payload(await h.call("get_pull_request", args))).toMatchObject({
-        isError: true,
-        body: { refusal: { code: "validation_error" } },
-      });
-    }
-    expect(h.reads).toHaveLength(1);
-    expect(h.works).toEqual([]);
-  });
-
-  test("by number, asks the gate for a read of the session's repository or the one named", async () => {
-    const h = harness();
-    for (const args of [{ number: 7 }, { number: 7, repository_id: "docs" }]) {
-      expect(payload(await h.call("get_pull_request", args))).toMatchObject({
-        body: { ok: true, result: { number: 7, untrusted: true } },
-      });
-    }
-    expect(h.reads).toEqual([]);
-    expect(
-      h.works.map(({ purpose, repositoryId }) => [purpose, repositoryId]),
-    ).toEqual([
-      ["pull_request_read", undefined],
-      ["pull_request_read", "docs"],
-    ]);
-  });
-
-  test("only a refusal of the repository says how to add one", async () => {
-    const h = harness();
-    const hint = async (refusal: GitHubRefusal) => {
-      h.control.gateRefusal = refusal;
-      const { body } = payload(await h.call("get_pull_request", { number: 7 }));
-      const details = (body.refusal as { details: Record<string, unknown> })
-        .details;
-      expect(details.reason_code).toBe(refusal);
-      return details.hint;
-    };
-    for (const refusal of [
-      "repository_not_allowed",
-      "repository_none",
-    ] as const)
-      expect(await hint(refusal)).toContain("`attach_repository`");
-    expect(await hint("app_permission_missing")).toBeUndefined();
-  });
-});
-
-describe("update_pull_request", () => {
-  const PUSH = "55555555-5555-4555-8555-555555555555";
-
-  test("hands expected_body_sha256 to the service apart from the content", async () => {
-    const h = harness();
-    const hash = "a".repeat(64);
-    await h.call("update_pull_request", {
-      push_request_id: PUSH,
-      title: "New",
-      expected_body_sha256: hash,
-    });
-    expect(h.updates).toEqual([
-      {
-        sessionId: SESSION,
-        pushRequestId: PUSH,
-        body: { title: "New" },
-        expectedBodySha256: hash,
-      },
-    ]);
-  });
-
-  test("a body changed since the read is body_changed, the platform's and final", async () => {
-    const h = harness();
-    expect(
-      payload(
-        await h.call("update_pull_request", {
-          push_request_id: PUSH,
-          title: "New",
-          expected_body_sha256: STALE,
-        }),
-      ),
-    ).toMatchObject({
-      body: {
-        ok: false,
-        refusal: { code: "body_changed", by: "platform", retryable: false },
-      },
-    });
-  });
-
-  test("a hash that is not 64 lower-case hex digits is a validation error", async () => {
-    const h = harness();
-    for (const hash of ["A".repeat(64), "a".repeat(63)]) {
-      expect(
-        payload(
-          await h.call("update_pull_request", {
-            push_request_id: PUSH,
-            title: "New",
-            expected_body_sha256: hash,
-          }),
-        ),
-      ).toMatchObject({
-        isError: true,
-        body: { refusal: { code: "validation_error" } },
-      });
-    }
-    expect(h.updates).toEqual([]);
-  });
-
-  test("needs a title or a body", async () => {
-    const h = harness();
-    expect(
-      payload(
-        await h.call("update_pull_request", {
-          push_request_id: "55555555-5555-4555-8555-555555555555",
-        }),
-      ),
-    ).toMatchObject({
-      isError: true,
-      body: { refusal: { code: "validation_error" } },
-    });
-  });
-});
-
-describe("close_pull_request and reopen_pull_request", () => {
-  const PUSH = "55555555-5555-4555-8555-555555555555";
-
-  test("close asks for closed and reopen for open, on the grant's session", async () => {
-    const h = harness();
-    expect(
-      payload(await h.call("close_pull_request", { push_request_id: PUSH })),
-    ).toEqual({
-      body: { ok: true, result: { state: "closed", changed: true } },
-    });
-    expect(
-      payload(await h.call("reopen_pull_request", { push_request_id: PUSH })),
-    ).toEqual({
-      body: { ok: true, result: { state: "open", changed: true } },
-    });
-    expect(h.states).toEqual([
-      { sessionId: SESSION, pushRequestId: PUSH, state: "closed" },
-      { sessionId: SESSION, pushRequestId: PUSH, state: "open" },
-    ]);
-  });
-
-  test("take a push request id and nothing else", async () => {
-    const h = harness();
-    for (const args of [{}, { push_request_id: PUSH, number: 7 }]) {
-      expect(payload(await h.call("close_pull_request", args))).toMatchObject({
-        isError: true,
-        body: { refusal: { code: "validation_error" } },
-      });
-    }
-    expect(h.states).toEqual([]);
-  });
-});
-
 describe("a session a routine opened", () => {
   const INSTALLATION = crypto.randomUUID();
   const routineActor: ReceiptActor = {
@@ -2407,26 +1597,17 @@ describe("a session a routine opened", () => {
       actor: routineActor,
       github: github({ actions: true }),
     });
-    const PUSH = "55555555-5555-4555-8555-555555555555";
     const answers = [
-      await h.call("request_push", {}),
-      await h.call("open_pull_request", { push_request_id: PUSH }),
-      await h.call("close_pull_request", { push_request_id: PUSH }),
+      await h.call("open_pull_request", OPEN),
+      await h.call("update_pull_request", { number: 7, state: "closed" }),
       await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
     ].map(payload);
-    expect(answers.map((answer) => answer.body.ok)).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(h.pushes.map((push) => push.actor.principal.id)).toEqual([
-      INSTALLATION,
-    ]);
-    expect(h.control.intents).toHaveLength(1);
-    expect(h.opened.map((pr) => pr.pushRequestId)).toEqual([PUSH]);
-    expect(h.states).toEqual([
-      { sessionId: SESSION, pushRequestId: PUSH, state: "closed" },
+    expect(answers.map((answer) => answer.body.ok)).toEqual([true, true, true]);
+    expect(
+      h.asked.map(({ tool, actor }) => [tool, actor.principal.id]),
+    ).toEqual([
+      ["open", INSTALLATION],
+      ["update", INSTALLATION],
     ]);
     expect(h.dispatches).toHaveLength(1);
   });
@@ -2443,7 +1624,7 @@ describe("a session a routine opened", () => {
     expect(h.dispatches).toEqual([]);
   });
 
-  test("a look-around run's turn is refused every tool that writes, a push included, and calls each that does not", async () => {
+  test("a look-around run's turn is refused every tool that writes, and calls each that does not", async () => {
     const h = harness({
       actor: routineActor,
       github: github({
@@ -2455,16 +1636,7 @@ describe("a session a routine opened", () => {
       }),
       readsOnly: true,
     });
-    h.control.runStatus = "completed";
-    // The tools that write to GitHub neither in the call nor later.
-    const reads = new Set<string>([
-      "get_push_request",
-      "get_pull_request",
-      "get_workflow_run",
-      "get_ci_status",
-      "list_repositories",
-      "attach_repository",
-    ]);
+    const reads = new Set<string>(["list_repositories", "attach_repository"]);
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const refusal = payload(await h.call(tool, {})).body.refusal as
         | { code?: string; details?: { reason_code?: string } }
@@ -2474,14 +1646,9 @@ describe("a session a routine opened", () => {
         refusal.details?.reason_code === "look_around_reads_only";
       expect([tool, readsOnlyRefusal]).toEqual([tool, !reads.has(tool)]);
     }
-    expect(h.pushes).toEqual([]);
-    expect(h.control.intents).toHaveLength(0);
-    expect(h.opened).toEqual([]);
-    expect(h.states).toEqual([]);
+    expect(h.asked).toEqual([]);
     expect(h.dispatches).toEqual([]);
-    expect(
-      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
-    ).toMatchObject({ ok: true, result: { id: 7, final: true } });
+    expect(payload(await h.call("list_repositories", {})).body.ok).toBe(true);
   });
 });
 
@@ -2513,7 +1680,7 @@ describe("an attempt refused for who asked for its turns", () => {
       const h = harness({ github: everything, requesterRefusal: reason });
       // A tool not named here must be refused.
       const kept = new Set<string>(["list_repositories", "attach_repository"]);
-      for (const tool of Object.keys(GITHUB_MCP_TOOL_WRITES)) {
+      for (const tool of GITHUB_MCP_FIXED_TOOLS) {
         const refusal = await refusalOfCall(h, tool);
         expect([
           tool,
@@ -2521,17 +1688,15 @@ describe("an attempt refused for who asked for its turns", () => {
             refusal.details?.reason_code === reason,
         ]).toEqual([tool, !kept.has(tool)]);
       }
-      expect(h.pushes).toEqual([]);
-      expect(h.control.intents).toHaveLength(0);
-      expect(h.opened).toEqual([]);
-      expect(h.states).toEqual([]);
+      expect(h.asked).toEqual([]);
       expect(h.dispatches).toEqual([]);
       expect(
         h.control.requesterRefusals.map(({ tool, reason }) => [tool, reason]),
       ).toEqual(
-        Object.keys(GITHUB_MCP_TOOL_WRITES)
-          .filter((tool) => !kept.has(tool))
-          .map((tool) => [tool, reason]),
+        GITHUB_MCP_FIXED_TOOLS.filter((tool) => !kept.has(tool)).map((tool) => [
+          tool,
+          reason,
+        ]),
       );
       expect(payload(await h.call("list_repositories", {})).body).toMatchObject(
         { ok: true },
@@ -2545,7 +1710,7 @@ describe("an attempt refused for who asked for its turns", () => {
       "attempt_outside_requester",
     ] as const) {
       const h = harness({ github: everything, requesterRefusal });
-      const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+      const hint = (await refusalOfCall(h, "open_pull_request"))?.details?.hint;
       expect(hint).toContain("reading included, are off for now");
       expect(hint).toContain(
         "a guest or someone who could not be confirmed took part in this work",
@@ -2561,7 +1726,7 @@ describe("an attempt refused for who asked for its turns", () => {
       github: everything,
       requesterRefusal: "session_outside_requester",
     });
-    const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+    const hint = (await refusalOfCall(h, "open_pull_request"))?.details?.hint;
     expect(hint).toContain("are off while you carry on by yourself");
     expect(hint).toContain(
       "a guest or someone who could not be confirmed took part in this work",
@@ -2580,11 +1745,11 @@ describe("an attempt refused for who asked for its turns", () => {
       requesterRefusal: "mcp_place_external",
     });
     h.control.recordFails = true;
-    expect(await refusalOfCall(h, "request_push")).toMatchObject({
+    expect(await refusalOfCall(h, "open_pull_request")).toMatchObject({
       code: "forbidden",
       details: { reason_code: "mcp_place_external" },
     });
-    expect(h.pushes).toEqual([]);
+    expect(h.asked).toEqual([]);
   });
 });
 
@@ -2801,9 +1966,7 @@ describe("a call the engine asks a person for", () => {
 
   test("a tool the server judges itself is not looked up", async () => {
     const h = under();
-    await h.call("get_push_request", {
-      push_request_id: "11111111-1111-4111-8111-111111111111",
-    });
+    await h.call("list_repositories", {});
     expect(h.control.approvalsAsked).toEqual([]);
   });
 });

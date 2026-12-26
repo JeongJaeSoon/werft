@@ -1,14 +1,7 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createLogger,
@@ -23,7 +16,7 @@ import {
 import { Pool } from "pg";
 import { main, migrateDatabase, NO_TRANSACTION_MARKER } from "./migrate.ts";
 import { expectedMigrations } from "./migration-head.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 const integrationTest = testDatabaseUrl() ? test : test.skip;
 const totalMigrations = expectedMigrations().length;
@@ -323,23 +316,8 @@ const CONCURRENT_INDEX_MIGRATION = [
 
 // The packaged folder plus one migration after its newest.
 function folderWithMigration(sql: string): string {
-  const folder = mkdtempSync(join(tmpdir(), "migrations-"));
-  cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
-  const journalPath = join(folder, "meta/_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
-    entries: { idx: number; when: number; tag: string }[];
-  };
-  const last = journal.entries.at(-1);
-  if (!last) throw new Error("empty journal");
-  const tag = `${String(last.idx + 1).padStart(4, "0")}_concurrent_index`;
-  journal.entries.push({
-    ...last,
-    idx: last.idx + 1,
-    when: last.when + 1,
-    tag,
-  });
-  writeFileSync(journalPath, JSON.stringify(journal));
-  writeFileSync(join(folder, `${tag}.sql`), sql);
+  const folder = migrationsWhere(() => true);
+  addMigration(folder, "concurrent_index", sql);
   return folder;
 }
 

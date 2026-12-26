@@ -36,7 +36,7 @@ const report = {
 
 describe("tool call audit contract", () => {
   test("every basis stands under exactly one decision", () => {
-    expect(TOOL_AUDIT_BASIS_VALUES).toHaveLength(14);
+    expect(TOOL_AUDIT_BASIS_VALUES).toHaveLength(15);
     expect(TOOL_AUDIT_BASIS_VERDICT.sandbox_boundary).toBe("allow");
     expect(TOOL_AUDIT_BASIS_VERDICT.approval_asked).toBe("require_approval");
     expect(TOOL_AUDIT_BASIS_VERDICT.approval_expired).toBe("deny");
@@ -50,7 +50,11 @@ describe("tool call audit contract", () => {
   });
 
   test("a worker cannot report the platform's own bases", () => {
-    for (const basis of ["approval_asked", "approval_unverified"]) {
+    for (const basis of [
+      "approval_asked",
+      "approval_unverified",
+      "session_approval",
+    ]) {
       const decision = TOOL_AUDIT_BASIS_VERDICT[basis as "approval_asked"];
       expect(
         toolDecisionReportSchema.safeParse({ ...report, basis, decision })

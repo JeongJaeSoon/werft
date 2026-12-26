@@ -45,6 +45,7 @@ import {
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
+  agentOfRelease,
   allowingPolicy,
   releaseOnConnection,
   sessionReleases,
@@ -187,7 +188,7 @@ let db: NodePgDatabase<typeof schema>;
 let server: ReturnType<typeof Bun.serve>;
 let app: ReturnType<typeof createApiApp>;
 const owner = crypto.randomUUID();
-let releaseId = "";
+let agentId = "";
 
 beforeAll(async () => {
   if (!databaseUrl) return;
@@ -195,12 +196,13 @@ beforeAll(async () => {
   pool = new Pool({ connectionString: database.url, max: 16 });
   db = drizzle(pool, { schema });
   // A release whose spec runs auto mode, with no repository.
-  releaseId = await releaseOnConnection(db, {
+  const releaseId = await releaseOnConnection(db, {
     workspaceId: owner,
     model: TEST_MODEL,
     connection: testSpecSource().connection,
     spec: { permission_mode: "auto", repository_mode: "none" },
   });
+  agentId = await agentOfRelease(db, releaseId);
   const sessions = startingInWorkspace(
     createSessionService({
       place: { observe: async () => {} },
@@ -274,7 +276,7 @@ integration(
         "Idempotency-Key": crypto.randomUUID(),
         Authorization: bearerFor(owner),
       },
-      body: JSON.stringify({ agent_release_id: releaseId, message: "hello" }),
+      body: JSON.stringify({ agent_id: agentId, message: "hello" }),
     });
     expect(response.status).toBe(201);
     const created = createSessionResponseSchema.parse(await response.json());

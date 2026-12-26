@@ -67,6 +67,10 @@ export const taskProposals = pgTable(
     // Its issue or pull request as the server read it when proposed; none
     // when it was not read, or the target is no issue or pull request.
     targetState: text("target_state").$type<LookAroundTargetState>(),
+    // One mark of what others had changed of it by then at a time that is not
+    // certain, "" for nothing: another mark later is a change since. Null
+    // when it was not all read, and on a row from before the column.
+    undatedChanges: text("undated_changes"),
     // When a later call of its routine's run last read its target again.
     targetCheckedAt: timestamp("target_checked_at", { withTimezone: true }),
     // How much it matters beside its run's others; none from an image

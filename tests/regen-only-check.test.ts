@@ -9,32 +9,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { judge, MIGRATIONS, report } from "../scripts/regen-only-check.ts";
+import { judge, report } from "../scripts/regen-only-check.ts";
 
 type State = Record<string, string>;
 
 const api = "src/api.txt";
 const generated = "gen/out.txt";
-const journalPath = `${MIGRATIONS}/meta/_journal.json`;
-const sql = (tag: string) => `${MIGRATIONS}/${tag}.sql`;
-const snapshot = (number: string) =>
-  `${MIGRATIONS}/meta/${number}_snapshot.json`;
-const journal = (...entries: [number, string, number, boolean?][]) =>
-  `${JSON.stringify(
-    {
-      version: "7",
-      dialect: "postgresql",
-      entries: entries.map(([idx, tag, when, breakpoints = true]) => ({
-        idx,
-        version: "7",
-        when,
-        tag,
-        breakpoints,
-      })),
-    },
-    null,
-    2,
-  )}\n`;
+const released = "migrations/0001_one.sql";
+const migration = "migrations/20270102000000_pr.sql";
 
 // The fake generator: the generated file is the API source in capitals.
 const withApi = (state: State, source: string): State => ({
@@ -54,9 +36,6 @@ const [subOld, subNew] = [randomBytes(20), randomBytes(20)].map((bytes) =>
   bytes.toString("hex"),
 );
 
-// A snapshot of one table with a CHECK of these values.
-const check = (values: string, id = values) =>
-  `${JSON.stringify({ id, tables: { one: { check: values } } })}\n`;
 const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
 // Three functions with the same body, so a line moved between them keeps
 // the same three lines of context above and below.
@@ -92,73 +71,26 @@ const base = withApi(
     "src/run.sh": "echo\n",
     "src/seed.sql": "x\n-- a\ny\n",
     "src/plus.txt": "x\n",
-    [sql("0001_one")]: "CREATE TABLE one ();\n",
-    [journalPath]: journal([1, "0001_one", 1000]),
-    [snapshot("0001")]: check("a", "base"),
+    [released]: "CREATE TABLE one ();\n",
     "tests/architecture.baseline.ts": "export const lineCap = 1500;\n",
     "packages/core/src/bundle-budget.test.ts": "const BUDGET_BYTES = 107776;\n",
   },
   "a\nb\nc\nd\n",
 );
-const prSql = "ALTER TABLE one ADD x int;\n";
 const old: State = {
-  ...without(withApi(base, "a\nb\nc\nd\ne\n"), snapshot("0001")),
+  ...withApi(base, "a\nb\nc\nd\ne\n"),
   "src/auth.ts":
     "function f() {\n  a();\n  check();\n  b();\n  c();\n  d();\n}\n",
   "src/seed.sql": "x\ny\n",
   "src/plus.txt": "x\n++ y\n",
-  [sql("0002_pr")]: prSql,
-  [journalPath]: journal([1, "0001_one", 1000], [2, "0002_pr", 2000]),
-  [snapshot("0002")]: check("a", "old"),
+  [migration]: "ALTER TABLE one ADD x int;\n",
 };
 // main changes the API source too, so the generated file must follow.
 const mainApi = withApi(base, "z\nb\nc\nd\n");
-const mainMigration: State = {
-  ...without(mainApi, snapshot("0001")),
-  [sql("0002_main")]: "CREATE TABLE two ();\n",
-  [journalPath]: journal([1, "0001_one", 1000], [2, "0002_main", 1500]),
-  [snapshot("0002")]: check("a", "main"),
+const mainOnly = {
+  "migrations/20270103000000_main.sql": "CREATE TABLE two ();\n",
 };
 const regenerated: State = withApi(old, "z\nb\nc\nd\ne\n");
-const restacked: State = {
-  ...without(regenerated, sql("0002_pr"), snapshot("0002")),
-  [sql("0002_main")]: "CREATE TABLE two ();\n",
-  [sql("0003_pr")]: prSql,
-  [journalPath]: journal(
-    [1, "0001_one", 1000],
-    [2, "0002_main", 1500],
-    [3, "0003_pr", 3000],
-  ),
-  [snapshot("0003")]: check("a", "new"),
-};
-
-// A branch with a second migration, and main's 0002 landed before both.
-const twoOnMain = (first: string, second: string): State => ({
-  ...without(restacked, sql("0003_pr"), snapshot("0003")),
-  [sql(first)]: first.endsWith("pr") ? prSql : "SELECT 1;\n",
-  [sql(second)]: second.endsWith("pr") ? prSql : "SELECT 1;\n",
-  [journalPath]: journal(
-    [1, "0001_one", 1000],
-    [2, "0002_main", 1500],
-    [3, first, 3000],
-    [4, second, 4000],
-  ),
-  [snapshot("0004")]: check("a", "new"),
-});
-const two = {
-  old: {
-    ...without(old, snapshot("0002")),
-    [sql("0003_fill")]: "SELECT 1;\n",
-    [journalPath]: journal(
-      [1, "0001_one", 1000],
-      [2, "0002_pr", 2000],
-      [3, "0003_fill", 2500],
-    ),
-    [snapshot("0003")]: check("a", "old"),
-  },
-  kept: twoOnMain("0003_pr", "0004_fill"),
-  swapped: twoOnMain("0003_fill", "0004_pr"),
-};
 
 interface Case {
   old?: State;
@@ -197,23 +129,30 @@ const cases: [string, Case][] = [
   [
     "migration 내용 바뀜 FAIL",
     {
-      main: mainMigration,
-      next: { ...restacked, [sql("0003_pr")]: "ALTER TABLE one ADD y int;\n" },
+      main: mainApi,
+      next: { ...regenerated, [migration]: "ALTER TABLE one ADD y int;\n" },
       pass: false,
-      reasons: [/^migration pr: SQL differs between the heads$/],
+      reasons: [
+        /_pr\.sql: the branch's own change differs between the heads \(the added file differs between the heads\)$/,
+      ],
     },
   ],
   [
-    "migration 번호만 옮김과 main 몫 받음 PASS",
-    { main: mainMigration, next: restacked, pass: true, reasons: [] },
+    "main의 migration을 받음 PASS",
+    {
+      main: { ...mainApi, ...mainOnly },
+      next: { ...regenerated, ...mainOnly },
+      pass: true,
+      reasons: [],
+    },
   ],
   [
     "base에 이미 있는 migration을 바꿈 FAIL",
     {
-      main: mainMigration,
-      next: { ...restacked, [sql("0001_one")]: "CREATE TABLE one (id int);\n" },
+      main: mainApi,
+      next: { ...regenerated, [released]: "CREATE TABLE one (id int);\n" },
       pass: false,
-      reasons: [/0001_one\.sql: changes a migration already on the base$/],
+      reasons: [/0001_one\.sql: the branch's own change differs/],
     },
   ],
   [
@@ -286,112 +225,13 @@ const cases: [string, Case][] = [
   [
     "새 head에만 데이터 migration이 더해짐 FAIL",
     {
-      main: mainMigration,
-      next: {
-        ...without(restacked, snapshot("0003")),
-        [sql("0004_more")]: "UPDATE one SET x = 1;\n",
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1500],
-          [3, "0003_pr", 3000],
-          [4, "0004_more", 4000],
-        ),
-        [snapshot("0004")]: check("a", "new"),
-      },
-      pass: false,
-      reasons: [/^migration more: only on the new head$/],
-    },
-  ],
-  [
-    "브랜치의 migration이 새 head에서 사라짐 FAIL",
-    {
       main: mainApi,
       next: {
-        ...without(regenerated, sql("0002_pr"), snapshot("0002")),
-        [journalPath]: journal([1, "0001_one", 1000]),
-        [snapshot("0001")]: check("a", "base"),
+        ...regenerated,
+        "migrations/20270104000000_more.sql": "UPDATE one SET x = 1;\n",
       },
       pass: false,
-      reasons: [/^migration pr: only on the old head$/],
-    },
-  ],
-  [
-    "migration 폴더에 .sql 아닌 파일이 더해짐 FAIL",
-    {
-      main: mainMigration,
-      next: { ...restacked, [`${MIGRATIONS}/notes.txt`]: "hi\n" },
-      pass: false,
-      reasons: [
-        /migrations\/notes\.txt: changed beyond the branch's own migration$/,
-      ],
-    },
-  ],
-  [
-    "journal의 base 항목이 바뀜 FAIL",
-    {
-      main: mainMigration,
-      next: {
-        ...restacked,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1600],
-          [3, "0003_pr", 3000],
-        ),
-      },
-      pass: false,
-      reasons: [/_journal\.json: changes entries that are on the base$/],
-    },
-  ],
-  [
-    "journal에 더한 항목의 tag가 브랜치 migration과 다름 FAIL",
-    {
-      main: mainMigration,
-      next: {
-        ...restacked,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1500],
-          [3, "0003_other", 3000],
-        ),
-      },
-      pass: false,
-      reasons: [
-        /_journal\.json: the entries after the base are not exactly the branch's migrations$/,
-      ],
-    },
-  ],
-  [
-    "journal에 더한 항목의 idx가 base 다음이 아님 FAIL",
-    {
-      main: mainMigration,
-      next: {
-        ...restacked,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1500],
-          [4, "0003_pr", 3000],
-        ),
-      },
-      pass: false,
-      reasons: [/^0003_pr: number does not follow 0002_main$/],
-    },
-  ],
-  [
-    "journal의 브랜치 항목에서 when 말고 다른 칸이 바뀜 FAIL",
-    {
-      main: mainMigration,
-      next: {
-        ...restacked,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1500],
-          [3, "0003_pr", 3000, false],
-        ),
-      },
-      pass: false,
-      reasons: [
-        /_journal\.json: 0003_pr differs from the old head's entry beyond idx, tag and when$/,
-      ],
+      reasons: [/_more\.sql: .* \(only on the new head\)$/],
     },
   ],
   [
@@ -433,7 +273,7 @@ const cases: [string, Case][] = [
   // One unchanged line apart: lines that touch conflict in git merge-file,
   // which fails on the safe side.
   [
-    "main이 브랜치 줄 바로 옆 줄을 바꾼 restack PASS",
+    "main이 브랜치 줄 바로 옆 줄을 바꿈 PASS",
     {
       old: { ...old, [routesPath]: routes(insertGuard) },
       main: {
@@ -452,63 +292,6 @@ const cases: [string, Case][] = [
       },
       pass: true,
       reasons: [],
-    },
-  ],
-  [
-    "journal 한 head 안에 같은 이름 항목이 둘 FAIL",
-    {
-      old: {
-        ...old,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_pr", 2000],
-          [3, "0003_pr", 2000, false],
-        ),
-        [snapshot("0003")]: check("a", "old"),
-      },
-      main: mainMigration,
-      next: {
-        ...restacked,
-        [journalPath]: journal(
-          [1, "0001_one", 1000],
-          [2, "0002_main", 1500],
-          [3, "0003_pr", 3000, false],
-        ),
-      },
-      pass: false,
-      reasons: [/_journal\.json: two entries named pr on the old head$/],
-    },
-  ],
-  [
-    "브랜치의 migration 둘이 순서를 지켜 옮겨짐 PASS",
-    {
-      old: two.old,
-      main: mainMigration,
-      next: two.kept,
-      pass: true,
-      reasons: [],
-    },
-  ],
-  [
-    "브랜치의 migration 둘의 순서가 바뀜 FAIL",
-    {
-      old: two.old,
-      main: mainMigration,
-      next: two.swapped,
-      pass: false,
-      reasons: [/^the branch's migrations are in another order$/],
-    },
-  ],
-  [
-    "main과 브랜치가 같은 CHECK의 목록을 늘려, 그대로 옮긴 SQL이 main의 값을 지움 FAIL",
-    {
-      old: { ...old, [snapshot("0002")]: check("a, pr") },
-      main: { ...mainMigration, [snapshot("0002")]: check("a, main") },
-      next: { ...restacked, [snapshot("0003")]: check("a, main, pr") },
-      pass: false,
-      reasons: [
-        /^the branch changes the schema otherwise now: tables\/one\/check: was "a, pr", now "a, main, pr"$/,
-      ],
     },
   ],
   [
@@ -779,18 +562,18 @@ describe("regen-only check", () => {
   });
 
   test("passes on a folder problem only when there is none", async () => {
-    const { repo, oldHead, newHead } = fixture(mainMigration, restacked, false);
+    const { repo, oldHead, newHead } = fixture(base, old, false);
     const verdict = await judge({
       cwd: repo,
       oldHead,
       newHead,
       base: "main",
       regenerate: async () => [],
-      migrationProblems: async () => ["0003_pr: when is not after 0002_main"],
+      migrationProblems: async () => ["pr: its time is not after main's"],
     });
     expect(verdict).toEqual({
       pass: false,
-      reasons: ["0003_pr: when is not after 0002_main"],
+      reasons: ["pr: its time is not after main's"],
     });
   });
 
@@ -798,7 +581,7 @@ describe("regen-only check", () => {
     const head = randomBytes(20).toString("hex");
     const short = head.slice(0, 10);
     expect(report({ pass: true, reasons: [] }, head, head)).toEqual([
-      `PASS ${short}..${short}: only regenerated files and migration numbers changed`,
+      `PASS ${short}..${short}: only regenerated files changed`,
     ]);
     expect(report({ pass: false, reasons: ["a", "b"] }, head, head)).toEqual([
       `FAIL ${short}..${short}`,

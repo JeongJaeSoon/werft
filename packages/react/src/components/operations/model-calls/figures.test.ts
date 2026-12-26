@@ -120,7 +120,10 @@ describe("붙여 넣은 글", () => {
     for (const number of [uuid, uuid.toUpperCase(), `att_${uuid}`, "req_01x"]) {
       expect(pastedAs(number)).toBe("number");
     }
-    for (const words of ["", "haiku", "결제", uuid.slice(0, 8)]) {
+    for (const short of [uuid.slice(0, 8), "00000000", "20261225"]) {
+      expect(pastedAs(short)).toBe("short");
+    }
+    for (const words of ["", "haiku", "결제", uuid.slice(0, 7)]) {
       expect(pastedAs(words)).toBe("words");
     }
   });

@@ -85,14 +85,20 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RUNS_AGAIN, "turn_failed", "restart", "pause"],
   [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "pause"],
   [...RUNS_AGAIN, "turn_failed", "worker_released"],
+  // Work left unsaved is no gap: the next worker goes on, and it can be closed.
+  [...RUNS, "turn_failed", "worker_released_unsaved"],
+  [...RUNS, "turn_failed", "worker_released_unsaved", "worker_gone"],
+  [...RUNS_AGAIN, "turn_failed", "worker_released_unsaved"],
+  [...RUNS_AGAIN, "turn_failed", "worker_released_unsaved", "worker_gone"],
 ];
 
-/** The table's event, and the ways a turn ends that it does not tell apart. */
+/** The table's event, and the ways a turn ends or a worker goes that it does not tell apart. */
 const STEPS: readonly [LifecycleStep, AdmissionEvent][] = [
   ...ADMISSION_EVENTS.map((event) => [event, event] as const),
   ["turn_failed", "turn_ended"],
   ["turn_interrupted", "turn_ended"],
   ["turn_unknown_saved", "turn_unknown"],
+  ["worker_released_unsaved", "worker_released"],
 ].map(([step, event]) => [step as LifecycleStep, event as AdmissionEvent]);
 
 /** The step that asks for each action the session detail may offer. */

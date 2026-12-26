@@ -331,7 +331,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         .map((option) => option.textContent),
     ).toEqual([
       "모든 기능",
-      "답할 글에 👀 달기",
+      "부탁한 글에 상태 이모지 달기",
       "웹에서 쓴 글을 Slack DM에 남기기",
     ]);
     await user.selectOptions(filter, "direct_messages");
@@ -614,7 +614,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
-      "답할 글에 👀 달기에이전트가 답할 글에 👀를 답니다. 승인 전에는 👀 없이 답합니다.reactions:write",
+      "부탁한 글에 상태 이모지 달기부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.reactions:write",
       "웹에서 쓴 글을 Slack DM에 남기기웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.im:write",
     ]);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
@@ -636,8 +636,12 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     const lines = async (name: string) =>
       (await rowOf(name)).querySelector("[data-slot=table-summary]")
         ?.textContent;
-    expect(await lines("배포 봇")).toBe("승인 필요답할 글에 👀 달기 외 1개");
-    expect(await lines("리뷰 봇")).toBe("승인 필요답할 글에 👀 달기");
+    expect(await lines("배포 봇")).toBe(
+      "승인 필요부탁한 글에 상태 이모지 달기 외 1개",
+    );
+    expect(await lines("리뷰 봇")).toBe(
+      "승인 필요부탁한 글에 상태 이모지 달기",
+    );
     expect(await lines("분류 봇")).toMatch(
       /^Slack에서 끝나지 않음.*Joon 님이 시작$/,
     );
@@ -729,7 +733,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
     renderAt("/", server(apps()));
     const todo = (await screen.findByText(TITLE)).closest("li") as HTMLElement;
     expect(todo.textContent).toContain(
-      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 답할 글에 👀 달기, 웹에서 쓴 글을 Slack DM에 남기기.",
+      "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 부탁한 글에 상태 이모지 달기, 웹에서 쓴 글을 Slack DM에 남기기.",
     );
     expect(
       within(todo)

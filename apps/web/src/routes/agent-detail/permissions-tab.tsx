@@ -4,12 +4,14 @@ import { ManagingTeam } from "../../components/managing-team.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import type { AgentTab } from "./navigation.ts";
 import {
   type Place,
   type Placed,
   PlacedOutcome,
   TabSection,
 } from "./placement.tsx";
+import { TeamReview } from "./team-review.tsx";
 import { UsableBy } from "./usable-by.tsx";
 
 /**
@@ -21,11 +23,13 @@ export function PermissionsTab({
   detail,
   manages,
   placed,
+  onOpenTab,
   outcomeAt,
 }: {
   readonly detail: AgentDetail;
   readonly manages: boolean;
   readonly placed: Placed | null;
+  readonly onOpenTab: (tab: AgentTab) => void;
   readonly outcomeAt: (at: Place) => (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
@@ -34,12 +38,10 @@ export function PermissionsTab({
   return (
     <>
       <TabSection anchor="acc-people">
-        <ManagingTeam
-          agent={agent}
-          manages={manages}
-          notify={notify}
-          onOutcome={outcomeAt("admins")}
-        />
+        {manages ? (
+          <TeamReview agentId={agent.id} onOpenTab={onOpenTab} />
+        ) : null}
+        <ManagingTeam agent={agent} manages={manages} notify={notify} />
         <UsableBy agentId={agent.id} manages={manages} notify={notify} />
       </TabSection>
       <TabSection anchor="acc-admins">

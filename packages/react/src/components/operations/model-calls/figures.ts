@@ -164,16 +164,20 @@ export const shortModel = (model: string) =>
 /** A UUID, or one with the front its kind of number has. */
 const NUMBER_SHAPE =
   /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:att_|exec-|req_)[\w-]+)$/i;
+/** What the list shows of a call's number. */
+const SHORT_SHAPE = /^[0-9a-f]{8}$/i;
 /** As W3C trace context writes one. */
 const TRACE_SHAPE =
   /^(?:[0-9a-f]{32}|00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2})$/i;
 
 /**
  * What a pasted text is by its shape alone. A trace ID finds no call, and
- * whether there is one of it is never told.
+ * whether there is one of it is never told. A `short` one may as well be a word
+ * of a name, such as a date.
  */
-export function pastedAs(text: string): "number" | "trace" | "words" {
+export function pastedAs(text: string): "number" | "short" | "trace" | "words" {
   if (TRACE_SHAPE.test(text)) return "trace";
+  if (SHORT_SHAPE.test(text)) return "short";
   return NUMBER_SHAPE.test(text) ? "number" : "words";
 }
 

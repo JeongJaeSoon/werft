@@ -6,7 +6,10 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { type ApiError, CSRF_HEADER_VALUE, unwrap } from "@werft-ai/client";
-import type { LoginProviderTestResult } from "@werft-ai/contracts";
+import type {
+  LoginProviderTestResult,
+  ProvenAction,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -18,12 +21,18 @@ import {
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthPage, FormError } from "../components/auth-page.tsx";
-import { reasonCode } from "../components/refusal.ts";
+import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { useLeave } from "../services.tsx";
+import {
+  deletionRefusalKey,
+  forgetDeletionFlow,
+  readDeletionFlow,
+} from "./conversation-deletion-flow.ts";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
-import { LINK_FLOW_KEY } from "./login-methods.tsx";
+import { LINK_FLOW_KEY, LINK_REFUSALS, leaveToLink } from "./login-methods.tsx";
 import { TRANSFER_FLOW_KEY, transferRefusalKey } from "./owner-transfer.ts";
 
 export interface ProviderCallbackSearch {
@@ -75,19 +84,21 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
 function linkRefusalKey(error: ApiError): MessageKey {
   if (error.code === "ALREADY_EXISTS") return refusalKey(error, false);
   if (error.code === "NOT_FOUND") return "loginMethods.error.providerOff";
-  if (reasonCode(error) === "session_too_old")
-    return "loginMethods.reason.stale";
-  // The provider's allowed domains hold for a link too: trying again changes
-  // nothing.
-  return error.code === "FORBIDDEN"
-    ? "loginMethods.callback.domain"
-    : "loginMethods.callback.failed";
+  return (
+    reasonKey(error, LINK_REFUSALS) ??
+    // The provider's allowed domains hold for a link too: trying again
+    // changes nothing.
+    (error.code === "FORBIDDEN"
+      ? "loginMethods.callback.domain"
+      : "loginMethods.callback.failed")
+  );
 }
 
 type Finished =
   | { readonly outcome: "signed_in" }
   | { readonly outcome: "linked" }
-  | { readonly outcome: "reauthenticated" }
+  | { readonly outcome: "link_started"; readonly authorization_url: string }
+  | { readonly outcome: "reauthenticated"; readonly action: ProvenAction }
   | {
       readonly outcome: "tested";
       readonly provider_id: string;
@@ -205,6 +216,7 @@ export function ProviderCallbackScreen() {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [, leaveFor] = useLeave();
   const { providerId } = useParams({ from: "/auth/callback/$providerId" });
   const { code, state, iss } = useSearch({
     from: "/auth/callback/$providerId",
@@ -214,7 +226,9 @@ export function ProviderCallbackScreen() {
   const [joining] = useState(() => flowStarted(INVITE_FLOW_KEY, state));
   const [linking] = useState(() => flowStarted(LINK_FLOW_KEY, state));
   const [transferring] = useState(() => flowStarted(TRANSFER_FLOW_KEY, state));
+  const [deleting] = useState(() => readDeletionFlow(state));
   useEffect(() => {
+    forgetDeletionFlow();
     try {
       sessionStorage.removeItem(INVITE_FLOW_KEY);
       sessionStorage.removeItem(LINK_FLOW_KEY);
@@ -256,6 +270,24 @@ export function ProviderCallbackScreen() {
       }),
     [navigate],
   );
+  // A deletion not booked goes back to its screen, with what was chosen there.
+  const backToDeletion = useCallback(
+    (key: MessageKey) =>
+      deleting
+        ? navigate({
+            to: "/sessions/hidden/$id/delete",
+            params: { id: deleting.hiddenId },
+            replace: true,
+            state: (previous) => ({
+              ...previous,
+              hiddenConversations: {
+                refused: { key, reason: deleting.reason },
+              },
+            }),
+          })
+        : undefined,
+    [navigate, deleting],
+  );
 
   const finish = useMutation<Finished, ApiError>({
     meta: { public: true },
@@ -278,13 +310,29 @@ export function ProviderCallbackScreen() {
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") return backToLoginMethods();
-      if (answer.outcome === "reauthenticated") return backToTransfer();
+      // They confirmed it is them; now to the provider being connected.
+      if (answer.outcome === "link_started")
+        return leaveFor(async () => leaveToLink(answer.authorization_url));
+      if (answer.outcome === "reauthenticated") {
+        const { action } = answer;
+        if (action.kind === "transfer_primary_owner") return backToTransfer();
+        return navigate({
+          to: "/sessions/hidden/$id",
+          params: { id: action.hidden_id },
+          replace: true,
+          state: (previous) => ({
+            ...previous,
+            hiddenConversations: { booked: true },
+          }),
+        });
+      }
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });
     },
     onError: async (error) => {
       if (linking) await backToLoginMethods(linkRefusalKey(error));
       if (transferring) await backToTransfer(transferRefusalKey(error));
+      await backToDeletion(deletionRefusalKey(error, "callback"));
     },
   });
   const tested = finish.data?.outcome === "tested" ? finish.data : null;
@@ -303,6 +351,9 @@ export function ProviderCallbackScreen() {
     } else if (transferring) {
       sent.current = true;
       void backToTransfer("workspace.transfer.cancelled");
+    } else if (deleting) {
+      sent.current = true;
+      void backToDeletion("workspace.transfer.cancelled");
     }
   }, [
     code,
@@ -312,11 +363,13 @@ export function ProviderCallbackScreen() {
     backToLoginMethods,
     transferring,
     backToTransfer,
+    deleting,
+    backToDeletion,
   ]);
 
   // One given up says so on the screen it goes back to, not here.
   const failure =
-    (code && state) || linking || transferring
+    (code && state) || linking || transferring || deleting
       ? null
       : joining
         ? "invite.provider.cancelled"

@@ -236,6 +236,8 @@ export async function settleProviderExchange(
     attemptId: string;
     /** What the report charged, settled on the account the open held. */
     actual: BudgetActual;
+    /** The report replaces an estimate the call was settled at. */
+    corrects?: boolean;
   },
 ): Promise<{ foreignRow: boolean }> {
   const deleted = await tx
@@ -262,7 +264,11 @@ export async function settleProviderExchange(
   // replaced by a later release's mark that names no account. A call that
   // never named one has no reservation, and nothing changes. After the
   // session and attempt rows the report holds: the account row comes last.
-  await settleBudgetIn(tx, { callId: input.exchangeId, actual: input.actual });
+  await settleBudgetIn(tx, {
+    callId: input.exchangeId,
+    actual: input.actual,
+    corrects: input.corrects,
+  });
   return { foreignRow: false };
 }
 
@@ -557,8 +563,9 @@ export function createProviderExchangeLedger(
               return { outcome: "conflict" };
             case "replayed":
               // A reservation that outlived its exchange row, whose release
-              // mark the reconciler deleted: what became of it stands. An
-              // operator's resolve released the row, as the proxy's would.
+              // mark the reconciler deleted: what became of it stands. A
+              // resolve of an earlier release released the row, as the
+              // proxy's would.
               return reserved.state === "reserved"
                 ? { outcome: "conflict" }
                 : {

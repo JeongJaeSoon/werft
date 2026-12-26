@@ -44,6 +44,7 @@ import {
   type ApprovalWaitSubjects,
   tellParkExpired,
 } from "./approval-reminders.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import {
   finishClose,
   recordDrainedTaskClose,
@@ -59,7 +60,6 @@ import {
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { sessionHidden } from "./hidden-session.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
@@ -69,8 +69,8 @@ import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 /**
  * How long an ending waits, from its execution's end, for the platform to
  * finish a push it had begun and for GitHub to answer, before the person is
- * told that nobody could confirm it: a push runner's lease, after which the
- * platform itself stops counting on it.
+ * told that nobody could confirm it. Longer than a push is taken to be under
+ * way (openPushIdsOf), so GitHub is asked first.
  */
 export const ENDING_CONFIRM_MS = 15 * 60_000;
 const LOOK_AGAIN_MS = 30_000;
@@ -201,9 +201,7 @@ async function settle(
   const calls =
     ending.work === null
       ? await cutTurnCalls(tx, session, ending.turnId, late)
-      : ending.work.filter(
-          (item) => item.kind === "tool" || item.kind === "other",
-        );
+      : ending.work.filter((item) => item.kind !== "push");
   // The stream's last calls are not all read yet.
   if (calls === null) {
     await save({ goneAt, nextLookAt: inMs(LOOK_AGAIN_MS) });
@@ -216,20 +214,18 @@ async function settle(
   });
   const before = new Map(
     (ending.work ?? []).flatMap((item) =>
-      "pushRequestId" in item ? [[item.pushRequestId, item] as const] : [],
+      item.kind === "push" ? [[item.pushId, item] as const] : [],
     ),
   );
   const read = pushes.map((push): EndingWork => {
     const known = before.get(push.id);
     return {
-      kind: push.step,
-      pushRequestId: push.id,
+      kind: "push",
+      pushId: push.id,
       outcome:
         push.state !== "lost"
           ? push.state
-          : known === undefined ||
-              known.kind !== push.step ||
-              known.outcome === "open"
+          : known === undefined || known.outcome === "open"
             ? "unread"
             : known.outcome,
     };
@@ -268,12 +264,12 @@ async function settle(
 }
 
 async function hidden(tx: Database, sessionId: string): Promise<boolean> {
-  const [row] = rowsOf(
+  const [row] = rowsOf<{ hidden: boolean }>(
     await tx.execute(
-      sql`SELECT 1 FROM sessions s WHERE s.id = ${sessionId}::uuid AND ${sessionHidden("s")}`,
+      sql`SELECT ${sessionCleanedUp(sql`${sessionId}::uuid`)} AS hidden`,
     ),
   );
-  return row !== undefined;
+  return row?.hidden === true;
 }
 
 /**
@@ -664,8 +660,8 @@ async function tell(
   const turnIds = new Set(
     left.flatMap((item) => {
       const turnId =
-        "pushRequestId" in item
-          ? (turnOfPush.get(item.pushRequestId) ?? ending.turnId)
+        item.kind === "push"
+          ? (turnOfPush.get(item.pushId) ?? ending.turnId)
           : ending.turnId;
       return turnId === null ? [] : [turnId];
     }),

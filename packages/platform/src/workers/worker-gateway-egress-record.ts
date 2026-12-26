@@ -26,6 +26,25 @@ export type EgressGrant = {
   web_search?: WebSearchGrant;
 };
 
+/** The public registries switch of a session's agent, as it stands. */
+export type PackagesSwitch = {
+  enabled: boolean;
+  /** Null for a session with no agent. */
+  agentId: string | null;
+  agentStatus: string | null;
+};
+
+/**
+ * Why a session has the public registries off, which the proxy words for
+ * the worker: an admin can turn the switch on only for an active agent.
+ */
+export function packagesOffCause(packages: PackagesSwitch): string {
+  if (packages.agentId === null) return "no_agent";
+  if (packages.agentStatus === "archived") return "agent_deleted";
+  if (packages.agentStatus === "paused") return "agent_paused";
+  return "switched_off";
+}
+
 /**
  * The judgment route's grant: no session or attempt, so a proxy from before
  * judgment grants, which requires both, refuses it rather than charging a

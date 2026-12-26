@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { loginMethodsKo as text } from "../i18n/login-methods.ts";
+import { workspaceGeneralKo } from "../i18n/workspace-general.ts";
 import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 
 type Body = ListMyLoginMethodsResponse;
 type Method = Body["methods"][number];
@@ -15,6 +16,7 @@ const LIST = "GET /v1/auth/me/login-methods";
 const CALLBACK = "POST /v1/auth/oidc/callback";
 const GOOGLE = { id: crypto.randomUUID(), display_name: "Google" };
 const KEYCLOAK = { id: crypto.randomUUID(), display_name: "Keycloak" };
+const REAUTH = "POST /v1/auth/me/reauth/start";
 const START = `POST /v1/auth/me/login-methods/${GOOGLE.id}/link/start`;
 
 const method = (over: Partial<Method>): Method => ({
@@ -65,6 +67,15 @@ const why = (element: HTMLElement) =>
   document.getElementById(element.getAttribute("aria-describedby") ?? "")
     ?.textContent;
 const listed = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
+const SECRET = workspaceGeneralKo["workspace.transfer.password"];
+/** Presses Connect; the dialog that asks the person to confirm it is them. */
+const connecting = async (
+  user: Awaited<ReturnType<typeof setupUser>>,
+  name: string,
+) => {
+  await user.click(button(`${name} 로그인 연결`));
+  return screen.findByRole("dialog", { name: `${name} 로그인 연결` });
+};
 
 beforeEach(() => sessionStorage.clear());
 
@@ -156,10 +167,20 @@ describe("sign-in methods", () => {
     });
     await listed();
     const user = await setupUser();
-    await user.click(button("Google 로그인 연결"));
+    const dialog = await connecting(user, "Google");
+    const typed = crypto.randomUUID();
+    await user.type(within(dialog).getByLabelText(SECRET), typed);
+    expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: text["loginMethods.confirm.passwordAction"],
+      }),
+    );
     await waitFor(() => expect(left).toEqual([address]));
     expect(sessionStorage.getItem("ap.loginMethodLink")).toBe("s-link");
-    expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => c.body),
+    ).toEqual([{ current_password: typed }]);
   });
 
   test("while a connection is leaving, nothing else can be started", async () => {
@@ -170,14 +191,139 @@ describe("sign-in methods", () => {
         json(200, { authorization_url: "https://accounts.google.test/a" }),
     });
     await listed();
-    button("Google 로그인 연결").click();
-    await screen.findByText(text["loginMethods.starting"]);
-    expect(button("Google 로그인 연결").textContent).toBe(
-      text["loginMethods.starting"],
+    const user = await setupUser();
+    const dialog = await connecting(user, "Google");
+    await user.type(within(dialog).getByLabelText(SECRET), "anything");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: text["loginMethods.confirm.passwordAction"],
+      }),
     );
-    const other = button("Okta 로그인 연결");
-    expect(other.textContent).toBe(text["loginMethods.link"]);
+    const leaving = await within(dialog).findByRole("button", {
+      name: text["loginMethods.starting"],
+    });
+    expect(leaving.getAttribute("aria-disabled")).toBe("true");
+    const other = screen.getByRole("button", {
+      name: "Okta 로그인 연결",
+      hidden: true,
+    });
     expect(other.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("an account without a password signs in again instead", async () => {
+    const address = "https://keycloak.test/authorize?state=s-again";
+    const { api, left } = renderAt(PAGE, {
+      ...routes(listing({ methods: [method({})] })),
+      [REAUTH]: () => json(200, { authorization_url: address }),
+    });
+    await listed();
+    const user = await setupUser();
+    const dialog = await connecting(user, "Google");
+    expect(within(dialog).queryByLabelText(SECRET)).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: text["loginMethods.confirm.signInAction"],
+      }),
+    );
+    await waitFor(() => expect(left).toEqual([address]));
+    expect(sessionStorage.getItem("ap.loginMethodLink")).toBe("s-again");
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => c.body),
+    ).toEqual([
+      { action: { kind: "link_login_method", provider_id: GOOGLE.id } },
+    ]);
+  });
+
+  test("a wrong password says so, empties the field and leaves nowhere", async () => {
+    const { left } = renderAt(PAGE, {
+      ...routes(),
+      [START]: () => apiError(403, "FORBIDDEN", "Current password is wrong"),
+    });
+    await listed();
+    const user = await setupUser();
+    const dialog = await connecting(user, "Google");
+    const field = within(dialog).getByLabelText(SECRET) as HTMLInputElement;
+    await user.type(field, "not-this-one");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: text["loginMethods.confirm.passwordAction"],
+      }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      text["loginMethods.confirm.wrong"],
+    );
+    expect(field.value).toBe("");
+    expect(left).toEqual([]);
+  });
+
+  test("a way in that is unconfirmed is marked, and says how to confirm it", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        listing({
+          methods: [
+            method({ confirmed: true }),
+            method({
+              confirmed: false,
+              provider: { ...GOOGLE, enabled: true },
+            }),
+          ],
+          linkable: [],
+        }),
+      ),
+    );
+    await listed();
+    for (const said of [
+      text["loginMethods.state.unconfirmed"],
+      text["loginMethods.unconfirmed"],
+    ]) {
+      expect(row("Google").textContent).toContain(said);
+      expect(row("Keycloak").textContent).not.toContain(said);
+    }
+  });
+
+  test("a session of an unconfirmed way removes that way alone", async () => {
+    const google = { ...GOOGLE, enabled: true };
+    const signedInWith = async (confirmed: boolean) => {
+      renderAt(
+        PAGE,
+        routes(
+          listing({
+            methods: [
+              { ...password(), confirmed: true, current: false },
+              method({ confirmed: true, current: false }),
+              method({ confirmed, current: true, provider: google }),
+            ],
+            linkable: [],
+          }),
+        ),
+      );
+      await listed();
+    };
+    const others = [text["loginMethods.password"], "Keycloak"];
+    await signedInWith(false);
+    for (const name of others) {
+      const withheld = button(unlinkOf(name));
+      expect(withheld.disabled).toBe(true);
+      expect(why(withheld)).toBe(text["loginMethods.reason.unconfirmed"]);
+    }
+    expect(button(unlinkOf("Google")).disabled).toBe(false);
+    const said = () =>
+      screen.queryAllByText(text["loginMethods.reason.unconfirmed"], {
+        selector: "p",
+      });
+    expect(said()).toHaveLength(1);
+    // Said once: the row is marked and does not repeat it.
+    expect(row("Google").textContent).toContain(
+      text["loginMethods.state.unconfirmed"],
+    );
+    expect(screen.queryByText(text["loginMethods.unconfirmed"])).toBeNull();
+    cleanup();
+    await signedInWith(true);
+    for (const name of [...others, "Google"]) {
+      expect(button(unlinkOf(name)).disabled).toBe(false);
+    }
+    expect(said()).toHaveLength(0);
   });
 
   test("a start the server refuses says why and stays", async () => {
@@ -187,8 +333,14 @@ describe("sign-in methods", () => {
     });
     await listed();
     const user = await setupUser();
-    await user.click(button("Google 로그인 연결"));
-    expect((await screen.findByRole("alert")).textContent).toContain(
+    const dialog = await connecting(user, "Google");
+    await user.type(within(dialog).getByLabelText(SECRET), "anything");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: text["loginMethods.confirm.passwordAction"],
+      }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
       text["loginMethods.error.providerOff"],
     );
     expect(left).toEqual([]);
@@ -245,13 +397,16 @@ describe("sign-in methods", () => {
     [0, text["loginMethods.unlinkTitle.password"]],
     [1, text["loginMethods.unlinkTitle"]],
   ])(
-    "the confirmation is titled by what it removes (%#)",
+    "the confirmation is titled by what it removes, and has the rest checked first (%#)",
     async (at, title) => {
       renderAt(PAGE, routes());
       await listed();
       screen.getAllByRole("button", { name: /로그인 연결 해제$/ })[at]?.click();
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(title)).toBeTruthy();
+      expect(dialog.textContent).toContain(
+        text["loginMethods.unlinkRemaining"],
+      );
     },
   );
 
@@ -304,6 +459,12 @@ describe("sign-in methods", () => {
         reason_code: "session_too_old",
       }),
       text["loginMethods.reason.stale"],
+    ],
+    [
+      apiError(403, "FORBIDDEN", "refused", false, {
+        reason_code: "method_unconfirmed",
+      }),
+      text["loginMethods.reason.unconfirmed"],
     ],
     [
       apiError(404, "NOT_FOUND", "Login method not found"),
@@ -401,6 +562,61 @@ describe("back from the provider", () => {
       expect(history.location.pathname).toBe(PAGE);
     },
   );
+
+  test.each([
+    ["login_time_stale", text["loginMethods.confirm.stale"]],
+    ["other_account", text["loginMethods.confirm.otherAccount"]],
+    ["domain_not_allowed", text["loginMethods.callback.domain"]],
+  ])(
+    "signing in again that confirms nobody says why (%s)",
+    async (reason_code, said) => {
+      started();
+      const { history, left } = renderAt(back, {
+        ...routes(),
+        [CALLBACK]: () =>
+          apiError(403, "FORBIDDEN", "refused", false, { reason_code }),
+      });
+      expect((await screen.findByRole("alert")).textContent).toContain(said);
+      expect(history.location.pathname).toBe(PAGE);
+      expect(left).toEqual([]);
+    },
+  );
+
+  test("signing in again goes on to the provider being connected", async () => {
+    started();
+    const next = "https://accounts.google.test/authorize?state=s2";
+    const { left } = renderAt(back, {
+      ...routes(),
+      [CALLBACK]: () =>
+        json(200, {
+          outcome: "link_started",
+          provider_id: GOOGLE.id,
+          authorization_url: next,
+        }),
+    });
+    await waitFor(() => expect(left).toEqual([next]));
+    // The second return is told apart by its own state.
+    expect(sessionStorage.getItem("ap.loginMethodLink")).toBe("s2");
+  });
+
+  test("a link nobody confirmed says that it is unconfirmed", async () => {
+    started();
+    renderAt(back, {
+      ...routes(
+        listing({ methods: [password(), method({ confirmed: false })] }),
+      ),
+      [CALLBACK]: () =>
+        json(200, { outcome: "linked", provider_id: KEYCLOAK.id }),
+    });
+    expect(
+      await screen.findByText(
+        text["loginMethods.done.linkedUnconfirmed"].replace(
+          "{name}",
+          "Keycloak",
+        ),
+      ),
+    ).toBeDefined();
+  });
 
   test("a link given up at the provider comes back without a request", async () => {
     started();

@@ -4,7 +4,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { surfacePromptOf } from "./pending-requests.ts";
+import { surfacePromptOf } from "./surface-prompt.ts";
 
 let client: PGlite;
 let db: Database;

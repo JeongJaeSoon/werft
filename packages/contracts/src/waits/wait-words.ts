@@ -34,8 +34,13 @@ export const WAIT_HELD_REASON_VALUES = [
   "same_failure",
   // The agent's month reached the share its own work may spend.
   "budget",
+  // Its session reached the limit the installation holds every session to.
+  "session_limit",
   // Its session waits on a person, stopped, or has a turn cut off.
   "work_stopped",
+  // An emergency stop of its agent, channel or workspace. Turning that on
+  // again does not lift it: a person who asks for more there does.
+  "emergency_stopped",
 ] as const;
 export type WaitHeldReason = (typeof WAIT_HELD_REASON_VALUES)[number];
 
@@ -64,19 +69,46 @@ export const WAIT_END_REASON_VALUES = [
   "cancelled_by_agent",
   // The turn that asked for its push did not complete, so nothing was pushed.
   "push_cancelled",
-  // Its session closed.
+  // Its session closed, or the agent left its channel, or the message it
+  // rests on was deleted.
   "place_gone",
+  // Its channel is shared with another organization now.
+  "channel_shared",
+  // The agent may no longer read its repository.
+  "repository_gone",
   // The person who asked can no longer use the agent or reach the session.
   "asker_gone",
   // What it waited for came, in work someone not known to be a member took
   // part in: a person has to write for it to go on.
   "needs_person",
+  // A person started its session over. The one end a person may take back:
+  // the wait is armed again as it was, and is theirs from then on.
+  "restarted",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
 
+/** What starting a session over ends, that a person may arm again. */
+export const REARM_TYPE_VALUES = ["wait", "follow_up"] as const;
+export type RearmType = (typeof REARM_TYPE_VALUES)[number];
+
+/** Why what a restart ended may not be armed again. */
+export const REARM_BLOCK_VALUES = [
+  // Someone did already.
+  "rearmed",
+  // Its end date, or the time it was set for, has come.
+  "past",
+  // Its pull request was closed, or merged under a wait for anything else.
+  "pull_request_closed",
+  // The same thing is waited for already.
+  "taken",
+  // Its note is gone: a message it rested on was deleted, or its Slack app.
+  "note_deleted",
+] as const;
+export type RearmBlock = (typeof REARM_BLOCK_VALUES)[number];
+
 /** The holds and ends the person who asked must hear of: they may have to act. */
 export type WaitStopReason =
-  | Extract<WaitHeldReason, "same_failure" | "budget">
+  | Exclude<WaitHeldReason, "work_stopped" | "emergency_stopped">
   | Extract<WaitEndReason, "expired" | "asker_gone" | "needs_person">;
 
 // The inbound event box: one row for each thing from outside on its way to

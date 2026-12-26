@@ -109,6 +109,7 @@ integration("a routine draft's [Start] and its expiry on PostgreSQL", () => {
       workspaceId,
       proposalId,
       createdByUserId: userId,
+      teamChangedAt: null,
       schedule: DRAFT.schedule as RoutineSchedule,
       timeZone: DRAFT.timeZone as RoutineTimeZone,
       nextRunAt: Date.parse("2026-12-18T00:00:00.000Z"),

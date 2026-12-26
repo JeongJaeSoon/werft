@@ -34,6 +34,29 @@ export async function rolloutOf(
   return agent?.rollout ?? null;
 }
 
+type AgentRow = typeof agents.$inferSelect;
+
+/** The agent's first day, as a change of it writes it. */
+export type DayColumns = Pick<AgentRow, "conversationShadowAwaitsInvite"> &
+  Partial<
+    Pick<
+      AgentRow,
+      | "conversationShadowSince"
+      | "shadowDayStartedAt"
+      | "shadowDayEndedAt"
+      | "proactiveEnabled"
+    >
+  >;
+
+/** Writes the agent's switch and first day, its row locked by the caller. */
+export async function writeRollout(
+  tx: Database,
+  agentId: string,
+  set: DayColumns & Partial<Pick<AgentRow, "conversationRollout">>,
+): Promise<void> {
+  await tx.update(agents).set(set).where(eq(agents.id, agentId));
+}
+
 export type ConversationGate =
   | { open: true; rollout: Exclude<ConversationRollout, "off"> }
   | { open: false; reason: "agent_not_found" | "rollout_off" };

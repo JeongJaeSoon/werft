@@ -52,6 +52,30 @@ describe("slackNoticeFor", () => {
     );
   });
 
+  test("a stopped agent's line asks for the message again, promising no later answer", () => {
+    expect(
+      USER_LOCALE_VALUES.map((locale) => [
+        locale,
+        slackNoticeText(locale, { message: "agentInactive" }),
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          "ko",
+          "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+        ],
+        [
+          "ja",
+          "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+        ],
+        [
+          "en",
+          "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
+        ],
+      ]),
+    );
+  });
+
   test("the copy is the wording the design gives", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       connect: "웹에서 Slack 계정을 연결해 주세요",
@@ -86,11 +110,11 @@ describe("slackNoticeFor", () => {
   test("a stop's lines are the wording decided for them, the count in each language", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       sessionStopped:
-        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 저를 다시 불러 주세요.",
       sessionStoppedQueued:
-        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 저를 다시 불러 주세요.",
       nothingToStop: "지금 멈출 작업이 없어요.",
-      stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
+      stopNotPermitted: "멈출 권한이 없어요. 작업은 계속 중이에요.",
       taskStoppedBeforeStart:
         "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
     });
@@ -633,76 +657,76 @@ describe("routineNoticeText", () => {
     [
       "ko",
       {
-        run_started: "정해진 시간 실행 · 월요일 PR 정리 · 민수",
-        run_started_no_maker: "정해진 시간 실행 · 월요일 PR 정리",
+        run_started: "루틴 · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "루틴 · 월요일 PR 정리",
         skips_continue:
-          "'월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+          "'월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
         paused_missed:
-          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@W0ADMIN>",
+          "'월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@W0ADMIN>",
         paused_run_token_max:
-          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 3번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+          "'월요일 PR 정리' 루틴을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 3번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
         paused_thread_gone:
-          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+          "'월요일 PR 정리' 루틴을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
         paused_maker_unseen:
-          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+          "'월요일 PR 정리' 루틴을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
         skipped_once_maker_unseen:
-          "'월요일 PR 정리' 정해진 시간 실행의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
+          "'월요일 PR 정리' 루틴의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
         run_interrupted:
-          "'월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+          "'월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
         run_token_max:
           "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
         server_down:
-          "서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+          "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
       },
     ],
     [
       "ja",
       {
-        run_started: "定期実行 · 월요일 PR 정리 · 민수",
-        run_started_no_maker: "定期実行 · 월요일 PR 정리",
+        run_started: "ルーティン · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "ルーティン · 월요일 PR 정리",
         skips_continue:
-          "定期実行「월요일 PR 정리」の実行を2回続けてスキップしました。このまま続くと自動で停止します。",
+          "ルーティン「월요일 PR 정리」の実行を2回続けてスキップしました。このまま続くと自動で停止します。",
         paused_missed:
-          "定期実行「월요일 PR 정리」を停止しました。3回続けて実行できませんでした。Webコンソールで再開できます。 <@U0MAKER> <@W0ADMIN>",
+          "ルーティン「월요일 PR 정리」を停止しました。3回続けて実行できませんでした。Webコンソールで再開できます。 <@U0MAKER> <@W0ADMIN>",
         paused_run_token_max:
-          "定期実行「월요일 PR 정리」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、3回スキップしました。Webコンソールで再開できます。",
+          "ルーティン「월요일 PR 정리」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、3回スキップしました。Webコンソールで再開できます。",
         paused_thread_gone:
-          "定期実行「월요일 PR 정리」を停止しました。作成したスレッドが見つからず、3回続けて実行できませんでした。Webコンソールで再開できます。",
+          "ルーティン「월요일 PR 정리」を停止しました。作成したスレッドが見つからず、3回続けて実行できませんでした。Webコンソールで再開できます。",
         paused_maker_unseen:
-          "定期実行「월요일 PR 정리」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
+          "ルーティン「월요일 PR 정리」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
         skipped_once_maker_unseen:
-          "定期実行「월요일 PR 정리」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
+          "ルーティン「월요일 PR 정리」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
         run_interrupted:
-          "定期実行「월요일 PR 정리」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
+          "ルーティン「월요일 PR 정리」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
         run_token_max:
           "この実行は1回あたりの最大トークン（2,000,000）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
         server_down:
-          "サーバーが止まっていた間に、定期実行「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
+          "サーバーが止まっていた間に、ルーティン「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
       },
     ],
     [
       "en",
       {
-        run_started: "Scheduled run · 월요일 PR 정리 · 민수",
-        run_started_no_maker: "Scheduled run · 월요일 PR 정리",
+        run_started: "Routine · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "Routine · 월요일 PR 정리",
         skips_continue:
-          "The scheduled run '월요일 PR 정리' skipped 2 runs in a row. If this goes on, it pauses itself.",
+          "The routine '월요일 PR 정리' skipped 2 runs in a row. If this goes on, it pauses itself.",
         paused_missed:
-          "The scheduled run '월요일 PR 정리' is paused. 3 runs in a row didn't go through. You can turn it back on in the web console. <@U0MAKER> <@W0ADMIN>",
+          "The routine '월요일 PR 정리' is paused. 3 runs in a row didn't go through. You can turn it back on in the web console. <@U0MAKER> <@W0ADMIN>",
         paused_run_token_max:
-          "The scheduled run '월요일 PR 정리' is paused. Its last run stopped past its per-run token maximum and 3 runs were skipped after it. You can turn it back on in the web console.",
+          "The routine '월요일 PR 정리' is paused. Its last run stopped past its per-run token maximum and 3 runs were skipped after it. You can turn it back on in the web console.",
         paused_thread_gone:
-          "The scheduled run '월요일 PR 정리' is paused. The thread it was made in could not be found, so 3 runs in a row didn't go through. You can turn it back on in the web console.",
+          "The routine '월요일 PR 정리' is paused. The thread it was made in could not be found, so 3 runs in a row didn't go through. You can turn it back on in the web console.",
         paused_maker_unseen:
-          "The scheduled run '월요일 PR 정리' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
+          "The routine '월요일 PR 정리' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
         skipped_once_maker_unseen:
-          "The scheduled run '월요일 PR 정리' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
+          "The routine '월요일 PR 정리' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
         run_interrupted:
-          "This run of the scheduled run '월요일 PR 정리' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
+          "This run of the routine '월요일 PR 정리' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
         run_token_max:
           "This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
         server_down:
-          "4 runs of the scheduled run '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
+          "4 runs of the routine '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
       },
     ],
   ] as const)("%s: each line reads as written", (locale, expected) => {
@@ -720,33 +744,33 @@ describe("routineNoticeText", () => {
       "ko",
       "멈춤",
       [
-        "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
-        "이 정해진 시간 실행은 이미 멈춰 있어요",
-        "이 정해진 시간 실행은 지워졌어요",
-        "이 정해진 시간 실행을 멈출 권한이 없어요",
-        "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+        "루틴을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
+        "이 루틴은 이미 멈춰 있어요",
+        "이 루틴은 삭제됐어요",
+        "이 루틴을 멈출 권한이 없어요",
+        "지금은 루틴을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
       ],
     ],
     [
       "ja",
       "停止",
       [
-        "定期実行を停止しました。Webコンソールで再開できます",
-        "この定期実行はすでに停止しています",
-        "この定期実行は削除されています",
-        "この定期実行を停止する権限がありません",
-        "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+        "ルーティンを停止しました。Webコンソールで再開できます",
+        "このルーティンはすでに停止しています",
+        "このルーティンは削除されています",
+        "このルーティンを停止する権限がありません",
+        "今はルーティンを停止できませんでした。しばらくしてからもう一度押してください",
       ],
     ],
     [
       "en",
       "Pause",
       [
-        "The scheduled run is paused. You can turn it back on in the web console",
-        "This scheduled run is already paused",
-        "This scheduled run was deleted",
-        "You don't have permission to pause this scheduled run",
-        "The scheduled run couldn't be paused right now. Press again in a moment",
+        "The routine is paused. You can turn it back on in the web console",
+        "This routine is already paused",
+        "This routine was deleted",
+        "You don't have permission to pause this routine",
+        "The routine couldn't be paused right now. Press again in a moment",
       ],
     ],
   ] as const)(
@@ -772,7 +796,7 @@ describe("routineNoticeText", () => {
         count: 2,
       }),
     ).toBe(
-      "The scheduled run '{count} $& $' report' skipped 2 runs in a row. If this goes on, it pauses itself.",
+      "The routine '{count} $& $' report' skipped 2 runs in a row. If this goes on, it pauses itself.",
     );
     expect(
       routineNoticeText("en", {
@@ -780,7 +804,7 @@ describe("routineNoticeText", () => {
         name: "$&",
         createdBy: "  ",
       }),
-    ).toBe("Scheduled run · $&");
+    ).toBe("Routine · $&");
   });
 
   test.each([

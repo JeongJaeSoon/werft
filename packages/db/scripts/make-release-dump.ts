@@ -16,8 +16,13 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../src/migrate.ts";
-import { migrationsThrough } from "../src/testing/migrations-through.ts";
-import { dumpRows, type ReleaseData } from "../src/testing/release-data.ts";
+import { stampOf } from "../src/migration-journal.ts";
+import { migrationsWhere } from "../src/testing/migrations-through.ts";
+import {
+  dumpRows,
+  type ReleaseData,
+  shippedIn,
+} from "../src/testing/release-data.ts";
 
 const root = join(import.meta.dir, "..", "..", "..");
 const golden = join(root, "tests/fixtures/golden/db");
@@ -27,21 +32,27 @@ if (!release || !/^v\d+\.\d+\.\d+$/.test(release)) {
   process.exit(2);
 }
 
-const shown = spawnSync(
+const listed = spawnSync(
   "git",
-  ["show", `${release}:packages/db/migrations/meta/_journal.json`],
+  ["ls-tree", "--name-only", `${release}:packages/db/migrations`],
   { cwd: root, encoding: "utf8" },
 );
-if (shown.status !== 0) {
-  console.error(`make-release-dump: no journal at ${release}: ${shown.stderr}`);
+if (listed.status !== 0) {
+  console.error(
+    `make-release-dump: no migrations at ${release}: ${listed.stderr}`,
+  );
   process.exit(1);
 }
-const through = (
-  JSON.parse(shown.stdout) as { entries: { tag: string }[] }
-).entries.at(-1)?.tag;
+const shipped = listed.stdout
+  .split("\n")
+  .filter((file) => file.endsWith(".sql"))
+  .map((file) => file.slice(0, -".sql".length))
+  .sort();
+const stamped = shipped.filter((tag) => stampOf(tag) !== undefined);
+const through = shipped.filter((tag) => stampOf(tag) === undefined).at(-1);
 if (!through) throw new Error(`${release} shipped no migration`);
 
-const folder = migrationsThrough(through);
+const folder = migrationsWhere(shippedIn({ through, stamped }));
 const client = new PGlite();
 try {
   await migrate(drizzle(client), { migrationsFolder: folder });
@@ -51,6 +62,7 @@ try {
   const data: ReleaseData = {
     release,
     through,
+    stamped,
     tables: await dumpRows(client),
   };
   writeFileSync(
@@ -59,7 +71,7 @@ try {
   );
   const rows = Object.values(data.tables).flat().length;
   console.log(
-    `release-data.json: ${release} through ${through}, ${rows} rows in ${Object.keys(data.tables).length} tables`,
+    `release-data.json: ${release}, ${shipped.length} migrations, ${rows} rows in ${Object.keys(data.tables).length} tables`,
   );
 } finally {
   await client.close();

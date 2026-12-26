@@ -8,6 +8,7 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   type AgentChannel,
@@ -30,6 +31,7 @@ import {
   conversations,
   conversationTurns,
   deletedSources,
+  hiddenConversations,
   lookAroundChannels,
   users,
 } from "../schema.ts";
@@ -355,6 +357,55 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     });
     expect((await read()).findings).toEqual([FINDING]);
     await db.delete(deletedSources);
+  });
+
+  test("[보안] a line that rests on a post of a hidden thread is not handed on", async () => {
+    const { read } = await decided(report());
+    const hide = (
+      slackChannelId: string,
+      slackThreadTs: string,
+      workspaceId = world.workspaceId,
+    ) =>
+      db.insert(hiddenConversations).values({
+        id: randomUUID(),
+        workspaceId,
+        sessionId: randomUUID() as SessionId,
+        slackTeamId: TEAM,
+        slackChannelId,
+        slackThreadTs,
+        state: "hidden",
+        reason: "sensitive",
+        hiderSaw: true,
+        hiddenAt: new Date(),
+      });
+    await hide("C0OTHER", "100.000001");
+    await hide("C0SUPPORT", "100.000001", randomUUID());
+    expect((await read()).findings).toEqual([FINDING, OTHER]);
+    await hide("C0SUPPORT", "100.000003");
+    expect((await read()).findings).toEqual([FINDING]);
+
+    // A reply, by the thread it is in.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      const topicId = randomUUID();
+      const own = sql`${world.workspaceId}::uuid, ${world.agentId}::uuid`;
+      await tx.execute(sql`
+        INSERT INTO conversation_topics (id, workspace_id, agent_id,
+          conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+          slack_thread_ts)
+        VALUES (${topicId}::uuid, ${own}, ${home}::uuid, 'channel', ${TEAM},
+          'C0SUPPORT', '100.000000')`);
+      await tx.execute(sql`
+        INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+          seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+          requester_id, turn_id)
+        VALUES (gen_random_uuid(), ${own}, ${topicId}::uuid, 1, ${TEAM},
+          'C0SUPPORT', '100.000001', 'slack_user', 'U1', 1)`);
+    });
+    expect((await read()).findings).toEqual([FINDING]);
+    await hide("C0SUPPORT", "100.000000");
+    expect((await read()).findings).toEqual([]);
+    await db.delete(hiddenConversations);
   });
 
   test("[보안] a channel skipped after it was read keeps none of what was found", async () => {

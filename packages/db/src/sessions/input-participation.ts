@@ -66,18 +66,21 @@ export type SessionInputParticipation<Part = unknown> = {
    * A new session: what its surface refuses the input for. Called after the
    * agent's own refusals and before the input is counted against a limit.
    * The locks it takes come after those refusals' and before the task
-   * count's.
+   * count's. `conflict`: the task `threadLinkId` was reserved for ended, or
+   * was given up, since `linkTaskEnded` looked; read last, with all an
+   * emergency stop holds held here.
    */
   startRefused(
     tx: Database,
     input: {
       workspaceId: string | null | undefined;
       releaseId: string | undefined;
+      threadLinkId?: string | undefined;
       from: StartFrom<Part>;
       /** As `AcceptSessionInput.readBefore`. */
       readBefore?: unknown;
     },
-  ): Promise<"source_deleted" | "emergency_stopped" | null>;
+  ): Promise<"source_deleted" | "emergency_stopped" | "conflict" | null>;
   /** A new session: what its first turn is stored with. */
   startSources(
     tx: Database,
@@ -121,6 +124,8 @@ export type SessionInputParticipation<Part = unknown> = {
       workspaceId: string | null;
       sessionId: string;
       from: InputFrom<Part> | null;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
     },
   ): Promise<{ deleted: true } | { deleted: false; given: TurnGiven }>;
   /** As SessionSourceParticipation's, for a turn a person goes on from. */

@@ -41,6 +41,11 @@ export async function requestSeatHandovers(
     parking: number;
     ownerSharePercent: number;
     long: LongWorkSettings;
+    /**
+     * Sessions no warm worker could be given to: a warm seat still there is
+     * no seat on its way to them.
+     */
+    warmUnfit: ReadonlySet<string>;
     /** Whether the session would launch had a slot been free. */
     launchable(sessionId: string): Promise<boolean>;
   },
@@ -80,12 +85,13 @@ export async function requestSeatHandovers(
   // A session that would not launch takes no slot: it is left out and the
   // line judged again, so no worker is asked for a slot nobody would use.
   for (;;) {
+    const takeWarm = waiting.filter((s) => !line.warmUnfit.has(s.sessionId));
     verdict = seatHandoversWanted({
       slotLimit: options.slotLimit,
       ownerSharePercent: line.ownerSharePercent,
       free: line.free,
       returning,
-      warm,
+      warm: Math.min(warm, takeWarm.length),
       owners,
       waiting,
       idleMs: idleSec * 1_000,

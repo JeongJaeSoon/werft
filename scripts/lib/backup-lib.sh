@@ -242,13 +242,18 @@ uri_escape() {
 }
 
 # The migrations this checkout expects, one `<hash> <when> <tag>` per line in
-# journal order. The hash is sha256 of the whole SQL file, which is what
-# Drizzle's migrator records in drizzle.__drizzle_migrations (see
-# packages/db/src/migration-head.ts), so it compares directly with a dump.
+# the order they run: the numbered ones the journal lists, then the ones named
+# by their time. The hash is sha256 of the whole SQL file, which is what
+# drizzle.__drizzle_migrations records (see packages/db/src/migration-journal.ts),
+# so it compares directly with a dump.
 expected_migrations() {
   local journal="${MIGRATIONS_DIR}/meta/_journal.json"
   [ -r "$journal" ] || die "migration journal not found: $journal"
-  jq -r '.entries[] | "\(.when) \(.tag)"' "$journal" | while read -r when tag; do
+  {
+    jq -r '.entries[] | "\(.when) \(.tag)"' "$journal"
+    ls "$MIGRATIONS_DIR" | LC_ALL=C sort | jq -rR 'capture("^(?<tag>(?<at>[0-9]{14})_.*)\\.sql$")
+      | "\(.at | strptime("%Y%m%d%H%M%S") | mktime * 1000) \(.tag)"'
+  } | while read -r when tag; do
     printf '%s %s %s\n' "$(sha256_file "${MIGRATIONS_DIR}/${tag}.sql")" "$when" "$tag"
   done
 }

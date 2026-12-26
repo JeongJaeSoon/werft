@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
+  type LookAroundSource,
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
@@ -11,6 +12,7 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
   type ReadBefore,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -21,7 +23,10 @@ import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
-import type { LookAroundSourceMark } from "./look-around-rules.ts";
+import {
+  type LookAroundSourceMark,
+  lookAroundRoutineMark,
+} from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
   LookAroundRunMark,
@@ -88,6 +93,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     nextRunAt: DUE,
     consecutiveMisses: 0,
     makerChecked: true,
+    revision: 0,
     createdAt: DUE - DAY,
     deletedAt: null,
     ...overrides,
@@ -639,6 +645,7 @@ function stage(
             id: crypto.randomUUID(),
             routineId: routine.id,
             scheduledAt: at,
+            manual: false,
             state: decision.start === null ? "skipped" : "open",
             reason: decision.skipped?.reason ?? null,
             missedCount:
@@ -1109,6 +1116,83 @@ describe("runRoutinePass", () => {
       expect(world.routine.consecutiveMisses).toBe(1);
     },
   );
+
+  const manualRun = (
+    routineId: string,
+    scheduledAt: number,
+  ): RoutineRunRecord => ({
+    id: crypto.randomUUID(),
+    routineId,
+    scheduledAt,
+    manual: true,
+    state: "open",
+    reason: null,
+    missedCount: 0,
+    noticeTs: null,
+    sessionId: null,
+    turnSequence: null,
+    sessionTokensAtStart: null,
+    sessionTokensAtEnd: null,
+    endedAt: null,
+  });
+
+  test("a one-time routine's time that comes while a run a person started is open waits, and opens once when that one is over", async () => {
+    const date = parseRoutineLocalDate("2026-12-14");
+    const time = parseRoutineLocalTime("09:00");
+    if (date === null || time === null) throw new Error("fixture");
+    const { world, pass } = stage();
+    world.routine.schedule = { kind: "once", date, time };
+    world.runs.push(manualRun(world.routine.id, DUE - 60_000));
+    world.turns = ["running"];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    world.nowMs = DUE + 60 * 60_000;
+    world.routine.nextRunAt = world.nowMs;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs).toHaveLength(1);
+
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    world.nowMs = world.routine.nextRunAt ?? 0;
+    world.notice = { ts: "1792972800.000100" };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.runs.map((run) => [run.manual, run.state])).toEqual([
+      [true, "ended"],
+      [false, "open"],
+    ]);
+    expect(world.routine.nextRunAt).toBeNull();
+  });
+
+  test.each([
+    ["paused", true, { started: 1 }],
+    ["paused", false, { failed: 1 }],
+    ["deleted", true, { failed: 1 }],
+  ] as const)(
+    "an open run of a %s routine, started by a person: %s",
+    async (state, manual, came) => {
+      const { world, pass } = stage();
+      Object.assign(world.routine, { state, nextRunAt: DUE + DAY });
+      world.runs.push({ ...manualRun(world.routine.id, DUE), manual });
+      expect(await pass()).toEqual({ ...NOTHING, ...came });
+    },
+  );
+
+  test("a repeating routine's time that comes while a run a person started is open is skipped, and the next one runs", async () => {
+    const { world, pass } = stage();
+    world.runs.push(manualRun(world.routine.id, DUE - 60_000));
+    world.turns = ["running"];
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1, started: 1 });
+    expect(
+      world.runs.map((run) => [run.manual, run.state, run.reason]),
+    ).toEqual([
+      [true, "open", null],
+      [false, "skipped", "previous_run_open"],
+    ]);
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    world.nowMs = DUE + DAY;
+    world.notice = { ts: "1792972800.000100" };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
 
   test("while its run is open the next time is skipped, and runs again once the run's work is over though its session stays", async () => {
     const { world, pass } = stage();
@@ -1877,6 +1961,7 @@ describe("runRoutinePass", () => {
         id: crypto.randomUUID(),
         routineId: world.routine.id,
         scheduledAt: DUE - (3 - index) * DAY,
+        manual: false,
         state: "open",
         reason: null,
         missedCount: 0,
@@ -2532,11 +2617,28 @@ describe("lookAroundRunInput", () => {
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
+        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",
       ].join("\n"),
     );
+  });
+
+  test("says how to read GitHub only when a repository is one of its places", () => {
+    const input = (sources: LookAroundSource[]) =>
+      lookAroundRunInput({ instructions: "look", sources }, []);
+    for (const kind of ["code", "issues", "ci"] as const) {
+      expect(input([{ id: "s", kind, repositoryId: "werft" }])).toContain(
+        "gh api repos/",
+      );
+    }
+    expect(
+      input([
+        { id: "s-past", kind: "past_tasks" },
+        { id: "s-linear", kind: "connector", serverId: "linear" },
+      ]),
+    ).not.toContain("gh ");
   });
 });
 
@@ -2576,7 +2678,10 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     world.channels = [channelRead()];
     expect(await pass()).toEqual({ ...NOTHING, started: 1 });
     const message = world.created[0]?.[1].body.message ?? "";
-    expect(message).toContain("#support");
+    expect(message).toContain(
+      "- s-support: the Slack channel <#C0SUPPORT>, read for you",
+    );
+    expect(message).not.toContain("#support");
     expect(message).toContain(
       dataBlock(
         "The login page fails. (ts 1766000000.000100: https://slack.com/archives/C0SUPPORT/p1766000000000100)",
@@ -2613,6 +2718,21 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
         inherited: [],
       },
     });
+    expect(world.created[0]?.[1].body.message).not.toContain(
+      SESSION_READ_TOO_MUCH,
+    );
+  });
+
+  test("its session is told why its tools are off when more was read than a source set holds", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.read = { direct: [], inherited: [], overflow: true };
+    world.standings = [];
+    await pass();
+    expect(world.created[0]?.[1].body.message).toEndWith(
+      `\n\n${SESSION_READ_TOO_MUCH}`,
+    );
   });
 
   test("[보안] its session is given no finding past 255 posts, which leaves room for the reply that starts a task of it, and is told how many were left out", async () => {
@@ -2695,20 +2815,19 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     ).toEqual({ channels: [] });
   });
 
-  test("a channel skipped is named with why, and keeps the rest from nothing", async () => {
+  test("a channel skipped is told by its id with why, and keeps the rest from nothing", async () => {
     const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
     world.watched = marked("abc");
     world.channels = [
       channelRead({
         state: "skipped",
         reason: "external_shared",
-        name: null,
         findings: [],
       }),
     ];
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
     expect(world.created[0]?.[1].body.message).toContain(
-      "the Slack channel C0SUPPORT, not read this time: another organization shares it",
+      "the Slack channel <#C0SUPPORT>, not read this time: another organization shares it",
     );
   });
 
@@ -2776,6 +2895,7 @@ describe("runRoutinePass, a look-around routine", () => {
       [
         { sourceId: "s-code", mark: "abc" },
         { sourceId: "s-past", mark: "2026-12-20" },
+        { sourceId: "routine", mark: expect.stringMatching(/^[0-9a-f]{64}$/) },
       ],
     ]);
     expect(world.created.length).toBe(1);
@@ -2800,11 +2920,43 @@ describe("runRoutinePass, a look-around routine", () => {
     expect(world.created.length).toBe(1);
   });
 
+  test("the first time after its instructions or its places were saved as others opens a run though no place changed; its name or its times saved as others opens none", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["completed"];
+    await pass();
+    let day = 0;
+    const next = () => {
+      world.lastMarks = world.keptMarks.filter((marks) => marks).at(-1) ?? null;
+      day += 1;
+      world.nowMs = DUE + day * DAY;
+      return pass();
+    };
+    const skips = { ...NOTHING, skipped: 1 };
+    expect(await next()).toEqual(skips);
+    Object.assign(world.routine, {
+      name: "another name",
+      schedule: { kind: "daily", time: parseRoutineLocalTime("08:59") },
+    });
+    expect(await next()).toEqual(skips);
+    for (const saved of [
+      { instructions: "Look for flaky tests alone" },
+      { sources: [...(world.routine.sources ?? [])].slice(0, 1) },
+    ]) {
+      Object.assign(world.routine, saved);
+      expect(await next()).toMatchObject({ opened: 1, skipped: 0 });
+      await pass();
+      expect(await next()).toEqual(skips);
+    }
+  });
+
   test("when every place shows the marks of its last run that went through, no run opens and no miss is counted; a changed mark opens one", async () => {
     const { world, pass } = lookAround();
     world.lastMarks = [
       { sourceId: "s-code", mark: "abc" },
       { sourceId: "s-past", mark: "2026-12-20" },
+      lookAroundRoutineMark(world.routine),
     ];
     world.watched = marked("abc");
     for (const day of [0, 1, 2, 3]) {

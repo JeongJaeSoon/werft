@@ -17,9 +17,8 @@ import {
   type ModelCall,
 } from "./scenario.ts";
 
-// FORMAT.md: a judgment call is 4,000 in and 150 out, a conversation turn
-// 12,000 and 600. A turn that replies makes two calls (the reply tool, then
-// its end), so each carries half.
+// FORMAT.md: a judgment call is 4,000 in and 150 out. A conversation turn
+// that replies ends on the reply tool, so it makes this one call.
 const JUDGE: ModelCall = { in_tok: 4000, out_tok: 150, class: 2 };
 const TURN_CALL = { in_tok: 6000, out_tok: 300 };
 const ANSWER_WAIT_SEC = 120;

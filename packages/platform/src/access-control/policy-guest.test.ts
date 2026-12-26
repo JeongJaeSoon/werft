@@ -151,6 +151,7 @@ function world(options: World = {}) {
         !options.unshared && sees(viewer, parentOf.get(session)),
       originOf: async () => ({ creatorUserId: ME, creatorApiKeyId: null }),
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       privateChannels: async (_owner, session) =>
         session === null || parentOf.get(session) === PRIVATE
           ? [placeOf(PRIVATE)]

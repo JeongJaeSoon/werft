@@ -14,7 +14,6 @@ import {
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
 import { restoreStashes } from "./checkpoint-stash.ts";
-import { removeTree } from "./remove-tree.ts";
 import {
   type CommittedInstructions,
   check,
@@ -27,6 +26,7 @@ import {
   CHECKPOINT_GIT_CONFIG,
   checkpointGitLimits,
 } from "./workspace-capture.ts";
+import { entriesIn, removeTree } from "./workspace-tree.ts";
 
 /**
  * A checkpoint bundle fetched into a repository of the worker's own, outside
@@ -445,9 +445,16 @@ export async function clearWorkspace(
       if (batch.length === CLEAR_BATCH) break;
     }
     if (batch.length === 0) break;
-    for (const name of batch) {
+    // A name that was not UTF-8 came back with U+FFFD in it, and removing
+    // that removes nothing: this loop would never end. Ask for the bytes.
+    const paths = batch.some((name) => name.includes("\uFFFD"))
+      ? (await entriesIn(root))
+          .filter(({ name }) => name !== spared)
+          .map(({ path }) => path)
+      : batch.map((name) => join(root, name));
+    for (const path of paths) {
       signal.throwIfAborted();
-      await removeTree(join(root, name));
+      await removeTree(path);
     }
   }
 }

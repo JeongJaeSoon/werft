@@ -14,8 +14,26 @@ import { actorOfTurn } from "../sessions/index.ts";
 export const aiLabelOf = (alias: "o" | "st") => {
   const row = alias === "o" ? sql.raw("o") : sql.raw("st");
   return sql`(
-  SELECT jsonb_build_object('requestedBy', (
-    SELECT u.display_name FROM users u WHERE u.id = CASE
+  SELECT jsonb_build_object('requestedBy', u.display_name)
+    || CASE WHEN EXISTS (
+      SELECT 1 FROM turns ask WHERE ask.session_id = ${row}.session_id
+        AND ask.actor_id = u.id
+        AND ask.slack_message->>'ts' = ${row}.thread_ts
+    ) THEN '{"askedAbove": true}'::jsonb ELSE '{}'::jsonb END
+    || COALESCE((SELECT jsonb_build_object('emoji', x.ask)
+      FROM turns asked JOIN slack_emoji_asks x ON x.agent_id = a.id
+        AND x.channel_id = ${row}.channel_id
+        AND x.ts = asked.slack_message->>'ts'
+        AND x.team_id = asked.slack_message->>'team_id'
+      WHERE asked.session_id = ${row}.session_id AND asked.actor_id = u.id
+        AND asked.sequence = CASE WHEN ${row}.kind = 'progress' THEN (
+          SELECT max(pt.sequence) FROM turns pt
+          WHERE pt.session_id = ${row}.session_id AND pt.actor_id IS NOT NULL)
+          ELSE ${row}.sources_turn END
+      LIMIT 1), '{}'::jsonb)
+    || CASE WHEN fs.found_by_search IS NULL THEN '{}'::jsonb
+      ELSE jsonb_build_object('channelsRead', fs.found_by_search) END
+  FROM agents a LEFT JOIN users u ON u.id = CASE
       WHEN ${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'failure:%'
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
@@ -29,9 +47,12 @@ export const aiLabelOf = (alias: "o" | "st") => {
         sql`${row}.session_id`,
         sql`split_part(${row}.dedupe_key, ':', 2)`,
       )}
-    END)) || CASE WHEN fs.found_by_search IS NULL THEN '{}'
-      ELSE jsonb_build_object('channelsRead', fs.found_by_search) END
-  FROM agents a
+      -- The message tells of all the work: whoever asked last.
+      WHEN ${row}.kind = 'progress' THEN (
+        SELECT pt.actor_id FROM turns pt
+        WHERE pt.session_id = ${row}.session_id AND pt.actor_id IS NOT NULL
+        ORDER BY pt.sequence DESC LIMIT 1)
+    END
   LEFT JOIN sessions fs ON fs.id = ${row}.session_id
     AND (${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'after_turn:%')
   WHERE a.id = ${row}.agent_id

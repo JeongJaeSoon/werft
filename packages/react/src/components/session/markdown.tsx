@@ -19,6 +19,7 @@ import { type JSX, type ReactNode, useId, useMemo, useState } from "react";
 import {
   collectDefinitions,
   foldedBlocks,
+  htmlText,
   parseMarkdown,
 } from "./markdown-text.ts";
 
@@ -111,7 +112,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       return node.value;
     // Raw HTML is shown as the text the model wrote, never as markup.
     case "html":
-      return node.value;
+      return htmlText(node.value);
     case "paragraph":
       return (
         <p key={key} className="m-0">

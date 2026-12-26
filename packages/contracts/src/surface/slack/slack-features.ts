@@ -41,7 +41,9 @@ export const SLACK_FEATURES = {
    * `channel_*` (public) or `group_*` (private), as does a channel being
    * shared with another organization or no longer (`channel_shared`,
    * `channel_unshared`). `app_home_opened` draws the app's Home tab for the
-   * person who opened it. `user_change` and `team_join` keep the install's
+   * person who opened it. `agent_session_stopped` is Slack's own stop button
+   * on a thread at work, which Slack shows only to an app that takes the
+   * event. `user_change` and `team_join` keep the install's
    * list of who is a guest or of another organization; only those flags are
    * read, never the rest of the profile.
    */
@@ -80,6 +82,7 @@ export const SLACK_FEATURES = {
       "channel_shared",
       "channel_unshared",
       "app_home_opened",
+      "agent_session_stopped",
       "user_change",
       "team_join",
       "app_uninstalled",
@@ -87,13 +90,28 @@ export const SLACK_FEATURES = {
     ],
     required: true,
   },
-  /** The one 👀 on a message the agent will answer; no one's reactions are read. */
+  /** Where the work stands, as an emoji on the message that asked for it. */
   reactions: { scopes: ["reactions:write"], events: [] },
   /**
    * Opens the app's DM with a person who wrote to the agent from the web
    * first, to mirror that message there; nothing else opens one.
    */
   direct_messages: { scopes: ["im:write"], events: [] },
+  /**
+   * Reads the files people attach to what they write to the agent; a file
+   * deleted in Slack takes its copy with it.
+   */
+  files: { scopes: ["files:read"], events: ["file_deleted"], held: true },
+  /**
+   * An ask by an emoji on someone's message or from that message's ⋯ menu.
+   * Slack tells of every emoji in the channels the app is in; one with no
+   * meaning to the agent is not kept.
+   */
+  quick_asks: {
+    scopes: ["reactions:read", "commands"],
+    events: ["reaction_added"],
+    held: true,
+  },
 } as const satisfies Readonly<Record<SlackFeatureId, SlackFeature>>;
 
 /** What decides an agent app's features: its grant and its agent's settings. */

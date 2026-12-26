@@ -17,6 +17,7 @@ import {
   consoleSessionRequired,
   consoleUserOf,
   NOT_FOUND,
+  readsPresentTeamOnly,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -58,7 +59,7 @@ const REQUEST_CLOSED = () =>
   refused(
     "REVISION_CONFLICT",
     "request_closed",
-    "This request was already allowed or returned",
+    "This request was already allowed, returned or cancelled",
   );
 
 const AGENT_NOT_FOUND = () =>
@@ -169,6 +170,11 @@ export function createEgressAllowRequestService(
         actorUserId: userId,
         workspaceId: caller.ownerId,
         agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_denial.read",
+        ),
         host,
         port: body.port,
         note: body.note ?? null,
@@ -192,6 +198,11 @@ export function createEgressAllowRequestService(
       const page = await store.list({
         workspaceId: caller.ownerId,
         agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_denial.read",
+        ),
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         limit: query.limit,
       });

@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import type { ObservedToolDecision } from "@werft-ai/runtime-core";
 
+import type { BoundRequest } from "./pending-requests.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 
@@ -15,14 +16,17 @@ import { ToolAuditCollector } from "./tool-audit.ts";
 const SECRET = ["synthetic", "worker", "token", "0123456789"].join("-");
 
 function rig(
-  options: { turnId?: string | null; requests?: Record<string, string> } = {},
+  options: {
+    turnId?: string | null;
+    requests?: Record<string, BoundRequest>;
+  } = {},
 ) {
   const sent: Array<{ report: ToolDecisionReport; turnId: string }> = [];
   const state = { turnId: options.turnId === undefined ? "7" : options.turnId };
   const collector = new ToolAuditCollector({
     scrubber: () => new SecretScrubber([SECRET]),
     turnId: () => state.turnId,
-    requestIdOf: (localId) => options.requests?.[localId],
+    requestOf: (localId) => options.requests?.[localId],
     enqueue: (report, turnId) => sent.push({ report, turnId }),
   });
   return { collector, sent, state };
@@ -115,7 +119,9 @@ describe("ToolAuditCollector", () => {
   });
 
   test("an approval names the request this worker registered and carries the hash to compare", () => {
-    const { collector, sent } = rig({ requests: { local_1: "req_abc" } });
+    const { collector, sent } = rig({
+      requests: { local_1: { requestId: "req_abc" } },
+    });
     collector.observe(
       decision({
         decision: "allow",
@@ -155,7 +161,7 @@ describe("ToolAuditCollector", () => {
     const failing = new ToolAuditCollector({
       scrubber: () => new SecretScrubber([]),
       turnId: () => "7",
-      requestIdOf: () => undefined,
+      requestOf: () => undefined,
       enqueue: () => {
         throw new Error("queue full");
       },

@@ -143,6 +143,8 @@ describe("the internal listener's runtime routes at start", () => {
               decide: async () => ({ outcome: "accepted" }),
             },
             followUpTool: { call: async () => ({ outcome: "none_set" }) },
+            waitTool: { call: async () => ({ outcome: "none_set" }) },
+            handoffTools: { call: async () => ({ outcome: "unknown_turn" }) },
           },
         );
       expect(await routes(false)).toEqual({});

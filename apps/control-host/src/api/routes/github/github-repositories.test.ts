@@ -275,7 +275,7 @@ function appWith() {
           agents: {
             async get(_workspaceId, agentId) {
               return agentId === AGENT || agentId === LISTED_AGENT
-                ? ({ active_release: null } as unknown as AgentDetail)
+                ? ({ active_settings: null } as unknown as AgentDetail)
                 : null;
             },
           },

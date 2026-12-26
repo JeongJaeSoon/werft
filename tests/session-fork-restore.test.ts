@@ -276,7 +276,7 @@ function workerOn(input: {
       gateway,
       instructionsCommit: () => prepared.instructionsCommit(),
       logger,
-      objectPrefix: prefix,
+      objectPrefix: () => prefix,
       // As the object route confines a worker: its own session's prefix only.
       objects: scopedCheckpointObjectStore(input.bucket, prefix),
       workspaceRoot: workspace,

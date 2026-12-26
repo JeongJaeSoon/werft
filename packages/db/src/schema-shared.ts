@@ -93,6 +93,8 @@ export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
   "set_primary_owner",
   "disconnect_slack_system_app",
   "delete_slack_app",
+  "link_login_method",
+  "unlink_login_method",
 ] as const;
 export const sqlList = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(",");

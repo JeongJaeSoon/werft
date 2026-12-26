@@ -11,7 +11,7 @@ import {
   turnTraceId,
 } from "@werft-ai/observability";
 import type { Context } from "hono";
-import { matchedRoutes, routePath } from "hono/route";
+import { matchedRoutes } from "hono/route";
 
 /** What an error answer told its caller, as the app's error answer sets it. */
 export interface ApiErrorNote {
@@ -40,16 +40,30 @@ function setServerError(span: Span, status: number): void {
   span.setError(`HTTP ${status}`);
 }
 
-// The route hono reports when nothing but the catch-all matched.
-const UNMATCHED_ROUTES = new Set(["*", "/*"]);
 const TURN_SEQUENCE = /^[1-9][0-9]*$/;
 
-/** `POST /v1/sessions/:id/turns`; just the method when no route matched. */
+/**
+ * The template of the route a request is for, also when a middleware answers
+ * ahead of it: `/v1/sessions/:id/turns`. With no such route it is the
+ * narrowest middleware pattern that matched, as `/v1/*`. Always a registered
+ * pattern, never the address sent, so it holds no id and its values are few.
+ */
+export function routeTemplate(context: Context): string {
+  const matched = matchedRoutes(context);
+  // Hono registers `use()` under the method ALL, and the first route
+  // registered is the one that answers. The console's `GET *` is no route.
+  const route = matched.find(
+    ({ method, path }) => method !== "ALL" && !path.includes("*"),
+  );
+  if (route) return route.path;
+  return (
+    matched.filter(({ path }) => path !== "*" && path !== "/*").at(-1)?.path ??
+    "*"
+  );
+}
+
 function spanName(context: Context): string {
-  const template = routePath(context, -1);
-  return UNMATCHED_ROUTES.has(template)
-    ? context.req.method
-    : `${context.req.method} ${template}`;
+  return `${context.req.method} ${routeTemplate(context)}`;
 }
 
 /**
@@ -65,21 +79,14 @@ const QUERY_COUNTED_ROUTES: ReadonlySet<string> = new Set([
   "POST /internal/worker/finalize",
 ]);
 
-// Read past the catch-alls: when the console is served, its `GET *` is the
-// last match of every GET, which is also why such a span is named `GET`.
-function countsQueries(context: Context): boolean {
-  const route = matchedRoutes(context)
-    .filter(({ path }) => !UNMATCHED_ROUTES.has(path))
-    .at(-1);
-  return QUERY_COUNTED_ROUTES.has(`${context.req.method} ${route?.path}`);
-}
-
 function underSpan<T>(
   context: Context,
   span: Span,
   work: () => Promise<T>,
 ): Promise<T> {
-  return countsQueries(context) ? countQueries(span, work) : work();
+  return QUERY_COUNTED_ROUTES.has(spanName(context))
+    ? countQueries(span, work)
+    : work();
 }
 
 // ApiHttpError lives in app.ts, which imports this module.
@@ -129,7 +136,6 @@ export class RequestTracing {
 
     const sent = context.req.header("traceparent");
     const client = sent === undefined ? undefined : parseTraceparent(sent);
-    const route = routePath(context, -1);
     return this.tracer.withSpan(
       spanName(context),
       {
@@ -138,7 +144,7 @@ export class RequestTracing {
         ...(client === undefined ? {} : { links: [client] }),
         attributes: {
           "http.request.method": context.req.method,
-          ...(UNMATCHED_ROUTES.has(route) ? {} : { "http.route": route }),
+          "http.route": routeTemplate(context),
           "werft.request_id": requestId,
         },
       },
@@ -185,7 +191,7 @@ export class RequestTracing {
         parent,
         attributes: {
           "http.request.method": context.req.method,
-          "http.route": routePath(context, -1),
+          "http.route": routeTemplate(context),
           "werft.session_id": String(scope.session_id),
         },
       },
@@ -230,7 +236,7 @@ export class RequestTracing {
         startTime: started,
         attributes: {
           "http.request.method": context.req.method,
-          "http.route": routePath(context, -1),
+          "http.route": routeTemplate(context),
           "werft.session_id": String(scope.session_id),
           "http.response.status_code": status,
         },

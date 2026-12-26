@@ -3,6 +3,7 @@ export * from "./agent-budget-alerts.ts";
 export * from "./agent-emergency-stop.ts";
 export * from "./agents.ts";
 export * from "./builtin-mcp.ts";
+export * from "./docker-not-yet.ts";
 export * from "./env-variables.ts";
 export * from "./isolation.ts";
 export * from "./session-extensions.ts";

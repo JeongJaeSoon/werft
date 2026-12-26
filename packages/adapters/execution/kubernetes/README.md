@@ -15,7 +15,7 @@ worker namespace 하나에만 거는 `Role`이다. 어댑터가 실제로 부르
 
 | resource | verbs | 쓰는 곳 |
 | --- | --- | --- |
-| `pods` | get, list, create, delete | 생성·adopt·inspect·`listManaged`·terminate. `removeWorkspace`의 사용 중 확인에도 쓴다 |
+| `pods` | get, list, create, delete, patch | 생성·adopt·inspect·`listManaged`·terminate. `removeWorkspace`의 사용 중 확인에도 쓴다. patch는 데운 Pod가 세션을 받을 때만 쓴다(아래 "데운 Pod") |
 | `secrets` | get, list, create, delete | nonce Secret 생성. adopt 전에 Secret이 있는지 확인한다. terminate 때 지운다 |
 | `pods/log` | get | 실패한 worker의 로그 tail. 아래 "종료 사유와 로그 tail" 참고 |
 | `persistentvolumeclaims` | get, list, create, delete | workspace 생성·확인, `listWorkspaces`·`removeWorkspace` |
@@ -23,10 +23,22 @@ worker namespace 하나에만 거는 `Role`이다. 어댑터가 실제로 부르
 이 Role에 없는 동사는 다음과 같다.
 
 - `watch`: 삭제를 기다릴 때 GET 폴링을 쓰므로 필요 없다.
-- `patch`·`update`: Secret을 Pod보다 나중에 만들면서 처음부터 ownerReferences를 달아 두므로 고칠 일이 없다.
+- `update`, 그리고 `pods` 밖의 `patch`: Secret을 Pod보다 나중에 만들면서 처음부터 ownerReferences를 달아 두므로 고칠 일이 없다.
 - `events`: 쓰지 않는다.
 
 `pods/log` get은 같은 namespace의 모든 Pod 로그를 읽을 수 있는 권한이다. 그래서 어댑터가 로그를 읽기 전에 Pod 라벨을 직접 확인한다. `app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, 그리고 자기 installation 라벨이 모두 맞는 Pod만 읽고, api·egress-proxy Pod 로그는 읽지 않는다. `deploy/helm/render-check.ts`는 Role이 이 표와 똑같은지 검사한다.
+
+scheduler의 격리 확인은 같은 Role로 로그 둘을 더 읽는다. chart의 격리 확인 Job(`job-name` 라벨)이 끝난 Pod의 로그와, docker namespace에 있는 docker 칸의 로그 앞부분이다. docker를 켠 설치에는 ClusterRole이 하나 더 있고 노드 get과 전용 VM RuntimeClass 하나의 get만 준다(`docker-check.ts`).
+
+## 데운 Pod
+
+`ensureWarm()`은 세션이 정해지기 전에 worker Pod를 띄운다. 이름의 generation은 0이다. 세션 Pod와 다른 점은 셋이다.
+
+- 작업 폴더가 세션 PVC가 아니라 Pod와 함께 지워지는 generic ephemeral volume이다. Pod의 volume은 만든 뒤에 바꿀 수 없기 때문이다. 세션을 받은 뒤 같은 launch로 다시 만드는 Pod도 이 volume을 쓴다.
+- `werft.session-id` 라벨이 없고, object store 접두 env(`WORKER_OBJECT_PREFIX`)도 없다.
+- 노드 비우기를 막는 annotation이 없어서, 놀고 있는 데운 Pod가 노드를 붙잡지 않는다.
+
+세션을 주면 scheduler가 `markWarmGiven()`으로 라벨과 annotation을 붙인다. `pods` patch는 이 한 곳에서만 부르고 `metadata.labels`와 `metadata.annotations`만 보낸다. 다만 Kubernetes RBAC은 고칠 수 있는 필드를 가르지 못하므로, 이 권한으로는 worker namespace에 있는 Pod의 image도 바꿀 수 있다. 그래서 chart는 데운 Pod가 뜨는 현재 worker namespace의 Role에만 patch를 넣고, 이전 namespace와 docker namespace의 Role에는 넣지 않는다. scheduler는 이미 같은 namespace에 Pod를 만들고 지울 수 있다.
 
 ## 종료 사유와 로그 tail
 

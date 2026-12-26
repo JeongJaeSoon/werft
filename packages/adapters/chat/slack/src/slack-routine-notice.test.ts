@@ -51,9 +51,9 @@ function routineRow(input: {
 
 describe("a routine run's first line", () => {
   test.each([
-    ["ko", "ℹ️ Werft 안내 · 정해진 시간 실행 · 매일 보고 · 민수", "멈춤"],
-    ["ja", "ℹ️ Werft のお知らせ · 定期実行 · 매일 보고 · 민수", "停止"],
-    ["en", "ℹ️ Werft notice · Scheduled run · 매일 보고 · 민수", "Pause"],
+    ["ko", "ℹ️ Werft 안내 · 루틴 · 매일 보고 · 민수", "멈춤"],
+    ["ja", "ℹ️ Werft のお知らせ · ルーティン · 매일 보고 · 민수", "停止"],
+    ["en", "ℹ️ Werft notice · Routine · 매일 보고 · 민수", "Pause"],
   ] as const)(
     "in %s is Werft's grey line naming the routine and its maker, with [Pause] under it",
     (locale, line, label) => {
@@ -91,7 +91,7 @@ describe("a routine run's first line", () => {
   test("carries no AI line: it is Werft's line, not the agent's words", () => {
     const claim = routineRow({
       threadTs: "",
-      text: "Scheduled run · Nightly report",
+      text: "Routine · Nightly report",
       routineId: crypto.randomUUID(),
     });
     expect(slackOutboxAiLabel(claim, { requestedBy: null })).toBeUndefined();
@@ -298,7 +298,7 @@ describe("where a routine line goes", () => {
       const outcome = await send(
         routineRow({
           threadTs: THREAD_TS,
-          text: "Scheduled run · Nightly report",
+          text: "Routine · Nightly report",
           ...(routineId === undefined ? {} : { routineId }),
         }),
       );
@@ -325,7 +325,7 @@ describe("where a routine line goes", () => {
     const outcome = await send(
       routineRow({
         threadTs: "",
-        text: "Scheduled run · Nightly report",
+        text: "Routine · Nightly report",
         routineId: crypto.randomUUID(),
       }),
     );

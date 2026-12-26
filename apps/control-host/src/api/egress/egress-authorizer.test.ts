@@ -41,7 +41,6 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
-  EGRESS_FIRST_HEADER_MS_HEADER,
   EGRESS_PRIVATE_DENY_PATH,
   EGRESS_USAGE_PATH,
   egressAuthorizerConfigFromEnv,
@@ -435,8 +434,7 @@ describe("usage reports", () => {
     expect(await retry.json()).toEqual({ cost_usd: 0.025, priced_by: "table" });
   });
 
-  /** The row's time to its answer's head, of a report sent with `header`. */
-  async function firstHeaderMsOf(header: string | undefined) {
+  test("a report from a proxy that still sends its answer's time counts, and the time is not kept", async () => {
     const claim = await claimed(db, gateway);
     const exchangeId = crypto.randomUUID();
     const response = await ask(
@@ -448,38 +446,15 @@ describe("usage reports", () => {
       },
       {
         path: EGRESS_USAGE_PATH,
-        headers:
-          header === undefined
-            ? {}
-            : { [EGRESS_FIRST_HEADER_MS_HEADER]: header },
+        headers: { "x-werft-first-header-ms": "1234" },
       },
     );
     expect(response.status).toBe(200);
-    const [row] = await db
+    const rows = await db
       .select({ firstHeaderMs: schema.providerUsage.firstHeaderMs })
       .from(schema.providerUsage)
       .where(eq(schema.providerUsage.exchangeId, exchangeId));
-    return row?.firstHeaderMs;
-  }
-
-  test("a report's time to its answer's head is kept on the call's row", async () => {
-    expect(await firstHeaderMsOf("1234")).toBe(1234);
-  });
-
-  test("a report from a proxy that sends no time leaves the column null", async () => {
-    expect(await firstHeaderMsOf(undefined)).toBeNull();
-  });
-
-  test("the time column keeps digits only: a header carrying anything else, a body's text or a figure too long for it, is not kept and the report still counts", async () => {
-    for (const header of [
-      '{"messages":[{"role":"user","content":"hello"}]}',
-      "12 hello",
-      "-5",
-      "1.5",
-      "1234567890",
-    ]) {
-      expect([header, await firstHeaderMsOf(header)]).toEqual([header, null]);
-    }
+    expect(rows).toEqual([{ firstHeaderMs: null }]);
   });
 });
 

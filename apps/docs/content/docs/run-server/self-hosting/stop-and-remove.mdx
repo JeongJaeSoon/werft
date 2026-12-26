@@ -57,7 +57,7 @@ scripts/test-ops.sh reset --yes
 
 **아래 명령은 되돌릴 수 없다.** 2의 목록에 든 object는 이전 version까지 모두 사라진다. 복원할 백업을 남길지 먼저 정한다. 1–3에는 `aws` CLI와 `jq`, 그리고 이 bucket의 version을 나열하고 legal hold를 풀고 version을 지울 수 있는 AWS 자격 증명이 필요하다. 1–3은 같은 셸에서 이어서 실행한다. `TEST_OPS_PROJECT`, `TEST_OPS_ENV_FILE`, `TEST_OPS_STATE_DIR`을 바꾼 설치는 명령의 이름과 경로도 그 값으로 바꾼다.
 
-1. **`reset`을 실행하기 전에** 이 설치의 세션과 워크스페이스로 지울 자리의 목록을 만든다. object의 이름에는 설치의 이름이 없고 세션과 워크스페이스의 id만 있다. `reset`이 DB를 지운 뒤에는 이 목록을 만들 수 없다. 목록을 만든 뒤 새 세션을 열었으면 다시 만든다.
+1. **`reset`을 실행하기 전에** 이 설치의 세션과 워크스페이스로 지울 자리의 목록을 만든다. object의 이름에는 설치의 이름이 없고 세션과 워크스페이스의 id만 있다. `reset`이 DB를 지운 뒤에는 이 목록을 만들 수 없다. 목록을 만든 뒤 새 세션을 열었으면 다시 만든다. **이 DB를 다른 서버로 옮겨 같은 bucket을 계속 쓰는 설치가 있으면 1–3의 명령을 쓰지 않는다.** 옮긴 설치는 세션과 워크스페이스의 id가 그대로라서, 이 목록이 곧 그 설치가 지금 쓰는 자리다.
 
 ```bash
 REMOVE_DIR="$HOME/werft-remove"
@@ -143,6 +143,7 @@ helm -n werft uninstall werft
 | --- | --- |
 | worker Pod, nonce Secret, workspace PVC | 세션 종료·checkpoint 확인 후 정리 (`kubectl -n werft get pods,secrets,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`) |
 | `werft-migrate`, `werft-upgrade-check` Job | 다음 설치를 막지 않으며 즉시 지우려면 `kubectl -n werft delete job werft-migrate werft-upgrade-check --ignore-not-found` |
+| `werft-audit-export-key` Secret(감사 기록 사본의 내보내기 키) | 다음 설치가 새로 만들므로 지워도 된다 (`kubectl -n werft delete secret werft-audit-export-key --ignore-not-found`) |
 | ExternalSecret, 생성 Secret(`creationPolicy: Orphan`), 사용자 Secret | 재설치에 재사용하거나 조직 정책대로 수동 삭제 |
 
 ## 확인

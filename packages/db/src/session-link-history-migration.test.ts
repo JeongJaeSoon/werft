@@ -13,8 +13,7 @@ import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
 const TAG = "0313_session_link_history";
-// The migration that drops the old uniques; found by name, as db:restack
-// renumbers it.
+// The migration that drops the old uniques.
 const DROP_TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_session_link_old_uniques"),

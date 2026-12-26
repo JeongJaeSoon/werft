@@ -9,7 +9,8 @@ import { settleSlackCards } from "./slack-card-settle.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { type SlackPrompt, slackPromptMessage } from "./slack-prompts.ts";
 
-// A park moves a waiting request's expiry; its posted card is redrawn.
+// A park moves a waiting request's expiry; its posted card is redrawn. Only
+// an approval's card says when it expires.
 
 const LIVE = "2026-12-24T03:04:00.000Z";
 const PARKED = "2026-12-30T17:34:00.000Z";
@@ -27,22 +28,6 @@ const PERMISSION = {
   tool: "Bash",
   input: { command: "ls" },
   context: {},
-} as const;
-
-const QUESTION = {
-  kind: "question",
-  questions: [
-    {
-      question_id: "q1",
-      header: "Env",
-      question: "Which one?",
-      multi_select: false,
-      options: [
-        { option_id: "a", label: "A", description: "first" },
-        { option_id: "b", label: "B", description: "second" },
-      ],
-    },
-  ],
 } as const;
 
 const postedAs = (locale: UserLocale, asked: object) =>
@@ -63,7 +48,7 @@ const postedAs = (locale: UserLocale, asked: object) =>
 /** One pass over the card posted before the park. */
 async function redraw(
   locale: UserLocale,
-  asked: typeof PERMISSION | typeof QUESTION,
+  asked: typeof PERMISSION,
   expiresAt: string,
   refuse = false,
 ) {
@@ -121,7 +106,7 @@ async function redraw(
 
 describe("a card redrawn after its request's expiry moved", () => {
   for (const locale of ["ko", "en", "ja"] as const) {
-    for (const asked of [PERMISSION, QUESTION]) {
+    for (const asked of [PERMISSION]) {
       test(`${asked.kind} in ${locale} names the new time and keeps the rest`, async () => {
         const { posted, edits } = await redraw(locale, asked, PARKED);
         const before = JSON.stringify(posted.blocks);

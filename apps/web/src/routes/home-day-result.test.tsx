@@ -77,8 +77,7 @@ describe("home day result", () => {
     expect(count(card, "나서려던 글")).toBe("5");
     expect(count(card, "그냥 넘긴 글")).toBe("123");
     await waitFor(() => expect(card.textContent).toContain("#dev-help"));
-    // A channel Slack does not name stays its id.
-    expect(card.textContent).toContain("C0BBB");
+    expect(card.textContent).toContain("비공개 채널 C0BBB");
     const links = within(card).getAllByRole("link", { name: /^글 보기/ });
     expect(links.map((link) => link.getAttribute("href"))).toEqual(
       one.examples.map((example) => example.url),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
   receiptIdSchema,
   timestampSchema,
@@ -171,11 +172,14 @@ export const startProviderInviteRequestSchema = z
     invite_token: inviteTokenSchema,
   })
   .strict();
-/**
- * What a person without a password signs in again at their provider to do.
- * The flow carries it, sealed, so what the callback does is what was asked.
- */
-export const reauthActionSchema = z.discriminatedUnion("kind", [
+/** The deletion of a hidden conversation, as the person was shown it. */
+const conversationDeletionSchema = z.object({
+  reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
+  /** How many sessions they saw go with it; another number books nothing. */
+  session_count: z.number().int().nonnegative(),
+});
+/** What signing in again does, in the request that ends it. */
+export const provenActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("transfer_primary_owner"),
@@ -183,17 +187,38 @@ export const reauthActionSchema = z.discriminatedUnion("kind", [
       user_id: userIdSchema,
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("delete_conversation"),
+      /** The hidden conversation whose deletion is booked. */
+      hidden_id: z.uuid(),
+      ...conversationDeletionSchema.shape,
+    })
+    .strict(),
+]);
+/**
+ * What a person without a password signs in again at their provider to do.
+ * The flow carries it, sealed, so what the callback does is what was asked.
+ */
+export const reauthActionSchema = z.discriminatedUnion("kind", [
+  ...provenActionSchema.options,
+  /** Goes on to the provider being connected instead of ending there. */
+  z
+    .object({ kind: z.literal("link_login_method"), provider_id: z.uuid() })
+    .strict(),
 ]);
 export const startReauthRequestSchema = z
   .object({ action: reauthActionSchema })
   .strict();
 /**
  * `details.reason_code` of a refused reauthentication. The first is the
- * start's, the others the callback's.
+ * start's, the second is either's, the others the callback's.
  */
 export const REAUTH_REASONS = {
   /** The account has a password, which is what proves it. */
   passwordRequired: "password_required",
+  /** The session's way to sign in was connected without being confirmed. */
+  methodUnconfirmed: "method_unconfirmed",
   /** The provider did not say when the person signed in (no `auth_time`). */
   loginTimeMissing: "login_time_missing",
   /** The provider sent back a sign-in made before this was asked. */
@@ -207,7 +232,8 @@ export const REAUTH_REASONS = {
  * What a flow ended in. A sign-in flow and an invite's sign-up end signed
  * in; an owner's test of a provider ends in what the provider answered, a
  * link in one more way to sign in, and a reauthentication in the action it
- * was started for, done: none of these signs anybody in.
+ * was started for, done, or in the link it was started for, begun at the next
+ * provider: none of these signs anybody in.
  */
 export const providerLoginCallbackResponseSchema = z.discriminatedUnion(
   "outcome",
@@ -226,7 +252,15 @@ export const providerLoginCallbackResponseSchema = z.discriminatedUnion(
     z
       .object({
         outcome: z.literal("reauthenticated"),
-        action: reauthActionSchema,
+        action: provenActionSchema,
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("link_started"),
+        /** The provider being connected, whose sign-in is next. */
+        provider_id: z.uuid(),
+        authorization_url: z.url(),
       })
       .strict(),
   ],
@@ -331,6 +365,30 @@ export const authMeResponseSchema = z
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
         /**
+         * With it, the deletions of conversations booked by then or since,
+         * which they may still call off, and when the first begins.
+         */
+        booked_deletions: z
+          .object({
+            count: z.number().int().positive(),
+            first_at: z.iso.datetime(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
+         * For the primary owner: the hidden conversations whose booked
+         * deletion was let go in the last 14 days, as after a restore from a
+         * backup, and not booked again, and when the last one was. The
+         * console shows a notice from it.
+         */
+        deletions_released: z
+          .object({
+            count: z.number().int().positive(),
+            at: z.iso.datetime(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
          * The personal keys of theirs another admin revoked in the last 14
          * days, newest first. The console shows a notice from it.
          */
@@ -369,6 +427,23 @@ export const authMeResponseSchema = z
             by_name: displayNameSchema.nullable(),
           })
           .strict()
+          .exactOptional(),
+        /**
+         * The ways to sign in connected to their account or removed from it
+         * in the last 14 days, newest first, by whoever used the account. The
+         * console shows a notice from it. `method` is the sign-in service's
+         * name, null for the password.
+         */
+        login_methods_changed: z
+          .array(
+            z
+              .object({
+                at: z.iso.datetime(),
+                change: z.enum(["linked", "unlinked"]),
+                method: z.string().nullable(),
+              })
+              .strict(),
+          )
           .exactOptional(),
         /**
          * The login that sent this request. A notice of what was done with
@@ -544,6 +619,13 @@ export const issuePasswordResetRequestSchema = z
 /** Proved again, as a password reset link is: a session alone moves nothing. */
 export const transferPrimaryOwnerRequestSchema =
   issuePasswordResetRequestSchema.extend({ user_id: userIdSchema });
+export const conversationDeletionParamsSchema = z.object({ id: z.uuid() });
+/** The same proof, for what cannot be undone once its days are over. */
+export const scheduleConversationDeletionRequestSchema =
+  issuePasswordResetRequestSchema.extend(conversationDeletionSchema.shape);
+/** The same for one more way to sign in. */
+export const startMyLoginMethodLinkRequestSchema =
+  issuePasswordResetRequestSchema.extend({});
 export const issuePasswordResetResponseSchema = z
   .object({
     user_id: userIdSchema,
@@ -562,6 +644,7 @@ export const passwordResetResponseSchema = z
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
 export type UserLocale = z.infer<typeof userLocaleSchema>;
 export type ReauthAction = z.infer<typeof reauthActionSchema>;
+export type ProvenAction = z.infer<typeof provenActionSchema>;
 export type LoginMethodsResponse = z.infer<typeof loginMethodsResponseSchema>;
 export type ListLoginSessionsResponse = z.infer<
   typeof listLoginSessionsResponseSchema

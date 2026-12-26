@@ -1,0 +1,230 @@
+// Test fixtures only: conversations an admin hides, with what was opened from
+// them, written through the stores where one makes the row.
+import { randomUUID } from "node:crypto";
+import type { ConversationId } from "@werft-ai/contracts";
+import type { Caller, HidingAct, SessionViewer } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import type { Database } from "../queries.ts";
+import { idOf, person } from "./people.ts";
+import { queuedSession } from "./sessions.ts";
+import { makeFixtureRelease, releaseAgent } from "./spec-pins.ts";
+
+export const HIDING_TEAM = "T0HIDE";
+export const HIDING_CHANNEL = "C0HIDE";
+
+export type HidingWorld = {
+  workspaceId: string;
+  releaseId: string;
+  agentId: string;
+  installationId: string;
+  bindingId: string;
+  /** Who starts the conversations. */
+  member: Caller;
+  admin: Caller;
+  primaryOwner: Caller;
+};
+
+/** An agent on Slack in one channel, public unless told, and its people. */
+export async function hidingWorld(
+  db: Database,
+  kind: "public_channel" | "private_channel" = "public_channel",
+): Promise<HidingWorld> {
+  const workspaceId = randomUUID();
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { agentId } = await releaseAgent(db, releaseId);
+  const primaryOwner = await person(db, workspaceId, "admin");
+  await db.execute(sql`
+    UPDATE workspaces SET primary_owner_user_id = ${idOf(primaryOwner)}::uuid
+    WHERE id = ${workspaceId}::uuid`);
+  const place = await onSlack(db, workspaceId, agentId, kind);
+  return {
+    workspaceId,
+    releaseId,
+    agentId,
+    ...place,
+    member: await person(db, workspaceId, "member"),
+    admin: await person(db, workspaceId, "admin"),
+    primaryOwner,
+  };
+}
+
+async function onSlack(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  kind: string,
+) {
+  const installationId = randomUUID();
+  const bindingId = randomUUID();
+  const appId = `A${installationId.slice(0, 8).toUpperCase()}`;
+  await db.execute(sql`
+    INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+      client_id, redirect_url)
+    VALUES (${randomUUID()}::uuid, ${workspaceId}::uuid, 'agent',
+      ${agentId}::uuid, 'created', ${appId}, ${`1.${appId}`},
+      'https://example.invalid/slack/callback')`);
+  await db.execute(sql`
+    INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status,
+      bot_user_id, verified_at)
+    VALUES (${installationId}::uuid, ${workspaceId}::uuid, ${appId},
+      ${HIDING_TEAM}, 'verified', ${`U${appId}`}, now())`);
+  await db.execute(sql`
+    INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      ceiling_actions, ceiling_disclosure, status)
+    VALUES (${bindingId}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
+      'slack', ${installationId}::uuid, ${HIDING_CHANNEL}, ${kind}, 'on',
+      'mention', '{}', 'full', 'ready')`);
+  return { installationId, bindingId };
+}
+
+/** Another agent of the world's workspace, in the same channel. */
+export async function besideAgent(
+  db: Database,
+  world: HidingWorld,
+): Promise<HidingWorld> {
+  const { workspaceId } = world;
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { agentId } = await releaseAgent(db, releaseId);
+  const place = await onSlack(db, workspaceId, agentId, "public_channel");
+  return { ...world, releaseId, agentId, ...place };
+}
+
+export type HidingTopic = {
+  conversationId: ConversationId;
+  topicId: string;
+  /** The person's turn there, ended with an answer. */
+  turnId: string;
+  /** The session that turn opened. */
+  sessionId: string;
+};
+
+/** The person's turn in the topic and the session it opened. */
+async function asked(
+  db: Database,
+  world: HidingWorld,
+  by: Caller,
+  conversationId: ConversationId,
+  topicId: string,
+): Promise<HidingTopic> {
+  const turnId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_turns (id, workspace_id, agent_id,
+      conversation_id, topic_id, origin, state, requester_kind, requester_id,
+      created_at, ended_at, decision, answer_text)
+    VALUES (${turnId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${conversationId}::uuid, ${topicId}::uuid, 'm2',
+      'decided', 'user', ${idOf(by)}, now(), now(), 'reply', 'an answer')`);
+  const sessionId = await openedSession(db, world, by, conversationId);
+  await db.execute(sql`
+    INSERT INTO conversation_turn_sessions (turn_id, session_id)
+    VALUES (${turnId}::uuid, ${sessionId}::uuid)`);
+  return { conversationId, topicId, turnId, sessionId };
+}
+
+/** A queued session of `by`, seen by whoever sees the conversation. */
+export async function openedSession(
+  db: Database,
+  world: Pick<HidingWorld, "releaseId">,
+  by: Caller,
+  conversationId: ConversationId | null,
+): Promise<string> {
+  const sessionId = await queuedSession(db, {
+    principal: by,
+    agentReleaseId: world.releaseId,
+  });
+  await db.execute(sql`
+    UPDATE sessions SET parent_conversation_id = ${conversationId}::uuid
+    WHERE id = ${sessionId}::uuid`);
+  return sessionId;
+}
+
+/** A thread of the world's channel its member began with the agent. */
+export async function hidingThread(
+  db: Database,
+  world: HidingWorld,
+  threadTs: string,
+  by = world.member,
+): Promise<HidingTopic> {
+  const store = createPostgresConversationStore(db);
+  const thread = {
+    teamId: HIDING_TEAM,
+    channelId: HIDING_CHANNEL,
+  };
+  const conversation = await store.findOrCreateConversation({
+    kind: "channel",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    ...thread,
+  });
+  const topic = await store.findOrCreateThreadTopic(conversation.id, {
+    ...thread,
+    threadTs,
+  });
+  return asked(db, world, by, conversation.id, topic.id);
+}
+
+/** A topic of the member's DM with the agent, kept on the web alone. */
+export async function hidingDm(
+  db: Database,
+  world: HidingWorld,
+  by = world.member,
+): Promise<HidingTopic> {
+  const conversation = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
+    kind: "dm",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    personUserId: idOf(by),
+  });
+  const topicId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind)
+    VALUES (${topicId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${conversation.id}::uuid, 'dm')`);
+  return asked(db, world, by, conversation.id, topicId);
+}
+
+/** A session `by` forked from another's checkpoint, theirs alone if `closed`. */
+export async function copyOf(
+  db: Database,
+  world: HidingWorld,
+  sourceId: string,
+  by: Caller,
+  closed?: ConversationId,
+): Promise<string> {
+  const sessionId = await openedSession(db, world, by, closed ?? null);
+  await db.execute(sql`
+    UPDATE sessions SET forked_from_session_id = ${sourceId}::uuid,
+      forked_from_revision = 1
+    WHERE id = ${sessionId}::uuid`);
+  return sessionId;
+}
+
+/** What the policy says of the caller, where they are in no private channel. */
+export const viewerIn = (
+  world: HidingWorld,
+  caller: Caller,
+): SessionViewer => ({
+  userId: idOf(caller),
+  apiKeyId: null,
+  keyAgentId: null,
+  agentIds: [world.agentId],
+  privateChannels: [],
+});
+
+/** One act of an admin of the world: the primary owner's reaches all. */
+export const actIn = (
+  world: HidingWorld,
+  caller: Caller,
+): HidingAct & { principal: Caller } => ({
+  workspaceId: world.workspaceId,
+  userId: idOf(caller),
+  viewer: viewerIn(world, caller),
+  all: caller === world.primaryOwner,
+  principal: caller,
+  receiptId: randomUUID(),
+});

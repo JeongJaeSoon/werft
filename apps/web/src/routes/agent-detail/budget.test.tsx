@@ -719,6 +719,14 @@ describe("개요의 비용 칸", () => {
       },
     };
   };
+  const costed = {
+    "GET /v1/usage/summary": () => json(200, agentUsage()),
+    "GET /v1/usage/agent-costs": () =>
+      json(200, {
+        since: usagePeriod(30).since,
+        items: [{ agent_id: AGENT_ID, cost_micros: 960_000 }],
+      }),
+  };
   const costNote = async () => {
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     const items = within(glance).getAllByRole("listitem");
@@ -731,18 +739,20 @@ describe("개요의 비용 칸", () => {
     renderAt(`/agents/${AGENT_ID}`, {
       ...budgetServer({ limit, usage: usageOf(limit, { billed: 81.5 }) })
         .routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage()),
+      ...costed,
     });
     const note = await costNote();
-    await waitFor(() => expect(note()).toBe("세션 3개 · 이번 달 예산의 81%"));
+    await waitFor(() =>
+      expect(note()).toBe("세션 3개와 대화 · 이번 달 예산의 81%"),
+    );
     cleanup();
 
     const { api } = renderAt(`/agents/${AGENT_ID}`, {
       ...budgetServer().routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage()),
+      ...costed,
     });
     const plain = await costNote();
     await waitFor(() => expect(budgetCalls(api, "GET").length).toBe(1));
-    await waitFor(() => expect(plain()).toBe("세션 3개"));
+    await waitFor(() => expect(plain()).toBe("세션 3개와 대화"));
   });
 });

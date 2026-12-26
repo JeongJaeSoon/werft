@@ -9,12 +9,12 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
-  agents,
   executions,
   memberTeams,
   sessions,
   workerLaunches,
 } from "../schema.ts";
+import { managedAllAlong } from "../testing/fixture-team.ts";
 import { joinTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
@@ -40,11 +40,7 @@ async function agent(workspaceId: string, teamId?: string): Promise<Agent> {
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId));
   if (!release) throw new Error("no agent for the release");
-  if (teamId !== undefined)
-    await db
-      .update(agents)
-      .set({ managingTeamId: teamId })
-      .where(eq(agents.id, release.id));
+  if (teamId !== undefined) await managedAllAlong(db, release.id, teamId);
   return { id: release.id, releaseId };
 }
 

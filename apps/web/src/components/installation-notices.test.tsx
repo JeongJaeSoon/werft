@@ -63,6 +63,48 @@ describe("the banner for the new primary owner", () => {
     expect(await screen.findByText(TOLD)).toBeDefined();
   });
 
+  test("the deletions booked by then are told with when they begin and where to call them off", async () => {
+    const self = named("2026-12-24T00:00:00.000Z");
+    open({
+      ...self,
+      user: self.user && {
+        ...self.user,
+        booked_deletions: { count: 1, first_at: "2026-12-27T03:00:00.000Z" },
+      },
+    });
+    await screen.findByText(
+      /삭제를 예약한 대화가 1개 있습니다\. 12월 27일 .*에 삭제를 시작하고, 그 전까지 취소할 수 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+  });
+
+  test("the deletions let go are told until closed, and again for a later one", async () => {
+    const self = me();
+    const released = (count: number, at: string) =>
+      open({
+        ...self,
+        user: self.user && { ...self.user, deletions_released: { count, at } },
+      });
+    const user = await setupUser();
+    const first = released(2, "2026-12-24T03:00:00.000Z");
+    await screen.findByText(
+      /^예약한 대화 삭제 2개가 12월 24일.*에 풀렸습니다\. 대화는 삭제되지 않았고 숨긴 채로 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    first.container.remove();
+
+    released(1, "2026-12-25T03:00:00.000Z");
+    await screen.findByText(
+      /^예약한 대화 삭제 1개가 12월 25일.*에 풀렸습니다\./,
+    );
+  });
+
   test("nobody the server gives no date is told", async () => {
     open(me());
     await shell();
@@ -167,7 +209,32 @@ describe("the banners each login closes for itself", () => {
     slack_notices_ended: { at: AT, by_name },
   });
 
+  const changed = (
+    ...changes: ["linked" | "unlinked", string | null][]
+  ): Partial<User> => ({
+    login_methods_changed: changes.map(([change, method]) => ({
+      at: AT,
+      change,
+      method,
+    })),
+  });
+
   test.each([
+    [
+      "a way to sign in connected",
+      changed(["linked", "Google"]),
+      `${WHEN}에 내 계정에 로그인 수단이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+    ],
+    [
+      "the password removed",
+      changed(["unlinked", null]),
+      `${WHEN}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+    ],
+    [
+      "several changes, each named",
+      changed(["unlinked", null], ["linked", "Google"]),
+      "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기",
+    ],
     [
       "a transfer, with a password",
       given(true),
@@ -198,6 +265,7 @@ describe("the banners each login closes for itself", () => {
   test.each([
     ["a transfer", given(true)],
     ["the Slack app's end", ended("김도현")],
+    ["a way to sign in connected", changed(["linked", "Google"])],
   ])("%s closed in one login still shows in another", async (_label, told) => {
     const user = await setupUser();
     const here = open(told as Partial<User>);

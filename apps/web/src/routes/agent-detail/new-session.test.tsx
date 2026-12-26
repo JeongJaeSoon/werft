@@ -19,15 +19,15 @@ import {
   agentOverviewKo,
 } from "../../i18n/agent-overview.ts";
 import {
-  agentReleasesEn,
-  agentReleasesJa,
-  agentReleasesKo,
-} from "../../i18n/agent-releases.ts";
-import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
 } from "../../i18n/agent-settings.ts";
+import {
+  agentSettingsHistoryEn,
+  agentSettingsHistoryJa,
+  agentSettingsHistoryKo,
+} from "../../i18n/agent-settings-history.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -44,24 +44,24 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const agentsKo = {
   ...agentOverviewKo,
-  ...agentReleasesKo,
+  ...agentSettingsHistoryKo,
   ...agentSettingsKo,
 };
 const agentsEn = {
   ...agentOverviewEn,
-  ...agentReleasesEn,
+  ...agentSettingsHistoryEn,
   ...agentSettingsEn,
 };
 const agentsJa = {
   ...agentOverviewJa,
-  ...agentReleasesJa,
+  ...agentSettingsHistoryJa,
   ...agentSettingsJa,
 };
 
 const DETAIL = `/agents/${AGENT_ID}`;
 const PATH = `/v1/agents/${AGENT_ID}`;
 const SESSION_ID = "aaaaaaaa-1111-4222-8333-444444444444";
-const NEWER_RELEASE =
+const NEWER_SETTINGS =
   "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 const BUTTON = "이 에이전트로 새 세션";
 const SUBMIT = "세션 시작";
@@ -84,8 +84,8 @@ type Routes = Record<
   (request: Request) => Response | Promise<Response>
 >;
 
-async function released() {
-  const server = agentServer({ releaseRepository: "sample-app" });
+async function published() {
+  const server = agentServer({ settingsRepository: "sample-app" });
   const routes = server.routes as Routes;
   await routes[`PATCH ${PATH}`]?.(
     new Request(`http://test${PATH}`, {
@@ -96,13 +96,13 @@ async function released() {
   return server;
 }
 
-function withRelease(
+function withSettings(
   detail: AgentDetail,
-  over: Partial<NonNullable<AgentDetail["active_release"]>>,
+  over: Partial<NonNullable<AgentDetail["active_settings"]>>,
 ): AgentDetail {
-  const release = detail.active_release;
-  if (!release) throw new Error("no active release to change");
-  return { ...detail, active_release: { ...release, ...over } };
+  const settings = detail.active_settings;
+  if (!settings) throw new Error("no active settings to change");
+  return { ...detail, active_settings: { ...settings, ...over } };
 }
 
 type ConnectionChange = (items: ConnectionOption[]) => ConnectionOption[];
@@ -156,28 +156,36 @@ function spoken(element: Element): string {
 /** The innermost element that says this, alone or before the tab link. */
 const saying = (text: string) => {
   const says = (element: Element) =>
-    [text, `${text} ${agentsKo["agent.tabs.toRelease"]}`].includes(
+    [text, `${text} ${agentsKo["agent.tabs.toHistory"]}`].includes(
       spoken(element),
     );
   return (_: string, element: Element | null) =>
     element !== null && says(element) && ![...element.children].some(says);
 };
 
-async function expectBlocked(reason: string) {
-  const lines = await screen.findAllByText(saying(reason));
-  expect(
-    lines.some((line) => line.closest("[hidden], [role=tooltip]") === null),
-  ).toBe(true);
+async function expectBlocked(reason: string, read = reason) {
+  await screen.findAllByText(saying(reason));
   expect(document.querySelector("[role=tooltip]") === null).toBe(true);
   const start = await button();
   expect(start.getAttribute("aria-disabled")).toBe("true");
+  // Written beside the button without a hover, and read with the button.
+  const beside = start.closest<HTMLElement>("[data-slot=new-session]");
+  expect(
+    within(beside as HTMLElement)
+      .getAllByText(saying(reason))
+      .some((line) => line.closest("[hidden], [role=tooltip]") === null),
+  ).toBe(true);
+  expect(
+    document.getElementById(start.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toBe(read);
   await (await setupUser()).click(start);
   expect(screen.queryByRole("dialog") === null).toBe(true);
 }
 
 describe("이 에이전트로 새 세션", () => {
   test("버튼에서 대화상자를 열어 보내면 활성 릴리스로 세션을 만들고 세션 화면으로 간다", async () => {
-    const server = await released();
+    const server = await published();
     const { api, history } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -196,7 +204,7 @@ describe("이 에이전트로 새 세션", () => {
     );
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toEqual({
-      agent_release_id: server.detail().active_release?.id,
+      agent_id: AGENT_ID,
       message: "요약해 줘",
       share_scope: "workspace",
     });
@@ -204,7 +212,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("대화상자에는 스킬을 고르는 칸이 없고 extensions 없이 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -220,7 +228,7 @@ describe("이 에이전트로 새 세션", () => {
           (call) => call.method === "POST" && call.path === "/v1/sessions",
         )?.body,
       ).toEqual({
-        agent_release_id: server.detail().active_release?.id,
+        agent_id: AGENT_ID,
         message: "요약해 줘",
         share_scope: "workspace",
       }),
@@ -229,9 +237,9 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 그 지정을 빼라고 안내한다", async () => {
-    const server = await released();
-    const release = server.detail().active_release;
-    if (!release) throw new Error("no active release");
+    const server = await published();
+    const settings = server.detail().active_settings;
+    if (!settings) throw new Error("no active settings");
     let engine = "other_runtime";
     const { services } = renderAt(DETAIL, {
       ...meAs(me()),
@@ -239,9 +247,9 @@ describe("이 에이전트로 새 세션", () => {
       [`GET ${PATH}`]: () =>
         json(
           200,
-          withRelease(server.detail(), {
+          withSettings(server.detail(), {
             runtime_config_snapshot: {
-              ...release.runtime_config_snapshot,
+              ...settings.runtime_config_snapshot,
               runtime: { kind: engine, version: "0.70.0" },
             },
           }),
@@ -272,7 +280,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("스킬 이름 없이 엔진이 스킬을 받지 않는다고 거절되면 지정 안내 대신 일반 안내를 보인다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -292,7 +300,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("공백뿐인 메시지는 보내지 않고 이유를 보인다", async () => {
-    const server = await released();
+    const server = await published();
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -308,7 +316,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("UTF-8로 32KB를 넘는 메시지는 글자 수가 한도 안이어도 보내지 않고 이유를 보인다", async () => {
-    const server = await released();
+    const server = await published();
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -330,7 +338,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("서버가 거절하면 대화상자에 이유를 보이고 입력을 남긴다", async () => {
-    const server = await released();
+    const server = await published();
     const { history } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -349,8 +357,8 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("저장소가 필요하다고 서버가 거절하면 화면이 미리 막지 않았어도 대화상자에 이유를 보인다", async () => {
-    const server = await released();
-    const detail = withRelease(server.detail(), { repository_id: null });
+    const server = await published();
+    const detail = withSettings(server.detail(), { repository_id: null });
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -371,7 +379,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("스킬 지정 때문에 거절하면 그 스킬과 확인할 곳을 보인다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -390,7 +398,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("릴리스 도구에 Skill이 없어 거절하면 그 고치는 법을 보인다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -410,7 +418,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("대화상자를 닫았다 열어도 쓰던 메시지가 남는다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, { ...meAs(me()), ...server.routes });
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
@@ -428,7 +436,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("응답을 못 받으면 같은 키와 같은 본문으로 다시 보내고, 거절 뒤에는 새 키로 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     const answers = [
       () => {
         throw new TypeError("connection lost");
@@ -451,7 +459,7 @@ describe("이 에이전트로 새 세션", () => {
       user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await send();
     await within(dialog).findByRole("alert");
-    served = withRelease(first, { id: NEWER_RELEASE });
+    served = withSettings(first, { id: NEWER_SETTINGS });
     await services.queryClient.invalidateQueries();
     await send();
     await waitFor(() =>
@@ -476,14 +484,14 @@ describe("이 에이전트로 새 세션", () => {
     expect(sent[1]?.body).toEqual(sent[0]?.body);
     expect(sent[2]?.body).toEqual(sent[0]?.body);
     expect(sent[3]?.body).toEqual({
-      agent_release_id: NEWER_RELEASE,
+      agent_id: AGENT_ID,
       message: "요약해 줘",
       share_scope: "workspace",
     });
   });
 
   test("응답을 못 받은 뒤 메시지를 고치면 새 키로 고친 본문을 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     const answers = [
       () => {
         throw new TypeError("connection lost");
@@ -516,14 +524,14 @@ describe("이 에이전트로 새 세션", () => {
         sent[0]?.headers.get("Idempotency-Key"),
     ).toBe(false);
     expect(sent[1]?.body).toEqual({
-      agent_release_id: server.detail().active_release?.id,
+      agent_id: AGENT_ID,
       message: "요약해 줘 짧게",
       share_scope: "workspace",
     });
   });
 
   test("보낸 뒤 답이 오기 전에는 Esc로도 취소로도 닫히지 않고, 답이 오면 이동한다", async () => {
-    const server = await released();
+    const server = await published();
     let answer: (response: Response) => void = () => undefined;
     const { history } = renderAt(DETAIL, {
       ...meAs(me()),
@@ -547,7 +555,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("세션을 만들면 세션 목록과 답변 대기, 에이전트의 세션 목록을 새로 읽게 한다", async () => {
-    const server = await released();
+    const server = await published();
     const { history, services } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -591,7 +599,7 @@ describe("이 에이전트로 새 세션", () => {
       ["paused", "일시 정지된 에이전트라 세션을 시작할 수 없습니다."],
     ] as const) {
       test(`에이전트가 ${status}다`, async () => {
-        const server = await released();
+        const server = await published();
         const detail = server.detail();
         renderAt(DETAIL, {
           ...meAs(me()),
@@ -604,7 +612,7 @@ describe("이 에이전트로 새 세션", () => {
     }
 
     test("월 예산이 0이다", async () => {
-      const server = await released();
+      const server = await published();
       const detail = server.detail();
       const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
       renderAt(DETAIL, {
@@ -614,12 +622,49 @@ describe("이 에이전트로 새 세션", () => {
           json(200, { ...detail, agent: { ...detail.agent, awaiting_budget } }),
       });
       await expectBlocked(
+        "월 예산이 없어 새 세션을 시작할 수 없습니다.",
         "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
       );
     });
 
+    test("긴급 정지됐다", async () => {
+      const server = await published();
+      const detail = server.detail();
+      const emergency_stop = {
+        stopped_at: "2026-12-10T00:30:00.000Z",
+        stopped_by: null,
+        reason: "확인 중",
+      };
+      renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...detail,
+            agent: { ...detail.agent, status: "paused", emergency_stop },
+          }),
+      });
+      await expectBlocked(
+        "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 에이전트 관리자나 어드민이 다시 켜면 시작할 수 있습니다.",
+      );
+    });
+
+    test("연결 목록을 읽지 못하면 막지 않고 서버가 판단한다", async () => {
+      const server = await published();
+      const { api } = renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        "GET /v1/connections": () => apiError(500, "INTERNAL_ERROR", "no"),
+      });
+      const { dialog } = await openDialog();
+      expect(api.calls.some((call) => call.path === "/v1/connections")).toBe(
+        true,
+      );
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+    });
+
     test("월 예산이 0이고, 보는 사람이 에이전트 관리자인지 아직 읽지 못했다", async () => {
-      const server = await released();
+      const server = await published();
       const detail = server.detail();
       const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
       renderAt(DETAIL, {
@@ -636,7 +681,7 @@ describe("이 에이전트로 새 세션", () => {
     });
 
     test("sessions:write가 없다", async () => {
-      const server = await released();
+      const server = await published();
       renderAt(DETAIL, {
         ...meAs(me(["sessions:read"], "member")),
         ...server.routes,
@@ -648,7 +693,7 @@ describe("이 에이전트로 새 세션", () => {
       "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠져 세션을 시작할 수 없습니다. 쓸 수 있는 연결과 모델로 바꿔 저장하세요.";
 
     test("연결이 목록에 없다", async () => {
-      const server = await released();
+      const server = await published();
       renderAt(DETAIL, {
         ...meAs(me()),
         ...server.routes,
@@ -660,7 +705,7 @@ describe("이 에이전트로 새 세션", () => {
     });
 
     test("모델이 연결에서 빠졌다, 연결이 다른 모델을 제공해도", async () => {
-      const server = await released();
+      const server = await published();
       renderAt(
         DETAIL,
         {
@@ -675,8 +720,8 @@ describe("이 에이전트로 새 세션", () => {
     });
 
     test("릴리스에 저장소가 없어도 화면은 막지 않는다", async () => {
-      const server = await released();
-      const detail = withRelease(server.detail(), { repository_id: null });
+      const server = await published();
+      const detail = withSettings(server.detail(), { repository_id: null });
       renderAt(DETAIL, {
         ...meAs(me()),
         ...server.routes,
@@ -690,8 +735,8 @@ describe("이 에이전트로 새 세션", () => {
     // A session starts without a repository, or on its release's when the
     // agent has no settings row; only the server knows which, so it decides.
     test("릴리스의 저장소가 GitHub 설정 밖이어도 화면은 막지 않는다", async () => {
-      const server = await released();
-      const detail = withRelease(server.detail(), {
+      const server = await published();
+      const detail = withSettings(server.detail(), {
         policy_pins: { github: { repositories: ["other"] } },
       } as never);
       renderAt(
@@ -712,7 +757,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("연결 목록을 읽지 못하면 끄지 않고 서버의 판단에 맡긴다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -722,7 +767,7 @@ describe("이 에이전트로 새 세션", () => {
   });
 
   test("담당 팀 밖 멤버에게는 에이전트가 없는 것으로 보이고, 새 세션 버튼도 없다", async () => {
-    const server = await released();
+    const server = await published();
     const { api } = renderAt(DETAIL, {
       ...meAs(memberMe()),
       ...server.routes,
@@ -785,7 +830,7 @@ describe("새 세션의 누가 보나", () => {
     );
 
   test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 워크스페이스 안내를 보이며 workspace로 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     const { api, history } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -803,7 +848,7 @@ describe("새 세션의 누가 보나", () => {
     );
     expect(posted(api).map((call) => call.body)).toEqual([
       {
-        agent_release_id: server.detail().active_release?.id,
+        agent_id: AGENT_ID,
         message: "요약해 줘",
         share_scope: "workspace",
       },
@@ -811,7 +856,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("기억이 나만 보기인 사람의 대화상자는 나만 보기를 고른 채 열리고 private로 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     const { api, history } = renderAt(DETAIL, {
       ...meAs(meWith("private")),
       ...server.routes,
@@ -832,7 +877,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("나만 보기로 만든 뒤 /v1/auth/me를 다시 읽어, 다음 대화상자는 나만 보기를 고른 채 열린다", async () => {
-    const server = await released();
+    const server = await published();
     let saved: "private" | "workspace" | undefined;
     const { api, history } = renderAt(DETAIL, {
       "GET /v1/auth/me": () =>
@@ -868,7 +913,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("관리 팀이 있는 에이전트에서 팀이 보기는 그 팀 사람이 본다고 안내하고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
-    const server = await released();
+    const server = await published();
     const detail = server.detail();
     renderAt(DETAIL, {
       ...meAs(me()),
@@ -887,7 +932,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("키보드만으로 화살표로 고르고, 화면 읽기는 묶음 이름 누가 보나를 읽는다", async () => {
-    const server = await released();
+    const server = await published();
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -913,7 +958,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("응답을 못 받은 뒤 누가 보나를 바꾸면 새 키로 바꾼 본문을 보내고 409가 나지 않는다", async () => {
-    const server = await released();
+    const server = await published();
     const keys = new Map<string, unknown>();
     const answers = [
       () => {
@@ -958,12 +1003,12 @@ describe("새 세션의 누가 보나", () => {
     ).toBe(false);
     expect(sent.map((call) => call.body)).toEqual([
       {
-        agent_release_id: server.detail().active_release?.id,
+        agent_id: AGENT_ID,
         message: "요약해 줘",
         share_scope: "workspace",
       },
       {
-        agent_release_id: server.detail().active_release?.id,
+        agent_id: AGENT_ID,
         message: "요약해 줘",
         share_scope: "private",
       },
@@ -971,7 +1016,7 @@ describe("새 세션의 누가 보나", () => {
   });
 
   test("고르고 닫았다가 다시 열면 고른 값은 지워지고 기억한 값으로 시작한다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(meWith("workspace")),
       ...server.routes,
@@ -991,7 +1036,7 @@ describe("새 세션의 누가 보나", () => {
 
   for (const unknown of ["team", "toString"]) {
     test(`서버가 모르는 값 ${unknown}을 주면 팀이 보기가 골라지고 workspace로 보낸다`, async () => {
-      const server = await released();
+      const server = await published();
       // Production only warns on an answer off the contract, so it still
       // reaches the screen.
       const { api, history } = renderAt(
@@ -1024,28 +1069,33 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 
   test("릴리스 탭은 읽지 못한 행을 한 줄로 보이고 나머지 릴리스는 그대로 보인다", async () => {
-    const server = await released();
+    const server = await published();
     const detail = server.detail();
-    const active = detail.active_release;
-    if (!active) throw new Error("no active release");
+    const active = detail.active_settings;
+    if (!active) throw new Error("no active settings");
     renderAt(`${DETAIL}?tab=release`, {
       ...meAs(me()),
       ...server.routes,
       [`GET ${PATH}`]: () =>
         json(200, {
           ...detail,
-          unreadable_releases: [
+          unreadable_settings: [
             { id: OLDER, reason_code: "policy_pins_unreadable" },
           ],
         }),
     });
     const line = await screen.findByText(
-      saying(agentsKo["agent.releases.unreadable"].replace("{release}", OLDER)),
+      saying(
+        agentsKo["agent.settingsHistory.unreadable"].replace(
+          "{settings}",
+          OLDER,
+        ),
+      ),
     );
-    expect(line.getAttribute("data-unreadable-release")).toBe(OLDER);
+    expect(line.getAttribute("data-unreadable-settings")).toBe(OLDER);
     expect(
       await screen.findByRole("table", {
-        name: agentsKo["agent.releases.title"],
+        name: agentsKo["agent.settingsHistory.title"],
       }),
     ).toBeTruthy();
     // Nothing of the row but its id and why: no stored value reaches the page.
@@ -1053,21 +1103,21 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   });
 
   test("활성 릴리스를 읽지 못하면 그 줄이 고치는 법을 말한다", async () => {
-    const server = await released();
+    const server = await published();
     const detail = server.detail();
-    const activeId = detail.agent.active_release_id;
-    if (activeId === null) throw new Error("no active release");
+    const activeId = detail.agent.active_settings_id;
+    if (activeId === null) throw new Error("no active settings");
     renderAt(`${DETAIL}?tab=release`, {
       ...meAs(me()),
       ...server.routes,
       [`GET ${PATH}`]: () =>
         json(200, {
           ...detail,
-          releases: detail.releases.filter(
-            (release) => release.id !== activeId,
+          settings_history: detail.settings_history.filter(
+            (settings) => settings.id !== activeId,
           ),
-          active_release: null,
-          unreadable_releases: [
+          active_settings: null,
+          unreadable_settings: [
             { id: activeId, reason_code: "policy_pins_unreadable" },
           ],
         }),
@@ -1075,8 +1125,8 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     expect(
       await screen.findByText(
         saying(
-          agentsKo["agent.releases.unreadableActive"].replace(
-            "{release}",
+          agentsKo["agent.settingsHistory.unreadableActive"].replace(
+            "{settings}",
             activeId,
           ),
         ),
@@ -1085,7 +1135,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   });
 
   test("세션 생성이 읽지 못하는 릴리스로 거절되면 그 릴리스와 고치는 법을 보인다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -1100,12 +1150,12 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect(spoken(await within(dialog).findByRole("alert"))).toBe(
-      agentsKo["newSession.releaseUnreadable"].replace("{release}", OLDER),
+      agentsKo["newSession.settingsUnreadable"].replace("{settings}", OLDER),
     );
   });
 
   test("409 안내도 릴리스 id를 12자리로 줄여 보이고, 복사 버튼은 전체 id를 복사한다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
@@ -1131,7 +1181,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
       await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
       const alert = await within(dialog).findByRole("alert");
-      const shown = alert.querySelector("[data-release-id]") as HTMLElement;
+      const shown = alert.querySelector("[data-settings-id]") as HTMLElement;
       // One whole text, clipped on screen to the prefix and 12 digits.
       expect(shown?.textContent).toBe(OLDER);
       expect(shown.className).toContain("max-w-[19ch]");
@@ -1145,33 +1195,33 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     }
   });
 
-  // The two shapes of a detail whose active release cannot be read.
+  // The two shapes of a detail whose active settings cannot be read.
   const unreadableActive = (detail: AgentDetail, carried: boolean) => {
-    const id = detail.agent.active_release_id;
-    if (id === null) throw new Error("no active release");
+    const id = detail.agent.active_settings_id;
+    if (id === null) throw new Error("no active settings");
     return {
       id,
       detail: {
         ...detail,
-        active_release: carried ? detail.active_release : null,
-        // Each shape alone: the list names the id only when a release is
+        active_settings: carried ? detail.active_settings : null,
+        // Each shape alone: the list names the id only when the settings are
         // carried too.
-        unreadable_releases: carried
+        unreadable_settings: carried
           ? [{ id, reason_code: "policy_pins_unreadable" as const }]
           : [],
       },
     };
   };
-  const reasonFor = (release: string) =>
-    agentsKo["newSession.releaseUnreadable"].replace("{release}", release);
-  const TO_RELEASE = agentsKo["agent.tabs.toRelease"];
+  const reasonFor = (settings: string) =>
+    agentsKo["newSession.settingsUnreadable"].replace("{settings}", settings);
+  const TO_HISTORY = agentsKo["agent.tabs.toHistory"];
 
   for (const [shape, carried] of [
     ["상세에 릴리스가 없으면", false],
     ["읽지 못한 목록에 그 id가 있으면", true],
   ] as const) {
     test(`활성 릴리스를 읽지 못하고 ${shape} 새 세션 버튼을 막고 이유와 릴리스 탭 링크를 보인다`, async () => {
-      const server = await released();
+      const server = await published();
       const { id, detail } = unreadableActive(server.detail(), carried);
       const { history } = renderAt(DETAIL, {
         ...meAs(me()),
@@ -1180,12 +1230,12 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       });
       await expectBlocked(reasonFor(id));
       // The line under the button, then the overview's activation step.
-      const links = screen.getAllByRole("link", { name: TO_RELEASE });
+      const links = screen.getAllByRole("link", { name: TO_HISTORY });
       expect(links).toHaveLength(2);
       for (const found of links) {
         // The step's container also holds the step's title.
         expect(spoken(found.closest("p, div") as Element)).toEndWith(
-          `${reasonFor(id)} ${TO_RELEASE}`,
+          `${reasonFor(id)} ${TO_HISTORY}`,
         );
         expect(found.getAttribute("href")).toBe(
           `${DETAIL}?tab=settings#set-release`,
@@ -1209,7 +1259,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     ["읽지 못한 목록에 그 id가 있으면", true],
   ] as const) {
     test(`활성 릴리스를 읽지 못하고 ${shape} 개요의 켜기까지 3단계는 완료가 아니라 할 일이고 링크만 보인다`, async () => {
-      const server = await released();
+      const server = await published();
       const { id, detail } = unreadableActive(server.detail(), carried);
       renderAt(DETAIL, {
         ...meAs(me()),
@@ -1224,7 +1274,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       // The button would belong to the first open step, so the step before
       // the activation must have settled as done first.
       await waitFor(() => {
-        expect(stepOf(agentsKo["agent.ready.release"]).textContent).toContain(
+        expect(stepOf(agentsKo["agent.ready.settings"]).textContent).toContain(
           agentsKo["agent.ready.stepDone"],
         );
       });
@@ -1238,19 +1288,19 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       ).toBeTruthy();
       // The reason carries its own link: no second way out beside it.
       expect(
-        within(section).getAllByRole("link", { name: TO_RELEASE }),
+        within(section).getAllByRole("link", { name: TO_HISTORY }),
       ).toHaveLength(1);
       // By tag, not role: the button is in the DOM even where a role query misses it.
       expect(
         [...section.querySelectorAll("button")].filter(
-          (found) => found.textContent === TO_RELEASE,
+          (found) => found.textContent === TO_HISTORY,
         ),
       ).toHaveLength(0);
     });
   }
 
   test("이유가 여럿이면 권한, 에이전트 상태, 읽지 못하는 릴리스 순으로 한 줄씩 보인다", async () => {
-    const server = await released();
+    const server = await published();
     const { id, detail } = unreadableActive(server.detail(), false);
     let who = me(["sessions:read"], "member");
     let status: AgentDetail["agent"]["status"] = "paused";
@@ -1265,7 +1315,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       await screen.findAllByText(saying(reason));
       expect((await button()).getAttribute("aria-disabled")).toBe("true");
       // Two once the reason is due: under the button and in the activation step.
-      expect(screen.queryAllByRole("link", { name: TO_RELEASE })).toHaveLength(
+      expect(screen.queryAllByRole("link", { name: TO_HISTORY })).toHaveLength(
         linked,
       );
       expect(spoken(document.body).includes(reasonFor(id))).toBe(linked > 0);
@@ -1280,14 +1330,14 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   });
 
   test("읽지 못한 행이 활성 릴리스가 아니면 아무것도 막지 않는다", async () => {
-    const server = await released();
+    const server = await published();
     renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
       [`GET ${PATH}`]: () =>
         json(200, {
           ...server.detail(),
-          unreadable_releases: [
+          unreadable_settings: [
             { id: OLDER, reason_code: "policy_pins_unreadable" },
           ],
         }),
@@ -1298,7 +1348,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   });
 
   test("대화상자를 연 사이 활성 릴리스를 읽지 못하게 되면 까닭을 보이고 요청을 보내지 않는다", async () => {
-    const server = await released();
+    const server = await published();
     let detail: AgentDetail = server.detail();
     const { api, services } = renderAt(DETAIL, {
       ...meAs(me()),
@@ -1328,7 +1378,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   });
 
   test("응답을 받지 못한 요청은 그 뒤 활성 릴리스를 읽지 못해도 같은 key와 본문으로 다시 보낸다", async () => {
-    const server = await released();
+    const server = await published();
     let detail: AgentDetail = server.detail();
     let posts = 0;
     const { api, services, history } = renderAt(DETAIL, {
@@ -1348,9 +1398,9 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     detail = next.detail;
     await services.queryClient.invalidateQueries();
     await screen.findAllByText(reasonFor(next.id));
-    // The request is still unanswered, not refused for the new release.
+    // The request is still unanswered, not refused for the new settings.
     expect(within(dialog).getByRole("alert").textContent).toBe(lost);
-    // A different message would be a new request, which has no release.
+    // A different message would be a new request, which has no settings.
     await user.type(within(dialog).getByLabelText(MESSAGE), "!");
     expect(within(dialog).getByRole("alert").textContent).toBe(
       reasonFor(next.id),
@@ -1378,7 +1428,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   ] as const)(
     "릴리스 id는 앞 12자리만 보이고 전체는 읽히며, 클립보드가 복사를 %s 원문을 잃지 않는다",
     async (_, accepts) => {
-      const server = await released();
+      const server = await published();
       const detail = server.detail();
       renderAt(`${DETAIL}?tab=release`, {
         ...meAs(me()),
@@ -1386,7 +1436,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         [`GET ${PATH}`]: () =>
           json(200, {
             ...detail,
-            unreadable_releases: [
+            unreadable_settings: [
               { id: OLDER, reason_code: "policy_pins_unreadable" },
             ],
           }),
@@ -1404,11 +1454,11 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       });
       try {
         const copy = await screen.findByRole("button", {
-          name: agentsKo["release.copyId"],
+          name: agentsKo["agent.settingsId.copy"],
         });
-        const line = copy.closest("[data-unreadable-release]") as Element;
+        const line = copy.closest("[data-unreadable-settings]") as Element;
         // One whole text node, clipped on screen to the prefix and 12 digits.
-        const shown = line.querySelector("[data-release-id]") as HTMLElement;
+        const shown = line.querySelector("[data-settings-id]") as HTMLElement;
         expect(shown.textContent).toBe(OLDER);
         expect(shown.className).toContain("max-w-[19ch]");
         expect(shown.getAttribute("title")).toBeNull();
@@ -1441,19 +1491,19 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   );
 
   test("복사 버튼의 이름은 세 언어에서 설정 ID를 복사한다고 고정한다", () => {
-    expect(agentsKo["release.copyId"]).toBe("설정 ID 복사");
-    expect(agentsEn["release.copyId"]).toBe("Copy settings ID");
-    expect(agentsJa["release.copyId"]).toBe("設定 ID をコピー");
+    expect(agentsKo["agent.settingsId.copy"]).toBe("설정 ID 복사");
+    expect(agentsEn["agent.settingsId.copy"]).toBe("Copy settings ID");
+    expect(agentsJa["agent.settingsId.copy"]).toBe("設定 ID をコピー");
   });
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {
     for (const table of [agentsKo, agentsEn, agentsJa]) {
       for (const key of [
-        "agent.releases.unreadable",
-        "agent.releases.unreadableActive",
-        "newSession.releaseUnreadable",
+        "agent.settingsHistory.unreadable",
+        "agent.settingsHistory.unreadableActive",
+        "newSession.settingsUnreadable",
       ] as const) {
-        expect(table[key]).toContain("{release}");
+        expect(table[key]).toContain("{settings}");
       }
     }
   });

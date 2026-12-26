@@ -18,6 +18,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { managedAllAlong } from "../testing/fixture-team.ts";
 import { idOf, joinTeam, person } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
@@ -59,10 +60,7 @@ beforeAll(async () => {
   colleague = idOf(teammate);
   maker = idOf(await person(db, ws, "member"));
   outsider = idOf(await person(db, ws, "member"));
-  await db
-    .update(agents)
-    .set({ managingTeamId: teamId })
-    .where(eq(agents.id, agent.id));
+  await managedAllAlong(db, agent.id, teamId);
 });
 afterAll(() => client.close());
 

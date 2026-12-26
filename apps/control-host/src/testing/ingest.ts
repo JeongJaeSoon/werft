@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  CONVERSATION_LEASE_HEADERS,
   type ConversationId,
   type ConversationTurnId,
   conversationRuntimeIdSchema,
@@ -10,7 +11,6 @@ import {
 } from "@werft-ai/contracts";
 import { type TraceId, turnTraceId } from "@werft-ai/observability";
 import { type ConversationRuntimeToken, holdsLease } from "@werft-ai/platform";
-import { LEASE_HEADERS } from "../ingest/conversation-lane.ts";
 import type {
   AttemptAuthenticator,
   ConversationRuntimeLane,
@@ -246,9 +246,9 @@ export function leaseHeaders(
   lease: Record<keyof ConversationTurnLease, string>,
 ): Record<string, string> {
   return {
-    [LEASE_HEADERS.turnId]: lease.turnId,
-    [LEASE_HEADERS.runtimeId]: lease.runtimeId,
-    [LEASE_HEADERS.leaseId]: lease.leaseId,
+    [CONVERSATION_LEASE_HEADERS.turnId]: lease.turnId,
+    [CONVERSATION_LEASE_HEADERS.runtimeId]: lease.runtimeId,
+    [CONVERSATION_LEASE_HEADERS.leaseId]: lease.leaseId,
   };
 }
 

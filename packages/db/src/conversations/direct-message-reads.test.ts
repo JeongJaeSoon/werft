@@ -1001,6 +1001,7 @@ describe("a DM's messages across its topics", () => {
       places: new Map(),
       messages: [],
       nextCursor: null,
+      hiddenTopics: [],
       open: false,
     });
   });
@@ -1403,6 +1404,7 @@ describe("the DM read service on these rows", () => {
       agents: { get: async () => null },
       catalog: { connections: {} },
       runtimeKinds: [],
+      channelNames: async () => new Set(),
     });
     return { reads, read };
   }

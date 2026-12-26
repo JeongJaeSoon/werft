@@ -1,4 +1,5 @@
 import {
+  createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
   createPostgresConversationReadToolStore,
   createPostgresSurfaceBindingStore,
@@ -21,9 +22,15 @@ import {
   createSlackBotApi,
   createSlackChannelPosts,
   createSlackChannelSharingReader,
+  createSlackFinishReader,
   type drainSlackOutbox,
+  slackBotToken,
 } from "./chat-slack.ts";
-import { slackApiOptions, wireSlackChannelGuests } from "./slack-api.ts";
+import {
+  slackApiOptions,
+  wireSlackChannelGuests,
+  wireSlackChannelMembers,
+} from "./slack-api.ts";
 
 /**
  * A turn's reads of its chat's other channels: the gate, and the tools that
@@ -110,6 +117,17 @@ export function wireOutboxReadChecks(
   };
   const wired = { ...bounded, access: wireAuthorization(bounded) };
   return {
+    mayReadFinished: createSlackFinishReader({
+      slack: createSlackBotApi(slackApiOptions(bounded)),
+      members: wireSlackChannelMembers({
+        ...bounded,
+        store: createPostgresChannelMemberStore(deps.db),
+      }),
+      botToken: (workspaceId, slackAppId) =>
+        slackBotToken(deps.secrets(), workspaceId, slackAppId),
+      teamOf: createPostgresChannelReadStore(deps.db).teamOf,
+      logger: deps.logger,
+    }),
     channelReads: wireChannelReadGate(wired),
     outsidersIn: wireOutboxOutsiders(wired),
     readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>

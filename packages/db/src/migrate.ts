@@ -4,10 +4,15 @@ import {
   type StructuredLogger,
   setLogIdentity,
 } from "@werft-ai/observability";
-import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import {
+  type AppliedMigration,
+  appliedMigrationsProblem,
+  MIGRATIONS_FOLDER,
+  type Migration,
+  readMigrations,
+} from "./migration-journal.ts";
 import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
 import * as schema from "./schema.ts";
 import { noteFreshDatabase } from "./sessions/fresh-database.ts";
@@ -19,8 +24,8 @@ import { noteFreshDatabase } from "./sessions/fresh-database.ts";
  */
 export const MIGRATE_SERVICE = "werft-migrate";
 
-// Drizzle's migrator applies every pending migration in one transaction, where
-// CREATE INDEX CONCURRENTLY is refused. A migration whose first line is this
+// Pending migrations are applied in one transaction, where CREATE INDEX
+// CONCURRENTLY is refused. A migration whose first line is this
 // marker runs alone, each statement committing on its own, and its journal row
 // is written after the last one. A failure part way leaves the earlier
 // statements applied and the migration pending, so every statement in such a
@@ -44,7 +49,7 @@ const expectedLegacyTables = [
 export interface MigrationSummary {
   /** Journal rows written for a legacy M0 schema that predates Drizzle. */
   readonly adopted: number;
-  /** Migrations newly applied by Drizzle in this run. */
+  /** Migrations newly applied in this run. */
   readonly applied: number;
   /** Journal rows after the run. */
   readonly total: number;
@@ -104,10 +109,13 @@ export async function migrateDatabase(
     };
     client.on("notice", notice);
     try {
-      await applyPendingMigrations(
+      const { unknown } = await applyPendingMigrations(
         client,
-        readMigrationFiles({ migrationsFolder }),
+        readMigrations(migrationsFolder),
       );
+      if (unknown > 0) {
+        logger.info("db.migrate.newer_database", { migrations: unknown });
+      }
     } finally {
       client.off("notice", notice);
       client.release();
@@ -164,10 +172,9 @@ interface SqlConnection {
 }
 
 /**
- * Drizzle's `migrate` for a test or bench database, with this module's
- * handling of no-transaction migrations, which Drizzle's own migrators run
- * inside one transaction. Takes a drizzle database over a PGlite database or
- * a pg pool, whose `$client` drizzle sets but types only for some callers.
+ * Migrates a test or bench database. Takes a drizzle database over a PGlite
+ * database or a pg pool, whose `$client` drizzle sets but types only for some
+ * callers.
  */
 export async function migrate(
   database: object,
@@ -177,7 +184,7 @@ export async function migrate(
   if (db.$client === undefined) {
     throw new Error("migrate needs a drizzle database with a $client");
   }
-  const migrations = readMigrationFiles(config);
+  const migrations = readMigrations(config.migrationsFolder);
   if (!(db.$client instanceof Pool)) {
     // PGlite runs Postgres in single-user mode, where a concurrent index
     // build fails ("tuple concurrently updated"); with one connection there
@@ -201,23 +208,30 @@ export async function migrate(
   }
 }
 
-// Drizzle's rule for what is pending: everything newer than the newest
-// journal row. Runs of ordinary migrations still share one transaction.
+// Pending is every packaged migration the database has no row for, not only
+// those newer than its newest row: a branch merged late brings a migration
+// older than ones already applied. Runs of ordinary migrations share one
+// transaction. `unknown` counts the rows a newer build left.
 async function applyPendingMigrations(
   client: SqlConnection,
-  migrations: readonly MigrationMeta[],
-): Promise<void> {
+  migrations: readonly Migration[],
+): Promise<{ unknown: number }> {
+  const packaged = new Set(migrations.map(({ when }) => when));
   await createJournalTable(client);
-  const newest = await client.query(
-    'SELECT created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at DESC LIMIT 1',
+  const { rows } = await client.query(
+    'SELECT hash, created_at AS "when" FROM "drizzle"."__drizzle_migrations"',
   );
-  const [row] = newest.rows as { created_at: string | number }[];
-  const appliedThrough = row
-    ? Number(row.created_at)
-    : Number.NEGATIVE_INFINITY;
-  let batch: MigrationMeta[] = [];
+  const applied = (rows as { hash: string; when: string | number }[]).map(
+    ({ hash, when }): AppliedMigration => ({ hash, when: Number(when) }),
+  );
+  const problem = appliedMigrationsProblem(migrations, applied);
+  if (problem) {
+    throw new Error(`Refusing to migrate, nothing was changed: ${problem}`);
+  }
+  const done = new Set(applied.map(({ when }) => when));
+  let batch: Migration[] = [];
   for (const migration of migrations) {
-    if (migration.folderMillis <= appliedThrough) {
+    if (done.has(migration.when)) {
       continue;
     }
     if (!runsOutsideTransaction(migration.sql)) {
@@ -229,16 +243,15 @@ async function applyPendingMigrations(
     for (const statement of migration.sql) {
       await client.query(statement);
     }
-    await recordAppliedMigrations(client, [
-      { hash: migration.hash, when: migration.folderMillis },
-    ]);
+    await recordAppliedMigrations(client, [migration]);
   }
   await applyInTransaction(client, batch);
+  return { unknown: [...done].filter((when) => !packaged.has(when)).length };
 }
 
 async function applyInTransaction(
   client: SqlConnection,
-  migrations: readonly MigrationMeta[],
+  migrations: readonly Migration[],
 ): Promise<void> {
   if (migrations.length === 0) {
     return;
@@ -250,13 +263,7 @@ async function applyInTransaction(
         await client.query(statement);
       }
     }
-    await recordAppliedMigrations(
-      client,
-      migrations.map((migration) => ({
-        hash: migration.hash,
-        when: migration.folderMillis,
-      })),
-    );
+    await recordAppliedMigrations(client, migrations);
     await client.query("COMMIT");
   } catch (error) {
     // A ROLLBACK on a dead connection fails too; the statement's own error
@@ -306,7 +313,7 @@ async function adoptLegacyM0Schema(
     );
   }
 
-  const migrations = readMigrationFiles({ migrationsFolder });
+  const migrations = readMigrations(migrationsFolder);
   // 0002/0003 are detected by their last statement so a partially applied
   // raw init is not recorded as complete.
   const applied0002 = current.receipts !== null;
@@ -332,13 +339,7 @@ async function adoptLegacyM0Schema(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await recordAppliedMigrations(
-      client,
-      applied.map((migration) => ({
-        hash: migration.hash,
-        when: migration.folderMillis,
-      })),
-    );
+    await recordAppliedMigrations(client, applied);
     await client.query("COMMIT");
     return applied.length;
   } catch (error) {
@@ -351,7 +352,7 @@ async function adoptLegacyM0Schema(
 
 /**
  * Writes journal rows for migrations that were applied by hand, in the shape
- * Drizzle's migrator reads (`hash`, `created_at` = folder millis). Also used
+ * Drizzle's migrator used (`hash`, `created_at` = the migration's time). Also used
  * by tests that need a database standing at one exact migration.
  */
 export async function recordAppliedMigrations(

@@ -26,14 +26,17 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | None. Files as they are | Same as D9 |
 | D12 | Workspace volume (every file, ignored files included) | Docker volume / PVC | None. Files as they are | `stopped` after the TTL (`24` hours by default). A restorable `paused` one after the TTL only when it has a restore point and no Pod. A `recovery_required` session has no TTL. A session closed without a decision after `14` days |
 | D13 | Memory | PostgreSQL | Content with a key shape is not harvested, and it is masked when read | Session cleanup does not delete it. Bodies of earlier revisions can be erased on screen |
-| D14 | Channel and DM conversation turns, judgment records, channel summaries, writer IDs of Slack messages read | PostgreSQL | None. The original input of web DMs and web topics is stored in the turn table, and a copy also stays in the input intake row. Agent answers are stored in the turn table too. The text people write in Slack is read from Slack, not stored in the turn table, and stays briefly in the judgment buffer | Session cleanup keeps conversation turns. The buffer, old summary revisions, and the writer IDs of messages no longer used as a source are deleted automatically |
+| D14 | Channel and DM conversation turns, judgment records, channel summaries, writer IDs of Slack messages read | PostgreSQL | None. The original input of web DMs and web topics is stored in the turn table, and a copy also stays in the input intake row. Agent answers are stored in the turn table too. The text people write in Slack is read from Slack, not stored in the turn table, and stays briefly in the judgment buffer | Session cleanup keeps conversation turns. The buffer, old summary revisions, and the writer IDs of messages no longer used as a source are deleted automatically. The rest when the primary owner deletes the conversation |
 | D15 | Slack outgoing rows and incoming originals | PostgreSQL | Outgoing rows as stored; incoming originals are not redacted | Incoming until processed (failures `7` days); outgoing rows at session cleanup (off by default). Outgoing rows of conversation turns stay |
 | D16 | Stored credentials (model connection keys, App secrets) | PostgreSQL | Only ciphertext is stored | When the connection or App is deleted |
-| D17 | Process logs (control, worker, egress proxy) | Container stdout | Yes. Known secret shapes are masked and body fields are left out by default | Log rotation. Compose keeps `50` MB × `5` files per container |
+| D17 | Process logs (control, worker, egress proxy) | Container stdout | Yes. Known secret shapes are masked and body fields are left out by default | Log rotation. Docker keeps `50` MB × `5` files for each Compose service and session container. A session container's logs are deleted with it |
 | D18 | Traces | External collector, when export is on | Bodies are included by default (`full` of `trace_content_mode`). Only known secret shapes are masked | Collector settings. Export is off by default |
 | D19 | Google profile photo (PNG, JPEG, or WebP, one per person, up to `256` KiB) | PostgreSQL `user_photos` | The photo as is | When that Google account is unlinked, or at the next sign-in after the photo is removed at Google. Disabling the member or turning the provider off does not delete it |
+| D20 | Skills and extension bundles, uploaded or taken from a GitHub repository (the files of every version) | bucket `workspaces/<id>/bundles/` | None. Files as they are. A version in which the check before storing finds what looks like a secret is not stored | Never deleted. Archiving a version keeps it |
 
 After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
+
+When an admin hides a conversation, all of the above stays and only who can read it narrows: the primary owner alone reads a hidden conversation, in Audit view. When the primary owner deletes a hidden conversation, D1, D2, D3, D9, D10, D11, D12, D14 and D15 of that conversation and of the sessions opened from it are deleted `7` days later. D4 through D8 and D13 stay. [What a deletion leaves](/run-server/self-hosting/reference/storage#삭제해도-남는-것) names every column that stays and may hold words of the conversation, such as the title of a pull request. The records of hiding and of asking hold the person, the time, the reason chosen and the conversation's ID, with no content. See [Hiding and deleting a conversation](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제).
 
 Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
 
@@ -66,6 +69,7 @@ The primary owner is one of the workspace admins. Only the [primary owner](/role
 | D17 | none | none | none | none | none | none | none | direct |
 | D18 | none | none | none | none | none | none | none | direct |
 | D19 | internal | screen | screen | screen | screen | same as admin | none | direct |
+| D20 | internal | none | none | none | screen | same as admin | none | direct |
 
 The `screen` for blocked addresses is the workspace and agent lists in [Allowed addresses](/agents/network-access). An operator who also holds `PLATFORM_SECRET_KEY` can decrypt the ciphertext.
 
@@ -76,7 +80,7 @@ How to fix these is decided after the owner's decision.
 - **The engine transcript stays unredacted under `transcripts/` in the bucket** (D9).
 - **The content of `.gitignore` files the agent read stays in the transcript as tool results** (D9).
 - **A key that came in through chat is redacted in events and logs but stays in the originals.** A credential pasted into input shows unchanged on screen and in the public API (D1, D9).
-- **A credential pasted into a web DM stays as is, with no way to delete it** (D14).
+- **A credential pasted into a web DM stays as is until that conversation is deleted** (D14).
 - **A key of unknown shape is redacted nowhere.** If it is neither a secret Werft gave that run nor a known secret shape, it stays as is.
 - **`.gitignore` files do not go into checkpoints, but stay in the working folder while the worker is alive, and the next turn reads them.** The worker ends after its idle time (`120` seconds by default) and lives longer while a background program runs. Even after that they stay on the volume (D12), and when a session that comes back uses its working folder as it is (`workspace_reuse`), the next worker's turns read them too.
 - **Untracked files that are not ignored go into checkpoints.** A file with a key that is not on the ignore list stays in the bucket (D10).

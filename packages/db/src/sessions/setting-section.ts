@@ -4,6 +4,7 @@ import {
   INSTALLATION_CONFIG,
   type ModelRates,
   parseEgressDestinationId,
+  type SettingsPlanLeave,
   WORKSPACE_SETTINGS,
 } from "@werft-ai/contracts";
 import {
@@ -341,10 +342,10 @@ export const installationConfigSection: SettingValueSection<Database> = {
       ).filter(([key]) => configKeys.includes(key)),
     ),
   async refused(tx, values) {
-    const refused: string[] = [];
+    const refused = new Map<string, SettingsPlanLeave["reason"]>();
     const zone = values.get(BUDGET_TIME_ZONE_KEY);
     if (typeof zone === "string" && !(await databaseKnowsTimeZone(tx, zone))) {
-      refused.push(BUDGET_TIME_ZONE_KEY);
+      refused.set(BUDGET_TIME_ZONE_KEY, "unknown_time_zone");
     }
     const hosts = values.get(PACKAGES_REDIRECT_HOSTS_KEY);
     if (
@@ -355,7 +356,7 @@ export const installationConfigSection: SettingValueSection<Database> = {
         await allowedEgressAddresses(tx),
       ).length > 0
     ) {
-      refused.push(PACKAGES_REDIRECT_HOSTS_KEY);
+      refused.set(PACKAGES_REDIRECT_HOSTS_KEY, "bad_address");
     }
     return refused;
   },

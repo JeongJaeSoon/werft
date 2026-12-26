@@ -5,12 +5,15 @@ import {
   type PostDmMessageResponse,
   parseUserId,
   type ResendDmMirrorResponse,
+  scopesForRole,
+  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   type AgentUsageReader,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
+  callerFor,
   decideReach,
   NOT_FOUND,
   permitted,
@@ -27,6 +30,9 @@ import {
   type ConversationPostGrant,
   createWebInputService,
   invalidWebInputField,
+  type RequesterRefusal,
+  requesterRefusalOf,
+  type WebInputTurnRequest,
   type WebInputTurnStart,
   type WebInputTurns,
 } from "./web-inputs.ts";
@@ -69,6 +75,87 @@ function notStarted(
     }
   })();
   return reason === null ? null : { reason };
+}
+
+type DmAgentReads = {
+  agents: Pick<AgentStore, "get">;
+  usage: { usageOf: AgentUsageReader };
+};
+
+/** The agent as its person's DM reaches it: null when it is not theirs to use. */
+async function dmReach(
+  deps: DmAgentReads,
+  workspaceId: string,
+  agentId: string,
+  person: { id: string; role: WorkspaceRole },
+) {
+  const { relation } = await deps.usage.usageOf(workspaceId, agentId, {
+    userId: person.id,
+    role: person.role,
+    keyAgentId: null,
+  });
+  const record =
+    relation === "outside" ? null : await deps.agents.get(workspaceId, agentId);
+  const reach = decideReach({
+    relation,
+    place: "dm",
+    act: "continue",
+    dm: { own: true, enabled: record?.agent.dm_enabled === true },
+  });
+  return { record, reach };
+}
+
+/**
+ * Why the person who wrote a web message may not write it now, by the rules it
+ * was taken by; null when they may. A DM turned off since says nothing of them:
+ * the try's own start refuses it.
+ */
+export function createDmRequesterCheck(
+  deps: DmAgentReads & {
+    authorization: AuthorizationPolicy;
+    /** The person's role in the workspace now; null once they have none. */
+    roleOf(userId: string, workspaceId: string): Promise<WorkspaceRole | null>;
+  },
+): (request: WebInputTurnRequest) => Promise<RequesterRefusal | null> {
+  return async ({ workspaceId, agentId, conversationId, requesterUserId }) => {
+    const role = await deps.roleOf(requesterUserId, workspaceId);
+    if (role === null) return "requester_not_allowed";
+    const { reach } = await dmReach(deps, workspaceId, agentId, {
+      id: requesterUserId,
+      role,
+    });
+    if (!reach.allowed && reach.reason !== "dm_off") {
+      return "requester_not_allowed";
+    }
+    const caller = callerFor(
+      {
+        kind: "user",
+        id: requesterUserId,
+        workspace_id: workspaceId,
+        role,
+        scopes: [...scopesForRole(role)],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+    try {
+      await requireAllowed(deps.authorization, caller, "conversation.post", {
+        kind: "conversation",
+        id: conversationId,
+      });
+      return null;
+    } catch (error) {
+      if (
+        !(error instanceof SessionServiceError) ||
+        (error.code !== "NOT_FOUND" && error.code !== "FORBIDDEN")
+      ) {
+        throw error;
+      }
+      return requesterRefusalOf(
+        (error.details as { reason_code?: unknown } | undefined)?.reason_code,
+      );
+    }
+  };
 }
 
 /**
@@ -141,21 +228,12 @@ export function createDirectMessageWriteService(deps: {
         throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
       }
       const workspaceId = caller.ownerId;
-      const { relation } = await deps.usage.usageOf(workspaceId, agentId, {
-        userId: principal.id,
-        role: principal.role,
-        keyAgentId: null,
-      });
-      const record =
-        relation === "outside"
-          ? null
-          : await deps.agents.get(workspaceId, agentId);
-      const reach = decideReach({
-        relation,
-        place: "dm",
-        act: "continue",
-        dm: { own: true, enabled: record?.agent.dm_enabled === true },
-      });
+      const { record, reach } = await dmReach(
+        deps,
+        workspaceId,
+        agentId,
+        principal,
+      );
       if (!reach.allowed && reach.reason !== "dm_off") {
         const sees = await permitted(authorization, caller, "agent.read", {
           kind: "agent",

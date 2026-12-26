@@ -1,0 +1,51 @@
+name: Migration recheck
+
+# Two pull requests that each add a migration do not conflict in git, and the
+# later one's CI ran without the earlier one's migration. When main gets a
+# migration, this runs the `migration-order` job of ci.yml again on every open
+# pull request that adds one. The job and the `check` it feeds do the testing
+# there, with that run's read-only token; here no pull request's code is
+# checked out or run, so this job may hold the right to start them.
+#
+# By hand: one pull request, by its number. That is the way to have a pull
+# request tested again whatever became of a run of this workflow.
+on:
+  push:
+    branches: [main]
+    paths: ['packages/db/migrations/**']
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'The number of the pull request to check again'
+        type: string
+        required: true
+
+permissions: {}
+
+# A newer push takes over: it goes through every pull request again, and a
+# rerun already asked for goes on without this workflow.
+concurrency:
+  group: migration-recheck-${{ inputs.pr || 'main' }}
+  cancel-in-progress: true
+
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      # Runs a job again.
+      actions: write
+      contents: read
+      pull-requests: read
+      # A pending `check` on a head whose job cannot be run again.
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/migration-recheck.sh "$PR"

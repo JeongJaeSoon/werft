@@ -78,7 +78,7 @@ describe("an agent's allowed and refused addresses", () => {
       name: "막힌 기록",
     });
     expect(lines.textContent).toContain("api.other.com:8443");
-    expect(lines.textContent).toContain("turn 3개에서 막힘");
+    expect(lines.textContent).toContain("턴 3개에서 막힘");
     expect(lines.textContent).not.toContain("old.example.com");
     const user = await setupUser();
     await user.click(within(refused).getByRole("button", { name: "더 보기" }));
@@ -259,7 +259,7 @@ const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
 const asked = (
   host: string,
   port: number,
-  state: "open" | "allowed" | "returned",
+  state: "open" | "allowed" | "returned" | "cancelled",
   reason: string | null = null,
 ) => ({
   id: crypto.randomUUID(),
@@ -343,6 +343,58 @@ describe("asking the workspace admins to allow a refused address", () => {
         .getAllByRole("button", { name: /허용 요청$/ })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["old.example.com:443 허용 요청"]);
+  });
+
+  test("a request cancelled with the change of team says so, and can be asked again", async () => {
+    renderAt(
+      ACCESS,
+      refusedRoutes([asked("api.other.com", 8443, "cancelled")]),
+    );
+    const refused = await section("막힌 기록");
+    const [row] = within(
+      await within(refused).findByRole("list", { name: "막힌 기록" }),
+    ).getAllByRole("listitem");
+    await waitForText(row, "담당 팀이 바뀌어 취소됨");
+    expect(
+      within(refused).getByRole("button", {
+        name: "api.other.com:8443 허용 요청",
+      }),
+    ).toBeDefined();
+  });
+
+  test("a line never asked for says so once every page of requests is read", async () => {
+    const pages = [
+      { items: [asked("api.other.com", 8443, "open")], next_cursor: "next" },
+      { items: [asked("old.example.com", 443, "open")], next_cursor: null },
+    ];
+    renderAt(ACCESS, {
+      ...refusedRoutes([]),
+      [`GET ${ASKED}`]: (request: Request) =>
+        json(
+          200,
+          pages[new URL(request.url).searchParams.has("cursor") ? 1 : 0],
+        ),
+    });
+    const refused = await section("막힌 기록");
+    const rows = within(
+      await within(refused).findByRole("list", { name: "막힌 기록" }),
+    ).getAllByRole("listitem");
+    await waitForText(rows[1], "요청 없음");
+    expect(rows[0]?.textContent).toContain("요청함");
+    expect(rows[2]?.textContent).toContain("요청함");
+    expect(refused.textContent?.split("요청 없음")).toHaveLength(2);
+  });
+
+  test("a failed read of the requests claims no state, and asking still works", async () => {
+    renderAt(ACCESS, {
+      ...refusedRoutes([]),
+      [`GET ${ASKED}`]: () => apiError(500, "INTERNAL_ERROR", "down"),
+    });
+    const refused = await section("막힌 기록");
+    await within(refused).findByRole("button", {
+      name: "docs.example.com:443 허용 요청",
+    });
+    expect(refused.textContent).not.toContain("요청 없음");
   });
 
   test("a state this console does not know shows as sent, and the screen stays up", async () => {

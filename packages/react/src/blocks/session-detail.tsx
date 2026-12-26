@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
+  CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
   TURN_WORKER_DRAINED_REASON,
@@ -37,6 +38,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -49,7 +51,12 @@ import {
   shortSessionId,
   withWaitPlace,
 } from "../components/index.ts";
-import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
+import {
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+  useFollowEnd,
+} from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import {
   sessionStateName,
@@ -64,6 +71,8 @@ import {
   useSession,
   useSessionEgressDenials,
   useSessionEvents,
+  useSessionHandoffs,
+  useSessionRestarts,
   useSessionShare,
   useSessionTurns,
   useSessionUsage,
@@ -85,6 +94,14 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
+import { isByAgent } from "./session-handoff-lines.ts";
+import {
+  goesOn,
+  HandedComposer,
+  HandedCost,
+  HandedTab,
+  wentOnFrom,
+} from "./session-handoffs.tsx";
 import {
   type RoutineScheduleText,
   SessionHeadLine,
@@ -97,6 +114,8 @@ import {
   SessionStepList,
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
+import { RestartLine } from "./session-restart-line.tsx";
+import { SessionReturnPanel } from "./session-return.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import {
   ClosedComposer,
@@ -123,7 +142,10 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     report: (summary: SessionOutputsSummary) => void,
   ) => ReactNode;
-  /** The side panel's open tab; the outputs when absent. */
+  /**
+   * The side panel's open tab. Absent, what the session handed on when it has
+   * by the time it opens, else the outputs.
+   */
   readonly tab?: SessionDetailTab | undefined;
   /** A tab was picked; without it the block keeps the choice itself. */
   readonly onTabChange?: ((tab: SessionDetailTab) => void) | undefined;
@@ -138,6 +160,13 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
+  /** The host's menu at the end of the head. */
+  readonly menu?: ReactNode;
+  /**
+   * The host's whole screen for a session an admin hid, which the API says
+   * only to one who could see it. It is given the words for one not found.
+   */
+  readonly hidden?: (notFound: ReactNode) => ReactNode;
   /** The host's section of the details tab, such as a task's closing rules. */
   readonly info?: (session: SessionDetailData) => ReactNode;
   /** Under the chat's line that the session finished: why, and what is left. */
@@ -157,6 +186,8 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /** The host's link to its guide, after the line that a session runs Docker. */
+  readonly dockerGuide?: ReactNode;
   /**
    * The host's words for when a routine runs, in the reader's language.
    * Without it the head shows the API's English `schedule_text`.
@@ -176,6 +207,11 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly budgetZeroSaid?: boolean | undefined;
   /**
+   * The viewer opened the session after long away from it: the panel over the
+   * composer says where the work stands.
+   */
+  readonly longAway?: boolean | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -185,7 +221,7 @@ export interface SessionDetailProps extends SessionActionProps {
 }
 
 /** The side panel's tabs; the conversation is always in the middle. */
-export type SessionDetailTab = "outputs" | "activity" | "info";
+export type SessionDetailTab = "handoffs" | "outputs" | "activity" | "info";
 
 /** What the outputs tab lists, for its label. */
 export interface SessionOutputsSummary {
@@ -198,16 +234,20 @@ export interface SessionOutputsSummary {
   readonly refused: boolean;
 }
 
+const notFoundDetails = (error: unknown) =>
+  isApiError(error, "NOT_FOUND")
+    ? (error.details as {
+        readonly reason_code?: unknown;
+        readonly cleaned_up_at?: unknown;
+      } | null)
+    : null;
+
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
  * only to one who could see the session.
  */
 function cleanedUpAt(error: unknown): string | undefined {
-  if (!isApiError(error, "NOT_FOUND")) return undefined;
-  const details = error.details as {
-    readonly reason_code?: unknown;
-    readonly cleaned_up_at?: unknown;
-  } | null;
+  const details = notFoundDetails(error);
   return details?.reason_code === "cleaned_up" &&
     typeof details.cleaned_up_at === "string"
     ? details.cleaned_up_at
@@ -223,15 +263,19 @@ export function SessionDetail({
   onTabChange,
   phoneHeaderSlot,
   notice,
+  menu,
+  hidden,
   info,
   finishedNote,
   watching,
   noApproverAction,
   shareAction,
+  dockerGuide,
   routineSchedule,
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  longAway = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -243,7 +287,11 @@ export function SessionDetail({
   const [draftFor, setDraftFor] = useState(id);
   // The session whose unanswered request was put in the composer.
   const [filledFor, setFilledFor] = useState<string | null>(null);
-  const [ownTab, setOwnTab] = useState<SessionDetailTab>(tab ?? "outputs");
+  const [ownTab, setOwnTab] = useState(tab);
+  const [openedOn, setOpenedOn] = useState<{
+    readonly id: string;
+    readonly tab: SessionDetailTab;
+  } | null>(null);
   // Below the wide layout the panel is a sheet, opened by the head's button.
   const [sheetOpen, setSheetOpen] = useState(false);
   // Kept with the session it came from, so another session's never shows.
@@ -256,11 +304,16 @@ export function SessionDetail({
     [id],
   );
   const summary = reported?.id === id ? reported.summary : undefined;
+  const [returnFolded, setReturnFolded] = useState(false);
+  // Once the viewer had a request to answer, the requests stay where the
+  // answer was given.
+  const [answersInReturn, setAnswersInReturn] = useState(false);
   if (draftFor !== id) {
     setDraftFor(id);
     setDraft("");
+    setReturnFolded(false);
+    setAnswersInReturn(false);
   }
-  const current = onTabChange ? (tab ?? "outputs") : ownTab;
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
@@ -272,6 +325,34 @@ export function SessionDetail({
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
+  const restarts = useSessionRestarts(id, readable);
+  const handoffs = useSessionHandoffs(id, readable).data;
+  const given = handoffs?.given ?? [];
+  const received = handoffs?.received ?? undefined;
+  // Settled once: work handed on later does not turn the reader's tab.
+  if (handoffs && openedOn?.id !== id) {
+    setOpenedOn({ id, tab: given.length > 0 ? "handoffs" : "outputs" });
+  }
+  const picked =
+    (onTabChange ? tab : ownTab) ??
+    (openedOn?.id === id ? openedOn.tab : "outputs");
+  const current =
+    picked === "handoffs" && given.length === 0 ? "outputs" : picked;
+  const turnItems = turns.data?.items;
+  const watched = useMemo<SessionWatching>(
+    () => ({
+      rows: [],
+      reminders: [],
+      ...watching,
+      continued: new Map([
+        ...(watching?.continued ?? []),
+        ...wentOnFrom(t, turnItems ?? [], received),
+      ]),
+    }),
+    [watching, turnItems, received, t],
+  );
+  // When the reader's own restart was: its line in the chat takes the focus.
+  const [landedOn, setLandedOn] = useState<string | null>(null);
   // Only those who may read them ask: each read is kept in the audit log.
   const egressDenials = useSessionEgressDenials(
     id,
@@ -287,8 +368,8 @@ export function SessionDetail({
       readsDisagree(detail, turns.data.items),
     detail?.last_event_at,
   );
-  // A running turn's time moves on its own.
-  const now = useMinute(Boolean(detail?.current_turn_id));
+  // The time of a running turn, or of work handed on, moves on its own.
+  const now = useMinute(Boolean(detail?.current_turn_id) || goesOn(given));
   const waitingTitle = useRef<HTMLHeadingElement>(null);
   const lapseNow = useLapseClock(pending.data?.items);
   // The event window keeps its length once full, so the newest event's id
@@ -309,42 +390,31 @@ export function SessionDetail({
   }, [noticed, list]);
 
   if (detail === undefined) {
+    const words = session.isPending ? (
+      loading
+    ) : isApiError(session.error, "NOT_FOUND") ? (
+      <>
+        <p className="m-0 text-destructive" role="alert">
+          {cleanedUp === undefined
+            ? t("session.notFound")
+            : t("session.cleanedUp", {
+                at: formatTimestamp(cleanedUp, locale),
+              })}
+        </p>
+        {notice?.(undefined)}
+      </>
+    ) : (
+      renderError(session.error, () => void session.refetch())
+    );
     return (
       <PageFrame>
-        {session.isPending ? (
-          loading
-        ) : isApiError(session.error, "NOT_FOUND") ? (
-          <>
-            <p className="m-0 text-destructive" role="alert">
-              {cleanedUp === undefined
-                ? t("session.notFound")
-                : t("session.cleanedUp", {
-                    at: formatTimestamp(cleanedUp, locale),
-                  })}
-            </p>
-            {notice?.(undefined)}
-          </>
-        ) : (
-          renderError(session.error, () => void session.refetch())
-        )}
+        {hidden &&
+        notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+          ? hidden(words)
+          : words}
       </PageFrame>
     );
   }
-  const waiting = pending.data ? (
-    <PendingAnswers
-      sessionId={id}
-      items={pending.data.items}
-      answerable={pending.data.answerable}
-      status={detail.status}
-      continueIn={detail.channel === "slack" ? "thread" : "session"}
-      showEmpty={false}
-      unavailable={unavailable}
-      refusal={refusal}
-      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
-    />
-  ) : pending.error ? (
-    renderError(pending.error, () => void pending.refetch())
-  ) : null;
   const working =
     detail.status === "running" ||
     detail.status === "queued" ||
@@ -367,7 +437,12 @@ export function SessionDetail({
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
-  const stopped = detail.stopped_before_answer ?? null;
+  // Work another agent handed over: a person sends this session nothing, and
+  // does not start it again themselves.
+  const first = turns.data?.items[0];
+  const handedOver =
+    received !== undefined || (first !== undefined && isByAgent(first));
+  const stopped = (!handedOver && detail.stopped_before_answer) || null;
   // Ended, with its worker not yet seen gone: what its last turn came to is
   // not known, so the head does not say how it ended.
   const ending = detail.ending === true;
@@ -375,13 +450,18 @@ export function SessionDetail({
   const said = stopped ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
-  const state =
+  const ownState =
     stopped || ending
       ? "stopped"
       : sessionStateName({
           ...detail,
           last_turn_cut_off: cutOff && !reopening,
         });
+  // It goes on by itself once the answer is back. Held work waits on a person.
+  const state =
+    ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
+      ? "running"
+      : ownState;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -414,8 +494,32 @@ export function SessionDetail({
         turnsCurrent: turns.dataUpdatedAt >= session.dataUpdatedAt,
       })
     : undefined;
-  // The requests sit at the conversation's end: land on them.
+  const progress =
+    longAway && (working || detail.progress?.waits_for)
+      ? detail.progress
+      : null;
+  if (progress && mine.length > 0 && !answersInReturn) setAnswersInReturn(true);
+  const inReturn = Boolean(progress) && answersInReturn;
+  const waiting = pending.data ? (
+    <PendingAnswers
+      sessionId={id}
+      items={pending.data.items}
+      answerable={pending.data.answerable}
+      status={detail.status}
+      continueIn={detail.channel === "slack" ? "thread" : "session"}
+      showEmpty={false}
+      framedQuestions={!inReturn}
+      unavailable={unavailable}
+      refusal={refusal}
+      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+    />
+  ) : pending.error ? (
+    renderError(pending.error, () => void pending.refetch())
+  ) : null;
+  // The requests sit at the conversation's end, or in the panel over the
+  // composer: land on them.
   const showRequests = () => {
+    setReturnFolded(false);
     requestAnimationFrame(() => {
       const title = waitingTitle.current;
       title?.parentElement?.scrollIntoView?.({ block: "nearest" });
@@ -448,10 +552,21 @@ export function SessionDetail({
         session={said}
         steps={steps}
         now={now}
-        usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
+        usage={
+          usage.data ? (
+            <span>
+              <UsageFigures usage={usage.data} />
+              <HandedCost given={given} />
+            </span>
+          ) : null
+        }
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
-      <SessionInputNeeded requests={mine} onShow={showRequests} />
+      <SessionInputNeeded
+        // The open panel shows them itself.
+        requests={inReturn && !returnFolded ? [] : mine}
+        onShow={showRequests}
+      />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())
@@ -483,6 +598,21 @@ export function SessionDetail({
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
+            restarts={restarts.data?.items}
+            restartLine={(restart) => (
+              <RestartLine
+                sessionId={id}
+                restart={restart}
+                canRearm={
+                  restarts.data?.can_rearm === true &&
+                  unavailable?.send === undefined &&
+                  (restart.closed ||
+                    !CLOSING_ADMISSION_STATES.includes(detail.admission_state))
+                }
+                landed={restart.at === landedOn}
+                refusal={refusal}
+              />
+            )}
             agentName={detail.agent?.name}
             routine={
               detail.routine_source
@@ -504,11 +634,12 @@ export function SessionDetail({
             }
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
-            watching={watching}
+            watching={watched}
+            handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
-                {waiting}
+                {inReturn ? null : waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
                 {stopped ? (
                   <StoppedBeforeAnswer
@@ -567,12 +698,24 @@ export function SessionDetail({
         setsBudget={setsBudget}
         budgetZeroSaid={budgetZeroSaid}
       />
+      {progress ? (
+        <SessionReturnPanel
+          progress={progress}
+          waiting={detail.status === "needs_input"}
+          folded={returnFolded}
+          onFoldedChange={setReturnFolded}
+        >
+          {inReturn ? waiting : null}
+        </SessionReturnPanel>
+      ) : null}
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       {stopped && !filled ? null : (
         <div className="sticky bottom-0 bg-surface pb-4">
           {/* Words not sent yet stay in the field, to be copied. */}
-          {detail.admission_state === "closed" && draft === "" ? (
+          {handedOver ? (
+            <HandedComposer received={received} />
+          ) : detail.admission_state === "closed" && draft === "" ? (
             <ClosedComposer session={detail} />
           ) : (
             <SessionComposer
@@ -607,8 +750,6 @@ export function SessionDetail({
     tabIndex: name === current ? 0 : -1,
   });
   const inactiveHidden = "data-[state=inactive]:hidden";
-  // The message the session was started with: its first turn's.
-  const first = turns.data?.items[0];
   // A fork count in the head opens the details tab, as a sheet where the
   // panel is not a column; the column drops that ask by itself.
   const showForks = () => {
@@ -633,6 +774,15 @@ export function SessionDetail({
       {/* overflow-y-hidden: the active underline overhangs the row by 1px. */}
       <div className="overflow-x-auto overflow-y-hidden border-b">
         <TabsList variant="line" aria-label={t("session.tabs.label")}>
+          {given.length > 0 ? (
+            <TabsTrigger
+              value="handoffs"
+              count={given.length}
+              countLabel={t("session.handoff.count", { count: given.length })}
+            >
+              {t("session.handoff.tab")}
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger
             value="outputs"
             count={summary?.count}
@@ -660,6 +810,21 @@ export function SessionDetail({
           <TabsTrigger value="info">{t("session.tabs.info")}</TabsTrigger>
         </TabsList>
       </div>
+      {given.length > 0 ? (
+        <TabsContent
+          {...tabPanel("handoffs")}
+          className={`min-w-0 ${inactiveHidden}`}
+        >
+          <HandedTab
+            key={detail.id}
+            session={detail}
+            given={given}
+            now={now}
+            unavailable={unavailable}
+            refusal={refusal}
+          />
+        </TabsContent>
+      ) : null}
       <TabsContent
         {...tabPanel("outputs")}
         className={`flex min-w-0 flex-col gap-[var(--werft-space-section)] ${inactiveHidden}`}
@@ -675,7 +840,7 @@ export function SessionDetail({
           <SessionStepList
             session={said}
             steps={steps}
-            continued={watching?.continued}
+            continued={watched.continued}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
@@ -707,7 +872,7 @@ export function SessionDetail({
             turns={turns.data?.items}
             requests={pending.data?.items}
             egressDenials={egressDenials}
-            watching={watching}
+            watching={watched}
             now={now}
           />
         ) : null}
@@ -722,8 +887,10 @@ export function SessionDetail({
           key={detail.id}
           session={detail}
           title={title}
+          received={received}
           firstMessage={
-            first === undefined
+            // Work handed over reads as its request, first in the chat.
+            first === undefined || handedOver
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
@@ -733,6 +900,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          dockerGuide={dockerGuide}
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
@@ -751,6 +919,17 @@ export function SessionDetail({
               session={detail}
               unavailable={unavailable}
               refusal={refusal}
+              endsToo={
+                goesOn(given)
+                  ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
+                  : undefined
+              }
+              onRestarted={() => {
+                setSheetOpen(false);
+                void restarts
+                  .refetch()
+                  .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
+              }}
             />
           </div>
         )}
@@ -841,6 +1020,7 @@ export function SessionDetail({
               session={detail}
               routineSchedule={routineSchedule}
               onShowForks={showForks}
+              received={received}
               share={share.data}
               shareFailure={shareFailure}
               // A second press joins the read already going, data or not.
@@ -848,20 +1028,23 @@ export function SessionDetail({
               viewerUserId={viewerUserId}
             />
           </div>
-          <DetailPanelTrigger
-            asChild={true}
-            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("session.panel.open")}
-              title={t("session.panel.open")}
+          <div className="flex flex-none items-center gap-2">
+            {menu}
+            <DetailPanelTrigger
+              asChild={true}
+              className={phoneHeaderSlot ? "max-md:hidden" : undefined}
             >
-              <PanelRight strokeWidth={1.5} aria-hidden="true" />
-            </Button>
-          </DetailPanelTrigger>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("session.panel.open")}
+                title={t("session.panel.open")}
+              >
+                <PanelRight strokeWidth={1.5} aria-hidden="true" />
+              </Button>
+            </DetailPanelTrigger>
+          </div>
           {phoneHeaderSlot
             ? createPortal(
                 <DetailPanelTrigger asChild={true}>
@@ -879,17 +1062,12 @@ export function SessionDetail({
         <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
           {notice?.(detail)}
         </div>
-        <DetailLayout
-          beside="chat"
-          // The conversation takes the height left under the head, so only
-          // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
-        >
+        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
           {chat}
           <DetailPanel
             label={t("session.panel.label")}
             closeLabel={t("session.panel.close")}
-            className="self-start"
+            className={CHAT_PANEL}
           >
             {panel}
           </DetailPanel>
@@ -929,6 +1107,8 @@ const CLOSED_BY = {
   agent_emergency_stopped: "session.pending.closedEmergencyStop",
   workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
   agent_deleted: "session.pending.closedAgentDeleted",
+  conversation_hidden: "session.pending.closedConversationHidden",
+  managing_team_changed: "session.pending.closedTeamChanged",
 } as const satisfies Record<
   NonNullable<PendingRequest["closed_reason"]>,
   string

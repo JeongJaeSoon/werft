@@ -9,6 +9,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import {
+  FOLLOW_UP_THREAD_QUIET_MS,
   type FollowUpRecord,
   type FollowUpTurnWrite,
   hashConversationCallToken,
@@ -35,6 +36,7 @@ import {
   followUpDueSince,
   followUpHeld,
   followUpPlace,
+  followUpPost,
   followUpThread,
   followUpTurn,
   followUpWorld,
@@ -337,6 +339,42 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     );
     expect(permits).toEqual([{ count: "1" }]);
   });
+
+  test.each([
+    ["a moment short of a week", FOLLOW_UP_THREAD_QUIET_MS - 5_000, "pending"],
+    ["a week", FOLLOW_UP_THREAD_QUIET_MS, "held"],
+  ] as const)(
+    "a woken turn's follow-up due %s after the last person's post is left %s",
+    async (_when, agoMs, state) => {
+      const { followUp, topicId } = await due();
+      const turn = turnWrite();
+      expect((await wake(followUp, turn)).outcome).toBe("issued");
+      const next = await followUpArm(db, followUpArmInput(world, turn.turnId));
+      if (next.outcome !== "armed") throw new Error(next.outcome);
+      await endedConversationTurn(db, {
+        turnId: turn.turnId,
+        end: {
+          state: "decided",
+          decision: "reply",
+          reason: null,
+          answer: "still waiting for a review",
+        },
+      });
+      await followUpDueSince(db, next.followUp.id, MINUTE);
+      await followUpPost(db, world, {
+        threadTs: `1700000000.${String(1_000 + threads).padStart(6, "0")}`,
+        agoMs,
+      });
+      expect((await wake(next.followUp)).outcome).toBe(
+        state === "held" ? "held" : "issued",
+      );
+      expect(
+        (await followUps(topicId)).filter((row) => row.state !== "replaced"),
+      ).toMatchObject([
+        { state, end_reason: state === "held" ? "thread_quiet" : null },
+      ]);
+    },
+  );
 
   test("a wake and a set again at once: no turn is left running for the one replaced, and the new one alone is pending", async () => {
     for (let round = 0; round < ROUNDS; round++) {

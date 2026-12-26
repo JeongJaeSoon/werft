@@ -35,6 +35,7 @@ const PARKED: StoppedWork = {
   episode: "ep-1",
   turns: 2,
   emergencyStopHolds: false,
+  byPerson: false,
   language: null,
 };
 // The work the mention meets: parked, unless a test pauses it otherwise.
@@ -166,8 +167,11 @@ async function mention(
       ...thread.slack,
     },
     boundReplies: {
+      progressShown: async () => false,
+      repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => parked,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],

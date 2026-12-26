@@ -26,10 +26,8 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
 import {
   createPostgresPendingRequests,
-  createPostgresPushIntents,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -56,7 +54,6 @@ import {
   memberships,
   pendingRequests,
   permissionGrants,
-  pushIntents,
   queueMessages,
   receipts,
   sessions,
@@ -70,13 +67,10 @@ import {
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
 import { pauseBlocker } from "./sessions/pause-control.ts";
-import {
-  cancelParkedRequests,
-  readInputWaits,
-} from "./sessions/pending-requests.ts";
+import { readInputWaits } from "./sessions/pending-requests.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
-import { finalizeTurn, testWorkerGateway } from "./testing/gateway.ts";
+import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { idOf, type KeyOwner, newKeyOwner, person } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
@@ -2140,218 +2134,11 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await sessionRow(sessionId)).admissionState).toBe("active");
   });
 
-  // A push the turn asked for with waits_for turn_end, still deferred.
-  async function deferPush(owner: KeyOwner, sessionId: string, worker: Worker) {
-    const rowId = await createPostgresGitHubMcpStore(db).runningTurn({
-      sessionId,
-      attemptId: worker.scope.attempt_id,
-    });
-    if (rowId === null) throw new Error("no running turn");
-    const created = await createPostgresPushIntents(db).createDeferred({
-      ownerId: owner.ownerId,
-      sessionId,
-      turnId: rowId,
-      attemptId: worker.scope.attempt_id,
-      repositoryId: "sample-app",
-      targetBranch: `agent/${sessionId}`,
-      actor: {
-        principal: { kind: "api_key", id: "key-writer" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      pushClass: "push.primary",
-      policySource: "agent",
-    });
-    expect(created.outcome).toBe("created");
-    return rowId;
-  }
-
-  async function intentOf(sessionId: string) {
-    const [row] = await db
-      .select()
-      .from(pushIntents)
-      .where(eq(pushIntents.sessionId, sessionId));
-    if (!row) throw new Error("no intent");
-    return row;
-  }
-
-  test("a push the parked turn deferred is carried to the turn that resumes it and pinned at its end", async () => {
-    const { owner, sessionId, worker } = await runningSession();
-    const requestId = await register(worker);
-    const parkedRowId = await deferPush(owner, sessionId, worker);
-    await finalizeParked(worker, "input_wait_parked");
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: parkedRowId,
-      refusalCode: null,
-    });
-    await executionGone(worker);
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
-
-    await answer(owner, sessionId, requestId);
-    const [carried] = await continuations(parkedRowId);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: carried?.id,
-    });
-
-    const next = await claim(sessionId);
-    await completed(next.worker);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "pinned",
-      pinnedRevision: Number(next.worker.scope.turn_id) - 1,
-      turnId: carried?.id,
-    });
-  });
-
-  test("a push survives a park that did not go through finalize, and a cancelled group still ends it", async () => {
-    const { owner, sessionId, worker } = await runningSession();
-    const requestId = await register(worker);
-    await deferPush(owner, sessionId, worker);
-    await parkRows(worker, [requestId]);
-    await executionGone(worker);
-    const intents = createPostgresPushIntents(db);
-    expect(await intents.settleStale()).toBe(0);
-    expect((await intentOf(sessionId)).status).toBe("deferred");
-
-    await cancelParkedRequests(db, { sessionId }, new Date());
-    expect(await intents.settleStale()).toBe(1);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "cancelled",
-      refusalCode: "turn_finalized_without_pin",
-    });
-  });
-
-  test("a push is cancelled as superseded when another turn ran between the park and its resume", async () => {
-    const { owner, sessionId, worker } = await runningSession();
-    const requestId = await register(worker);
-    await deferPush(owner, sessionId, worker);
-    await parkRows(worker, [requestId]);
-    await executionGone(worker);
-    expect((await followUp(owner, sessionId)).outcome).toBe("accepted");
-
-    await answer(owner, sessionId, requestId);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "cancelled",
-      refusalCode: "superseded_by_turn",
-    });
-  });
-
-  test("a settleStale running alongside the resume never cancels a carried push", async () => {
-    // Both start at once on separate connections; which statement wins the
-    // session lock first is up to Postgres, and both outcomes must hold.
-    for (let round = 0; round < 3; round += 1) {
-      const { owner, sessionId, worker } = await runningSession();
-      const requestId = await register(worker);
-      const parkedRowId = await deferPush(owner, sessionId, worker);
-      await parkRows(worker, [requestId]);
-      await executionGone(worker);
-      await Promise.all([
-        createPostgresPushIntents(db).settleStale(),
-        answer(owner, sessionId, requestId),
-      ]);
-      const [carried] = await continuations(parkedRowId);
-      expect(await intentOf(sessionId)).toMatchObject({
-        status: "deferred",
-        turnId: carried?.id,
-      });
-    }
-  });
-
-  test("a group whose requests all expired keeps its push while the session stays paused, and carries it to the turn a resume goes on with, which pins it", async () => {
-    const { owner, sessionId, worker } = await runningSession();
-    const requestId = await register(worker);
-    const parkedRowId = await deferPush(owner, sessionId, worker);
-    await parkRows(worker, [requestId]);
-    await executionGone(worker);
-    await db
-      .update(sessions)
-      .set({
-        admissionState: "paused",
-        status: "idle",
-        pauseReason: "awaiting_input",
-      })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(pendingRequests)
-      .set({ expiresAt: sql`now() - interval '1 second'` })
-      .where(eq(pendingRequests.requestId, requestId));
-    await expireParkedGroups(db, { limit: 1_000, dryRun: false });
-    expect((await request(requestId)).settledOutcome).toBe("expired");
-
-    // The expiry carries nothing on: the push waits on the parked turn.
-    expect((await sessionRow(sessionId)).admissionState).toBe("paused");
-    expect(await continuations(parkedRowId)).toEqual([]);
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: parkedRowId,
-    });
-
-    expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
-    const [carried] = await continuations(parkedRowId);
-    expect(carried?.message).toContain("nobody answered before it expired");
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: carried?.id,
-    });
-    const next = await claim(sessionId);
-    await completed(next.worker);
-    expect((await intentOf(sessionId)).status).toBe("pinned");
-  });
-
-  test("a revocation that cancels the carrying turn gives the push back to the parked turn, and a resume carries it again", async () => {
-    const { owner, sessionId, worker } = await runningSession();
-    const requestId = await register(worker);
-    const parkedRowId = await deferPush(owner, sessionId, worker);
-    await parkRows(worker, [requestId]);
-    await executionGone(worker);
-    await answer(owner, sessionId, requestId);
-    const [first] = await continuations(parkedRowId);
-    expect((await intentOf(sessionId)).turnId === first?.id).toBe(true);
-
-    const now = new Date();
-    await revokeExecutionAtomic(db, {
-      sessionId,
-      reason: "grant revoked",
-      now,
-    });
-    await restoreExecutionAtomic(db, {
-      sessionId,
-      reason: "grant reissued",
-      now,
-    });
-    expect(await continuations(parkedRowId)).toEqual([]);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: parkedRowId,
-    });
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
-
-    expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
-    const [second] = await continuations(parkedRowId);
-    expect(second?.id).not.toBe(first?.id);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: second?.id,
-    });
-    const next = await claim(sessionId);
-    // The first carrying turn never ran, so the pointer still stands at the
-    // park's revision 0 and the turn that carries on saves revision 1.
-    await finalizeTurn(gateway, next.worker, next.worker.scope.turn_id, 1);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "pinned",
-      pinnedRevision: 1,
-    });
-  });
-
   /** The parked turn carried on by an answer, its worker gone. */
-  async function carriedPush(paused = false) {
+  async function carriedOn(paused = false) {
     const { owner, sessionId, worker } = await runningSession();
     const requestId = await register(worker);
-    const parkedRowId = await deferPush(owner, sessionId, worker);
-    await parkRows(worker, [requestId]);
+    const parkedRowId = await parkRows(worker, [requestId]);
     await executionGone(worker);
     if (paused) {
       // Paused while it waited, as a drain park leaves it: the answer then
@@ -2394,8 +2181,8 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(execution?.desiredState).toBe("terminated");
   }
 
-  test("a launch given up on fails the carrying turn, and the push ends with a reason, as its group is carried on and cannot reopen", async () => {
-    const { sessionId, carriedId } = await carriedPush();
+  test("a launch given up on fails the carrying turn", async () => {
+    const { sessionId, carriedId } = await carriedOn();
     expect((await sessionRow(sessionId)).admissionState).toBe("active");
     await giveUpLaunch(sessionId);
     const [carried] = await db
@@ -2403,16 +2190,10 @@ integration("parked pending requests on PostgreSQL", () => {
       .from(turns)
       .where(eq(turns.id, carriedId));
     expect(carried).toEqual({ status: "failed", reason: "launch_failed" });
-
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(1);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "cancelled",
-      refusalCode: "turn_finalized_without_pin",
-    });
   });
 
-  test("a resume whose launch is given up keeps the carrying turn queued, and the push waits with it", async () => {
-    const { sessionId, carriedId } = await carriedPush(true);
+  test("a resume whose launch is given up keeps the carrying turn queued", async () => {
+    const { sessionId, carriedId } = await carriedOn(true);
     expect((await sessionRow(sessionId)).admissionState).toBe("resuming");
     await giveUpLaunch(sessionId);
     // The resume failed for an operator to decide; the input it would run
@@ -2423,13 +2204,6 @@ integration("parked pending requests on PostgreSQL", () => {
       .from(turns)
       .where(eq(turns.id, carriedId));
     expect(carried?.status).toBe("queued");
-
-    expect(await createPostgresPushIntents(db).settleStale()).toBe(0);
-    expect(await intentOf(sessionId)).toMatchObject({
-      status: "deferred",
-      turnId: carriedId,
-      refusalCode: null,
-    });
   });
 
   // Turn 1 drain-parked and left open, then turn 2 parked behind it by the

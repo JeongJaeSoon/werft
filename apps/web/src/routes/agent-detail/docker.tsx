@@ -126,14 +126,14 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
               >
                 {summary}
               </StatusText>
-              {names && !enabled ? (
-                <Text as="span" variant="sub">
-                  {t("agent.docker.requested", { names })}
-                </Text>
-              ) : null}
               {!available ? (
                 <Text as="span" variant="sub">
                   {t("agent.docker.unavailable")}
+                </Text>
+              ) : null}
+              {names && !enabled ? (
+                <Text as="span" variant="sub">
+                  {t("agent.docker.requested", { names })}
                 </Text>
               ) : null}
             </RowLines>

@@ -32,7 +32,11 @@ const binding = testBinding({
 
 function claimWith(
   result: ClaimResult,
-  capabilities?: { response_language?: true; web_fetch_preflight?: true },
+  capabilities?: {
+    response_language?: true;
+    follow_user_language?: true;
+    web_fetch_preflight?: true;
+  },
 ): { claim: Promise<unknown>; asked: ClaimInput[] } {
   const asked: ClaimInput[] = [];
   const work = new Proxy(
@@ -120,6 +124,41 @@ describe("the answer language in the claim, across worker versions", () => {
         const config = await configOf(language, capabilities);
         expect(Object.keys(config)).not.toContain("response_language");
       }
+    }
+  });
+});
+describe("following the person's language in the claim, across worker versions", () => {
+  const configOf = async (
+    followsUserLanguage: boolean | undefined,
+    capabilities?: { follow_user_language: true },
+  ) => {
+    const { claim } = claimWith(
+      {
+        outcome: "claimed",
+        binding: {
+          ...binding,
+          ...(followsUserLanguage === undefined ? {} : { followsUserLanguage }),
+        },
+      },
+      capabilities,
+    );
+    return ((await claim) as { runtime_config: Record<string, unknown> })
+      .runtime_config;
+  };
+
+  test("a worker that announced follow_user_language is told when the release follows the person", async () => {
+    const config = await configOf(true, { follow_user_language: true });
+    expect(config.follow_user_language).toBe(true);
+    expect(runtimeConfigSchema.safeParse(config).success).toBe(true);
+  });
+
+  test("a worker that did not announce it gets no key, and neither does any other release", async () => {
+    expect(Object.keys(await configOf(true))).not.toContain(
+      "follow_user_language",
+    );
+    for (const follows of [false, undefined]) {
+      const config = await configOf(follows, { follow_user_language: true });
+      expect(Object.keys(config)).not.toContain("follow_user_language");
     }
   });
 });

@@ -9,12 +9,17 @@ import {
   type createPostgresConversationTurnQueue,
   type Database,
 } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  StructuredLogger,
+  TelemetryPolicy,
+} from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
+  type ConversationWaitTool,
   createConversationRuntimeEnrollment,
   type FollowUpTool,
   liveRuntimes,
@@ -167,12 +172,18 @@ export function startConversationRuntimeEnrollment(deps: {
       reads: {
         readTools: Pick<ConversationReadTools, "call" | "decide">;
         followUpTool: Pick<FollowUpTool, "call">;
+        waitTool: Pick<ConversationWaitTool, "call">;
+        handoffTools: Pick<ConversationHandoffTools, "call">;
       },
+      telemetry: Pick<TelemetryPolicy, "claim">,
     ) =>
       conversationRuntimeRoutes(tokens, open, logger, {
         turns,
+        telemetry,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
+        waitTool: reads.waitTool,
+        handoffTools: reads.handoffTools,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

@@ -1,5 +1,7 @@
 import {
+  createPostgresProgressNoteStore,
   createPostgresRepositoryCommandStore,
+  createPostgresThreadPeopleReader,
   createPostgresWaitArmStore,
   createPostgresWerftStatusStore,
   type Database,
@@ -9,6 +11,8 @@ import {
 export function wireWerftMcpStores(db: Database) {
   return {
     statusStore: createPostgresWerftStatusStore(db),
+    progressNotes: createPostgresProgressNoteStore(db),
+    threadPeople: createPostgresThreadPeopleReader(db),
     repositoryCommands: createPostgresRepositoryCommandStore(db),
     waitArms: createPostgresWaitArmStore(db),
     responseLanguageOf: (sessionId: string) =>

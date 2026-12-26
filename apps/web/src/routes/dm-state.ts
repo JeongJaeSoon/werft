@@ -112,7 +112,7 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   agent_paused: "dm.notStarted.agentPaused",
   dm_off: "dm.notStarted.dmOff",
   rollout_not_on: "dm.notStarted.notOn",
-  no_active_release: "dm.notStarted.noRelease",
+  no_active_release: "dm.notStarted.noSettings",
   connection_unavailable: "dm.notStarted.connection",
   too_long: "dm.notStarted.tooLong",
   can_start: "dm.notStarted.canStart",

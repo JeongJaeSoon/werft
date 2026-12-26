@@ -222,17 +222,19 @@ interrupt=$(post "/v1/sessions/$SID/interrupt" '{"target_turn_id":"3"}')
 echo "$interrupt" | jq .
 wait_for "/v1/sessions/$SID/turns/3" .status interrupted
 get "/v1/sessions/$SID/turns/3" | jq -e '.status == "interrupted"'
+wait_for "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" .status succeeded
 get "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" | jq '{status, result}'
 ```
 
-아직 시작하지 않은 turn은 409 `TURN_NOT_STARTED`, 이미 끝난 turn은 `no_op: true`인 성공 receipt다. 멈춘 turn은 `interrupted`, 세션은 `status: stopped`가 된다. worker는 남아 있어 다음 메시지를 그대로 받는다.
+아직 시작하지 않은 turn은 409 `TURN_NOT_STARTED`, 이미 끝난 turn은 `no_op: true`인 성공 receipt다. 멈춘 turn은 `interrupted`, 세션은 `status: idle`이 된다. 멈춘 사실은 그 turn의 `status`에 남으니, 멈췄는지는 세션이 아니라 turn이나 receipt로 본다. worker는 남아 있어 다음 메시지를 그대로 받는다.
 
 ### ⑦ pause
 
 pause·terminate·resume·recovery는 세션의 현재 `revision`을 `expected_revision`으로 보낸다(다르면 409 `REVISION_CONFLICT`).
 
 ```bash
-wait_for "/v1/sessions/$SID" .status stopped
+wait_for "/v1/sessions/$SID/turns/3" .status interrupted
+wait_for "/v1/sessions/$SID" .status idle
 post "/v1/sessions/$SID/pause" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state paused
 get "/v1/sessions/$SID" | jq '{status, admission_state, checkpoint_revision}'

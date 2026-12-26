@@ -76,6 +76,27 @@ export async function workspaceStopHolds(
 }
 
 /**
+ * The same of the agent's workspace, its row held shared. Whoever holds both
+ * rows takes the workspace's first, the agent's after it: a session's start
+ * and the workspace's emergency stop take them so, and one that held the
+ * agent while it waited here would close a cycle with that stop.
+ */
+export async function agentWorkspaceStopHolds(
+  tx: Database,
+  agentId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ stopped: boolean }>(
+    await tx.execute(sql`
+      SELECT ${workspaceStopped(sql`w.settings`)} AS stopped
+      FROM workspaces w
+      WHERE w.id = (
+        SELECT a.workspace_id FROM agents a WHERE a.id = ${agentId}::uuid)
+      FOR SHARE`),
+  );
+  return row?.stopped === true;
+}
+
+/**
  * The failed receipt of an act the workspace's emergency stop refused: on
  * the workspace for a session that never started, on the session for an act
  * on it. Answers the receipt's id.

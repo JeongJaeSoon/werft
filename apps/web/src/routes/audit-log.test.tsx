@@ -1,14 +1,18 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   type AuditEvent,
+  type AuditExportStatus,
   type AuthMeResponse,
   AUDIT_EXPORT_MEDIA_TYPE as CONTRACT_MEDIA_TYPE,
+  INSTALLATION_CONFIG,
+  INSTALLATION_CONFIG_KEYS,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
+  auditExport,
   coAdminMe,
   json,
   me,
@@ -384,6 +388,71 @@ describe("설정 › 감사 기록", () => {
     expect(screen.queryAllByRole("table").length).toBe(0);
     expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
   });
+
+  const withExport = (status: AuditExportStatus) => ({
+    ...routes(() => page([row({})])),
+    "GET /v1/installation-config": () =>
+      json(200, {
+        ...Object.fromEntries(
+          INSTALLATION_CONFIG_KEYS.map((key) => {
+            const value = INSTALLATION_CONFIG[key].default;
+            return [
+              key,
+              { value, default: value, saved: false, blocked: false },
+            ];
+          }),
+        ),
+        session_archive: { available: true, reason: null },
+        audit_export: status,
+      }),
+  });
+
+  test("파일 저장소에 사본이 있으면 보존 기간 줄이 그것을 말하고, 상태 줄이 남은 수를 말한다", async () => {
+    renderAt(
+      PAGE,
+      withExport(
+        auditExport("running", {
+          last_uploaded_at: "2026-12-25T02:00:00.000Z",
+        }),
+      ),
+    );
+    await screen.findByText(
+      "화면에는 90일까지 보입니다. 그보다 오래된 기록도 지워지지 않고, 파일 저장소(S3)에도 사본이 있습니다.",
+    );
+    expect(
+      screen.getByText(/사본을 만들고 있습니다.*사본이 없는 기록은 없습니다/),
+    ).toBeTruthy();
+  });
+
+  test.each([
+    ["아직 하나도 만들지 못한 동안", {}],
+    [
+      "켜기 전의 기록을 읽는 동안",
+      {
+        last_uploaded_at: "2026-12-25T02:00:00.000Z",
+        reading_earlier_rows: true,
+      },
+    ],
+  ])("%s에는 오래된 기록의 사본이 있다고 말하지 않는다", async (_, over) => {
+    renderAt(PAGE, withExport(auditExport("running", over)));
+    await screen.findByText(/사본을 만들고 있습니다/);
+    expect(screen.getByText(/최근 90일의 기록이 보입니다/)).toBeTruthy();
+    expect(screen.queryByText(/에도 사본이 있습니다/)).toBeNull();
+  });
+
+  test.each(["off", "unavailable"] as const)(
+    "사본이 %s이면 그 말을 하지 않는다",
+    async (state) => {
+      const { api } = renderAt(PAGE, withExport(auditExport(state)));
+      await table();
+      await waitFor(() =>
+        expect(
+          api.calls.filter((c) => c.path === "/v1/installation-config").length,
+        ).toBe(1),
+      );
+      expect(screen.queryByText(/사본/)).toBeNull();
+    },
+  );
 
   test("[보안] 읽기가 거부된 다른 어드민은 보존 기간을 읽기만 하고, 기록은 보지 못한다", async () => {
     const { api } = renderAt(PAGE, {

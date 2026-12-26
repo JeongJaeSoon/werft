@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AttachedEnvironmentRequest,
   type PermissionGrant,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
@@ -10,10 +11,12 @@ import {
   type AgentInput,
   approvalInputHash,
   type RuntimeEvent,
+  type RuntimeStart,
   type TurnEnded,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
+import { createConsoleLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
@@ -123,6 +126,72 @@ test("worker shutdown closes the credential relay listener", async () => {
     await expect(fetch(`${origin}/repository`)).rejects.toThrow();
   } finally {
     relay.stop();
+  }
+});
+
+test("every line after a claim names its session, attempt and workspace, and the next session's names none of the one before", async () => {
+  const lines: Record<string, unknown>[] = [];
+  const logger = createConsoleLogger({
+    level: "info",
+    write: (line) => lines.push(JSON.parse(line)),
+  });
+  const work = async (workspaceId: string | undefined) => {
+    const ids = {
+      session_id: crypto.randomUUID(),
+      attempt_id: `att_${crypto.randomUUID()}`,
+      workspace_id: workspaceId,
+    };
+    const run = new ScriptedRun();
+    run.onSend = (sent) => finish(run, sent);
+    const gateway = new FakeWorkerGateway({
+      sessionId: ids.session_id,
+      attemptId: ids.attempt_id,
+    });
+    const claim = gateway.bootstrapClaim.bind(gateway);
+    gateway.bootstrapClaim = async (request) => {
+      // As another part of the process would write while it waits.
+      logger.info("probe.unclaimed");
+      return { ...(await claim(request)), workspace_id: workspaceId };
+    };
+    gateway.enqueue("hello");
+    const worker = new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway,
+      logger,
+      runtimes: { launcherFor: () => ({ start: () => run }) },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    const from = lines.length;
+    await worker.runLoop();
+    logger.warn("probe.observer");
+    return { ids, written: lines.slice(from) };
+  };
+  const named = ({
+    session_id,
+    attempt_id,
+    workspace_id,
+  }: (typeof lines)[0]) => ({
+    session_id,
+    attempt_id,
+    workspace_id,
+  });
+  const none = {
+    session_id: undefined,
+    attempt_id: undefined,
+    workspace_id: undefined,
+  };
+
+  // The second as an API from before the field answers: no workspace.
+  for (const workspaceId of [crypto.randomUUID(), undefined]) {
+    const { ids, written } = await work(workspaceId);
+    const events = written.map(({ event }) => event);
+    expect(events[0]).toBe("probe.unclaimed");
+    expect(events).toContain("worker.turn.started");
+    expect(events.at(-1)).toBe("probe.observer");
+    expect(named(written[0] ?? {})).toEqual(none);
+    for (const line of written.slice(1)) expect(named(line)).toEqual(ids);
   }
 });
 
@@ -453,6 +522,46 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         GIT_CONFIG_VALUE_0: "werft-dev[bot]",
       },
     ]);
+  });
+
+  test("the engine asks for an attached repository's values under the turn it runs", async () => {
+    const run = new ScriptedRun();
+    const gateway = new FakeWorkerGateway();
+    const asked: unknown[] = [];
+    let ask: RuntimeStart["repositoryEnvironments"];
+    let answer: unknown;
+    run.onSend = async (sent) => {
+      answer = await ask?.();
+      finish(run, sent);
+    };
+    const worker = new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway: Object.assign(gateway, {
+        attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
+          asked.push(request);
+          return {
+            repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
+          };
+        },
+      }),
+      runtimes: {
+        launcherFor: () => ({
+          start: (launch) => {
+            ask = launch.repositoryEnvironments;
+            return run;
+          },
+        }),
+      },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    const turnId = gateway.enqueue("hello");
+    await worker.runLoop();
+    expect(answer).toEqual([
+      { repositoryId: "api", values: { STAGE: "test" } },
+    ]);
+    expect(asked).toEqual([expect.objectContaining({ turn_id: turnId })]);
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {

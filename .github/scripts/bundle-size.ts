@@ -1,34 +1,33 @@
 /**
  * The release gate's check on the core bundle: each entry, minified and
  * gzipped as a browser downloads it on its own, stays within its release
- * total (packages/core/src/bundle-total.ts).
+ * total (packages/core/src/bundle-total.ts). The schemas are taken as the
+ * console's own build takes them, without their descriptions.
  */
 import { join } from "node:path";
+import { bunSchemaDescriptions } from "../../apps/web/scripts/schema-descriptions.ts";
 import {
   overTotal,
   TOTAL_BYTES,
 } from "../../packages/core/src/bundle-total.ts";
 
 async function gzipBytes(dir: string, file: string): Promise<number> {
-  const build = Bun.spawn(
-    [
-      process.execPath,
-      "build",
-      join(dir, file),
-      "--target=browser",
-      "--minify",
-    ],
-    { stdout: "pipe", stderr: "inherit" },
-  );
-  const code = await new Response(build.stdout).text();
-  const exit = await build.exited;
-  if (exit !== 0) throw new Error(`bun build ${file} exited ${exit}`);
-  return Bun.gzipSync(code).length;
+  const { outputs } = await Bun.build({
+    entrypoints: [join(dir, file)],
+    target: "browser",
+    minify: true,
+    plugins: [bunSchemaDescriptions],
+  });
+  const [bundle, ...more] = outputs;
+  if (bundle === undefined || more.length > 0) {
+    throw new Error(`${file} built ${outputs.length} files, not one`);
+  }
+  return Bun.gzipSync(await bundle.text()).length;
 }
 
 // The release gate passes no argument. bundle-budget.test.ts passes a JSON
 // object of totals that replaces TOTAL_BYTES, to run this script over and
-// within them.
+// within them, and reads the sizes it prints, main's from main's own copy.
 const total: Record<string, number> = process.argv[2]
   ? JSON.parse(process.argv[2])
   : TOTAL_BYTES;

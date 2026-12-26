@@ -1,8 +1,8 @@
 // The terms give 14 business days to delete an uninstalled app's data.
 export const UNINSTALL_DUE_BUSINESS_DAYS = 14;
 
-// Work starts early enough that the weekly session purge of a compose
-// install still ends inside the deadline, and late enough for a reinstall.
+// Work starts early enough that a session purge failing for days still ends
+// inside the deadline, and late enough for a reinstall.
 export const UNINSTALL_PURGE_BUSINESS_DAYS = 7;
 
 /** `from` moved on by `days` weekdays in UTC; public holidays count. */

@@ -2,30 +2,26 @@ import { describe, expect, test } from "bun:test";
 
 import { GITHUB_MCP_TOOL_ARGUMENTS } from "../action/github-mcp.ts";
 import {
+  mergePullRequestRequestSchema,
   openPullRequestRequestSchema,
   PULL_REQUEST_FIELD_TEXT_MAX,
+  pullRequestParamsSchema,
   updatePullRequestRequestSchema,
 } from "./pull-request.ts";
 
-const PUSH = "22222222-2222-4222-8222-222222222222";
+const opens = (fields: Record<string, unknown>) =>
+  openPullRequestRequestSchema.safeParse({ head: "fix", ...fields }).success;
 
 describe("open_pull_request input", () => {
-  test("what a session sent before the structured fields still parses", () => {
-    expect(openPullRequestRequestSchema.safeParse({}).success).toBe(true);
-    expect(
-      openPullRequestRequestSchema.safeParse({ title: "T", body: "B" }).success,
-    ).toBe(true);
-    expect(
-      GITHUB_MCP_TOOL_ARGUMENTS.open_pull_request.safeParse({
-        push_request_id: PUSH,
-        title: "T",
-        body: "B",
-      }).success,
-    ).toBe(true);
+  test("takes the branch, and the repository only when it is another one", () => {
+    expect(openPullRequestRequestSchema.safeParse({}).success).toBe(false);
+    expect(opens({})).toBe(true);
+    expect(opens({ repository_id: "docs", title: "T", body: "B" })).toBe(true);
   });
 
   test("structured fields parse, and `related.closes` may be left out", () => {
     const parsed = openPullRequestRequestSchema.parse({
+      head: "fix",
       summary: "s",
       changes: ["a"],
       related: [{ number: 3 }],
@@ -34,18 +30,12 @@ describe("open_pull_request input", () => {
   });
 
   test("the schema stays strict: unknown fields, in the request and in `related`", () => {
-    expect(openPullRequestRequestSchema.safeParse({ labels: [] }).success).toBe(
-      false,
-    );
-    expect(
-      openPullRequestRequestSchema.safeParse({
-        related: [{ number: 1, url: "x" }],
-      }).success,
-    ).toBe(false);
+    expect(opens({ labels: [] })).toBe(false);
+    expect(opens({ related: [{ number: 1, url: "x" }] })).toBe(false);
+    // What the tool took before the update.
     expect(
       GITHUB_MCP_TOOL_ARGUMENTS.open_pull_request.safeParse({
-        push_request_id: PUSH,
-        session_id: "x",
+        push_request_id: "22222222-2222-4222-8222-222222222222",
       }).success,
     ).toBe(false);
   });
@@ -56,86 +46,86 @@ describe("open_pull_request input", () => {
       { changes: [] },
       { related: [{ number: 1 }] },
     ]) {
-      const result = openPullRequestRequestSchema.safeParse({
-        body: "b",
-        ...field,
-      });
-      expect(result.success).toBe(false);
+      expect(opens({ body: "b", ...field })).toBe(false);
     }
   });
 
   test("field limits: item count, item length, text length", () => {
     const text = "x".repeat(PULL_REQUEST_FIELD_TEXT_MAX);
+    expect(opens({ summary: text })).toBe(true);
+    expect(opens({ summary: `${text}x` })).toBe(false);
+    expect(opens({ changes: Array.from({ length: 51 }, () => "c") })).toBe(
+      false,
+    );
+    expect(opens({ changes: ["x".repeat(1001)] })).toBe(false);
     expect(
-      openPullRequestRequestSchema.safeParse({ summary: text }).success,
-    ).toBe(true);
-    expect(
-      openPullRequestRequestSchema.safeParse({ summary: `${text}x` }).success,
-    ).toBe(false);
-    expect(
-      openPullRequestRequestSchema.safeParse({
-        changes: Array.from({ length: 51 }, () => "c"),
-      }).success,
-    ).toBe(false);
-    expect(
-      openPullRequestRequestSchema.safeParse({ changes: ["x".repeat(1001)] })
-        .success,
-    ).toBe(false);
-    expect(
-      openPullRequestRequestSchema.safeParse({
-        related: Array.from({ length: 21 }, () => ({ number: 1 })),
-      }).success,
+      opens({ related: Array.from({ length: 21 }, () => ({ number: 1 })) }),
     ).toBe(false);
   });
 
   test("the fields' text adds up to at most 60,000", () => {
     const eight = "x".repeat(PULL_REQUEST_FIELD_TEXT_MAX);
-    const within = {
+    const fields = {
       summary: eight,
       rationale: eight,
       testing: eight,
       notes: eight,
-      changes: Array.from({ length: 20 }, () => "c".repeat(1000)),
     };
+    const changes = (length: number) =>
+      Array.from({ length }, () => "c".repeat(1000));
     // 32,000 + 20,000
-    expect(openPullRequestRequestSchema.safeParse(within).success).toBe(true);
-    const over = {
-      ...within,
-      changes: Array.from({ length: 29 }, () => "c".repeat(1000)),
-    };
+    expect(opens({ ...fields, changes: changes(20) })).toBe(true);
     // 32,000 + 29,000 = 61,000
-    expect(openPullRequestRequestSchema.safeParse(over).success).toBe(false);
+    expect(opens({ ...fields, changes: changes(29) })).toBe(false);
   });
 });
 
 describe("update_pull_request input", () => {
-  test("needs a title, a body or a structured field", () => {
-    expect(updatePullRequestRequestSchema.safeParse({}).success).toBe(false);
-    expect(
-      updatePullRequestRequestSchema.safeParse({ title: "T" }).success,
-    ).toBe(true);
-    expect(
-      updatePullRequestRequestSchema.safeParse({ body: "B" }).success,
-    ).toBe(true);
-    expect(
-      updatePullRequestRequestSchema.safeParse({ notes: "n" }).success,
-    ).toBe(true);
-    expect(
-      updatePullRequestRequestSchema.safeParse({ changes: [] }).success,
-    ).toBe(true);
+  const updates = (fields: Record<string, unknown>) =>
+    updatePullRequestRequestSchema.safeParse(fields).success;
+
+  test("needs a title, a body, a structured field or a state", () => {
+    expect(updates({})).toBe(false);
+    expect(updates({ repository_id: "docs" })).toBe(false);
+    for (const fields of [
+      { title: "T" },
+      { body: "B" },
+      { notes: "n" },
+      { changes: [] },
+      { state: "closed" },
+      { state: "open", title: "T" },
+    ]) {
+      expect(updates(fields)).toBe(true);
+    }
+    expect(updates({ state: "merged" })).toBe(false);
   });
 
   test("`body` and a structured field together are refused", () => {
-    expect(
-      updatePullRequestRequestSchema.safeParse({ body: "b", testing: "t" })
-        .success,
-    ).toBe(false);
-    expect(
-      GITHUB_MCP_TOOL_ARGUMENTS.update_pull_request.safeParse({
-        push_request_id: PUSH,
-        title: "T",
-        summary: "s",
-      }).success,
-    ).toBe(true);
+    expect(updates({ body: "b", testing: "t" })).toBe(false);
   });
+
+  test("the tool needs the number, and holds the same rules", () => {
+    const tool = GITHUB_MCP_TOOL_ARGUMENTS.update_pull_request;
+    expect(tool.safeParse({ number: 7, title: "T" }).success).toBe(true);
+    expect(tool.safeParse({ title: "T" }).success).toBe(false);
+    expect(tool.safeParse({ number: 7 }).success).toBe(false);
+  });
+});
+
+test("a merge names the whole id of the commit that was looked at", () => {
+  const merges = (commit_sha: unknown) =>
+    mergePullRequestRequestSchema.safeParse({ commit_sha }).success;
+  expect(merges("a".repeat(40))).toBe(true);
+  expect(merges("a".repeat(7))).toBe(false);
+  expect(merges(undefined)).toBe(false);
+});
+
+test("a path takes a pull request's number as GitHub writes one", () => {
+  const id = "019a0000-0000-7000-8000-000000000202";
+  const number = (value: string) =>
+    pullRequestParamsSchema.safeParse({ id, number: value });
+  expect(number("7").data?.number).toBe(7);
+  for (const value of ["0", "07", "-1", "1e3", "2147483648", ""]) {
+    expect(number(value).success).toBe(false);
+  }
 });

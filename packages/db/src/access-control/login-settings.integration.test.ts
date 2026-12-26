@@ -569,8 +569,12 @@ integration("who may sign in with a password", () => {
     expect(await signIn(owner.id)).toBeNull();
     expect(await signIn(first)).not.toBeNull();
     const methods = createPostgresLoginMethodStore(db);
-    expect((await methods.list(member.id)).methods[0]?.usable).toBe(false);
-    expect((await methods.list(first)).methods[0]?.usable).toBe(true);
+    expect(
+      (await methods.list(member.id, randomUUID())).methods[0]?.usable,
+    ).toBe(false);
+    expect((await methods.list(first, randomUUID())).methods[0]?.usable).toBe(
+      true,
+    );
 
     // The early link sets no password, and stays unused.
     expect(
@@ -754,7 +758,7 @@ integration("who may sign in with a password", () => {
     const dropPassword = async () =>
       createPostgresLoginMethodStore(db).unlink({
         userId: target.id,
-        sessionId: await session(target.id, null),
+        sessionId: await session(target.id, target.passwordMethodId),
         maxAgeMs: 600_000,
         loginMethodId: target.passwordMethodId,
         workspaceId,

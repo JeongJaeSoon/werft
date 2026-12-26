@@ -1,16 +1,40 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
+  type AskedWords,
+  askedWordsOf,
   type ConversationTaskDraft,
   mayBeProposed,
+  type SecretKey,
   type StartedProposal,
   type TurnRecord,
   turnWordsOf,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { conversationTurns } from "../schema.ts";
 import { readTaskFields } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { keptTurnRequest } from "./conversation-turn-queue.ts";
 import { offered } from "./look-around-proposals.ts";
+
+/**
+ * The request a turn kept for its task (`keptTurnRequest`), the person's own
+ * words apart from what the agent had asked them back.
+ */
+export async function keptTurnWords(
+  db: Database,
+  secretKey: SecretKey,
+  turnId: ConversationTurnId,
+): Promise<AskedWords | null> {
+  const text = await keptTurnRequest(db, secretKey, turnId);
+  if (text === null) return null;
+  const [turn] = await db
+    .select({ subject: conversationTurns.slackSubject })
+    .from(conversationTurns)
+    .where(eq(conversationTurns.id, turnId));
+  return askedWordsOf(text, turn?.subject?.parts);
+}
 
 /**
  * The places the turn `p.turn_id` names read, as JSON, in the one order a

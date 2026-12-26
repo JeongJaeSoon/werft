@@ -233,19 +233,26 @@ describe("an introduction's post that carries the publish notice", () => {
 
 describe("the greeting a team with no budget gives", () => {
   test.each([
-    ["ko", "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"],
+    [
+      "ko",
+      "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요",
+      "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하거나 글에 🤖를 붙이면 답할게요",
+    ],
     [
       "en",
       "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
+      "Hi, I'm Deploy. I'm connected to this channel. Mention me or put 🤖 on a message and I'll answer",
     ],
     [
       "ja",
       "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
+      "こんにちは、Deployです。このチャンネルに接続されました。メンションするか、投稿に🤖を付けてくれれば答えます",
     ],
   ] as const)(
     "in %s names the agent and how to call it",
-    (locale, expected) => {
-      expect(slackGreetingText("Deploy", locale)).toBe(expected);
+    (locale, expected, withEmoji) => {
+      expect(slackGreetingText("Deploy", locale, false)).toBe(expected);
+      expect(slackGreetingText("Deploy", locale, true)).toBe(withEmoji);
     },
   );
 });

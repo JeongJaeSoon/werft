@@ -82,21 +82,13 @@ describe("migrated data directory cache key", () => {
     expect(cacheKey(copied())).toBe(cacheKey(real));
   });
 
-  test("changing the drizzle-orm migrator file changes the key", () => {
-    const key = cacheKey(
-      copied("drizzleMigrator", (text) => `${text}\n// patched\n`),
-    );
-    expect(key).not.toBe(cacheKey(real));
-  });
-
-  test("changing the drizzle-orm version changes the key", () => {
-    const key = cacheKey(
-      copied("drizzlePackage", (text) =>
-        text.replace(/"version": "[^"]+"/, '"version": "0.0.1"'),
-      ),
-    );
-    expect(key).not.toBe(cacheKey(real));
-  });
+  test.each(["migrate", "journal"] as const)(
+    "changing the %s code changes the key",
+    (name) => {
+      const key = cacheKey(copied(name, (text) => `${text}\n// patched\n`));
+      expect(key).not.toBe(cacheKey(real));
+    },
+  );
 
   test("changing the PGlite version changes the key", () => {
     const key = cacheKey(

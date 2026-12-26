@@ -1,5 +1,6 @@
 import {
   createPostgresCheckpointStore,
+  createPostgresSessionFiles,
   createPostgresSessionForks,
   type Database,
 } from "@werft-ai/db";
@@ -53,7 +54,7 @@ export async function runCheckpointGc(input: {
   connect?: (config: { bucket: string; databaseUrl: string }) => Promise<
     Pick<
       CheckpointCollectorDependencies,
-      "collector" | "forks" | "objects" | "store"
+      "collector" | "files" | "forks" | "objects" | "store"
     > & {
       /** The console's `checkpoint_gc_dry_run`; throws while it is blocked. */
       dryRun(): Promise<boolean>;
@@ -176,6 +177,7 @@ function connect(
 /** What a run reads from its database, the console's dry run with it. */
 export function checkpointGcDatabase(db: Database, logger: StructuredLogger) {
   return {
+    files: createPostgresSessionFiles(db),
     forks: createPostgresSessionForks(db),
     store: createPostgresCheckpointStore(db),
     dryRun: () => installationConfigOf(db, logger).get("checkpoint_gc_dry_run"),

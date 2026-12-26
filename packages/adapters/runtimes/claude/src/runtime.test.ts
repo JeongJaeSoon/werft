@@ -16,6 +16,7 @@ import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
+import { hidingIsAskedFor } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
@@ -489,7 +490,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: "platform rules",
+      append: `platform rules\n\n${hidingIsAskedFor()}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
@@ -666,6 +667,40 @@ describe("Claude SDK adapter options", () => {
       },
     });
     grant.lease?.release();
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("a tool call that ends stops the engine once the host says the turn is over, and is settled first", async () => {
+    const ledger = new TurnLedger("s1");
+    let over = false;
+    const options = buildSdkOptions(
+      config,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        endsTurn: () => over,
+      },
+      ledger,
+    );
+    const call = (event: "PostToolUse" | "PreToolUse", toolUseId: string) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: "mcp__conversation__reply",
+          tool_input: {},
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    };
+
+    await call("PreToolUse", "toolu_1");
+    expect(await call("PostToolUse", "toolu_1")).toEqual({});
+    await call("PreToolUse", "toolu_2");
+    over = true;
+    expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
     expect(ledger.prepareCheckpoint().status).toBe("ready");
   });
 
@@ -846,12 +881,12 @@ describe("Claude SDK adapter options", () => {
   });
 
   describe("a trusted platform tool", () => {
-    const PUSH = "mcp__github__request_push";
+    const OPEN = "mcp__github__open_pull_request";
     const REVIEW = "mcp__github__submit_review";
     const trusted: ClaudeRuntimeConfig = {
       ...config,
-      tools: ["Read", PUSH, REVIEW],
-      trustedTools: [PUSH],
+      tools: ["Read", OPEN, REVIEW],
+      trustedTools: [OPEN],
     };
     const { trustedTools: _none, ...untrusted } = trusted;
     const allowRulesOf = (cfg: ClaudeRuntimeConfig) => {
@@ -887,7 +922,7 @@ describe("Claude SDK adapter options", () => {
 
     test("passes the engine's permission stage by its exact allow rule, and only it", async () => {
       // Another tool of the same server, a review, still goes to the engine.
-      expect(allowRulesOf(trusted)).toEqual([PUSH]);
+      expect(allowRulesOf(trusted)).toEqual([OPEN]);
       for (const permissionMode of [
         "default",
         "acceptEdits",
@@ -895,11 +930,11 @@ describe("Claude SDK adapter options", () => {
         "bypassPermissions",
         "auto",
       ] as const) {
-        expect(allowRulesOf({ ...trusted, permissionMode })).toEqual([PUSH]);
+        expect(allowRulesOf({ ...trusted, permissionMode })).toEqual([OPEN]);
       }
       // The hook answers no allow: a same-name ask or deny rule still binds.
       const call = hookOf(trusted);
-      expect(await call(PUSH, "toolu_1")).toEqual({});
+      expect(await call(OPEN, "toolu_1")).toEqual({});
       expect(await call(REVIEW, "toolu_2")).toEqual({});
       expect(await call("Read", "toolu_3")).toEqual({});
     });
@@ -916,8 +951,8 @@ describe("Claude SDK adapter options", () => {
         "Bash",
       ];
       expect(
-        allowRulesOf({ ...trusted, trustedTools: [PUSH, ...odd, PUSH] }),
-      ).toEqual([PUSH]);
+        allowRulesOf({ ...trusted, trustedTools: [OPEN, ...odd, OPEN] }),
+      ).toEqual([OPEN]);
       expect(
         allowRulesOf({ ...untrusted, servedTools: ["mcp__werft__get-status"] }),
       ).toEqual(["mcp__werft__get-status"]);
@@ -926,7 +961,7 @@ describe("Claude SDK adapter options", () => {
     test("is allowed only after the allowlist, the admission guard and the ledger", async () => {
       // Outside the allowlist: the deny wins whatever `trusted` says.
       const outside = hookOf({ ...trusted, tools: ["Read"] });
-      expect(await outside(PUSH, "toolu_1")).toMatchObject({
+      expect(await outside(OPEN, "toolu_1")).toMatchObject({
         hookSpecificOutput: { permissionDecision: "deny" },
       });
 
@@ -936,7 +971,7 @@ describe("Claude SDK adapter options", () => {
       ledger.holdAdmission(async (id) => {
         order.push(`guard:${id}`);
       });
-      expect(await call(PUSH, "toolu_2")).toEqual({});
+      expect(await call(OPEN, "toolu_2")).toEqual({});
       order.push("answered");
       expect(order).toEqual(["guard:toolu_2", "answered"]);
       // The ledger recorded the start: the checkpoint waits for the tool.
@@ -948,7 +983,7 @@ describe("Claude SDK adapter options", () => {
       ledger.holdAdmission(async () => {
         throw new Error("gateway down");
       });
-      expect(await call(PUSH, "toolu_3")).toMatchObject({
+      expect(await call(OPEN, "toolu_3")).toMatchObject({
         hookSpecificOutput: { permissionDecision: "deny" },
       });
 
@@ -956,7 +991,7 @@ describe("Claude SDK adapter options", () => {
       const leased = new TurnLedger("s2");
       const leasedCall = hookOf(trusted, leased);
       const grant = leased.leaseCheckpoint();
-      expect(await leasedCall(PUSH, "toolu_4")).toMatchObject({
+      expect(await leasedCall(OPEN, "toolu_4")).toMatchObject({
         hookSpecificOutput: { permissionDecision: "deny" },
       });
       grant.lease?.release();
@@ -965,7 +1000,7 @@ describe("Claude SDK adapter options", () => {
     test("is not allowed in plan mode, where the engine keeps asking", async () => {
       const plan = { ...trusted, permissionMode: "plan" as const };
       expect(allowRulesOf(plan)).toEqual([]);
-      expect(await hookOf(plan)(PUSH, "toolu_1")).toEqual({});
+      expect(await hookOf(plan)(OPEN, "toolu_1")).toEqual({});
     });
 
     describe("a tool the built-in werft server serves", () => {
@@ -1054,7 +1089,7 @@ describe("Claude SDK adapter options", () => {
     test("without trustedTools nothing is allowed by name", async () => {
       expect(allowRulesOf(untrusted)).toEqual([]);
       const call = hookOf(untrusted);
-      expect(await call(PUSH, "toolu_1")).toEqual({});
+      expect(await call(OPEN, "toolu_1")).toEqual({});
     });
 
     test("auto hands the classifier the smaller rules only when the run has trusted tools", () => {
@@ -1069,7 +1104,7 @@ describe("Claude SDK adapter options", () => {
       const rules = JSON.stringify(small.autoMode);
       expect(rules).toContain("committing secrets or credentials");
       expect(rules).not.toContain("Repository Reading");
-      expect(rules).not.toContain("`request_push` pushes");
+      expect(rules).not.toContain("`open_pull_request`");
       const full = buildSdkOptions(
         { ...untrusted, permissionMode: "auto" },
         hooks,
@@ -1281,10 +1316,15 @@ describe("Claude SDK adapter options", () => {
         rule
           .replace(/`merge_pull_request`/g, "")
           .replace(/`mcp__github__merge_pull_request`/g, ""),
-      ).not.toMatch(/mcp__|request_push|_pull_request/);
+      ).not.toMatch(/mcp__|_pull_request/);
+      // Which branch a push may change, by force or not, is the engine's own
+      // rules' to say.
+      expect(rule).not.toMatch(
+        /default branch|force|\btags?\b|delet\w+ branch/i,
+      );
     }
     expect(PLATFORM_AUTO_MODE.environment.join(" ")).toContain(
-      "`request_push` pushes",
+      "`git push` goes to the platform",
     );
     // Merging: allowed for the one tool and for a pull request this session
     // opened when the user asked; denied by any other route; not trusted.
@@ -1306,7 +1346,7 @@ describe("Claude SDK adapter options", () => {
       "merging or approving",
     );
     expect(PLATFORM_AUTO_MODE.environment.join(" ")).toContain(
-      "`merge_pull_request` squash-merges",
+      "`merge_pull_request` merges",
     );
     for (const permissionMode of [
       "default",
@@ -1425,12 +1465,19 @@ describe("Claude SDK adapter options", () => {
         unknown
       >;
       expect(file.autoMode).toEqual(inline.autoMode);
-      // The workspace policy's deny rules, then the settings file's own,
-      // then the folder of mods the engine writes during a session.
+      // The workspace policy's deny rules, then the settings file's own and
+      // the shell values', then the folder of mods the engine writes during a
+      // session.
       expect(file.permissions.deny).toEqual([
         ...(inline.permissions as { deny: string[] }).deny,
-        "Edit(~/.claude/launcher-settings.json)",
-        `Edit(/${path})`,
+        ...[
+          "launcher-settings.json",
+          "shell-environment-loader.sh",
+          "shell-environment.sh",
+        ].flatMap((name) => [
+          `Edit(~/.claude/${name})`,
+          `Edit(/${join(home, ".claude", name)})`,
+        ]),
         ...devModsDenyRules(local),
       ]);
 

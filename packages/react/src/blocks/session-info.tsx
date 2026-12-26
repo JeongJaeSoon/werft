@@ -1,5 +1,6 @@
 import { isApiError } from "@werft-ai/client";
 import type {
+  HandoffView,
   ReleaseUnappliedReason,
   SessionDetail as SessionDetailData,
   SessionShareView,
@@ -31,6 +32,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
+import { HandedOverBy, handedRows } from "./session-handoffs.tsx";
 import { SlackMark } from "./slack-mark.tsx";
 import { SlackMessageLink, slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -96,7 +98,9 @@ export function SessionHeadLine({
   viewerUserId,
   onShowForks,
   routineSchedule,
+  received,
 }: ShareProps & {
+  readonly received: HandoffView | undefined;
   readonly routineSchedule: RoutineScheduleText | undefined;
   readonly session: SessionDetailData;
   readonly onShowForks: () => void;
@@ -166,7 +170,10 @@ export function SessionHeadLine({
     });
   }
   parts.push(...forkParts);
-  if (shareShows(t, share, shareFailure, mine)) {
+  // Whoever sees the place it came from sees it: its own share says less.
+  if (received) {
+    parts.push({ key: "handed", node: <HandedOverBy received={received} /> });
+  } else if (shareShows(t, share, shareFailure, mine)) {
     parts.push({
       key: "share",
       node: (
@@ -232,9 +239,9 @@ function SessionIdCopy({ id }: { readonly id: string }) {
 
 /**
  * The details tab's values: the title with its rename, the id to copy, the
- * agent and its release, who asked and where, the first message, when it
+ * agent and its settings, who asked and where, the first message, when it
  * started, who sees it with the owner's way to change that, how isolated it
- * runs, and its tokens and cost.
+ * runs, what tools can read when it runs Docker, and its tokens and cost.
  */
 export function SessionInfo({
   session,
@@ -244,22 +251,28 @@ export function SessionInfo({
   shareFailure,
   retryShare,
   shareAction,
+  dockerGuide,
   viewerUserId,
   tokens,
   cost,
+  received,
 }: ShareProps & {
   readonly session: SessionDetailData;
+  /** The work it was opened to do, when another agent handed it over. */
+  readonly received: HandoffView | undefined;
   readonly title: ReactNode;
   /** Undefined until the turns are read, or with none. */
   readonly firstMessage: string | undefined;
   readonly shareAction:
     | ((session: SessionDetailData, share: SessionShareView) => ReactNode)
     | undefined;
+  readonly dockerGuide: ReactNode;
   /** Undefined until the usage is read. */
   readonly tokens: number | undefined;
   readonly cost: ReactNode;
 }) {
   const { t, locale } = useBlockText();
+  const { renderLink } = useWerft();
   const person = session.created_by?.display_name;
   const channel = session.channel;
   const ChannelIcon = channel ? CHANNEL_ICON[channel] : null;
@@ -288,7 +301,7 @@ export function SessionInfo({
           <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]">
             <AgentName session={session} />
           </span>
-          <AgentRelease agent={session.agent} />
+          <SessionSettings agent={session.agent} />
         </span>
       ),
     },
@@ -328,30 +341,54 @@ export function SessionInfo({
       label: t("session.info.started"),
       value: <TableTime value={session.created_at} locale={locale} />,
     },
-    {
-      id: "share",
-      label: t("session.info.share"),
-      value: (
-        <>
-          <SessionShare
-            share={share}
-            failure={shareFailure}
-            onRetry={retryShare}
-            mine={startedBy(session, viewerUserId)}
-            labelled
-          />
-          {share && !shareFailure && shareAction
-            ? shareAction(session, share)
-            : null}
-        </>
-      ),
-    },
+    ...(received
+      ? handedRows(t, renderLink, received)
+      : [
+          {
+            id: "share",
+            label: t("session.info.share"),
+            value: (
+              <>
+                <SessionShare
+                  share={share}
+                  failure={shareFailure}
+                  onRetry={retryShare}
+                  mine={startedBy(session, viewerUserId)}
+                  labelled
+                />
+                {share && !shareFailure && shareAction
+                  ? shareAction(session, share)
+                  : null}
+              </>
+            ),
+          },
+        ]),
     ...(session.isolation_level
       ? [
           {
             id: "isolation",
             label: t("session.isolation.title"),
             value: t(LEVEL_NAME[session.isolation_level]),
+          },
+        ]
+      : []),
+    ...(session.docker
+      ? [
+          {
+            id: "docker",
+            label: t("session.docker.title"),
+            value: (
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {session.docker === "on" ? (
+                  <>
+                    {t("session.docker.note")}
+                    {dockerGuide ? <> {dockerGuide}</> : null}
+                  </>
+                ) : (
+                  t("session.docker.unavailable")
+                )}
+              </span>
+            ),
           },
         ]
       : []),
@@ -566,24 +603,24 @@ function AgentName({ session }: { readonly session: SessionDetailData }) {
 
 const MUTED = "text-muted-foreground";
 
-const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
-  engine_changed: "session.release.unapplied.engineChanged",
-  connection_missing: "session.release.unapplied.connectionMissing",
-  model_removed: "session.release.unapplied.modelRemoved",
-  runtime_unshipped: "session.release.unapplied.runtimeUnshipped",
-  credential_unbound: "session.release.unapplied.credentialUnbound",
-  caller_limited: "session.release.unapplied.callerLimited",
-  spec_unverified: "session.release.unapplied.specUnverified",
-  skills_unresolved: "session.release.unapplied.skillsUnresolved",
+const SETTINGS_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
+  engine_changed: "session.settings.unapplied.engineChanged",
+  connection_missing: "session.settings.unapplied.connectionMissing",
+  model_removed: "session.settings.unapplied.modelRemoved",
+  runtime_unshipped: "session.settings.unapplied.runtimeUnshipped",
+  credential_unbound: "session.settings.unapplied.credentialUnbound",
+  caller_limited: "session.settings.unapplied.callerLimited",
+  spec_unverified: "session.settings.unapplied.specUnverified",
+  skills_unresolved: "session.settings.unapplied.skillsUnresolved",
 };
 
 /**
- * The release the session is pinned to, outside the agent's link. Not the
- * agent's active release only when the server says so; an older server's
+ * The settings the session is pinned to, outside the agent's link. Not the
+ * agent's active settings only when the server says so; an older server's
  * null claims nothing, and an active one needs no word. Why the active one
  * could not be applied says as much, so it stands in that word's place.
  */
-function AgentRelease({
+function SessionSettings({
   agent,
 }: {
   readonly agent: SessionDetailData["agent"];
@@ -591,29 +628,29 @@ function AgentRelease({
   const { t, locale } = useBlockText();
   // Named by when it was saved; an older server without the label names it
   // by nothing a person reads.
-  if (!agent || agent.release_label == null) return null;
-  const name = formatSettingLabel(agent.release_label, locale);
-  const reason = agent.release_unapplied_reason;
+  if (!agent || agent.settings_label == null) return null;
+  const name = formatSettingLabel(agent.settings_label, locale);
+  const reason = agent.settings_unapplied_reason;
   // A reason a newer server sends that this build does not know reads as
-  // the plain "not active". A known one shows on the active release too:
-  // there it is the release's skills the session could not take.
+  // the plain "not active". A known one shows on active settings too:
+  // there it is the settings' skills the session could not take.
   const known =
-    reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
-      ? RELEASE_UNAPPLIED[reason]
+    reason != null && Object.hasOwn(SETTINGS_UNAPPLIED, reason)
+      ? SETTINGS_UNAPPLIED[reason]
       : null;
   const notActive =
     known ??
-    (agent.release_is_active === false ? "session.release.notActive" : null);
+    (agent.settings_is_active === false ? "session.settings.notActive" : null);
   return (
     <Text
       as="span"
       variant="meta"
-      data-slot="session-release"
+      data-slot="session-settings"
       className={`min-w-0 ${MUTED} [overflow-wrap:anywhere]`}
     >
       {/* Every part on the meta line's own size, line and grey. Only the
           dot is hidden; the space still parts the words when read. */}
-      {t("session.release.title")}:{" "}
+      {t("session.settings.title")}:{" "}
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>

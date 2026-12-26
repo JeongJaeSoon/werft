@@ -5,6 +5,7 @@ import {
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
   UNFINISHED_TURN_STATUSES,
+  WOKEN_REQUESTER_METHODS,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -17,7 +18,6 @@ import {
   type OwnerFacts,
   SEAT_RULES,
   type SessionBudget,
-  WAIT_WOKEN_REQUESTER_METHOD,
   type WaitingSession,
 } from "@werft-ai/platform";
 import {
@@ -42,6 +42,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { launchable } from "./launch-gate.ts";
 import {
@@ -216,8 +217,8 @@ export function lineEntries(
         AND (${workRanLong(sessions.id, longWork)}
           OR COALESCE(head.requester_kind = ${BOT_STARTED_REQUESTER_KIND},
             false)
-          OR COALESCE(head.requester_method = ${WAIT_WOKEN_REQUESTER_METHOD},
-            false))) AS long_work,
+          OR COALESCE(head.requester_method
+            IN (${sqlLiterals(WOKEN_REQUESTER_METHODS)}), false))) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
       ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield,
       ${

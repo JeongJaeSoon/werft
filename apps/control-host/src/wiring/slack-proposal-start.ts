@@ -15,6 +15,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   findAgentSlackApp,
+  lookAroundCardLocale,
   lookAroundTargetOf,
   recordProposalStart,
 } from "@werft-ai/db";
@@ -81,10 +82,12 @@ export type SlackProposalStartDeps = {
   consoleOrigin: string | null;
   /** A look-around proposal's target, read again at each press. */
   lookAroundTargets: LookAroundTargetReader;
-  /** What a thread's proposal was made from, judged again at each press. */
-  channelReads: Pick<ChannelReadGate, "standing">;
-  /** Who is in its channel, asked where its card tells of another. */
-  outsidersIn?: ChannelReadAudience["outsidersIn"];
+  /**
+   * What a thread's proposal was made from, judged again at each press, and
+   * who is in its channel, asked where its card tells of another.
+   */
+  channelReads: Pick<ChannelReadGate, "standing"> &
+    Partial<Pick<ChannelReadAudience, "outsidersIn">>;
   logger: StructuredLogger;
 };
 
@@ -178,7 +181,7 @@ export function slackTaskProposalStarter(
         connectUrl,
         logger: deps.logger,
         channelReads: deps.channelReads,
-        outsidersIn: deps.outsidersIn,
+        outsidersIn: deps.channelReads.outsidersIn,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };
@@ -299,13 +302,16 @@ export function slackTaskProposalStarter(
           try {
             const botToken = await token(pressed);
             if (botToken === null) return null;
+            // As the card pressed reads.
             const locale =
+              (await lookAroundCardLocale(db, press.proposalId)) ??
               (await deps.outbox.readerLocale({
                 workspaceId: press.workspaceId,
                 teamId: press.teamId,
                 surfaceUserId: press.slackUserId,
                 agentId: press.agentId,
-              })) ?? DEFAULT_USER_LOCALE;
+              })) ??
+              DEFAULT_USER_LOCALE;
             const post = slackNamedPost(
               (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
                 deps.botApi.postMessage(botToken, input),

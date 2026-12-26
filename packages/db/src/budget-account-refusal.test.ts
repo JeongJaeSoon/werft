@@ -450,7 +450,7 @@ describe("a budget account's refusal on its session", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId: who.agentId },
-      { costUsd: 0, tokens: 0 },
+      { costUsd: 0 },
     );
     const first = await who.run();
     expect((await open(who)).opened).toMatchObject({
@@ -490,7 +490,7 @@ describe("a budget account's refusal on its session", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId: who.agentId },
-      { costUsd: 0.01, tokens: null },
+      { costUsd: 0.01 },
     );
     const first = await who.run();
     expect((await open(who)).opened).toEqual({

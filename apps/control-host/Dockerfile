@@ -132,8 +132,8 @@ FROM ${BUN_IMAGE} AS runtime
 # git: the checkpoint verifier fetches each workspace bundle into a scratch
 # repository; without the executable every checkpoint finalize fails with ENOENT
 # and no pointer ever advances. The smoke test checks it.
-# ca-certificates: the approved push runs git over https from this container
-# (packages/platform/src/action/change-request/push-executor.ts). --no-install-recommends
+# ca-certificates: a session's push runs git over https from this container
+# (packages/adapters/forge/github/src/git-push.ts). --no-install-recommends
 # drops it from git, and without it every https push fails at ls-remote.
 # tini: see ENTRYPOINT.
 # The upgrade: see APT_UPGRADE_KEY in apps/worker/Dockerfile.
@@ -149,6 +149,9 @@ COPY --from=gitleaks /tmp/gitleaks/LICENSE /usr/local/share/doc/gitleaks/LICENSE
 COPY --from=gitleaks /tmp/gitleaks/GO-LICENSE /usr/local/share/doc/gitleaks/GO-LICENSE
 COPY --from=gitleaks /tmp/gitleaks/modules /usr/local/share/doc/gitleaks/modules
 WORKDIR /app
+# Compose's volume for the audit export's key takes this owner while it is
+# empty, so migrate, which runs as the app's user, can write the key there.
+RUN install -d -o 1000 -g 1000 -m 0700 /run/werft/audit-export
 # Root's: the app's own user runs this tree and cannot change it. The smoke
 # test lists every path that user can write.
 COPY --from=pruned /app /app

@@ -366,6 +366,13 @@ describe("what a hand gave werft_app that the run's REVOKEs cannot take back", (
       `REVOKE CREATE ON SCHEMA "drizzle" FROM ${APP_ROLE}`,
     ],
     [
+      "USAGE on the schema of the audit export's key",
+      "",
+      `GRANT USAGE ON SCHEMA werft_private TO ${APP_ROLE}`,
+      "schema werft_private USAGE",
+      `REVOKE USAGE ON SCHEMA "werft_private" FROM ${APP_ROLE}`,
+    ],
+    [
       "CREATE on the database",
       "",
       `GRANT CREATE ON DATABASE "$DATABASE" TO ${APP_ROLE}`,

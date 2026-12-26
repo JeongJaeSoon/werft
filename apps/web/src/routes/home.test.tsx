@@ -327,7 +327,7 @@ describe("bootstrap checklist", () => {
 
   test("초대를 보냈고 활성 release가 있는 에이전트가 있으면 두 단계가 완료다", async () => {
     const server = agentServer();
-    const agent = { ...server.detail().agent, active_release_id: "rel-1" };
+    const agent = { ...server.detail().agent, active_settings_id: "rel-1" };
     renderAt("/", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -803,8 +803,8 @@ describe("현황", () => {
               mcp_servers: [],
             },
             connection_id: null,
-            release_label: null,
-            release_model: null,
+            settings_label: null,
+            settings_model: null,
             admins: ["Owner"],
             needs_input_count: 0,
             running_count: 0,

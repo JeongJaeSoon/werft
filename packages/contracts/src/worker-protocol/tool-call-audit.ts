@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
+import { type PendingRememberRule, rememberRuleSchema } from "../api/answer.ts";
 import { INT4_MAX, sha256HexSchema } from "../shared/ids.ts";
 
 // The tool-call audit record.
@@ -25,6 +26,9 @@ export const TOOL_AUDIT_BASIS_VERDICT = {
   sandbox_boundary: "allow",
   memory_read: "allow",
   approval: "allow",
+  // A later call an allow kept for the session covered: the row names the
+  // request that allow was given on. `approval` stands once for each request.
+  session_approval: "allow",
   not_permitted: "deny",
   hook_deny: "deny",
   approval_denied: "deny",
@@ -49,8 +53,18 @@ export const TOOL_AUDIT_APPROVAL_BASIS_VALUES = [
   "approval_cancelled",
 ] as const satisfies readonly ToolAuditBasis[];
 
+/** The platform's own: a worker reports `approval` for any call a person allowed. */
+export type PlatformToolAuditBasis =
+  | "approval_asked"
+  | "approval_unverified"
+  | "session_approval";
+const PLATFORM_BASES: readonly ToolAuditBasis[] = [
+  "approval_asked",
+  "approval_unverified",
+  "session_approval",
+] satisfies PlatformToolAuditBasis[];
 const WORKER_REPORTABLE_BASES = TOOL_AUDIT_BASIS_VALUES.filter(
-  (basis) => basis !== "approval_asked" && basis !== "approval_unverified",
+  (basis) => !PLATFORM_BASES.includes(basis),
 ) as [ToolAuditBasis, ...ToolAuditBasis[]];
 
 export const TOOL_AUDIT_PHASE_VALUES = ["asked", "decided"] as const;
@@ -91,6 +105,10 @@ export const toolDecisionReportSchema = z
     basis: z.enum(WORKER_REPORTABLE_BASES),
     pending_request_id: z.string().max(512).optional(),
     approval_input_hash: sha256HexSchema.optional(),
+    // The rules the engine offered for a call an allow kept for the session
+    // covered, held against the rules that allow was given on and stored
+    // nowhere. Sent only to a server that said `session_allow_rules`.
+    approval_rules: z.array(rememberRuleSchema).min(1).optional(),
   })
   .strict()
   .superRefine((report, context) => {
@@ -135,6 +153,7 @@ export type SanitizedToolDecision = {
   basis: ToolAuditBasis;
   pendingRequestId: string | null;
   approvalInputHash: string | null;
+  approvalRules: readonly PendingRememberRule[] | null;
 };
 
 export function sanitizeToolDecision(
@@ -153,6 +172,7 @@ export function sanitizeToolDecision(
     basis: report.basis,
     pendingRequestId: auditIdOf(report.pending_request_id),
     approvalInputHash: report.approval_input_hash ?? null,
+    approvalRules: report.approval_rules ?? null,
   };
 }
 

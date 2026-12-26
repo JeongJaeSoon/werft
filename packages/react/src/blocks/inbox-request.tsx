@@ -151,7 +151,6 @@ export function InboxRequest({
               names={{
                 tool: t("session.input.tool"),
                 change: t("session.input.change"),
-                branch: t("session.input.branch"),
                 reason: t("session.input.reason"),
               }}
               rawLabel={t("session.input.raw")}

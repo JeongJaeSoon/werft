@@ -233,8 +233,8 @@ export const modelCalls = pgTable(
     outputTokens: integer("output_tokens"),
     cacheCreationInputTokens: integer("cache_creation_input_tokens"),
     cacheReadInputTokens: integer("cache_read_input_tokens"),
-    // The answer's head, not its first word, in ms from the request's going:
-    // provider_usage's first_header_ms. Null when no head came.
+    // The answer's head, not its first word, in ms from the request's going.
+    // Null when no head came.
     firstHeaderMs: integer("first_header_ms"),
     // From the same instant to the answer's end, or to where it was cut off;
     // an error answer's is to its head. Null when nothing said.
@@ -505,9 +505,9 @@ const budgetCostOk = (column: AnyPgColumn) =>
 const budgetTokensOk = (column: AnyPgColumn) =>
   sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
 
-// Budget limits an organization admin sets: one for every person in the
-// workspace, one person's own in its place, one per agent team, one per
-// agent. An absent row is no limit, and so is a row with neither limit.
+// The monthly budget an admin sets on an agent; an agent with no row has 0.
+// The other subjects' rows are left from before agents had budgets, and
+// nothing reads or writes them.
 export const budgetLimits = pgTable(
   "budget_limits",
   {
@@ -519,6 +519,8 @@ export const budgetLimits = pgTable(
     // foreign key: the kinds are different tables.
     subjectId: uuid("subject_id"),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
+    // contract: no code reads or writes `tokens` since the release after
+    // v0.6.19, its last user. A later release drops it.
     tokens: bigint({ mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -539,6 +541,11 @@ export const budgetLimits = pgTable(
     check(
       "budget_limits_nonneg_check",
       sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
+    ),
+    // Not the whole column: v0.6.19 still writes a team's row without one.
+    check(
+      "budget_limits_agent_cost_check",
+      sql`${table.subject} <> 'agent' OR ${table.costUsd} IS NOT NULL`,
     ),
   ],
 );
@@ -618,9 +625,10 @@ export const budgetAccounts = pgTable(
 // charge (one with no agent) is kept all the same, with its root kind. A settled or released row stays, so the same id does not
 // count twice. unknown_at marks a reserved row whose call was used and not
 // reported within its lease: still held. Older images ignore the column and
-// settle or release the row as reserved. An operator resolves such a row,
-// or the reconciler once its call can no longer run (resolution `estimated`):
-// settled_* is then what it charged, and resolution says which way.
+// settle or release the row as reserved. The reconciler closes such a row once
+// its call can no longer run: a session's as settled, with an estimated usage
+// row; any other as resolved, `estimated`. The other resolutions are an
+// operator's, by a command earlier releases had. settled_* is what it charged.
 export const budgetReservations = pgTable(
   "budget_reservations",
   {
@@ -688,11 +696,11 @@ export const budgetReservations = pgTable(
   ],
 );
 
-// The one adjustment of a reservation an operator resolved, written when its
-// late report came: the report's amount and its difference from what the
-// resolve charged, added to the spent of the reservation's own account and
-// month, however long ago that was. Keyed by the call, so a report repeated
-// adds nothing more.
+// The one adjustment of a reservation charged without its report, written when
+// the late report came: the report's amount and its difference from what was
+// charged, added to the spent of the reservation's own account and month,
+// however long ago that was. Keyed by the call, so a report repeated adds
+// nothing more.
 export const budgetAdjustments = pgTable(
   "budget_adjustments",
   {
@@ -711,7 +719,7 @@ export const budgetAdjustments = pgTable(
       mode: "number",
     }).notNull(),
     reportedTokens: bigint("reported_tokens", { mode: "number" }).notNull(),
-    // Signed: negative gives back part of what the resolve charged.
+    // Signed: negative gives back part of what was charged.
     costUsd: numeric("cost_usd", {
       precision: 14,
       scale: 6,

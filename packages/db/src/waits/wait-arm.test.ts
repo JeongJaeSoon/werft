@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId, WaitId } from "@werft-ai/contracts";
 import type { WaitArmRequest } from "@werft-ai/platform";
@@ -16,17 +16,22 @@ import {
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { agentWaits, catalogRepositories, turns } from "../schema.ts";
+import {
+  agentWaits,
+  catalogRepositories,
+  pullRequests,
+  sessionPushes,
+  turns,
+} from "../schema.ts";
 import { idOf } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
-  askedPush,
   checksSeen,
   endTurn,
-  requestedPush,
   setWaitBudget,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitSession,
@@ -112,7 +117,7 @@ async function wokenBy(id: string) {
   );
   if (due === undefined) throw new Error("the wait is not due");
   await reads.record(due, checksSeen(["lint"]));
-  const applied = await runWaitWakes(db, (_, error) => {
+  const applied = await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
   expect(applied.woken).toBe(1);
@@ -303,109 +308,117 @@ describe("in work someone not known to be a member took part in", () => {
   });
 });
 
-describe("arming on a push of the session", () => {
-  const byPush = (
-    pushIntentId: string,
-    kind: WaitArmRequest["target"]["kind"] = "pr_checks",
-  ) => request(1, { target: { kind, repositoryId: "acme/api", pushIntentId } });
+describe("arming on a commit", () => {
+  const commit = () => randomBytes(20).toString("hex");
+  const onCommit = (commitSha: string, repositoryId = "web") =>
+    request(1, { target: { kind: "pr_checks", repositoryId, commitSha } });
 
-  test("one row stands for a kind on its branch while there is no number: a later push takes the earlier's place", async () => {
-    const { sessionId } = world;
+  /** The session pushed the commit to the branch. */
+  const pushed = (
+    commitSha: string,
+    branch: string,
+    sessionId: SessionId = world.sessionId,
+  ) =>
+    db.insert(sessionPushes).values({
+      id: randomUUID(),
+      ownerId: "wait-fixture",
+      sessionId,
+      requestId: randomUUID(),
+      actor: {},
+      repositoryId: "web",
+      ref: `refs/heads/${branch}`,
+      commit: commitSha,
+      state: "pushed",
+      endedAt: new Date(),
+    });
+  const opened = (
+    number: number,
+    head: string,
+    sessionId: SessionId = world.sessionId,
+  ) =>
+    db.insert(pullRequests).values({
+      sessionId,
+      url: `https://github.com/acme/web/pull/${number}`,
+      repositoryId: "web",
+      number,
+      head,
+    });
+
+  test("with no pull request, the newest commit of a repository takes the earlier one's place", async () => {
     const call = await running();
-    const first = await askedPush(db, sessionId);
-    await store().arm(call, byPush(first.intentId));
+    const [first, second] = [commit(), commit()];
+    await store().arm(call, onCommit(first));
     const armed = await onlyWait();
     expect(armed).toMatchObject({
-      pullRequestNumber: null,
-      pushIntentId: first.intentId,
-      pushBranch: first.branch,
-      repositoryId: "acme/api",
+      repositoryId: "web",
+      commitSha: first,
+      pullRequestNumber: 0,
     });
-    await endTurn(db, sessionId, 1, "completed");
-    await sendInput(db, world.asker, sessionId, "push it again");
-    const again = await running();
-    const second = await askedPush(db, sessionId, { turn: 2 });
-    await store().arm(again, byPush(second.intentId));
-    expect(await onlyWait()).toMatchObject({
-      id: armed.id,
-      pushIntentId: second.intentId,
-    });
-
-    const elsewhere = await askedPush(db, sessionId, {
-      turn: 2,
-      branch: `agent/${sessionId}-docs`,
-    });
-    await store().arm(again, byPush(elsewhere.intentId));
-    await store().arm(again, byPush(second.intentId, "pr_review"));
-    expect(await rows()).toHaveLength(3);
+    await store().arm(call, onCommit(second));
+    expect(await onlyWait()).toMatchObject({ id: armed.id, commitSha: second });
+    await store().arm(call, onCommit(second, "docs"));
+    expect(await rows()).toHaveLength(2);
   });
 
-  test("the store finds no push of another session, and arms and takes back nothing by it", async () => {
-    const other = await waitSession(db, world);
-    const theirs = await askedPush(db, other);
-    const theirCall = await running({}, other);
-    await store().arm(theirCall, byPush(theirs.intentId));
+  test("a commit pushed to a branch with a pull request goes on in that pull request's wait", async () => {
     const call = await running();
-    expect(await store().pushOf(call, theirs.intentId)).toBeNull();
-    expect(await store().pushOf(theirCall, theirs.intentId)).toMatchObject({
-      branch: theirs.branch,
-    });
-    await expect(store().arm(call, byPush(theirs.intentId))).rejects.toThrow();
-    const back = { kind: "pr_checks", pushIntentId: theirs.intentId } as const;
-    expect(await store().takeBack(call, back)).toBe(0);
-    expect((await onlyWait()).state).toBe("waiting");
-    expect(await store().takeBack(theirCall, back)).toBe(1);
-  });
-
-  test("taken back by the push once it has a number too", async () => {
-    const call = await running();
-    const push = await askedPush(db, world.sessionId);
-    await requestedPush(db, push, {
-      state: "pushed",
-      prState: "opened",
-      prVerifiedNumber: 412,
-    });
-    const byNumber = request(412);
-    byNumber.target = { ...byNumber.target, repositoryId: "acme/api" };
-    await store().arm(call, byNumber);
-    await store().arm(call, request(500));
-    // The same number in another repository.
     await store().arm(call, request(412));
+    const { id } = await onlyWait();
+    const [first, fix] = [commit(), commit()];
+    await opened(412, "fix/it");
+    for (const sent of [first, fix]) {
+      await pushed(sent, "fix/it");
+      await store().arm(call, onCommit(sent));
+      expect(await onlyWait()).toMatchObject({
+        id,
+        pullRequestNumber: 412,
+        commitSha: sent,
+      });
+    }
+    // By number again, the wait is on whatever commit the pull request has.
+    await store().arm(call, request(412));
+    expect(await onlyWait()).toMatchObject({ id, commitSha: null });
+  });
+
+  test("another session's push or pull request of the commit gives this one no number", async () => {
+    const other = await waitSession(db, world);
+    const sent = commit();
+    await pushed(sent, "fix/it", other);
+    await opened(412, "fix/it", other);
+    await opened(500, "fix/other");
+    await store().arm(await running(), onCommit(sent));
+    expect(await onlyWait()).toMatchObject({ pullRequestNumber: 0 });
+  });
+
+  test("is taken back by its commit, in the repository named, by the session that armed it", async () => {
+    await db.insert(catalogRepositories).values({
+      id: "web",
+      owner: "Acme",
+      name: "Web",
+      branch: "main",
+      url: "https://github.com/acme/web.git",
+      source: "seed",
+    });
+    const call = await running();
+    const sent = commit();
+    await store().arm(call, onCommit(sent));
     const back = {
       kind: "pr_checks",
-      pushIntentId: push.intentId,
+      commitSha: sent,
+      repositoryName: null,
     } as const;
-    expect(await store().takeBack(call, back)).toBe(1);
-    const open = (await rows()).filter(({ state }) => state !== "ended");
-    expect(open.map((wait) => wait.pullRequestNumber).sort()).toEqual([
-      412, 500,
-    ]);
-  });
-
-  test("checks waited on by number keep the push still on its way to that branch, and armed again without one drop it", async () => {
-    const call = await running();
-    const push = await askedPush(db, world.sessionId);
-    const onHead = (headBranch: string) =>
-      request(412, {
-        target: {
-          kind: "pr_checks",
-          repositoryId: "acme/api",
-          pullRequestNumber: 412,
-        },
-        reading: { againInMs: 60_000, baseline: {}, headBranch },
-      });
-    await store().arm(call, onHead(push.branch));
-    expect(await onlyWait()).toMatchObject({
-      pullRequestNumber: 412,
-      pushIntentId: push.intentId,
-      pushBranch: push.branch,
-    });
-    await store().arm(call, onHead("someone-elses"));
-    expect(await onlyWait()).toMatchObject({
-      pullRequestNumber: 412,
-      pushIntentId: null,
-      pushBranch: null,
-    });
+    const theirs = await running({}, await waitSession(db, world));
+    for (const [by, target] of [
+      [theirs, back],
+      [call, { ...back, commitSha: commit() }],
+      [call, { ...back, repositoryName: "acme/docs" }],
+    ] as const) {
+      expect(await store().takeBack(by, target)).toBe(0);
+    }
+    expect(
+      await store().takeBack(call, { ...back, repositoryName: "acme/web" }),
+    ).toBe(1);
+    expect((await onlyWait()).state).toBe("ended");
   });
 });
 
@@ -575,6 +588,7 @@ describe("taking back", () => {
       state: "ended",
       note: null,
     });
-    expect((await runWaitWakes(db, () => {})).woken).toBe(0);
+    const applied = await runWaitWakes(db, WAIT_SESSION_BUDGET, () => {});
+    expect(applied.woken).toBe(0);
   });
 });

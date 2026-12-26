@@ -176,6 +176,9 @@ describe("the built-in werft MCP server's handshake", () => {
       "Use this server first",
       "check this agent's status on this server first",
       "never returns a secret value",
+      "The first line alone says whom you ask",
+      "ask the same question again in the same words",
+      "how it is undone",
     ]) {
       expect(WERFT_MCP_INSTRUCTIONS).toContain(said);
     }

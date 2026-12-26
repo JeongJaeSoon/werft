@@ -11,6 +11,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
+import { signInWithExternalIdentity } from "../access-control/identity.ts";
+import { createPostgresLoginMethodStore } from "../access-control/login-methods.ts";
 import {
   setPrimaryOwnerAsOperator,
   transferPrimaryOwner,
@@ -20,14 +22,18 @@ import * as schema from "../schema.ts";
 import {
   apiKeys,
   linkedAccounts,
+  loginMethods,
+  loginProviders,
   memberships,
   receipts,
   slackApps,
   slackInstallations,
   slackMemberNotices,
   users,
+  webSessions,
   workspaces,
 } from "../schema.ts";
+import { seedLoginProvider } from "../testing/login-provider.ts";
 import { memberManageAllow } from "../testing/member-manage-allow.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
@@ -269,6 +275,105 @@ test("an owner the operator set is told, and the one before them; an upgrade tel
       ],
     ]),
   );
+});
+
+test("a way to sign in connected or removed is told to the person whose account it is", async () => {
+  await ownApp();
+  const to = await someone();
+  await someone({ role: "admin" });
+  const methods = createPostgresLoginMethodStore(db);
+  const passwordMethodId = randomUUID();
+  await db
+    .insert(loginMethods)
+    .values({ id: passwordMethodId, userId: to.id, kind: "password" });
+  const [{ email = "" } = {}] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, to.id));
+  const google = await seedLoginProvider(db, {
+    issuer: "https://google.example.invalid",
+    displayName: "Google",
+  });
+  const keycloak = await seedLoginProvider(db, {
+    issuer: "https://keycloak.example.invalid",
+    displayName: "Keycloak",
+  });
+  const accountAt = (provider: typeof google) => ({
+    provider: { id: provider.id, configRevision: provider.configRevision },
+    issuer: provider.issuer,
+    subject: randomUUID(),
+    requestId: randomUUID(),
+    newLoginMethodId: randomUUID(),
+  });
+
+  // Joined by its address, as they signed in.
+  const sessionId = randomUUID();
+  const joined = accountAt(google);
+  const signedIn = await signInWithExternalIdentity(db, {
+    ...joined,
+    kind: "oidc",
+    email,
+    displayName: "Ada",
+    jitRole: null,
+    ownsEmail: true,
+    newUserId: randomUUID(),
+    receiptId: randomUUID(),
+    session: {
+      id: sessionId,
+      tokenHash: randomBytes(32),
+      ttlMs: 60_000,
+      userAgent: null,
+      maxLive: 5,
+    },
+  });
+  expect(signedIn.outcome).toBe("signed_in");
+  // Connected by them, from a session made with their password.
+  const own = randomUUID();
+  await db.insert(webSessions).values({
+    id: own,
+    userId: to.id,
+    tokenHash: randomBytes(32),
+    expiresAt: new Date(Date.now() + 60_000),
+    loginMethodId: passwordMethodId,
+  });
+  const linked = await methods.link({
+    ...accountAt(keycloak),
+    vouchedEmail: null,
+    userId: to.id,
+    sessionId: own,
+    proof: { kind: "password_entered" },
+    workspaceId,
+  });
+  expect(linked.outcome).toBe("linked");
+  for (const loginMethodId of [joined.newLoginMethodId, passwordMethodId]) {
+    const unlinked = await methods.unlink({
+      userId: to.id,
+      sessionId: own,
+      maxAgeMs: 60_000,
+      loginMethodId,
+      workspaceId,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
+    expect(unlinked.outcome).toBe("unlinked");
+  }
+  // A service deleted since is still called by its name.
+  await db
+    .update(loginProviders)
+    .set({ deletedAt: new Date(), deletedBy: to.id })
+    .where(eq(loginProviders.id, google.id));
+
+  const sent = await sendAll();
+  expect(sent).toHaveLength(4);
+  expect(sent).toEqual(
+    expect.arrayContaining([
+      [to.slackUserId, "login_method_linked", { method: "Google" }],
+      [to.slackUserId, "login_method_linked", { method: "Keycloak" }],
+      [to.slackUserId, "login_method_unlinked", { method: "Google" }],
+      [to.slackUserId, "login_method_unlinked", { method: null }],
+    ]),
+  );
+  expect(await sendAll()).toEqual([]);
 });
 
 test("a key revoked by its owner is told to no one, whichever way they did it", async () => {

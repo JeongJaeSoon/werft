@@ -13,6 +13,7 @@ export const REASON_LABEL = {
   needs_agent: "slack.judgments.reason.needs_agent",
   unclear: "slack.judgments.reason.unclear",
   invalid_target: "slack.judgments.reason.invalid_target",
+  addressed_to_other_agent: "slack.judgments.reason.addressed_to_other_agent",
   budget_refused: "slack.judgments.reason.budget_refused",
   concurrency_limited: "slack.judgments.reason.concurrency_limited",
   rate_limited: "slack.judgments.reason.rate_limited",

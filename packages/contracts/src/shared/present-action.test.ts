@@ -156,19 +156,42 @@ describe("presentPendingRequest", () => {
     expect(presentPendingRequest("Edit", { file_path: 3 }).target).toBeNull();
   });
 
-  test("reads a GitHub tool's repository and branch from the context", () => {
+  test("names a pull request tool's repository, and its branch or number", () => {
+    const line = (tool: string, input: unknown, repository?: string) => {
+      const { verb, target } = presentPendingRequest(
+        `mcp__github__${tool}`,
+        input,
+        { repository },
+      );
+      return [verb.key.replace("action.tool.", ""), target];
+    };
     expect(
-      presentPendingRequest(
-        "mcp__github__request_push",
-        {},
-        { repository: "acme/app", branch: "agent/s1" },
-      ),
-    ).toEqual({
-      verb: { key: "action.tool.requestPush" },
-      target: "acme/app ← agent/s1",
-      excerpt: null,
-      details: [{ name: "branch", value: "agent/s1" }],
-    });
+      line("open_pull_request", { head: "fix", title: "Fix it" }, "acme/app"),
+    ).toEqual(["openPullRequest", "Fix it (acme/app ← fix)"]);
+    expect(line("open_pull_request", { head: "fix" }, "acme/app")).toEqual([
+      "openPullRequest",
+      "acme/app ← fix",
+    ]);
+    expect(line("update_pull_request", { number: 7 }, "acme/app")).toEqual([
+      "updatePullRequest",
+      "acme/app #7",
+    ]);
+    expect(
+      line("update_pull_request", { number: 7, state: "closed" }, "acme/app"),
+    ).toEqual(["closePullRequest", "acme/app #7"]);
+    expect(
+      line("update_pull_request", { number: 7, state: "open" }, "acme/app"),
+    ).toEqual(["reopenPullRequest", "acme/app #7"]);
+    expect(line("comment_pull_request", { number: 7 })).toEqual([
+      "commentPullRequest",
+      "#7",
+    ]);
+    expect(line("merge_pull_request", { number: 7 }, "acme/app")).toEqual([
+      "mergePullRequest",
+      "acme/app #7",
+    ]);
+    // A question an earlier version's session still asks.
+    expect(line("request_push", {}, "acme/app")).toEqual(["useMcpTool", null]);
   });
 
   test("falls back to the tool's name, and a remote server's", () => {
@@ -197,9 +220,9 @@ describe("presentPendingRequest", () => {
     }
   });
 
-  test("names the change, the branch and the reason of a file write, a git push and a command", () => {
-    const details = (tool: string, input: unknown, context = {}) =>
-      presentPendingRequest(tool, input, context).details;
+  test("names the change of a file write and the reason of a command", () => {
+    const details = (tool: string, input: unknown) =>
+      presentPendingRequest(tool, input).details;
     for (const tool of ["Write", "Edit", "MultiEdit"]) {
       expect(details(tool, { file_path: "src/a.ts" })).toEqual([
         { name: "change", value: "src/a.ts" },
@@ -208,13 +231,6 @@ describe("presentPendingRequest", () => {
     expect(details("NotebookEdit", { notebook_path: "n.ipynb" })).toEqual([
       { name: "change", value: "n.ipynb" },
     ]);
-    expect(
-      details(
-        "mcp__github__request_push",
-        {},
-        { repository: "acme/app", branch: "agent/s1" },
-      ),
-    ).toEqual([{ name: "branch", value: "agent/s1" }]);
     expect(
       details("Bash", { command: "ls", description: "List\nbranch: main" }),
     ).toEqual([{ name: "reason", value: "List" }]);
@@ -232,7 +248,7 @@ describe("presentPendingRequest", () => {
     );
     expect(presentPendingRequest("Write", {})).not.toHaveProperty("details");
     expect(
-      presentPendingRequest("mcp__github__request_push", {}),
+      presentPendingRequest("mcp__github__merge_pull_request", { number: 7 }),
     ).not.toHaveProperty("details");
   });
 

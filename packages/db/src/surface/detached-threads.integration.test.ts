@@ -28,6 +28,11 @@ import {
 } from "./action-notices.ts";
 import { detachLinks } from "./detached-threads.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import {
+  holdSlackRequestMark,
+  settleSlackRequestMark,
+  slackRequestMarksDue,
+} from "./slack-request-marks.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const ENDED = SLACK_NOTICE_MESSAGES.en.threadEndedHere;
@@ -188,6 +193,53 @@ integration("a thread left while it is written to, on PostgreSQL", () => {
       expect(await store.beginSend(first)).not.toBe(false);
     });
     expect(await store.beginSend(second)).toBe(false);
+  });
+
+  test("an emoji put on as the change is being saved comes off", async () => {
+    const { sessionId, linkId, workspaceId, share } = await threaded();
+    const [link] = await db
+      .select()
+      .from(schema.sessionLinks)
+      .where(eq(schema.sessionLinks.id, linkId));
+    if (link === undefined) throw new Error("no link");
+    const { agentId, installationId, channelId, threadId: ts } = link;
+    const place = { workspaceId, agentId, teamId: "T1", channelId, ts };
+    await db
+      .insert(schema.conversationEngagements)
+      .values({ ...place, kind: "mention", sessionId });
+    await db
+      .insert(schema.slackRequestMarks)
+      .values({ ...place, installationId, askTs: ts });
+    const [mark] = await slackRequestMarksDue(db, 10);
+    if (mark === undefined) throw new Error("no mark is due");
+    expect(mark.wanted).toBe("eyes");
+    expect(await holdSlackRequestMark(db, mark)).toBe(true);
+    const saved = Promise.withResolvers<void>();
+    const commit = Promise.withResolvers<void>();
+    const sharing = db.transaction(async (tx) => {
+      const result = await share(tx, "private");
+      saved.resolve();
+      await commit.promise;
+      return result;
+    });
+    await saved.promise;
+    // As one that was to change no more: nothing would look at it again.
+    const settling = settleSlackRequestMark(
+      db,
+      { ...mark, final: true },
+      { kind: "shown" },
+    );
+    try {
+      await blocked();
+    } finally {
+      commit.resolve();
+    }
+    expect(await sharing).toMatchObject({ outcome: "changed" });
+    await settling;
+    await db.update(schema.slackRequestMarks).set({ nextAt: new Date(0) });
+    expect(await slackRequestMarksDue(db, 10)).toMatchObject([
+      { ts, wanted: "none", placed: ["eyes"] },
+    ]);
   });
 
   test("passes and changes at once leave the thread told once", async () => {

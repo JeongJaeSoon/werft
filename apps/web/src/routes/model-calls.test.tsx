@@ -368,6 +368,52 @@ describe("모델 호출 탭", () => {
     ]);
   });
 
+  test("목록에 보이는 짧은 번호로도 찾고, 없으면 이름에서 찾은 뒤 그 번호가 없다고 한다", async () => {
+    const [only] = CALLS;
+    if (only === undefined) throw new Error("no call");
+    const found = (items: readonly ModelCall[]) => ({
+      [`${BASE}/find`]: () =>
+        json(200, { found: items.length > 0 ? "call" : null, ...page(items) }),
+    });
+    const number = only.id.slice(0, 8);
+    // Quoted, as the app writes one that would read as a figure (1234e567).
+    const shown = at(`?q=${encodeURIComponent(`"${number}"`)}`, found([only]));
+    expect(
+      await screen.findByText(/기간과 필터에 상관없이 찾았습니다/),
+    ).toBeTruthy();
+    expect(asked(shown, "/find").map((query) => query.get("number"))).toEqual([
+      number,
+    ]);
+    cleanup();
+
+    // A date is as long as a short number.
+    const dated = at("?q=20261225", found([]));
+    await list();
+    expect(asked(dated, "").map((query) => query.get("q"))).toEqual([
+      "20261225",
+    ]);
+    cleanup();
+
+    at("?q=00000000", {
+      ...found([]),
+      [BASE]: () => json(200, page([])),
+      [`${BASE}/summary`]: () => json(200, EMPTY),
+    });
+    expect(
+      await screen.findByText("이 번호의 호출을 찾지 못했습니다."),
+    ).toBeTruthy();
+    cleanup();
+
+    at("?q=없는 말", {
+      [BASE]: () => json(200, page([])),
+      [`${BASE}/summary`]: () => json(200, EMPTY),
+    });
+    expect(
+      await screen.findByRole("button", { name: "필터 지우기" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/부른 일이 없습니다/)).toBeNull();
+  });
+
   test("호출을 열면 주소에 남고, J와 K가 목록의 앞뒤로 옮기며, 볼 수 있는 번호만 있다", async () => {
     const shown = at();
     const user = await setupUser();
@@ -391,6 +437,47 @@ describe("모델 호출 탭", () => {
     await user.keyboard("k{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(shown.history.location.search).not.toContain("call=");
+  });
+
+  test("호출이 부른 도구는 그 도구의 활동으로 이어지고, 이을 것이 없으면 자리도 없다", async () => {
+    const [used, none] = CALLS;
+    if (used === undefined || none === undefined) throw new Error("no call");
+    at(`?call=${used.id}`, {
+      [`${BASE}/${used.id}`]: () =>
+        json(200, {
+          ...detail(used),
+          tools: [
+            ["Bash", 3_120, "ok"],
+            ["Bash", null, "unknown"],
+          ].map(([name, duration_ms, outcome]) => ({
+            name,
+            occurred_at: used.ended_at,
+            duration_ms,
+            outcome,
+          })),
+        }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    const heading = { name: "이 호출이 부른 도구" };
+    await within(dialog).findByRole("heading", heading);
+    expect(
+      within(dialog)
+        .getAllByRole("link", { name: "Bash" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(
+      Array.from(
+        { length: 2 },
+        () => "/operations/tools?scope=installation&tool=Bash",
+      ),
+    );
+    expect(within(dialog).getByText("결과 모름")).toBeTruthy();
+    // An answer from an API that has no `tools` yet is of the same look.
+    const user = await setupUser();
+    await user.keyboard("j");
+    expect(
+      await within(dialog).findByText(/모델 회사가 요청을 더 받지 않았습니다/),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("heading", heading)).toBeNull();
   });
 
   test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
@@ -497,7 +584,7 @@ describe("모델 호출 탭", () => {
                 managing_team_id: crypto.randomUUID(),
                 managing_team_name: "플랫폼 팀",
                 status: "active",
-                active_release_id: null,
+                active_settings_id: null,
                 activation_revision: -1,
                 auto_model_migration: false,
                 packages_enabled: false,

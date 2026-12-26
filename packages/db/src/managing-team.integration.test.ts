@@ -32,7 +32,10 @@ import { lockApprover } from "./access-control/requester-locks.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import { createPostgresCatalogRepositoryStore } from "./github/catalog-repositories.ts";
-import { createPostgresMemberStore } from "./index.ts";
+import {
+  createPostgresManagingTeamStore,
+  createPostgresMemberStore,
+} from "./index.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -342,11 +345,12 @@ integration("the managing team on PostgreSQL", () => {
     });
 
   const name = (by: Caller, agentId: string, teamId: string) =>
-    admins().setManagingTeam({
+    createPostgresManagingTeamStore(db).set({
       actor: acting(by),
       receiptId: randomUUID(),
       agentId,
       teamId,
+      keep: {},
     });
 
   // An owner, the managing team's lead, a plain member of it, and a member
@@ -375,13 +379,13 @@ integration("the managing team on PostgreSQL", () => {
     if (options.published) {
       const version = created.versions[0];
       if (!version) throw new Error("no version");
-      const { release } = await service().createRelease(
+      const { settings: release } = await service().createRelease(
         owner,
         created.agent.id,
         { version_id: version.id, connection_id: TEST_CONNECTION_ID },
       );
       await service().activateAgent(owner, created.agent.id, {
-        release_id: release.id,
+        settings_id: release.id,
         expected_revision: -1,
       });
     }
@@ -857,7 +861,22 @@ integration("the managing team on PostgreSQL", () => {
     ).toEqual([
       {
         operation: "set_agent_managing_team",
-        result: { from: teamId, to: outsiderTeam },
+        result: {
+          from: teamId,
+          to: outsiderTeam,
+          cut: {
+            secrets: [],
+            addresses: [],
+            mcp_servers: [],
+            repositories: [],
+          },
+          // Whoever made the agent was named its admin, and was not kept.
+          removed_admins: { user_ids: [idOf(owner)], team_ids: [] },
+          revoked_api_key_ids: [],
+          paused_routine_ids: [],
+          cancelled_requests: 0,
+          cancelled_address_requests: [],
+        },
       },
     ]);
   });
@@ -1042,7 +1061,7 @@ integration("the managing team on PostgreSQL", () => {
         deleter.release();
       }
     }
-    // Naming first: replays setManagingTeam's locks and update; the delete
+    // Naming first: replays the team change's locks and update; the delete
     // waits on the team row, then sees the agent it manages.
     {
       const { owner, agentId } = await cast();
@@ -1086,13 +1105,17 @@ integration("the managing team on PostgreSQL", () => {
     const agentsService = service();
     const [version] = (await agentsService.getAgent(owner, agentId)).versions;
     if (!version) throw new Error("no version");
-    const { release } = await agentsService.createRelease(owner, agentId, {
-      version_id: version.id,
-      connection_id: TEST_CONNECTION_ID,
-    });
+    const { settings: release } = await agentsService.createRelease(
+      owner,
+      agentId,
+      {
+        version_id: version.id,
+        connection_id: TEST_CONNECTION_ID,
+      },
+    );
     // Published, so a member reaches it and is refused only by role.
     await agentsService.activateAgent(owner, agentId, {
-      release_id: release.id,
+      settings_id: release.id,
       expected_revision: -1,
     });
     const reach = (who: Caller, place: "console" | "dm" = "console") =>
@@ -1302,10 +1325,14 @@ integration("the managing team on PostgreSQL", () => {
       if (label === "demote") await hold(s.teamId);
       const version = s.created.versions[0];
       if (!version) throw new Error("no version");
-      const { release } = await service().createRelease(s.owner, s.agentId, {
-        version_id: version.id,
-        connection_id: TEST_CONNECTION_ID,
-      });
+      const { settings: release } = await service().createRelease(
+        s.owner,
+        s.agentId,
+        {
+          version_id: version.id,
+          connection_id: TEST_CONNECTION_ID,
+        },
+      );
       const change =
         label === "move"
           ? moveAway(s.agentId, other)
@@ -1315,7 +1342,7 @@ integration("the managing team on PostgreSQL", () => {
       expect(
         `${label}:${await raced(change, () =>
           service().activateAgent(s.lead, s.agentId, {
-            release_id: release.id,
+            settings_id: release.id,
             expected_revision: -1,
           }),
         )}`,
@@ -1323,7 +1350,7 @@ integration("the managing team on PostgreSQL", () => {
       expect(
         await codeOf(
           service().activateAgent(s.owner, s.agentId, {
-            release_id: release.id,
+            settings_id: release.id,
             expected_revision: -1,
           }),
         ),

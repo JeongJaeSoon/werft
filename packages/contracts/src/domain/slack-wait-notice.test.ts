@@ -5,6 +5,7 @@ import {
   type WaitNotice,
   type WaitNoticeSubject,
   waitNoticeText,
+  waitOverText,
 } from "./slack-wait-notice.ts";
 
 const day = (at: string) => new Date(`${at}T03:00:00Z`);
@@ -75,8 +76,28 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
-    { is: "resumed", heldAt, now },
+    { is: "held", reason: "emergency_stopped" },
+    `긴급 정지로 PR #412 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "resumed", from: "budget", heldAt, now },
     `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "session_limit", cause: "session_limit" },
+    `세션 한도에 닿아 PR #412 일을 멈췄어요. 세션 한도가 오르면 ${UNTIL}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "resumed", from: "session_limit", heldAt, now },
+    `${HELD} 세션 한도에 닿아 멈췄다가 ${NOW} 한도가 올라 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "expired", while: "session_limit", heldAt },
+    `${HELD}부터 세션 한도에 닿아 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",
@@ -154,6 +175,65 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
   }
 });
 
+test.each([
+  [
+    "ko",
+    "PR #412의 머지 기다리기가 끝났어요.",
+    "새 PR의 CI 기다리기를 껐어요.",
+  ],
+  [
+    "ja",
+    "PR #412 のマージ待ちは終わりました。",
+    "新しい PR の CI 待ちをオフにしました。",
+  ],
+  [
+    "en",
+    "The wait for PR #412 to be merged is over.",
+    "The wait for CI on the new PR was turned off.",
+  ],
+] as const)(
+  "the armed line says its wait is over, or that a person turned it off: %s",
+  (locale, ended, turnedOff) => {
+    expect(
+      waitOverText(
+        locale,
+        { kind: "pr_merged", pullRequestNumber: 412 },
+        "expired",
+      ),
+    ).toBe(ended);
+    expect(
+      waitOverText(
+        locale,
+        { kind: "pr_checks", pullRequestNumber: null },
+        "cancelled_by_person",
+      ),
+    ).toBe(turnedOff);
+  },
+);
+
+test.each([
+  ["ko", "PR #412의 CI 기다리기를 껐어요. 하던 일은 끝까지 해요."],
+  [
+    "ja",
+    "PR #412 の CI 待ちをオフにしました。進行中だった作業は最後まで行います。",
+  ],
+  [
+    "en",
+    "The wait for CI on PR #412 was turned off. Work already under way goes on to its end.",
+  ],
+] as const)(
+  "turned off with its work under way, the line says that goes on; one over by itself does not: %s",
+  (locale, said) => {
+    const subject = { kind: "pr_checks", pullRequestNumber: 412 } as const;
+    expect(waitOverText(locale, subject, "cancelled_by_person", true)).toBe(
+      said,
+    );
+    expect(waitOverText(locale, subject, "done", true)).toBe(
+      waitOverText(locale, subject, "done"),
+    );
+  },
+);
+
 test.each([...USER_LOCALE_VALUES])(
   "where the reason is withheld, it is the line any refusal of the budget gets there: %s",
   (locale) => {
@@ -170,6 +250,35 @@ test.each([...USER_LOCALE_VALUES])(
     ).toBe(SLACK_NOTICE_MESSAGES[locale].budgetUntold);
   },
 );
+
+test("a wait for a reply is told as one, naming no pull request, in every language", () => {
+  const subject = {
+    kind: "slack_reply" as const,
+    pullRequestNumber: null,
+    expiresAt: day("2026-10-10"),
+  };
+  expect(waitNoticeText("ko", subject, { is: "armed" })).toBe(
+    `이 스레드에 답글이 오면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  );
+  const stopped = { is: "held", reason: "same_failure" } as const;
+  expect(waitNoticeText("ko", subject, stopped)).toBe(
+    `같은 실패가 세 번 이어져 답글 뒤의 일을 멈췄어요. 이 스레드에 글을 쓰면 ${UNTIL}까지 이어서 해요.`,
+  );
+  expect(waitNoticeText("ja", subject, stopped)).toStartWith(
+    "同じ失敗が3回続いたため、返信の対応を止めました。",
+  );
+  for (const locale of USER_LOCALE_VALUES) {
+    for (const said of [
+      waitNoticeText(locale, subject, { is: "armed" }),
+      waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
+      waitNoticeText(locale, subject, { is: "asker_gone" }),
+      waitOverText(locale, subject, "done"),
+      waitOverText(locale, subject, "cancelled_by_person", true),
+    ]) {
+      expect(said).not.toMatch(/PR|pull request|\{(pr|until)\}/);
+    }
+  }
+});
 
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
   const subject = {

@@ -18,6 +18,7 @@ import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import {
+  createPostgresManagingTeamStore,
   createPostgresPendingRequests,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
@@ -255,11 +256,12 @@ integration("private agents on PostgreSQL", () => {
     });
 
   const setManagingTeam = (by: Caller, agentId: string, teamId: string) =>
-    admins().setManagingTeam({
+    createPostgresManagingTeamStore(db).set({
       actor: acting(by),
       receiptId: randomUUID(),
       agentId,
       teamId,
+      keep: {},
     });
 
   async function setUsage(

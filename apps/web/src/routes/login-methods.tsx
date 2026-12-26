@@ -7,8 +7,11 @@ import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
   EmptyState,
+  Field,
+  FieldLabel,
   formatTimestamp,
   IconTile,
+  Input,
   RowLines,
   RowList,
   SettingsSection,
@@ -32,6 +35,8 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import type { ReauthReason } from "./owner-transfer.ts";
+import { FormDialog } from "./settings-entries.tsx";
 
 // The hash of the links that open this section.
 const SECTION_ID = "login-methods";
@@ -41,6 +46,32 @@ const SECTION_ID = "login-methods";
  * callback of that flow, and of no other, comes back here when it fails.
  */
 export const LINK_FLOW_KEY = "ap.loginMethodLink";
+
+/** Marks the flow this tab is about to leave with; answers its address. */
+export function leaveToLink(authorizationUrl: string): string {
+  try {
+    sessionStorage.setItem(
+      LINK_FLOW_KEY,
+      new URL(authorizationUrl).searchParams.get("state") ?? "",
+    );
+  } catch {
+    // Without it a failed callback leads back to the login page.
+  }
+  return authorizationUrl;
+}
+
+/** Why a person's own confirmation led to no link, before leaving or after. */
+export const LINK_REFUSALS: Readonly<
+  Record<ReauthReason | "session_too_old", MessageKey>
+> = {
+  session_too_old: "loginMethods.reason.stale",
+  login_time_missing: "loginMethods.confirm.stale",
+  login_time_stale: "loginMethods.confirm.stale",
+  other_account: "loginMethods.confirm.otherAccount",
+  domain_not_allowed: "loginMethods.callback.domain",
+  password_required: "workspace.transfer.passwordNow",
+  method_unconfirmed: "loginMethods.callback.failed",
+};
 
 /** What a link came to, carried here by the provider callback. */
 export interface LinkResult {
@@ -56,10 +87,12 @@ declare module "@tanstack/react-router" {
 }
 
 type MyLoginMethod = ListMyLoginMethodsResponse["methods"][number];
+type Linkable = ListMyLoginMethodsResponse["linkable"][number];
 
 const REFUSALS: Readonly<Record<string, MessageKey>> = {
   session_too_old: "loginMethods.reason.stale",
   last_login_method: "loginMethods.reason.last",
+  method_unconfirmed: "loginMethods.reason.unconfirmed",
   emergency_admin: "loginMethods.reason.emergencyAdmin",
 };
 
@@ -77,12 +110,14 @@ function MethodRow({
   name,
   state,
   description,
+  todo,
   action,
 }: {
   readonly icon: TileIcon;
   readonly name: string;
   readonly state: { readonly label: string; readonly on: boolean };
   readonly description: ReactNode;
+  readonly todo?: string | undefined;
   readonly action?: ReactNode;
 }) {
   return (
@@ -113,6 +148,11 @@ function MethodRow({
         >
           {description}
         </Text>
+        {todo ? (
+          <Text as="span" className="block">
+            {todo}
+          </Text>
+        ) : null}
       </RowLines>
       {action ? <div className="ml-auto">{action}</div> : null}
     </li>
@@ -139,6 +179,9 @@ export function LoginMethods() {
   });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removing, setRemoving] = useState<MyLoginMethod | null>(null);
+  const [linking, setLinking] = useState<Linkable | null>(null);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const secret = useRef<HTMLInputElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
@@ -153,14 +196,20 @@ export function LoginMethods() {
     (method) => method.provider?.id === came?.providerId,
   );
   const linkedName = came && !refused ? linked?.provider?.display_name : null;
+  const unconfirmed = linked?.confirmed === false;
   useEffect(() => {
     if (refused) setOutcome({ kind: "error", text: t(refused) });
     else if (linkedName)
       setOutcome({
         kind: "notice",
-        text: t("loginMethods.done.linked", { name: linkedName }),
+        text: t(
+          unconfirmed
+            ? "loginMethods.done.linkedUnconfirmed"
+            : "loginMethods.done.linked",
+          { name: linkedName },
+        ),
       });
-  }, [refused, linkedName, t]);
+  }, [refused, linkedName, unconfirmed, t]);
   // The entry stops saying it with the first thing the person does here, so
   // Back or a reload after that does not bring it over newer news.
   const acted = () => {
@@ -180,31 +229,46 @@ export function LoginMethods() {
     void reread();
   };
 
-  const link = useMutation<void, ApiError, string>({
-    mutationFn: (providerId) =>
+  // The person first shows it is them: with their password when the account
+  // has one, else by signing in again where they did.
+  const byPassword =
+    list.data?.methods.some((method) => method.kind === "password") === true;
+  const link = useMutation<void, ApiError, string | null>({
+    // The variables hold the password; keep it nowhere once the attempt ends.
+    gcTime: 0,
+    mutationFn: (current_password) =>
       leaveFor(async () => {
+        const provider_id = linking?.id ?? "";
         const { authorization_url } = await unwrap(
-          client.POST("/v1/auth/me/login-methods/{provider_id}/link/start", {
-            params: { path: { provider_id: providerId } },
-          }),
+          current_password === null
+            ? client.POST("/v1/auth/me/reauth/start", {
+                body: { action: { kind: "link_login_method", provider_id } },
+              })
+            : client.POST(
+                "/v1/auth/me/login-methods/{provider_id}/link/start",
+                {
+                  params: { path: { provider_id } },
+                  body: { current_password },
+                },
+              ),
         );
-        try {
-          sessionStorage.setItem(
-            LINK_FLOW_KEY,
-            new URL(authorization_url).searchParams.get("state") ?? "",
-          );
-        } catch {
-          // Without it a failed callback leads back to the login page.
-        }
-        return authorization_url;
+        return leaveToLink(authorization_url);
       }),
-    onError: (error) =>
-      refuse(
-        isApiError(error, "NOT_FOUND")
-          ? t("loginMethods.error.providerOff")
-          : refusal(t, error),
-      ),
+    onError: () => {
+      if (secret.current) secret.current.value = "";
+      void reread();
+    },
   });
+  const linkRefusal = (error: ApiError) => {
+    if (error.code === "NOT_FOUND") return t("loginMethods.error.providerOff");
+    const reason = reasonKey(error, LINK_REFUSALS);
+    if (reason) return t(reason);
+    return t(
+      byPassword && error.code === "FORBIDDEN"
+        ? "loginMethods.confirm.wrong"
+        : errorKey(error.code),
+    );
+  };
   const unlink = useMutation<
     { readonly sessions_revoked: number },
     ApiError,
@@ -225,8 +289,8 @@ export function LoginMethods() {
         }),
       });
       void reread();
-      if (method.photo_source)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      // Their photo may have gone with it, and the notice above tells of it.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) =>
       refuse(
@@ -242,6 +306,11 @@ export function LoginMethods() {
     },
   });
   const busy = held || unlink.isPending;
+  // Signed in with one that is unconfirmed, a person removes that one alone.
+  const unconfirmedHere =
+    list.data?.methods.some(
+      (method) => method.current && method.confirmed === false,
+    ) ?? false;
 
   const rows = () => {
     if (!list.data) return null;
@@ -251,6 +320,11 @@ export function LoginMethods() {
     // The server refuses to remove the last way that works; so does this.
     const isLast = (method: MyLoginMethod) =>
       usable.every((other) => other.id === method.id);
+    const withheld = (method: MyLoginMethod) => {
+      if (unconfirmedHere && !method.current)
+        return t("loginMethods.reason.unconfirmed");
+      return isLast(method) ? t("loginMethods.reason.last") : undefined;
+    };
     return (
       <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
@@ -282,9 +356,17 @@ export function LoginMethods() {
                       t("loginMethods.linkedAt", {
                         at: formatTimestamp(method.created_at, locale),
                       }),
+                      method.confirmed === false &&
+                        t("loginMethods.state.unconfirmed"),
                     ]
                       .filter(Boolean)
                       .join(" · ")
+              }
+              // Of the one in use, said above the list.
+              todo={
+                method.confirmed === false && !method.current
+                  ? t("loginMethods.unconfirmed")
+                  : undefined
               }
               action={
                 <Action
@@ -292,10 +374,7 @@ export function LoginMethods() {
                   name={t("loginMethods.unlinkNamed", {
                     name: nameOf(t, method),
                   })}
-                  reason={
-                    stale ??
-                    (isLast(method) ? t("loginMethods.reason.last") : undefined)
-                  }
+                  reason={stale ?? withheld(method)}
                   busy={busy}
                   onClick={() => {
                     acted();
@@ -316,11 +395,7 @@ export function LoginMethods() {
             action={
               <Action
                 variant="default"
-                label={t(
-                  held && link.variables === provider.id
-                    ? "loginMethods.starting"
-                    : "loginMethods.link",
-                )}
+                label={t("loginMethods.link")}
                 name={t("loginMethods.linkNamed", {
                   name: provider.display_name,
                 })}
@@ -328,7 +403,9 @@ export function LoginMethods() {
                 busy={busy}
                 onClick={() => {
                   acted();
-                  link.mutate(provider.id);
+                  link.reset();
+                  setOpener(document.activeElement as HTMLElement | null);
+                  setLinking(provider);
                 }}
               />
             }
@@ -379,9 +456,53 @@ export function LoginMethods() {
               {t("loginMethods.stale")}
             </Text>
           )}
+          {/* Said here too: a phone shows no reason on a withheld button. */}
+          {unconfirmedHere ? (
+            <Text as="p">{t("loginMethods.reason.unconfirmed")}</Text>
+          ) : null}
           {rows()}
         </>
       )}
+      <FormDialog
+        open={linking !== null}
+        onOpenChange={(open) => {
+          if (!open) setLinking(null);
+        }}
+        opener={opener}
+        pending={held}
+        title={t("loginMethods.linkNamed", {
+          name: linking?.display_name ?? "",
+        })}
+        description={t(
+          byPassword
+            ? "loginMethods.confirm.password"
+            : "loginMethods.confirm.signIn",
+          { name: linking?.display_name ?? "" },
+        )}
+        error={link.error ? linkRefusal(link.error) : null}
+        submitLabel={t(
+          byPassword
+            ? "loginMethods.confirm.passwordAction"
+            : "loginMethods.confirm.signInAction",
+        )}
+        pendingLabel={t("loginMethods.starting")}
+        onSubmit={(form) =>
+          link.mutate(byPassword ? String(form.get("current_password")) : null)
+        }
+      >
+        {byPassword ? (
+          <Field>
+            <FieldLabel>{t("workspace.transfer.password")}</FieldLabel>
+            <Input
+              ref={secret}
+              name="current_password"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+          </Field>
+        ) : null}
+      </FormDialog>
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => {
@@ -399,6 +520,7 @@ export function LoginMethods() {
               : "loginMethods.unlinkConsequence",
           ),
           ...(removing?.photo_source ? [t("loginMethods.unlinkPhoto")] : []),
+          t("loginMethods.unlinkRemaining"),
         ].join(" ")}
         target={
           removing?.kind === "oidc"

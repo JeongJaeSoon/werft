@@ -1,7 +1,7 @@
 import {
   agentIdParamsSchema,
   auditedConversationParamsSchema,
-  auditReadRequestSchema,
+  conversationAuditReadRequestSchema,
   conversationAuditReadResponseSchema,
   conversationTurnParamsSchema,
   listConversationTurnsQuerySchema,
@@ -26,7 +26,10 @@ export function registerConversationTurnRoutes(
 ) {
   apiRoute(router, "auditReadConversation", async (context) => {
     const params = requireParams(context, auditedConversationParamsSchema);
-    const body = await parseJsonBody(context, auditReadRequestSchema);
+    const body = await parseJsonBody(
+      context,
+      conversationAuditReadRequestSchema,
+    );
     const read = await service.auditReadConversation(
       context.get("caller"),
       params.conversation_id,

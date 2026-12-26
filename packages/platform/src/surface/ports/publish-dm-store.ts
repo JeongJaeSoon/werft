@@ -12,6 +12,8 @@ export type PublishDmTarget = {
   agentName: string;
   /** The agent's own one-line description; null when it has none. */
   agentSummary: string | null;
+  /** Its app hears an emoji put on a message. */
+  emoji: boolean;
   teamName: string;
   /** The agent's Slack app (its row id) and the install it posts through. */
   appId: string;

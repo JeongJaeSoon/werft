@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   enqueueSlackChannelNotices,
-  SLACK_CHANNEL_NOTICE_LINES,
+  slackChannelNoticeText,
 } from "@werft-ai/chat-slack";
 import {
   type SlackNoticeVersionEntry,
@@ -240,7 +240,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
       {
         channelId: c.channelId,
         threadTs: "",
-        body: { text: SLACK_CHANNEL_NOTICE_LINES.join("\n"), locale: "ko" },
+        body: { text: slackChannelNoticeText(), locale: "ko" },
         dedupeKey: `channel-notice:${agent.agentId}:${agent.slackTeam}:${c.channelId}:1`,
         status: "pending",
       },

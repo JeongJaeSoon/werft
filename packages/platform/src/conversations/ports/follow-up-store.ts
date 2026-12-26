@@ -59,6 +59,8 @@ export type FollowUpArmInput = {
   sourceTs: string;
   afterMinutes: number;
   note: string;
+  /** Kept for a person from the start, for this reason, and never due; null to wake. */
+  hold: FollowUpHoldReason | null;
   /** The lease the setting turn's runtime asks under. */
   holder: {
     runtimeId: ConversationRuntimeId;
@@ -127,9 +129,26 @@ export type FollowUpBlock = Extract<
   "agent_stopped" | "no_admin" | "budget_refused" | "provider_refused"
 >;
 
+/**
+ * What a woken turn is written and queued from: a follow-up, or as one a
+ * wait armed in a thread (its own id, and due now).
+ */
+export type WakingInThread = Pick<
+  FollowUpRecord,
+  | "id"
+  | "workspaceId"
+  | "agentId"
+  | "conversationId"
+  | "topicId"
+  | "askedBy"
+  | "dueAt"
+>;
+
 /** A pending follow-up whose time has come, and where its turn would go. */
-export type DueFollowUp = {
-  followUp: FollowUpRecord;
+export type DueFollowUp = DueInThread & { followUp: FollowUpRecord };
+
+export type DueInThread = {
+  followUp: WakingInThread;
   /** Null for a conversation that is no channel's. */
   channelId: string | null;
   /** The channel's live binding of the agent; null with none. */
@@ -182,7 +201,7 @@ export type FollowUpWakeInput = {
   claimMs: number;
 };
 
-/** Where the grey line of a follow-up the server let pass goes. */
+/** Where the grey line of a follow-up goes: its thread. */
 export type FollowUpLine = {
   installationId: string;
   channelId: string;
@@ -203,6 +222,9 @@ export type FollowUpWake =
       reason: FollowUpDropReason;
       line: FollowUpLine | null;
     }
+  // Its chain of woken turns waits for a person: open still, and wakes no
+  // turn. With `dryRun`, as it would be held.
+  | { outcome: "held"; reason: FollowUpHoldReason; line: FollowUpLine | null }
   // Every condition held and nothing was to be written.
   | { outcome: "would_wake" }
   // The turn and its permit are written, or a turn its writer left unqueued
@@ -291,7 +313,7 @@ export interface FollowUpStore {
   /**
    * Judges every condition a due follow-up wakes on, under its row's lock,
    * and writes what follows: the woken turn and its permit, or the
-   * follow-up `dropped` with why. The turn is the agent's own, of root
+   * follow-up `dropped` or `held` with why. The turn is the agent's own, of root
    * none, holding what the arming turn read; it is not queued here.
    */
   wakeAtomic(input: FollowUpWakeInput): Promise<FollowUpWake>;

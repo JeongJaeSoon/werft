@@ -248,6 +248,12 @@ export function planSettingsTransfer(
       continue;
     }
     const refs = definition.refs;
+    // The one setting that names addresses: never one opened too.
+    const unsaved =
+      id === "packages_redirect_hosts" &&
+      redirectHostOverlaps(value as string[], opened).length > 0
+        ? "bad_address"
+        : now.refused.get(id);
     const refused: Leave | null = !may(definition.change)
       ? { reason: "not_allowed" }
       : !same(current, definition.default)
@@ -256,14 +262,8 @@ export function planSettingsTransfer(
               ?.of(value as never)
               .some((ref) => !available.get(refs.list)?.has(ref))
           ? { reason: "missing_ref" }
-          : now.refused.has(id) ||
-              // The one setting that names addresses: never one opened too.
-              (id === "packages_redirect_hosts" &&
-                redirectHostOverlaps(value as string[], opened).length > 0)
-            ? {
-                reason:
-                  id === "packages_redirect_hosts" ? "bad_address" : "unknown",
-              }
+          : unsaved !== undefined
+            ? { reason: unsaved }
             : null;
     if (refused !== null) {
       leaving(line, refused, definition.change);

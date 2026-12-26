@@ -52,6 +52,13 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
+ * The terminal reason of a turn, running or still queued, that ended as an
+ * admin hid its conversation. Brought back, nothing starts by itself: the
+ * session goes on from its last checkpoint with the next message.
+ */
+export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";
+
+/**
  * The terminal reason of a turn, running or still queued, that whoever asked
  * for it could not ask for now: their permission, key or link was taken back.
  */
@@ -63,9 +70,16 @@ export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
  */
 export const TURN_SOURCE_DELETED_REASON = "source_deleted";
 
+/**
+ * The terminal reason of a turn, running or still queued, of a person who was
+ * disabled.
+ */
+export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
   | typeof TURN_PERMISSION_REVOKED_REASON
+  | typeof TURN_REQUESTER_DISABLED_REASON
   | typeof TURN_SOURCE_DELETED_REASON;
 
 /**
@@ -104,6 +118,7 @@ export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
 ] as const;
 
 export function isCutOffTurnReason(reason: string | null | undefined) {

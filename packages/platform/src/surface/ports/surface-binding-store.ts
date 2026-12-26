@@ -213,6 +213,16 @@ export type EndEmergencyStopResult =
   | { outcome: "not_found" }
   | { outcome: "actor_inactive" };
 
+export type RemoveGoneBindingResult =
+  | { outcome: "removed"; bindingId: string; receiptId: string }
+  // Off the list already.
+  | { outcome: "replayed"; bindingId: string }
+  | { outcome: "not_found" }
+  // Not `gone`, or no longer.
+  | { outcome: "conflict" }
+  | { outcome: "actor_inactive" }
+  | { outcome: "outranked" };
+
 export type ResolveSurfaceBindingInput = {
   principal: Principal;
   workspaceId: string;
@@ -319,6 +329,17 @@ export interface SurfaceBindingStore {
     bindingId: string;
     reason: string;
   }): Promise<EmergencyStopResult>;
+  /**
+   * Revokes the binding of a channel Slack deleted (`gone`), which takes it
+   * off the agent's list, with a `set_surface_binding` receipt. What was said
+   * there and its sessions stay; a join of the bot binds the channel anew.
+   */
+  removeGone(input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    bindingId: string;
+  }): Promise<RemoveGoneBindingResult>;
   /** The agent's live bindings, home first, then oldest first. */
   list(
     workspaceId: string,
@@ -578,7 +599,7 @@ export interface UnjoinedBindings {
 
 /**
  * A person's or an admin's settings for bindings: set, stop, turn on again,
- * list and decide.
+ * take off, list and decide.
  */
 export type SurfaceBindingAdmin = Pick<
   SurfaceBindingStore,
@@ -586,6 +607,7 @@ export type SurfaceBindingAdmin = Pick<
   | "change"
   | "emergencyStop"
   | "endEmergencyStop"
+  | "removeGone"
   | "list"
   | "approve"
   | "reject"

@@ -593,6 +593,7 @@ describe("a batch's fold", () => {
     const warned: string[] = [];
     const judge = createM1BatchJudge({
       judge: {
+        namingBots: async () => null,
         judge: async () => judgment(line),
         catchUp: async () => ({
           outcome: "not_caught_up",
@@ -600,6 +601,7 @@ describe("a batch's fold", () => {
         }),
       },
       store: {
+        answerStarted: async () => {},
         waiting: async () => {},
         waited: async () => true,
         dropCaughtUp: async () => 0,

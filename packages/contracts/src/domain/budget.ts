@@ -122,9 +122,9 @@ export type AgentBudgetAlertLine =
   (typeof AGENT_BUDGET_ALERT_LINE_VALUES)[number];
 
 /**
- * `resolved`: a reservation whose end was unknown was closed, by an
- * operator as spent or refunded or by the reconciler as estimated
- * (BudgetUnknownResolution). A late report then adds a
+ * `resolved`: a reservation whose end was unknown was closed by the
+ * reconciler as estimated, or by an operator's command of an earlier release
+ * as spent or refunded (BudgetUnknownResolution). A late report then adds a
  * budget adjustment and leaves the row as it is.
  */
 export const BUDGET_RESERVATION_STATE_VALUES = [
@@ -141,11 +141,11 @@ export type BudgetReservationState =
  * budget account when its token is issued, `in_flight` once the proxy used
  * the token, `settled` by the usage report. An unused token's reservation
  * is `released` when it expires. A call in flight whose end was unknown is
- * `resolved` when an operator closes its reservation. A call of no turn in
+ * `resolved` when the reconciler closes its reservation. A call of no turn in
  * flight that its caller gave up on, or that outlived the provider exchange
  * lease, is `timed_out`: it holds no place under the call limits, and its
  * reservation stays held, of unknown end, until a late report settles it
- * or an operator resolves it.
+ * or the reconciler closes it.
  */
 export const CONVERSATION_CALL_STATE_VALUES = [
   "reserved",

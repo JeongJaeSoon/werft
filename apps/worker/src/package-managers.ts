@@ -8,8 +8,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { openDirectories } from "./remove-tree.ts";
 import { workerScratch } from "./workspace.ts";
+import { openDirectories } from "./workspace-tree.ts";
 
 /**
  * Where npm, Bundler and Go look for their user configuration under the

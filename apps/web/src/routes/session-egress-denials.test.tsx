@@ -31,9 +31,9 @@ function detail(readable: boolean) {
     agent: {
       id: AGENT_ID,
       name: "결제 봇",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: true,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: true,
     },
     durability: {
       last_transcript_persisted_at: AT,

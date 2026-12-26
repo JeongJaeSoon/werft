@@ -1138,7 +1138,7 @@ describe("an input given by its origin (94S-2631)", () => {
       {
         origin: startOrigin(s, FIRST, {
           direct: [place(FIRST)],
-          inherited: [],
+          inherited: [place(SECOND)],
         }),
       },
     ] satisfies Partial<AcceptSessionInput>[]) {

@@ -694,38 +694,30 @@ describe("holding a call on a budget account beside its session", () => {
     });
   });
 
-  describe("a team account between 80% and 100% of its limit", () => {
-    // The team's account at 90%: spent directly, as an earlier month's
-    // calls would leave it.
-    async function teamAt90(rootKind: "none" | "key") {
+  describe("an agent's account between 80% and 100% of its budget", () => {
+    // The account at 90%: spent directly, as earlier calls would leave it.
+    async function agentAt90(rootKind: "none" | "key") {
       const { who } = await budgeted();
-      const teamId = crypto.randomUUID();
-      await saveBudgetLimit(
-        db,
-        WORKSPACE,
-        { kind: "team", teamId },
-        { costUsd: COST * 100, tokens: null },
-      );
-      const budget: BudgetChoice = {
-        rootKind,
-        owner: { kind: "team", teamId },
-      };
+      const agentId = crypto.randomUUID();
+      const owner = { kind: "agent" as const, agentId };
+      await saveBudgetLimit(db, WORKSPACE, owner, { costUsd: COST * 100 });
+      const budget: BudgetChoice = { rootKind, owner };
       const warm = crypto.randomUUID();
       await ledgerOf().open({
         exchangeId: warm,
         ...who,
         reserve: RESERVE,
-        budget: { rootKind: "key", owner: budget.owner },
+        budget: { rootKind: "key", owner },
       });
       await db
         .update(budgetAccounts)
         .set({ spentCostUsd: Math.round(COST * 89 * 1e6) / 1e6 })
-        .where(eq(budgetAccounts.ownerId, teamId));
+        .where(eq(budgetAccounts.ownerId, agentId));
       return { who, budget };
     }
 
     test("an open of root kind none is refused; a key's gets in", async () => {
-      const none = await teamAt90("none");
+      const none = await agentAt90("none");
       expect(
         await ledgerOf().open({
           exchangeId: crypto.randomUUID(),
@@ -734,7 +726,7 @@ describe("holding a call on a budget account beside its session", () => {
           budget: none.budget,
         }),
       ).toMatchObject({ outcome: "budget_exceeded", by: "account" });
-      const key = await teamAt90("key");
+      const key = await agentAt90("key");
       expect(
         await ledgerOf().open({
           exchangeId: crypto.randomUUID(),

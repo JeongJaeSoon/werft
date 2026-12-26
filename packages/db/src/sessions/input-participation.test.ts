@@ -405,7 +405,11 @@ describe("the acceptance and the part a surface has in it", () => {
   test("a new session a part refuses is refused in the part's word, at once, and nothing is written", async () => {
     const s = await slackAcceptanceStage(db);
     const before = await written();
-    for (const word of ["source_deleted", "emergency_stopped"] as const) {
+    for (const word of [
+      "source_deleted",
+      "emergency_stopped",
+      "conflict",
+    ] as const) {
       const { calls, uow } = part({ startRefused: async () => word });
       expect(await uow.acceptInputAtomic(slackStart(s))).toEqual({
         outcome: word,
