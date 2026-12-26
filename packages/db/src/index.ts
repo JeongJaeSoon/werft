@@ -916,12 +916,14 @@ export const createPostgresWaitReadStore = (
 export const createPostgresHandoffStore = (
   db: Database,
   onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
+  onUnread: Parameters<typeof createHandoffStoreWith>[1]["onUnread"],
 ) =>
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns,
     onError,
+    onUnread,
   });
 
 /** What came back to threads, for the person who asked as Slack knows them now. */

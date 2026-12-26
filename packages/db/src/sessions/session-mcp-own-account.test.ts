@@ -40,6 +40,7 @@ import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { auditReads } from "./audit-reads.ts";
+import { ownAccountsUsedIn } from "./own-account-use.ts";
 import { insertUnlinkedReceipt } from "./receipt-writes.ts";
 import { nextMcpTurn } from "./session-mcp-audience.ts";
 
@@ -776,6 +777,10 @@ test("a call on the account is recorded under it while that connection stands", 
   });
   await setConnection(`user:${owner}`, { state: "none" });
   expect((await call(own.generation)).outcome).toBe("reconnected");
+  // The record is the session's from before the call goes out, whatever
+  // becomes of the connection, and no other session's.
+  expect(await ownAccountsUsedIn(db, sessionId)).toEqual([owner]);
+  expect(await ownAccountsUsedIn(db, slackWorld.sessionId)).toEqual([]);
 });
 
 test("why the person's own account was not used is told where it would have come first, and nowhere else", async () => {

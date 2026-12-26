@@ -31,6 +31,7 @@ import {
   READ_HANDOFFS_TOOL,
 } from "./handoff-tool-names.ts";
 import type { GivenHandoff, GivingTurn } from "./ports/handoff-calls.ts";
+import type { WrittenTo } from "./ports/handoff-confirmations.ts";
 import type {
   HandoffAsker,
   HandoffGiver,
@@ -99,6 +100,12 @@ const TOOLS = {
     }),
   },
 } as const;
+
+/** What the tools take that ask a person first: an allow is for this very text. */
+export const askedInputs = {
+  handOff: toolInputSchema(TOOLS.handOff.input.omit({ again: true })),
+  answer: toolInputSchema(TOOLS.answer.input),
+};
 
 /** The names of the tools that give work. */
 export type GivingToolName = (typeof TOOLS)[keyof typeof TOOLS]["name"];
@@ -216,6 +223,20 @@ export type GivingPlace<Call> = {
    */
   givenBy(call: Call, id?: HandoffId): Promise<ShownHandoff[] | null>;
   requestIdOf(call: Call): string;
+  /**
+   * What the agent is told of a writing that may not go yet; null for one
+   * that may. Asked of a turn that may write to that agent.
+   */
+  holds?(
+    call: Call,
+    writing: {
+      does: "handOff" | "answer";
+      turn: GivingTurn;
+      to: WrittenTo;
+      /** Every argument that says to whom and what is written. */
+      written: Record<string, string>;
+    },
+  ): Promise<WerftMcpToolResult | null>;
 };
 
 export type GivingDeps = {
@@ -318,6 +339,14 @@ export function givingTools<Call>(
         if (!Array.isArray(usable)) return usable;
         const receiver = usable.find(({ id }) => id === args.agent_id);
         if (receiver === undefined) return refused(UNUSABLE);
+        const { again, ...written } = args;
+        const held = await place.holds?.(call, {
+          does: "handOff",
+          turn,
+          to: { agentId: receiver.id },
+          written,
+        });
+        if (held) return held;
         const handed = await store.hand({
           workspaceId: turn.workspaceId,
           giverAgentId: turn.agentId,
@@ -328,7 +357,7 @@ export function givingTools<Call>(
           toldChannels: turn.toldChannels,
           title: maskSecrets(args.title).slice(0, HANDOFF_TITLE_MAX),
           request: writingOf(args.request, receiver.id),
-          again: args.again,
+          again,
         });
         switch (handed.outcome) {
           case "handed":
@@ -342,7 +371,7 @@ export function givingTools<Call>(
                 ...handed.earlier.map(
                   ({ id, title }) => `- ${id}: ${JSON.stringify(title ?? "")}`,
                 ),
-                "If you mean other work than that, call again with `again` true.",
+                `If you mean other work than that, call \`${HAND_OFF_TOOL}\` with \`again\` true.`,
               ].join("\n"),
             );
           case "repeats":
@@ -379,6 +408,13 @@ export function givingTools<Call>(
         if (turn === null) return noTurn();
         const { begunByPerson, wokenBy, readsOpen } = turn.facts;
         if (!readsOpen) return refusedFor("read_elsewhere");
+        const held = await place.holds?.(call, {
+          does: "answer",
+          turn,
+          to: { handoffId: args.handoff_id },
+          written: args,
+        });
+        if (held) return held;
         const written = await store.answer(args.handoff_id, {
           giverAgentId: turn.agentId,
           giver: turn.giver,
