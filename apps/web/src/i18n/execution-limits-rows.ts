@@ -235,21 +235,6 @@ export const ko = {
     "작게 두면 서버 메모리를 덜 쓰고, 다시 붙은 화면이 따라잡는 데 더 걸립니다. 저장하면 10초 안에, 그 뒤에 붙는 화면부터 적용됩니다.",
   "limits.replayBytes.refused":
     "새로 붙는 화면에 지난 내용을 보내지 않고, 잠시 뒤 다시 붙으라고 답합니다.",
-  "limits.contentMode.title": "기록에 싣는 것",
-  "limits.contentMode.hint":
-    "내용까지 보내거나, 시간·이름 같은 정보만 보냅니다.",
-  "limits.contentMode.detail":
-    "내용까지: 프롬프트·답변·도구 입출력이 수집기로 갑니다. 정보만: 내용은 싣지 않고 나머지 기록은 그대로 보냅니다. 저장하면 10초 안에 적용됩니다.",
-  "limits.contentMode.option.full": "내용까지",
-  "limits.contentMode.option.metadata": "정보만",
-  "limits.contentMode.refused":
-    "기록에 내용을 싣지 않습니다. 나머지 기록은 계속 보냅니다.",
-  "limits.contentBytes.title": "내용 하나의 최대 크기",
-  "limits.contentBytes.hint": "더 길면 여기까지만 싣습니다.",
-  "limits.contentBytes.detail":
-    "정보만 보낼 때는 쓰지 않습니다. 저장하면 10초 안에, 그 뒤에 세션을 받는 작업자부터 적용됩니다.",
-  "limits.contentBytes.refused":
-    "기록에 내용을 싣지 않습니다. 나머지 기록은 계속 보냅니다.",
   "limits.ingestRequestBytes.title": "요청 하나의 최대 크기",
   "limits.ingestRequestBytes.hint": "이보다 큰 기록은 받지 않습니다.",
   "limits.ingestRequestBytes.detail":
@@ -261,12 +246,6 @@ export const ko = {
   "limits.ingestMinuteBytes.detail":
     "넘으면 그 1분이 끝날 때까지 429와 다시 보낼 때(Retry-After)를 답합니다. 저장하면 10초 안에 적용됩니다.",
   "limits.ingestMinuteBytes.refused":
-    "기록을 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
-  "limits.traceBytes.title": "기록 한 건의 최대 크기",
-  "limits.traceBytes.hint": "넘은 뒤의 부분은 내용을 빼고 받습니다.",
-  "limits.traceBytes.detail":
-    "수집기가 받는 기록 한 건의 크기를 이보다 크게 두세요. 저장하면 10초 안에 적용됩니다.",
-  "limits.traceBytes.refused":
     "기록을 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
 };
 
@@ -501,21 +480,6 @@ export const en: Record<keyof typeof ko, string> = {
     "A smaller size uses less server memory and makes a reconnected screen take longer to catch up. A save applies within 10 seconds, to screens that connect after it.",
   "limits.replayBytes.refused":
     "a screen that connects gets no past events and is told to connect again shortly.",
-  "limits.contentMode.title": "What a trace carries",
-  "limits.contentMode.hint":
-    "Full content, or only facts such as names and times.",
-  "limits.contentMode.detail":
-    "Content included: prompts, answers and tool input and output reach the collector. Facts only: no content goes on traces, and the rest of each trace is still sent. A save applies within 10 seconds.",
-  "limits.contentMode.option.full": "Content included",
-  "limits.contentMode.option.metadata": "Facts only",
-  "limits.contentMode.refused":
-    "no content goes on traces; traces are still sent.",
-  "limits.contentBytes.title": "Largest single piece of content",
-  "limits.contentBytes.hint": "Longer content is cut here.",
-  "limits.contentBytes.detail":
-    "Not used when only facts are sent. A save applies within 10 seconds, to workers that take a session after it.",
-  "limits.contentBytes.refused":
-    "no content goes on traces; traces are still sent.",
   "limits.ingestRequestBytes.title": "Largest single upload",
   "limits.ingestRequestBytes.hint": "Anything larger is refused.",
   "limits.ingestRequestBytes.detail":
@@ -527,12 +491,6 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.ingestMinuteBytes.detail":
     "Past it, requests are answered 429 with when to send again (Retry-After) until that minute ends. A save applies within 10 seconds.",
   "limits.ingestMinuteBytes.refused":
-    "no trace is taken; workers are told to send again shortly.",
-  "limits.traceBytes.title": "Largest whole trace",
-  "limits.traceBytes.hint": "Parts past it arrive without content.",
-  "limits.traceBytes.detail":
-    "Set the collector's size for one trace above this. A save applies within 10 seconds.",
-  "limits.traceBytes.refused":
     "no trace is taken; workers are told to send again shortly.",
 };
 
@@ -768,21 +726,6 @@ export const ja: Record<keyof typeof ko, string> = {
     "小さくするとサーバーのメモリの使用が減り、つなぎ直した画面が追いつくまでに時間がかかります。保存すると 10 秒以内に、その後につながる画面から適用されます。",
   "limits.replayBytes.refused":
     "新しくつながる画面に過去の内容を送らず、少し後につなぎ直すよう答えます。",
-  "limits.contentMode.title": "トレースに含めるもの",
-  "limits.contentMode.hint":
-    "内容まで送るか、名前や時刻などの情報だけを送ります。",
-  "limits.contentMode.detail":
-    "内容も含む: プロンプト・回答・ツールの入出力が収集先に送られます。情報だけ: 内容は載せず、トレースの残りはそのまま送ります。保存すると 10 秒以内に適用されます。",
-  "limits.contentMode.option.full": "内容も含む",
-  "limits.contentMode.option.metadata": "情報だけ",
-  "limits.contentMode.refused":
-    "トレースに内容を載せません。トレースは送り続けます。",
-  "limits.contentBytes.title": "内容1件の最大サイズ",
-  "limits.contentBytes.hint": "長い内容はここまでだけ含めます。",
-  "limits.contentBytes.detail":
-    "情報だけを送るときは使いません。保存すると 10 秒以内に、その後にセッションを受ける worker から適用されます。",
-  "limits.contentBytes.refused":
-    "トレースに内容を載せません。トレースは送り続けます。",
   "limits.ingestRequestBytes.title": "1回の送信の最大サイズ",
   "limits.ingestRequestBytes.hint": "これより大きい記録は受け付けません。",
   "limits.ingestRequestBytes.detail":
@@ -794,11 +737,5 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.ingestMinuteBytes.detail":
     "超えると、その 1 分が終わるまで 429 と送り直す時刻 (Retry-After) を答えます。保存すると 10 秒以内に適用されます。",
   "limits.ingestMinuteBytes.refused":
-    "トレースを受け付けず、少し後に送り直すよう答えます。",
-  "limits.traceBytes.title": "トレース1件の最大サイズ",
-  "limits.traceBytes.hint": "超えた後の部分は内容を除いて受け取ります。",
-  "limits.traceBytes.detail":
-    "収集先が受け付けるトレース 1 件のサイズを、これより大きくしてください。保存すると 10 秒以内に適用されます。",
-  "limits.traceBytes.refused":
     "トレースを受け付けず、少し後に送り直すよう答えます。",
 };

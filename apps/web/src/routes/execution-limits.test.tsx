@@ -53,6 +53,9 @@ const NOT_ON_PAGE: InstallationConfigKey[] = [
   "queue_long_session_sec",
   "turn_yield_after_sec",
   "conversation_cells",
+  "trace_content_mode",
+  "trace_content_bytes",
+  "trace_bytes_per_trace",
   // Saved through the API alone.
   "pending_request_park_after_sec",
   "parked_request_ttl_sec",
@@ -289,7 +292,6 @@ describe("the page", () => {
       session_cleanup_after_days: _cleanup,
       turn_yield_enabled: _yield,
       slack_channel_kind_check_utc_minute: _minute,
-      trace_content_mode: _mode,
       ...older
     } = DEFAULTS;
     const { patches } = open(older as InstallationConfig, {}, "ko", "warn");
@@ -300,7 +302,6 @@ describe("the page", () => {
       "cleanup",
       "yield",
       "channelKind",
-      "contentMode",
     ] as const) {
       expect(screen.queryByText(title(name)) === null).toBe(true);
     }
@@ -473,7 +474,6 @@ describe("changing one value", () => {
     for (const [name, option] of [
       ["enforce", "일을 멈춤"],
       ["archiveMode", "실제로 옮김"],
-      ["contentMode", "정보만"],
     ] as const) {
       const dialog = await openDialog(user, name);
       await user.selectOptions(input(dialog, name), option);
@@ -484,7 +484,6 @@ describe("changing one value", () => {
     expect(patches()).toEqual([
       { workspace_enforce: "fail" },
       { session_archive_dry_run: false },
-      { trace_content_mode: "metadata" },
     ]);
   });
 });
