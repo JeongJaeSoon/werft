@@ -40,7 +40,10 @@ const row = (
 const listed = (items: ListFrozenSessionsResponse["items"]) => () =>
   json(200, { items, total: items.length });
 
-const routes = (extra: Record<string, () => Response> = {}, who = me()) => ({
+const routes = (
+  extra: Record<string, () => Response | Promise<Response>> = {},
+  who = me(),
+) => ({
   "GET /v1/auth/me": () => json(200, who),
   "GET /v1/members": () =>
     json(200, memberPage({ items: [], next_cursor: null })),
@@ -286,6 +289,164 @@ describe("a disabled member's frozen sessions", () => {
     expect(
       api.calls.filter((call) => call.path.endsWith("/close")),
     ).toHaveLength(1);
+  });
+
+  const PULLS = ["app/pull/7", "docs/pull/7", "app/pull/8", "app/pull/9"].map(
+    (path) => ({
+      number: Number(path.split("/").at(-1)),
+      url: `https://github.com/acme/${path}`,
+    }),
+  );
+  const openClose = async (
+    answers: Array<() => Response | Promise<Response>>,
+    locale: "ko" | "en" | "ja" = "ko",
+  ) => {
+    const say = { ko, en, ja }[locale];
+    const { api } = renderAt(
+      PAGE,
+      routes({
+        [CLOSE]: () => answers.shift()?.() ?? apiError(500, "INTERNAL", "over"),
+      }),
+      locale,
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", {
+        name: say["members.frozen.closeFor"].replace("{id}", SESSION),
+      }),
+    );
+    const dialog = await giveReason(user, say["members.frozen.close"], say);
+    const names = () =>
+      within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+    await waitFor(() => expect(names()).toContain(say["members.frozen.done"]));
+    return {
+      user,
+      dialog,
+      names,
+      sent: () =>
+        api.calls
+          .filter((call) => call.path.endsWith("/close"))
+          .map((call) => call.body),
+      links: () =>
+        within(dialog)
+          .queryAllByRole("link")
+          .map((link) => link.getAttribute("href")),
+    };
+  };
+  const answer = (...pulls: object[]) => json(200, { pull_requests: pulls });
+  const [first, second, third, fourth] = PULLS;
+
+  test("another try sends the same reason and only the ones that may close now, once, and answers in the same dialog", async () => {
+    const waiting = Promise.withResolvers<Response>();
+    const { user, dialog, names, sent, links } = await openClose([
+      () =>
+        answer(
+          { ...first, state: "open", retryable: true },
+          { ...second, state: "open", retryable: false },
+          { ...third, state: "closed" },
+          { ...fourth, state: "open", retryable: true },
+        ),
+      () => waiting.promise,
+      () => answer({ ...first, state: "closed" }),
+    ]);
+    expect(names()).toEqual(["확인", "다시 시도"]);
+    expect(dialog.getAttribute("data-tone")).toBe("danger");
+    expect(links()).toEqual([second?.url ?? null]);
+    const again = () =>
+      within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "다시 시도",
+      });
+    await user.dblClick(again());
+    expect(sent()).toEqual([
+      { justification: "퇴사" },
+      { justification: "퇴사", urls: [first?.url, fourth?.url] },
+    ]);
+    // The results stay while it runs, and nothing else can be pressed.
+    expect(again().disabled).toBe(true);
+    expect(dialog.textContent).toContain("#8 닫힘");
+    waiting.resolve(
+      answer(
+        { ...fourth, state: "closed" },
+        { ...first, state: "open", retryable: true },
+      ),
+    );
+    await waitFor(() => expect(dialog.textContent).toContain("#9 닫힘"));
+    expect(names()).toEqual(["확인", "다시 시도"]);
+    await user.click(again());
+    await waitFor(() => expect(names()).toEqual(["확인"]));
+    expect(sent()[2]).toEqual({ justification: "퇴사", urls: [first?.url] });
+    expect(dialog.textContent).toContain("#7 닫힘#7 닫지 못함 GitHub에서 열기");
+    expect(links()).toEqual([second?.url ?? null]);
+    await user.click(within(dialog).getByRole("button", { name: "확인" }));
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+  });
+
+  test.each([
+    ["en", ["OK", "Try again"]],
+    ["ja", ["OK", "再試行"]],
+  ] as const)("another try is offered in %s", async (locale, both) => {
+    const { names } = await openClose(
+      [() => answer({ ...first, state: "open", retryable: true })],
+      locale,
+    );
+    expect(names()).toEqual([...both]);
+  });
+
+  test("one button alone when none may close by asking again; GitHub is linked only where the server says so", async () => {
+    for (const [pull, link] of [
+      [{ ...first, state: "open", retryable: false }, true],
+      // No longer frozen, and a server older than the fields.
+      [{ ...first, state: "open" }, false],
+      [{ number: 7, state: "open" }, false],
+      [{ ...first, state: "closed" }, false],
+    ] as const) {
+      const { names, links } = await openClose([() => answer(pull)]);
+      expect([pull, names(), links()]).toEqual([
+        pull,
+        ["확인"],
+        link ? [first?.url ?? null] : [],
+      ]);
+      cleanup();
+    }
+  });
+
+  test("an emergency stop leaves one button, whatever else may close", async () => {
+    const { names, links } = await openClose([
+      () =>
+        answer(
+          { ...first, state: "open", retryable: true },
+          {
+            ...third,
+            state: "open",
+            retryable: false,
+            emergency_stopped: true,
+          },
+        ),
+    ]);
+    expect(names()).toEqual(["확인"]);
+    expect(links()).toEqual([first?.url ?? null, third?.url ?? null]);
+  });
+
+  test("another try refused as a whole keeps the results, and is offered again only when it may pass", async () => {
+    for (const [refusal, left] of [
+      [apiError(503, "BACKEND_UNAVAILABLE", "down"), ["확인", "다시 시도"]],
+      [apiError(404, "NOT_FOUND", "gone"), ["확인"]],
+    ] as const) {
+      const { user, dialog, names } = await openClose([
+        () => answer({ ...first, state: "open", retryable: true }),
+        () => refusal,
+      ]);
+      await user.click(
+        within(dialog).getByRole("button", { name: "다시 시도" }),
+      );
+      expect(await within(dialog).findByRole("alert")).toBeDefined();
+      expect(names()).toEqual([...left]);
+      expect(dialog.textContent).toContain("#7 닫지 못함");
+      cleanup();
+    }
   });
 
   test("an empty list says so", async () => {

@@ -8,7 +8,9 @@ import {
   consoleUserOf,
   NOT_FOUND,
   requirePermitted,
+  SessionServiceError,
 } from "../../access-control/index.ts";
+import { githubFailureOf } from "../../github/index.ts";
 import {
   GitHubCallError,
   GitHubGateError,
@@ -55,6 +57,8 @@ export function createAdminClose({
     actor: PushActor,
     rawSessionId: string,
     justification: string,
+    /** The pull requests to close, by address: every one when absent. */
+    urls?: readonly string[],
   ): Promise<AdminClosePullRequestsResponse> {
     const sessionId = rawSessionId.toLowerCase();
     await requirePermitted(
@@ -74,7 +78,14 @@ export function createAdminClose({
     const onConsole = consoleUserOf(actor.caller) !== null;
     const closed: AdminClosePullRequestsResponse["pull_requests"] = [];
     const recorded = await store.listPullRequests(actor.ownerId, sessionId);
+    if (urls?.some((url) => !recorded.some((one) => one.url === url))) {
+      throw new SessionServiceError(
+        "PULL_REQUEST_MISSING",
+        "This session has no pull request at one of those addresses; none was closed",
+      );
+    }
     for (const pullRequest of [...recorded].reverse()) {
+      if (urls?.includes(pullRequest.url) === false) continue;
       const { number, url, head, base, repository_id } = pullRequest;
       const receipt = {
         ownerId: actor.ownerId,
@@ -111,7 +122,7 @@ export function createAdminClose({
         // Read again just before the write: a requester enabled meanwhile
         // keeps this pull request and the rest.
         if (open && !(await store.isFrozenSession(actor.ownerId, sessionId))) {
-          closed.push({ number, state: "open" });
+          closed.push({ number, state: "open", url });
           break;
         }
         const state = open
@@ -135,7 +146,11 @@ export function createAdminClose({
             changed: open,
           },
         });
-        closed.push({ number, state: outcome ?? "open" });
+        closed.push(
+          outcome === undefined
+            ? { number, state: "open", retryable: false, url }
+            : { number, state: outcome, url },
+        );
       } catch (error) {
         const gated = error instanceof GitHubGateError;
         const unavailable = error instanceof GitHubUnavailableError;
@@ -155,8 +170,12 @@ export function createAdminClose({
         closed.push({
           number,
           state: "open",
-          ...(gated &&
-            error.emergencyStopped && { emergency_stopped: true, url }),
+          retryable:
+            error instanceof GitHubCallError
+              ? githubFailureOf(error).kind !== "permanent"
+              : error instanceof ForgeCredentialError && error.retryable,
+          url,
+          ...(gated && error.emergencyStopped && { emergency_stopped: true }),
         });
       }
     }

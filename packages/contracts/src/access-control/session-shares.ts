@@ -249,9 +249,13 @@ export const adminClosePullRequestsResponseSchema = z
             description:
               "An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.",
           }),
+          retryable: z.boolean().optional().meta({
+            description:
+              "With `open`: true when sending the request again may close it, as after GitHub did not answer or its rate limit; false when someone has to change something first, or close it on GitHub. Absent when the session was no longer frozen, and from a server older than the field.",
+          }),
           url: z.url().optional().meta({
             description:
-              "With `emergency_stopped`: where to close it on GitHub.",
+              "Its address on GitHub. Absent from a server older than the field.",
           }),
         })
         .strict(),

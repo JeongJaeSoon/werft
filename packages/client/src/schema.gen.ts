@@ -2674,7 +2674,7 @@ export interface paths {
         put?: never;
         /**
          * Close a frozen session's open pull requests
-         * @description Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it also carries `emergency_stopped` and `url`. In a session an admin stopped, they can be closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.
+         * @description Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers, states and addresses only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and `retryable` says whether sending the request again may close it. `urls` names the ones to close, so that one opened again on GitHub meanwhile is left alone. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it also carries `emergency_stopped` and `url`. In a session an admin stopped, they can be closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -11143,6 +11143,8 @@ export interface components {
         };
         AdminClosePullRequestsRequest: {
             justification: string;
+            /** @description Closes only these: the `url` of pull requests an earlier answer left open. When one is not an address on record for the session, nothing is closed. Every open one when omitted. */
+            urls?: string[];
         };
         AdminClosePullRequestsResponse: {
             pull_requests: {
@@ -11157,9 +11159,11 @@ export interface components {
                  * @constant
                  */
                 emergency_stopped?: true;
+                /** @description With `open`: true when sending the request again may close it, as after GitHub did not answer or its rate limit; false when someone has to change something first, or close it on GitHub. Absent when the session was no longer frozen, and from a server older than the field. */
+                retryable?: boolean;
                 /**
                  * Format: uri
-                 * @description With `emergency_stopped`: where to close it on GitHub.
+                 * @description Its address on GitHub. Absent from a server older than the field.
                  */
                 url?: string;
             }[];
@@ -45910,7 +45914,8 @@ export interface operations {
                      *       "pull_requests": [
                      *         {
                      *           "number": 7,
-                     *           "state": "closed"
+                     *           "state": "closed",
+                     *           "url": "https://github.com/acme/app/pull/7"
                      *         }
                      *       ]
                      *     }
@@ -45989,6 +45994,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PULL_REQUEST_MISSING`: The session has no such pull request. Here: an address in `urls` is not one on record for the session, so nothing was closed. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PULL_REQUEST_MISSING";
                         };
                     };
                 };

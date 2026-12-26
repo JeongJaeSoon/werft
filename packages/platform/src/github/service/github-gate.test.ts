@@ -3103,6 +3103,46 @@ function registered(
 }
 
 describe("registered connections", () => {
+  test("whether a failed credential or lookup may pass by itself reaches the caller", async () => {
+    const thrown = async (options: Parameters<typeof harness>[0]) => {
+      const error = await harness(options)
+        .grant({ purpose: "pull_request" })
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+      return error instanceof ForgeCredentialError ? error.retryable : error;
+    };
+    const failing = (retryable: boolean) => async () => {
+      throw new ForgeCredentialError("GitHub failed", null, retryable);
+    };
+    for (const retryable of [true, false]) {
+      const author = fakeConnection("author");
+      author.connection.credential = failing(retryable);
+      expect(await thrown({ author })).toBe(retryable);
+    }
+    for (const [lookups, retryable] of [
+      [[true], true],
+      [[true, true], true],
+      [[true, false], false],
+      [[null], false],
+    ] as const) {
+      const author = lookups.map((mends, at) => {
+        const { entry } = registered(
+          [CONNECTION_A, CONNECTION_B][at] ?? "",
+          at,
+        );
+        entry.connection.installed =
+          mends === null ? async () => null : failing(mends);
+        return entry;
+      });
+      expect([
+        lookups,
+        await thrown({ registered: { author }, pins: memoryPins().pins }),
+      ]).toEqual([lookups, retryable]);
+    }
+  });
+
   test("a claim's pin is chosen as a first mint's and recorded as the claim's, with its audit", async () => {
     const a = registered(CONNECTION_A, 101);
     const b = registered(CONNECTION_B, 102, false);

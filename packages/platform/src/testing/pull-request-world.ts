@@ -194,6 +194,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     ancestors: new Set<string>(),
     /** Every write and find fails; or the call of this name alone. */
     failing: false as boolean | string,
+    /** Whether that failure may pass by itself. */
+    mends: true,
     readStatus: null as number | null,
     files: [{ filename: "src/a.ts" }] as ChangedFile[],
     /** How many files GitHub says there are, when not as many as it lists. */
@@ -231,7 +233,11 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       );
     }
     if (world.failing === true || world.failing === call) {
-      throw new ForgeCredentialError("GitHub call failed (502)");
+      throw new ForgeCredentialError(
+        "GitHub call failed (502)",
+        null,
+        world.mends,
+      );
     }
   };
   const change = (number: number, to: Partial<ForgePullRequest>) => {

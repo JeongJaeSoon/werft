@@ -6442,7 +6442,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Close a frozen session's open pull requests",
     description:
-      "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it also carries `emergency_stopped` and `url`. In a session an admin stopped, they can be closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.",
+      "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers, states and addresses only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and `retryable` says whether sending the request again may close it. `urls` names the ones to close, so that one opened again on GitHub meanwhile is left alone. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it also carries `emergency_stopped` and `url`. In a session an admin stopped, they can be closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.",
     auth: "session",
     body: "AdminClosePullRequestsRequest",
     requestExample: { justification: "Offboarding, ticket OPS-12" },
@@ -6450,9 +6450,22 @@ export const API_ROUTE_DECLARATIONS = [
       status: 200,
       schema: "AdminClosePullRequestsResponse",
       description: "Where each open pull request ended up.",
-      example: { pull_requests: [{ number: 7, state: "closed" }] },
+      example: {
+        pull_requests: [
+          {
+            number: 7,
+            state: "closed",
+            url: "https://github.com/acme/app/pull/7",
+          },
+        ],
+      },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["PULL_REQUEST_MISSING"] },
+    errorNotes: {
+      PULL_REQUEST_MISSING:
+        "Here: an address in `urls` is not one on record for the session, so nothing was closed.",
+    },
     idempotent: false,
   },
   {

@@ -56,6 +56,8 @@ const RESULT = {
   open: "members.frozen.result.open",
 } as const;
 
+type CloseResult = AdminClosePullRequestsResponse["pull_requests"][number];
+
 type Asking =
   | { readonly kind: "end"; readonly session: FrozenSession }
   | { readonly kind: "close"; readonly session: FrozenSession };
@@ -202,32 +204,36 @@ export function MemberFrozenScreen() {
                     variant="actions"
                     className={`${PHONE_LINE} max-md:text-left`}
                   >
-                    {ENDED_ADMISSION_STATES.includes(
-                      row.admission_state,
-                    ) ? null : (
-                      <RowAction
-                        variant="danger"
-                        aria-label={t("members.frozen.endFor", {
-                          id: row.session_id,
-                        })}
-                        onClick={() => setAsking({ kind: "end", session: row })}
-                      >
-                        {t("members.frozen.end")}
-                      </RowAction>
-                    )}
-                    {row.open_pull_requests.length === 0 ? null : (
-                      <RowAction
-                        variant="danger"
-                        aria-label={t("members.frozen.closeFor", {
-                          id: row.session_id,
-                        })}
-                        onClick={() =>
-                          setAsking({ kind: "close", session: row })
-                        }
-                      >
-                        {t("members.frozen.close")}
-                      </RowAction>
-                    )}
+                    <span className="inline-flex gap-2">
+                      {ENDED_ADMISSION_STATES.includes(
+                        row.admission_state,
+                      ) ? null : (
+                        <RowAction
+                          variant="danger"
+                          aria-label={t("members.frozen.endFor", {
+                            id: row.session_id,
+                          })}
+                          onClick={() =>
+                            setAsking({ kind: "end", session: row })
+                          }
+                        >
+                          {t("members.frozen.end")}
+                        </RowAction>
+                      )}
+                      {row.open_pull_requests.length === 0 ? null : (
+                        <RowAction
+                          variant="danger"
+                          aria-label={t("members.frozen.closeFor", {
+                            id: row.session_id,
+                          })}
+                          onClick={() =>
+                            setAsking({ kind: "close", session: row })
+                          }
+                        >
+                          {t("members.frozen.close")}
+                        </RowAction>
+                      )}
+                    </span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -283,23 +289,49 @@ function ActDialog({
   const tooLong = reason.trim().length > REASON_MAX;
   const max = REASON_MAX.toLocaleString(locale);
   const stop = useAdminTerminateSession(session.session_id);
-  const close = useMutation<AdminClosePullRequestsResponse, ApiError, string>({
-    mutationFn: (justification) =>
+  const [results, setResults] = useState<CloseResult[]>();
+  const close = useMutation<
+    AdminClosePullRequestsResponse,
+    ApiError,
+    { justification: string; urls?: string[] }
+  >({
+    mutationFn: (body) =>
       unwrap(
         client.POST("/v1/admin/sessions/{id}/pull-requests/close", {
           params: { path: { id: session.session_id } },
-          body: { justification },
+          body,
         }),
       ) as Promise<AdminClosePullRequestsResponse>,
+    // Another try answers for the ones it sent alone.
+    onSuccess: ({ pull_requests: answered }) =>
+      setResults((before) =>
+        before === undefined
+          ? answered
+          : before.map(
+              (pull) => answered.find((one) => one.url === pull.url) ?? pull,
+            ),
+      ),
     // A lost answer may still have closed some, so the list is read again.
     onSettled: onDone,
   });
   const busy = stop.isPending || close.isPending;
-  const results = close.data?.pull_requests;
+  const again = results?.some((pull) => pull.emergency_stopped)
+    ? []
+    : (results ?? []).flatMap(({ state, retryable, url }) =>
+        state === "open" && retryable && url ? [url] : [],
+      );
+  // Refused as a whole, another try is refused too.
+  const retries =
+    again.length > 0 &&
+    (close.error === null ||
+      close.error.retryable ||
+      close.error.status === 0 ||
+      close.error.status >= 500);
   const confirm = () => {
     if (busy) return;
     if (results) {
-      onClose();
+      if (retries) close.mutate({ justification: reason.trim(), urls: again });
+      else onClose();
       return;
     }
     const why = reason.trim();
@@ -309,7 +341,7 @@ function ActDialog({
     }
     if (tooLong) return;
     if (kind === "close") {
-      close.mutate(why);
+      close.mutate({ justification: why });
       return;
     }
     stop.mutate(
@@ -358,13 +390,22 @@ function ActDialog({
       }
       confirmLabel={t(
         results
-          ? "members.frozen.done"
+          ? retries
+            ? "common.retry"
+            : "members.frozen.done"
           : kind === "end"
             ? "members.frozen.end"
             : "members.frozen.close",
       )}
-      cancelLabel={results ? null : t("common.cancel")}
-      tone={results ? "default" : "danger"}
+      cancelLabel={
+        results
+          ? retries
+            ? t("members.frozen.done")
+            : null
+          : t("common.cancel")
+      }
+      cancelVariant={results ? "outline" : "ghost"}
+      tone={results && !retries ? "default" : "danger"}
       role="alertdialog"
       busy={busy}
       onConfirm={confirm}
@@ -409,19 +450,22 @@ function ActDialog({
 function CloseResults({
   results,
 }: {
-  readonly results: AdminClosePullRequestsResponse["pull_requests"];
+  readonly results: readonly CloseResult[];
 }) {
   const { t } = useI18n();
+  const stopped = results.some((pull) => pull.emergency_stopped);
   return (
     <span className="block text-foreground">
       {results.length === 0 ? t("members.frozen.result.none") : null}
-      {results.some((pull) => pull.emergency_stopped) ? (
+      {stopped ? (
         <span className="block">{t("members.frozen.stopped")}</span>
       ) : null}
       {results.map((pull) => (
         <span key={pull.url ?? pull.number} className="block">
           #{pull.number} {t(RESULT[pull.state])}
-          {pull.emergency_stopped && pull.url ? (
+          {pull.state === "open" &&
+          (stopped || pull.retryable === false) &&
+          pull.url ? (
             <>
               {" "}
               <TextLink

@@ -73,6 +73,8 @@ export class ForgeCredentialError extends OutsideError {
   constructor(
     message: string,
     readonly receiptId: string | null = null,
+    /** Asking again may mend it: no answer, a 5xx or a rate limit. */
+    readonly retryable = false,
   ) {
     super("github", message);
   }

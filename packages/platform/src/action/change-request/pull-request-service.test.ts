@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  GitHubRefusal,
   OpenPullRequestRequest,
   Principal,
   UpdatePullRequestRequest,
@@ -1237,11 +1238,13 @@ describe("an admin's close of a frozen session", () => {
   const updates = (world: PullRequestWorld) =>
     world.calls.filter((call) => call.startsWith("update"));
 
-  test("closes its open pull request once and answers numbers and states only", async () => {
+  const url = "https://github.com/acme/app/pull/7";
+
+  test("closes its open pull request once and answers numbers, states and addresses only", async () => {
     const world = opened({ frozen: true, authorization });
     for (let ask = 0; ask < 2; ask += 1) {
       expect(await close(world)).toEqual({
-        pull_requests: [{ number: 7, state: "closed" }],
+        pull_requests: [{ number: 7, state: "closed", url }],
       });
     }
     expect(updates(world)).toEqual(["update 7 closed"]);
@@ -1261,17 +1264,92 @@ describe("an admin's close of a frozen session", () => {
     failing.failing = "update";
     const other = opened({ frozen: true, authorization });
     other.change(7, { head: "someone-elses-branch" });
-    for (const [world, refusal] of [
-      [failing, "forge_failed"],
-      [other, "no_pull_request"],
+    for (const [world, refusal, retryable] of [
+      [failing, "forge_failed", true],
+      [other, "no_pull_request", false],
     ] as const) {
       expect(await close(world)).toEqual({
-        pull_requests: [{ number: 7, state: "open" }],
+        pull_requests: [{ number: 7, state: "open", retryable, url }],
       });
       expect(world.receipts.map(({ result }) => result.refusal)).toEqual([
         refusal,
       ]);
     }
+  });
+
+  test("says whether asking again may close it: GitHub's silence, 5xx and rate limit, and nothing a person has to change", async () => {
+    const read = (status: number) => (world: PullRequestWorld) => {
+      world.readStatus = status;
+    };
+    const update = (mends: boolean) => (world: PullRequestWorld) => {
+      world.failing = "update";
+      world.mends = mends;
+    };
+    const gate = (reason: GitHubRefusal) => (world: PullRequestWorld) => {
+      world.gateRefusal = reason;
+    };
+    for (const [what, set, retryable] of [
+      ["read 502", read(502), true],
+      ["read 429", read(429), true],
+      ["read 401", read(401), false],
+      ["read 403", read(403), false],
+      ["read 404", read(404), false],
+      ["read 422", read(422), false],
+      ["write that may pass", update(true), true],
+      ["write that may not", update(false), false],
+      ["GitHub off", gate("github_disabled"), false],
+      ["App permission", gate("app_permission_missing"), false],
+      ["execution revoked", gate("session_stopped"), false],
+    ] as const) {
+      const world = opened({ frozen: true, authorization });
+      set(world);
+      expect([what, await close(world)]).toEqual([
+        what,
+        { pull_requests: [{ number: 7, state: "open", retryable, url }] },
+      ]);
+    }
+  });
+
+  test("[보안] closes only the pull requests named by their recorded address, or none", async () => {
+    const world = opened({ frozen: true, authorization });
+    const other = "https://github.com/acme/app/pull/8";
+    world.opened({ number: 8 });
+    world.saved[1] = { ...RECORDED, number: 8, url: other };
+    const ask = (urls: string[]) =>
+      world.service.closeForAdmin(actor, SESSION, "left", urls);
+    for (const urls of [
+      [url, "https://github.com/acme/app/pull/9"],
+      [`${other}/`],
+      ["https://github.com/ACME/app/pull/8"],
+    ]) {
+      await expect(ask(urls)).rejects.toMatchObject({
+        code: "PULL_REQUEST_MISSING",
+      });
+    }
+    expect([world.calls, world.works, world.receipts]).toEqual([[], [], []]);
+    expect(await ask([other, other])).toEqual({
+      pull_requests: [{ number: 8, state: "closed", url: other }],
+    });
+    expect(updates(world)).toEqual(["update 8 closed"]);
+
+    // The gate and the freeze are asked as they are for every one.
+    world.gateRefusal = "session_stopped";
+    world.emergencyStopped = true;
+    expect(await ask([url])).toMatchObject({
+      pull_requests: [{ number: 7, state: "open", emergency_stopped: true }],
+    });
+    const active = opened({ authorization });
+    await expect(
+      active.service.closeForAdmin(actor, SESSION, "left", [url]),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const denied = opened({
+      frozen: true,
+      authorization: decides(() => false),
+    });
+    await expect(
+      denied.service.closeForAdmin(actor, SESSION, "left", [url]),
+    ).rejects.toThrow();
+    expect([...active.calls, ...denied.calls]).toEqual([]);
   });
 
   test("[보안] closes nothing while the session is stopped, and closes it once asked again after", async () => {
@@ -1302,11 +1380,12 @@ describe("an admin's close of a frozen session", () => {
         {
           number: 7,
           state: "open",
+          retryable: false,
           emergency_stopped: true,
-          url: "https://github.com/acme/app/pull/7",
+          url,
         },
       ],
-      [false, { number: 7, state: "open" }],
+      [false, { number: 7, state: "open", retryable: false, url }],
     ] as const) {
       const world = opened({ frozen: true, authorization });
       world.emergencyStopped = emergencyStopped;
@@ -1355,7 +1434,7 @@ describe("an admin's close of a frozen session", () => {
     let asked = 0;
     const released = opened({ frozen: () => ++asked === 1, authorization });
     expect(await close(released)).toEqual({
-      pull_requests: [{ number: 7, state: "open" }],
+      pull_requests: [{ number: 7, state: "open", url }],
     });
     expect(released.calls).toEqual(["read 7"]);
     expect(released.receipts).toEqual([]);

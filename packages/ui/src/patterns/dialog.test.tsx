@@ -145,6 +145,31 @@ describe("ConfirmDialog", () => {
     ).toEqual(["확인"]);
   });
 
+  test("cancelVariant로 취소 버튼에 테두리를 둔다", () => {
+    const { baseElement } = render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        title="결과"
+        consequence="하나를 닫지 못했습니다."
+        cancelLabel="확인"
+        cancelVariant="outline"
+        confirmLabel="다시 시도"
+        onConfirm={() => {}}
+      />,
+    );
+    expect(
+      [...dialogOf(baseElement).querySelectorAll("button")].map((button) => [
+        button.textContent,
+        button.classList.contains("border-transparent"),
+        button.classList.contains("bg-card"),
+      ]),
+    ).toEqual([
+      ["확인", false, true],
+      ["다시 시도", false, false],
+    ]);
+  });
+
   test("Escape로 닫힌다", async () => {
     const user = await setupUser();
     const { baseElement } = render(<ConfirmHarness />);

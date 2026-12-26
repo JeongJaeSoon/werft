@@ -396,8 +396,19 @@ describe("pull request routes", () => {
 
     const frozen = await close(app({ opened: true, frozen: true }), body);
     expect(frozen.status).toBe(200);
-    expect(await frozen.json()).toEqual({
-      pull_requests: [{ number: 7, state: "closed" }],
+    const url = "https://github.com/acme/app/pull/7";
+    const closed = { pull_requests: [{ number: 7, state: "closed", url }] };
+    expect(await frozen.json()).toEqual(closed);
+    const named = (urls: unknown) =>
+      close(app({ opened: true, frozen: true }), { ...body, urls });
+    expect(await (await named([url])).json()).toEqual(closed);
+    // An empty list is not every one.
+    for (const urls of [[], null, ["7"]]) {
+      expect(await errorOf(named(urls))).toMatchObject({ status: 400 });
+    }
+    expect(await errorOf(named([url, `${url}0`]))).toMatchObject({
+      status: 409,
+      code: "PULL_REQUEST_MISSING",
     });
     expect(await errorOf(close(app({ opened: true }), body))).toMatchObject({
       status: 404,

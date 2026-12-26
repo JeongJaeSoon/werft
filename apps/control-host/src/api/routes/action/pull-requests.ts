@@ -93,6 +93,7 @@ export function registerPullRequestRoutes(
       actorOf(context),
       params.id,
       body.justification,
+      body.urls,
     );
     return jsonWithSchema(
       context,

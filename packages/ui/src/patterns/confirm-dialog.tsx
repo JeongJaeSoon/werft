@@ -31,6 +31,8 @@ export interface ConfirmDialogProps {
   readonly confirmLabel?: string | undefined;
   /** Null once nothing is left to decide: the confirm button stands alone. */
   readonly cancelLabel?: string | null | undefined;
+  /** `outline` when leaving is as good an answer as the action. */
+  readonly cancelVariant?: "ghost" | "outline" | undefined;
   /**
    * The request is in flight. The owner keeps the dialog open until the server
    * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다.
@@ -64,6 +66,7 @@ export function ConfirmDialog({
   onConfirm,
   confirmLabel = "확인",
   cancelLabel = "취소",
+  cancelVariant = "ghost",
   busy = false,
   confirmDisabled = false,
   confirmDescribedBy,
@@ -165,7 +168,7 @@ export function ConfirmDialog({
         <DialogFooter>
           {cancelLabel === null ? null : (
             <DialogClose asChild>
-              <Button type="button" variant="ghost">
+              <Button type="button" variant={cancelVariant}>
                 {cancelLabel}
               </Button>
             </DialogClose>

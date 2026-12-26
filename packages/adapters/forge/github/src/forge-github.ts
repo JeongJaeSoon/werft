@@ -35,6 +35,7 @@ import {
   type GitHubSkillRepository,
   type GitHubTreeEntry,
   type GitTreeEntry,
+  githubFailureOf,
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
@@ -736,7 +737,10 @@ export function createGitHubConnection(
     sessionCredential: (repos, permissions) =>
       credentialFor(repos, permissions, "session"),
     quotaKey,
-    installed: async (repo) => (await installationOf(repo)) !== null,
+    installed: async (repo) =>
+      (await installationOf(repo).catch((error: unknown) => {
+        throw failure(logger, "installation lookup", error);
+      })) !== null,
     installedOn: installedOnCheck(client, credentials),
     grantedPermissions: granted,
     api: (repo, issued) => apiOf(async () => {}, repo, issued),
@@ -1802,8 +1806,21 @@ function failure(
   });
   return new ForgeCredentialError(
     `GitHub ${what} failed${status === undefined ? ` (${error})` : ` (${status})`}`,
+    null,
+    mayMend(what, cause),
   );
 }
+
+const mayMend = (what: string, cause: unknown): boolean =>
+  githubFailureOf(
+    new GitHubCallError(
+      what,
+      statusOf(cause) ?? null,
+      null,
+      null,
+      githubRetryAt(cause, new Date()),
+    ),
+  ).kind !== "permanent";
 
 /**
  * The connection behind each catalog repository: a GitHub App repository's

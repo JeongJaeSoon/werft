@@ -1019,6 +1019,48 @@ describe("reading a pull request for the outcome refresher", () => {
 });
 
 describe("the rate-limit unit of a connection", () => {
+  test("a failed close or lookup keeps whether asking again may mend it", async () => {
+    const limited = { "retry-after": "1" };
+    const secondary = "You have exceeded a secondary rate limit.";
+    for (const [what, status, message, headers, retryable] of [
+      ["no answer", null, "", {}, true],
+      ["502", 502, "Bad Gateway", {}, true],
+      ["429", 429, "Too many", limited, true],
+      ["403 with retry-after", 403, "Forbidden", limited, true],
+      ["403 secondary, no time named", 403, secondary, {}, true],
+      ["403", 403, "Forbidden", {}, false],
+      ["401", 401, "Bad credentials", {}, false],
+      ["404", 404, "Not Found", {}, false],
+      ["422", 422, "Validation Failed", {}, false],
+    ] as const) {
+      const connection = createGitHubConnection({
+        apiBase: "https://api.github.test",
+        credentials: { kind: "app", appId: 101, privateKey },
+        retryAfterBaseMs: 1,
+        paced: false,
+        fetch: (async () => {
+          if (status === null) throw new TypeError("fetch failed");
+          return Response.json({ message }, { status, headers });
+        }) as unknown as typeof fetch,
+      });
+      const api = connection.api(repo, {
+        username: "x-access-token",
+        password: crypto.randomUUID(),
+      });
+      const caught = (error: unknown) =>
+        error instanceof ForgeCredentialError ? error.retryable : error;
+      expect([
+        what,
+        await api.updatePullRequest(7, { state: "closed" }).catch(caught),
+      ]).toEqual([what, retryable]);
+      // A 404 of the lookup is the App not installed there.
+      expect([what, await connection.installed(repo).catch(caught)]).toEqual([
+        what,
+        retryable,
+      ]);
+    }
+  });
+
   test("an App's unit is its installation", async () => {
     const { connection } = await appForge();
     expect(await connection.quotaKey(repo)).toBe(`app:${github.origin}:202`);
