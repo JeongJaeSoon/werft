@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type createWerftMcpServer,
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
@@ -43,11 +44,15 @@ export function werftMcpStores(
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  { authorization }: Pick<WerftMcpPartDeps, "authorization">,
+  access: Pick<WerftMcpPartDeps, "authorization"> & {
+    channelGuests: WerftMcpPartDeps["channels"]["guests"];
+  },
+  sharing: WerftMcpPartDeps["channels"]["sharing"],
 ): WerftMcpPartDeps {
   const { db, logger } = reads;
   return {
-    authorization,
+    authorization: access.authorization,
+    channels: { sharing, guests: access.channelGuests },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf({ ...reads, slack })),
@@ -65,3 +70,19 @@ export function werftMcpStores(
     logger,
   };
 }
+
+/** Logs a failed call, without its message: that can carry what a part read. */
+export const werftMcpFaultLog =
+  (
+    logger: Pick<StructuredLogger, "error">,
+  ): NonNullable<
+    Parameters<typeof createWerftMcpServer>[0]["onInternalError"]
+  > =>
+  (error, { method, name, call }) =>
+    logger.error("Werft MCP call failed", {
+      session_id: call.sessionId,
+      mcp_call_id: call.requestId,
+      method,
+      name,
+      error: error instanceof Error ? error.name : "error",
+    });

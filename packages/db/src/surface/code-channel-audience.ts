@@ -88,12 +88,16 @@ const giverOfLine = (row: SQL) => sql`(SELECT hl.giver_session_id
 
 // The code channel whose rule holds outbox row `row`: one that carries its
 // session's words, or names whom it handed work, to the origin thread, or to
-// the code channel of a private origin. A line of Werft's own names no session
-// and is held by none.
+// the code channel of a private origin. So is what a person's own session posts
+// in such a code channel, though it has no link: one attached to the origin
+// thread was told nothing of the code channel. A line of Werft's own names no
+// session and is held by none.
 const ruleOf = (row: SQL) => sql`FROM code_channels cc
   WHERE cc.link_id IS NOT NULL AND cc.state <> 'returned'
     AND ((cc.link_id = ${row}.session_link_id AND ${row}.session_id IS NOT NULL)
-      OR cc.session_id = ${giverOfLine(row)})
+      OR cc.session_id = ${giverOfLine(row)}
+      OR (${row}.kind = 'thread_post' AND cc.channel_id = ${row}.channel_id
+        AND cc.installation_id = ${row}.installation_id))
     AND (${row}.channel_id = cc.origin_channel_id
       OR (${row}.channel_id = cc.channel_id AND ${originPrivateNow(cc)}))`;
 

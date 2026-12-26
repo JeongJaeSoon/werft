@@ -2,12 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type McpAskChoice,
   parseAgentId,
-  parseSessionId,
   parseUserId,
   parseWorkspaceId,
 } from "@werft-ai/contracts";
-import type { McpAccountAskOpen } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -29,7 +28,16 @@ import {
   sessionPinColumns,
   TEST_CONNECTION_ID,
 } from "../../testing/spec-pins.ts";
-import { createPostgresMcpAccountAskStore } from "./account-asks.ts";
+import {
+  type AccountNeedOf,
+  accountAskCarriedOut,
+  chooseAsBefore,
+  createPostgresMcpAccountAskStore,
+  dropAccountNeed,
+  dropOldAccountNeeds,
+  insertAccountNeed,
+  openAccountAsk,
+} from "./account-asks.ts";
 
 describe("MCP account questions as the database keeps them", () => {
   let client: PGlite;
@@ -108,35 +116,152 @@ describe("MCP account questions as the database keeps them", () => {
       workspaceId,
       name: "linear",
       url: "https://linear.example.com/mcp",
-      authKind: "none",
+      authKind: "bearer",
       toolDefault: "allow_all",
     });
-    const ask: McpAccountAskOpen = {
-      workspaceId: parseWorkspaceId(workspaceId),
-      agentId: parseAgentId(agentId),
-      serverId,
-      sessionId: parseSessionId(sessionId),
-      turn: 1,
-      requesterUserId: parseUserId(userId),
+    const need = { sessionId, turn: 1, serverId };
+    const of: AccountNeedOf = {
+      workspaceId,
+      agentId,
+      requesterUserId: userId,
       requesterSlackUserId: "U0ASKED",
-      slack: { teamId: "T0TEAM", channelId: "C0ROOM", threadTs: "1700.0001" },
-      offered: ["agent", "decline"],
+      teamId: "T0TEAM",
+      channelId: "C0ROOM",
+      threadTs: "1700.0001",
     };
-    return { ask, workspaceId, agentId, sessionId, serverId, userId };
+    return { need, of, workspaceId, agentId, sessionId, serverId, userId };
   }
+
+  const rowsOf = (sessionId: string) =>
+    db
+      .select()
+      .from(mcpAccountAsks)
+      .where(eq(mcpAccountAsks.sessionId, sessionId));
+
+  /** What a turn needs, kept. */
+  async function needed(made: Awaited<ReturnType<typeof world>>) {
+    await insertAccountNeed(db, made.need, made.of);
+    const [row] = await rowsOf(made.sessionId);
+    if (row === undefined) throw new Error("no need was kept");
+    return row.id;
+  }
+
+  /** The need, asked with these buttons. */
+  async function asked(
+    made: Awaited<ReturnType<typeof world>>,
+    offered: readonly McpAskChoice[] = ["allow", "decline"],
+  ) {
+    const id = await needed(made);
+    expect(await openAccountAsk(db, id, offered)).toBe(true);
+    return id;
+  }
+
+  test("a need is kept once for a turn and server, offers nothing and takes no press", async () => {
+    const store = createPostgresMcpAccountAskStore(db);
+    const made = await world();
+    const id = await needed(made);
+    await insertAccountNeed(db, made.need, made.of);
+    expect(await rowsOf(made.sessionId)).toMatchObject([
+      { id, state: "needed", offered: [] },
+    ]);
+    expect((await store.forPress(id))?.standing).toBe("expired");
+    expect(await store.choose({ id, choice: "allow" })).toBe(false);
+  });
+
+  test("nothing is kept for a server that takes no person's account, or is another workspace's", async () => {
+    const made = await world();
+    const other = await world();
+    await insertAccountNeed(
+      db,
+      { ...made.need, serverId: other.serverId },
+      made.of,
+    );
+    for (const set of [
+      { connectionLayers: ["workspace" as const, "agent" as const] },
+      { connectionLayers: null, authKind: "none" as const },
+    ]) {
+      await db
+        .update(workspaceMcpServers)
+        .set(set)
+        .where(eq(workspaceMcpServers.id, made.serverId));
+      await insertAccountNeed(db, made.need, made.of);
+    }
+    expect(await rowsOf(made.sessionId)).toEqual([]);
+  });
+
+  test("a need turns into a question, a choice made before, or nothing, once", async () => {
+    const opened = await asked(await world());
+    expect(await openAccountAsk(db, opened, ["allow"])).toBe(false);
+    expect(await chooseAsBefore(db, opened, "allow")).toBe(false);
+    await dropAccountNeed(db, opened);
+
+    const before = await world();
+    const again = await needed(before);
+    expect(await chooseAsBefore(db, again, "review")).toBe(true);
+    expect(await rowsOf(before.sessionId)).toMatchObject([
+      { state: "chosen", chosen: "review", carriedOutAt: null },
+    ]);
+
+    const none = await world();
+    const dropped = await needed(none);
+    await dropAccountNeed(db, dropped);
+    expect(await openAccountAsk(db, dropped, ["allow"])).toBe(false);
+    expect(await rowsOf(none.sessionId)).toMatchObject([{ state: "dropped" }]);
+
+    const store = createPostgresMcpAccountAskStore(db);
+    expect((await store.forPress(opened))?.standing).toBe("open");
+  });
+
+  test("a need nobody could be asked about for a day is dropped, a newer one and a question stay", async () => {
+    const [old, fresh, open] = [await world(), await world(), await world()];
+    const oldId = await needed(old);
+    await needed(fresh);
+    const openId = await asked(open);
+    for (const id of [oldId, openId]) {
+      await db
+        .update(mcpAccountAsks)
+        .set({
+          openedAt: sql`clock_timestamp() - interval '2 days'`,
+          expiresAt: sql`clock_timestamp() - interval '1 second'`,
+        })
+        .where(eq(mcpAccountAsks.id, id));
+    }
+    await dropOldAccountNeeds(db);
+    expect(await rowsOf(old.sessionId)).toMatchObject([{ state: "dropped" }]);
+    expect(await rowsOf(fresh.sessionId)).toMatchObject([{ state: "needed" }]);
+    expect(await rowsOf(open.sessionId)).toMatchObject([{ state: "open" }]);
+  });
+
+  test("what was chosen is marked done once, and an unanswered question never", async () => {
+    const store = createPostgresMcpAccountAskStore(db);
+    const made = await world();
+    const id = await asked(made);
+    await accountAskCarriedOut(db, id);
+    expect((await rowsOf(made.sessionId))[0]?.carriedOutAt).toBeNull();
+    await store.choose({ id, choice: "allow" });
+    await accountAskCarriedOut(db, id);
+    const done = (await rowsOf(made.sessionId))[0]?.carriedOutAt;
+    expect(done).toBeInstanceOf(Date);
+    await accountAskCarriedOut(db, id);
+    expect((await rowsOf(made.sessionId))[0]?.carriedOutAt).toEqual(
+      done ?? null,
+    );
+  });
 
   test("a question opens for a day, offers what it was given, and reads its turn's requester", async () => {
     const store = createPostgresMcpAccountAskStore(db);
-    const { ask, workspaceId, agentId, userId } = await world();
-    const id = await store.open(ask);
+    const made = await world();
+    const { workspaceId, agentId, userId } = made;
+    const id = await asked(made, ["allow", "review", "decline"]);
 
     expect(await store.forPress(id)).toEqual({
       workspaceId: parseWorkspaceId(workspaceId),
       agentId: parseAgentId(agentId),
+      serverName: "linear",
       requesterUserId: parseUserId(userId),
       requesterSlackUserId: "U0ASKED",
       slack: { teamId: "T0TEAM", channelId: "C0ROOM", threadTs: "1700.0001" },
-      offered: ["agent", "decline"],
+      offered: ["allow", "review", "decline"],
       turnRequesterUserId: parseUserId(userId),
       standing: "open",
     });
@@ -151,97 +276,30 @@ describe("MCP account questions as the database keeps them", () => {
     expect(await store.forPress(randomUUID())).toBeNull();
   });
 
-  test("a question is not opened for a turn its session does not have", async () => {
-    const store = createPostgresMcpAccountAskStore(db);
-    const { ask, sessionId } = await world();
-    await expect(store.open({ ...ask, turn: 2 })).rejects.toThrow(
-      /has no turn 2/,
-    );
-    const rows = await db
-      .select({ id: mcpAccountAsks.id })
-      .from(mcpAccountAsks)
-      .where(eq(mcpAccountAsks.sessionId, sessionId));
-    expect(rows).toEqual([]);
-  });
-
-  test("a question is not opened for a turn only another session has", async () => {
-    const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world();
-    const other = await world();
-    await db.insert(turns).values({
-      sessionId: other.sessionId,
-      sequence: 2,
-      message: "turn 2",
-      status: "completed",
-      requesterKind: "user",
-      requesterId: other.userId,
-    });
-    await expect(store.open({ ...ask, turn: 2 })).rejects.toThrow(
-      /has no turn 2/,
-    );
-  });
-
   test("a turn a key asked has no person as its requester", async () => {
     const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world("key");
-    const read = await store.forPress(await store.open(ask));
+    const read = await store.forPress(await asked(await world("key")));
     expect(read?.turnRequesterUserId).toBeNull();
   });
 
   test("a choice is taken once; a second, or one the card did not offer, is not", async () => {
     const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world();
-    const id = await store.open(ask);
+    const made = await world();
+    const id = await asked(made);
 
-    expect(
-      await store.choose({ id, choice: "personal", remember: false }),
-    ).toBe(false);
+    expect(await store.choose({ id, choice: "review" })).toBe(false);
     expect((await store.forPress(id))?.standing).toBe("open");
-    expect(await store.choose({ id, choice: "agent", remember: true })).toBe(
-      true,
-    );
-    expect(await store.choose({ id, choice: "decline", remember: false })).toBe(
-      false,
-    );
+    expect(await store.choose({ id, choice: "allow" })).toBe(true);
+    expect(await store.choose({ id, choice: "decline" })).toBe(false);
     expect((await store.forPress(id))?.standing).toBe("chosen");
-    const [row] = await db
-      .select({
-        chosen: mcpAccountAsks.chosen,
-        remember: mcpAccountAsks.remember,
-        at: sql<boolean>`${mcpAccountAsks.chosenAt} IS NOT NULL`,
-      })
-      .from(mcpAccountAsks)
-      .where(eq(mcpAccountAsks.id, id));
-    expect(row).toEqual({ chosen: "agent", remember: true, at: true });
-  });
-
-  test("a channel card offering allow, review and decline keeps them and takes review", async () => {
-    const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world();
-    const id = await store.open({
-      ...ask,
-      offered: ["agent", "allow", "review", "decline"],
-    });
-    expect((await store.forPress(id))?.offered).toEqual([
-      "agent",
-      "allow",
-      "review",
-      "decline",
+    expect(await rowsOf(made.sessionId)).toMatchObject([
+      { chosen: "allow", chosenAt: expect.any(Date), carriedOutAt: null },
     ]);
-    expect(await store.choose({ id, choice: "review", remember: false })).toBe(
-      true,
-    );
-    const [row] = await db
-      .select({ chosen: mcpAccountAsks.chosen })
-      .from(mcpAccountAsks)
-      .where(eq(mcpAccountAsks.id, id));
-    expect(row).toEqual({ chosen: "review" });
   });
 
   test("a question past its time reads expired by the database's clock and takes no choice", async () => {
     const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world();
-    const id = await store.open(ask);
+    const id = await asked(await world());
     await db
       .update(mcpAccountAsks)
       .set({
@@ -251,20 +309,17 @@ describe("MCP account questions as the database keeps them", () => {
       .where(eq(mcpAccountAsks.id, id));
 
     expect((await store.forPress(id))?.standing).toBe("expired");
-    expect(await store.choose({ id, choice: "agent", remember: false })).toBe(
-      false,
-    );
+    expect(await store.choose({ id, choice: "allow" })).toBe(false);
     expect((await store.forPress(id))?.standing).toBe("expired");
   });
 
   test("the table refuses an offer outside its choices, an empty one, and a choice the state does not say", async () => {
-    const store = createPostgresMcpAccountAskStore(db);
-    const { ask } = await world();
+    const id = await needed(await world());
     await expect(
-      store.open({ ...ask, offered: ["workspace" as never] }),
+      openAccountAsk(db, id, ["workspace" as never]),
     ).rejects.toThrow();
-    await expect(store.open({ ...ask, offered: [] })).rejects.toThrow();
-    const id = await store.open(ask);
+    await expect(openAccountAsk(db, id, [])).rejects.toThrow();
+    expect(await openAccountAsk(db, id, ["allow"])).toBe(true);
     await expect(
       db
         .update(mcpAccountAsks)
@@ -272,10 +327,11 @@ describe("MCP account questions as the database keeps them", () => {
         .where(eq(mcpAccountAsks.id, id))
         .execute(),
     ).rejects.toThrow();
+    const other = await world();
     await expect(
-      store.open({
-        ...ask,
-        slack: { ...ask.slack, channelId: "<!channel>" },
+      insertAccountNeed(db, other.need, {
+        ...other.of,
+        channelId: "<!channel>",
       }),
     ).rejects.toThrow();
   });
@@ -283,20 +339,16 @@ describe("MCP account questions as the database keeps them", () => {
   test("a question goes with its server, and with its session", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const first = await world();
-    const byServer = await store.open(first.ask);
+    const byServer = await asked(first);
     await db
       .delete(workspaceMcpServers)
       .where(eq(workspaceMcpServers.id, first.serverId));
     expect(await store.forPress(byServer)).toBeNull();
 
     const second = await world();
-    const bySession = await store.open(second.ask);
+    await asked(second);
     await db.delete(turns).where(eq(turns.sessionId, second.sessionId));
     await db.delete(sessions).where(eq(sessions.id, second.sessionId));
-    const [left] = await db
-      .select({ n: sql<string>`count(*)::text` })
-      .from(mcpAccountAsks)
-      .where(eq(mcpAccountAsks.id, bySession));
-    expect(left).toEqual({ n: "0" });
+    expect(await rowsOf(second.sessionId)).toEqual([]);
   });
 });
