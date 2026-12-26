@@ -46,7 +46,7 @@ import {
   type SlackEnqueueEach,
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
-import { slackHideAskBlocks } from "./slack-hide-ask.ts";
+import { slackHideBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
@@ -394,6 +394,11 @@ export function createOutboxSlackNoticeSink(
         time: _time,
         ...link
       } = notice.notice;
+      const hideBlocks = slackHideBlocks(
+        locale,
+        notice.notice,
+        notice.threadTs,
+      );
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
@@ -409,9 +414,7 @@ export function createOutboxSlackNoticeSink(
           text: noticeLines(locale, notice),
           locale,
           ...link,
-          ...(notice.notice.message === "hideAsk"
-            ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
-            : {}),
+          ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },

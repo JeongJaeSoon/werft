@@ -584,6 +584,44 @@ describe("a request to hide", () => {
     expect(await store.requests(world.workspaceId)).toEqual([]);
   });
 
+  test("taken back by its thread, it leaves the admins' list; settled before, it says how, and another's is none", async () => {
+    const asked = async () => {
+      const ts = thread();
+      const mine = await hidingThread(db, world, ts);
+      const request = await ask(mine.sessionId, world.member);
+      const takeBack = (who: Caller) =>
+        store.withdrawAt({
+          workspaceId: world.workspaceId,
+          userId: idOf(who),
+          ref: { by: "slack", channelId: HIDING_CHANNEL, ts, threadTs: ts },
+        });
+      return { requestId: request?.id ?? "", takeBack };
+    };
+    const waiting = async () =>
+      (await store.requests(world.workspaceId)).map(({ id }) => id);
+
+    const taken = await asked();
+    expect(await taken.takeBack(world.admin)).toBeNull();
+    expect(await waiting()).toContain(taken.requestId);
+    expect(await taken.takeBack(world.member)).toBe("withdrawn");
+    expect(await waiting()).not.toContain(taken.requestId);
+    expect(await taken.takeBack(world.member)).toBe("cancelled");
+
+    const refused = await asked();
+    await store.refuse({
+      ...actIn(world, world.admin),
+      requestId: refused.requestId,
+    });
+    expect(await refused.takeBack(world.member)).toBe("refused");
+
+    const hidden = await asked();
+    await store.hide({
+      ...actIn(world, world.admin),
+      requestId: hidden.requestId,
+    });
+    expect(await hidden.takeBack(world.member)).toBe("hidden");
+  });
+
   test("it can be asked by the thread, which is the same request, and by one a session's link alone holds", async () => {
     const ts = thread();
     const mine = await hidingThread(db, world, ts);

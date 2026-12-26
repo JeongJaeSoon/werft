@@ -125,6 +125,15 @@ const ko = {
   hideNothing:
     "여기에는 아직 숨길 대화가 없어요. 숨기려는 대화의 스레드 안에서 말해 주세요.",
   hideFailed: "부탁하지 못했어요. 잠시 뒤 다시 말해 주세요.",
+  hideWithdrawn:
+    "숨기기 부탁을 취소했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
+  hideWithdrawnBefore:
+    "이 부탁은 이미 취소했어요. 필요하면 다시 부탁해 주세요.",
+  hideDoneBefore: "어드민이 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요.",
+  hideRefusedBefore:
+    "어드민이 이미 이 대화를 숨기지 않기로 했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
+  hideWithdrawFailed:
+    "부탁을 취소하지 못했어요. 잠시 뒤 버튼을 다시 눌러 주세요.",
 } as const;
 
 export const SLACK_THREAD_NOTICES = {
@@ -231,6 +240,16 @@ export const SLACK_THREAD_NOTICES = {
       "ここにはまだ非表示にする会話がありません。非表示にしたい会話のスレッドの中で伝えてください。",
     hideFailed:
       "依頼できませんでした。しばらくしてからもう一度伝えてください。",
+    hideWithdrawn:
+      "非表示の依頼を取り消しました。会話は今までどおり続けられます。",
+    hideWithdrawnBefore:
+      "この依頼はすでに取り消しています。必要ならもう一度依頼してください。",
+    hideDoneBefore:
+      "管理者がすでにこの会話を非表示にしたため、依頼を取り消せません。",
+    hideRefusedBefore:
+      "管理者はすでにこの会話を非表示にしないと決めました。会話は今までどおり続けられます。",
+    hideWithdrawFailed:
+      "依頼を取り消せませんでした。しばらくしてからもう一度ボタンを押してください。",
   },
   en: {
     sessionStopped:
@@ -332,5 +351,15 @@ export const SLACK_THREAD_NOTICES = {
     hideNothing:
       "There's no conversation to hide here yet. Ask inside the thread of the conversation you want hidden.",
     hideFailed: "I couldn't send your request. Ask again in a moment.",
+    hideWithdrawn:
+      "Your request to hide this conversation is cancelled. You can go on here as before.",
+    hideWithdrawnBefore:
+      "You already cancelled this request. Ask again if you need to.",
+    hideDoneBefore:
+      "An admin already hid this conversation, so the request can't be cancelled.",
+    hideRefusedBefore:
+      "An admin already decided not to hide this conversation. You can go on here as before.",
+    hideWithdrawFailed:
+      "I couldn't cancel your request. Press the button again in a moment.",
   },
 } as const satisfies Record<UserLocale, Record<keyof typeof ko, string>>;

@@ -25,7 +25,13 @@ export type PressHost = {
     app: PressApp,
     input: PressPlace,
   ): Promise<UserLocale>;
-  tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
+  /** `blocks`: what is shown in place of the text and its link. */
+  tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ): Promise<void>;
   edit(
     botToken: string,
     message: { channelId: string; ts: string; text: string; blocks: unknown[] },

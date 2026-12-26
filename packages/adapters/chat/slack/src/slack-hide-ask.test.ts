@@ -6,7 +6,12 @@ import {
   type SlackNoticeMessage,
 } from "@werft-ai/contracts";
 import type { ConversationHideAsks, HidingTold } from "@werft-ai/platform";
-import { createHidePress, slackHideAskBlocks } from "./slack-hide-ask.ts";
+import {
+  createHidePress,
+  createHideWithdrawPress,
+  slackHideBlocks,
+} from "./slack-hide-ask.ts";
+import { createOutboxSlackNoticeSink } from "./slack-outbox-enqueue.ts";
 import {
   runThreadCommand,
   slackThreadCommand,
@@ -35,8 +40,11 @@ const HIDDEN: HidingTold = {
   },
 };
 
+type Took = Awaited<ReturnType<ConversationHideAsks["withdrawAt"]>>;
+
 /** Slack's side of one thread, whose person stands as `told` says. */
-function world(told: HidingTold, linked = true) {
+function world(told: HidingTold, linked = true, took: Took = null) {
+  const takenBack: unknown[] = [];
   const requests: Parameters<ConversationHideAsks["ask"]>[0][] = [];
   const reads: unknown[] = [];
   const deps = {
@@ -78,10 +86,14 @@ function world(told: HidingTold, linked = true) {
         requests.push(input);
         return { id: input.requestId, requestedAt: new Date(0) };
       },
+      withdrawAt: async (input: unknown) => {
+        takenBack.push(input);
+        return took;
+      },
     },
     connectUrl: CONNECT,
   };
-  return { deps, requests, reads };
+  return { deps, requests, reads, takenBack };
 }
 
 /** What the writer of `text` alone is told in the thread; null for a turn. */
@@ -168,13 +180,27 @@ describe("asking in a thread that its conversation be hidden", () => {
   });
 });
 
-/** A press of the button the card holds, after `reason` was chosen on it. */
-async function press(told: HidingTold, reason?: string) {
-  const { deps, requests } = world(told);
+type Actions = { elements: { action_id: string; value?: string }[] };
+type Held = {
+  notice?: "hideAsk" | "hideAsked" | "hideAlreadyAsked";
+  took?: Took;
+  linked?: boolean;
+};
+
+/** A press of the button `notice` holds, after `reason` was chosen on it. */
+async function press(
+  told: HidingTold,
+  reason?: string,
+  { notice = "hideAsk", took, linked }: Held = {},
+) {
+  const { deps, requests, takenBack } = world(told, linked, took);
   const lines: string[] = [];
+  const shown: unknown[] = [];
   const failures: unknown[] = [];
   const work: Promise<void>[] = [];
-  const pressHide = createHidePress(
+  const create =
+    notice === "hideAsk" ? createHidePress : createHideWithdrawPress;
+  const pressHide = create(
     {
       ok: (result) => result as never,
       defer: (run) => {
@@ -182,8 +208,9 @@ async function press(told: HidingTold, reason?: string) {
       },
       botToken: async () => "token",
       localeOf: async () => "en",
-      tell: async (_pressed, text) => {
+      tell: async (_pressed, text, _link, blocks) => {
         lines.push(text);
+        shown.push(blocks);
       },
       edit: async () => {},
       failed: (_pressed, error) => {
@@ -199,13 +226,11 @@ async function press(told: HidingTold, reason?: string) {
       },
     },
   );
-  const [, actions] = slackHideAskBlocks("en", THREAD) as [
+  const [, actions] = slackHideBlocks("en", { message: notice }, THREAD) as [
     unknown,
-    { elements: { action_id: string; value?: string }[] },
+    Actions,
   ];
-  const button = actions.elements.find(
-    ({ action_id }) => action_id === SLACK_INTERACTION_ACTIONS.hideRequest,
-  );
+  const button = actions.elements.at(-1);
   await pressHide(
     "agent",
     { workspaceId: "workspace", slackAppId: "slack-app", appId: "A0APP" },
@@ -228,7 +253,7 @@ async function press(told: HidingTold, reason?: string) {
   );
   await Promise.all(work);
   expect(failures).toEqual([]);
-  return { lines, requests };
+  return { lines, requests, shown, takenBack };
 }
 
 describe("[Ask to hide] pressed", () => {
@@ -256,6 +281,90 @@ describe("[Ask to hide] pressed", () => {
     // Not that it is hidden: Slack never says so.
     ["hidden since", HIDDEN, "hideFailed"],
   ] as const)("judges again: %s sends nothing", async (_now, told, message) => {
-    expect(await press(told)).toEqual({ lines: line(message), requests: [] });
+    expect(await press(told)).toMatchObject({
+      lines: line(message),
+      requests: [],
+    });
+  });
+});
+
+describe("[Cancel request]", () => {
+  const held = (locale: "ko" | "ja" | "en", message: SlackNoticeMessage) =>
+    (slackHideBlocks(locale, { message }, THREAD)?.[1] as Actions | undefined)
+      ?.elements;
+
+  test("is under each answer that a request waits, and no other", async () => {
+    expect(
+      (["ko", "ja", "en"] as const).map((locale) => held(locale, "hideAsked")),
+    ).toMatchObject(
+      ["부탁 취소", "依頼を取り消す", "Cancel request"].map((text) => [
+        {
+          action_id: SLACK_INTERACTION_ACTIONS.hideWithdraw,
+          text: { text },
+          value: JSON.stringify({ t: THREAD }),
+        },
+      ]),
+    );
+    expect(held("en", "hideAlreadyAsked")).toEqual(held("en", "hideAsked"));
+    for (const message of ["hideNotYours", "hideWithdrawn"] as const) {
+      expect(slackHideBlocks("en", { message }, THREAD)).toBeUndefined();
+    }
+    expect((await press(MAY_ASK)).shown).toEqual([
+      slackHideBlocks("en", { message: "hideAsked" }, THREAD),
+    ]);
+  });
+
+  test("is under the answer to one who asks again in words", async () => {
+    const rows: { body: { blocks?: unknown } }[] = [];
+    await createOutboxSlackNoticeSink({
+      enqueue: async (row: (typeof rows)[number]) => {
+        rows.push(row);
+      },
+      readerLocale: async () => "ko",
+    } as never).record({
+      notice: { message: "hideAlreadyAsked" },
+      threadTs: THREAD,
+      channelId: "C0OPS",
+      onceKey: "once",
+    } as never);
+    expect(rows[0]?.body.blocks).toEqual(
+      slackHideBlocks("ko", { message: "hideAlreadyAsked" }, THREAD),
+    );
+  });
+
+  test.each([
+    ["one that waits", "withdrawn", "hideWithdrawn"],
+    ["one cancelled before", "cancelled", "hideWithdrawnBefore"],
+    ["one an admin hid for", "hidden", "hideDoneBefore"],
+    ["one an admin refused", "refused", "hideRefusedBefore"],
+    ["one that is not theirs", null, "hideWithdrawFailed"],
+  ] as const)(
+    "pressed for %s says so, of the presser's own request",
+    async (_which, took, message) => {
+      const pressed = await press(ASKED, undefined, {
+        notice: "hideAsked",
+        took,
+      });
+      expect(pressed.lines).toEqual([SLACK_NOTICE_MESSAGES.en[message]]);
+      expect(pressed.shown).toEqual([undefined]);
+      expect(pressed.requests).toEqual([]);
+      expect(pressed.takenBack).toMatchObject([
+        {
+          workspaceId: "workspace",
+          userId: "user",
+          ref: { by: "slack", channelId: "C0OPS", threadTs: THREAD },
+        },
+      ]);
+    },
+  );
+
+  test("[보안] pressed by one with no linked account takes nothing back", async () => {
+    const pressed = await press(ASKED, undefined, {
+      notice: "hideAlreadyAsked",
+      took: "withdrawn",
+      linked: false,
+    });
+    expect(pressed.takenBack).toEqual([]);
+    expect(pressed.lines).toEqual([SLACK_NOTICE_MESSAGES.en.connect]);
   });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_DELETE_AFTER_DAYS,
   type ConversationDeleteReason,
+  type ConversationHideRequestState,
   type HiddenConversationReason,
   type HiddenConversationState,
   type HiddenSessionRelation,
@@ -834,6 +835,16 @@ export function createPostgresConversationHiding(
 
 /** The store's part a conversation's own person uses; it writes no record. */
 export function createPostgresHideAsks(db: Database): ConversationHideAsks {
+  const withdraw: ConversationHideAsks["withdraw"] = async (asked) => {
+    const gone = await settleHideRequests(
+      db,
+      sql`${requestOf(asked.workspaceId, asked.requestId)}
+        AND r.requested_by_user_id = ${asked.userId}::uuid`,
+      "cancelled",
+      { userId: asked.userId, at: await dbNow(db) },
+    );
+    return gone.length > 0;
+  };
   return {
     async toldOf({ workspaceId, userId, viewer, ref }) {
       const none = { mayAsk: false, request: null, hidden: null };
@@ -901,15 +912,29 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       });
     },
 
-    async withdraw({ workspaceId, userId, requestId }) {
-      const gone = await settleHideRequests(
-        db,
-        sql`${requestOf(workspaceId, requestId)}
-          AND r.requested_by_user_id = ${userId}::uuid`,
-        "cancelled",
-        { userId, at: await dbNow(db) },
+    withdraw,
+
+    async withdrawAt({ workspaceId, userId, ref }) {
+      const place = await placeOfRef(db, workspaceId, ref);
+      if (place === null) return null;
+      const waiting = await askedAt(db, place, userId);
+      if (
+        waiting !== null &&
+        (await withdraw({ workspaceId, userId, requestId: waiting.id }))
+      ) {
+        return "withdrawn";
+      }
+      const [last] = rowsOf<{
+        state: Exclude<ConversationHideRequestState, "waiting">;
+      }>(
+        await db.execute(sql`
+          SELECT r.state FROM conversation_hide_requests r
+          WHERE ${requestsAt(place, place.sessionId === null ? [] : [place.sessionId])}
+            AND r.requested_by_user_id = ${userId}::uuid
+            AND r.state <> 'waiting'
+          ORDER BY r.requested_at DESC LIMIT 1`),
       );
-      return gone.length > 0;
+      return last?.state ?? null;
     },
   };
 }

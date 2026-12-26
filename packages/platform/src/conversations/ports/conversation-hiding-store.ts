@@ -2,6 +2,7 @@ import type {
   ConversationDeleteReason,
   ConversationDeletion,
   ConversationHideReason,
+  ConversationHideRequestState,
   HiddenConversationReason,
   HiddenConversationState,
   HiddenSessionRelation,
@@ -211,10 +212,21 @@ export interface ConversationHidingStore {
     userId: string;
     requestId: string;
   }): Promise<boolean>;
+  /**
+   * Takes back the caller's request that waits for the conversation:
+   * `withdrawn`, or what became of their last one before. Null for none.
+   */
+  withdrawAt(input: {
+    workspaceId: string;
+    userId: string;
+    ref: HidingRef;
+  }): Promise<
+    "withdrawn" | Exclude<ConversationHideRequestState, "waiting"> | null
+  >;
 }
 
 /** What someone who started a conversation asks of its hiding. */
 export type ConversationHideAsks = Pick<
   ConversationHidingStore,
-  "toldOf" | "ask" | "withdraw"
+  "toldOf" | "ask" | "withdraw" | "withdrawAt"
 >;

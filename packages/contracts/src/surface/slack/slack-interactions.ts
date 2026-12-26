@@ -108,6 +108,11 @@ export const SLACK_INTERACTION_ACTIONS = {
   hideRequest: "hide.request",
   hideReason: "hide.reason",
   /**
+   * [Cancel request] under the answer that a request to hide waits. Its value
+   * is a {@link slackHideRequestValueSchema}.
+   */
+  hideWithdraw: "hide.withdraw",
+  /**
    * An agent's name on the question whoever put an emoji on a message alone
    * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
    */
@@ -164,7 +169,7 @@ export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
 
-/** [Ask to hide]'s value: the thread, in the channel it was pressed in. */
+/** [Ask to hide]'s value, and [Cancel request]'s: the thread, in the channel it was pressed in. */
 export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**

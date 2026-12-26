@@ -28,6 +28,7 @@ type AskCopy = {
   reason: string;
   reasons: Readonly<Record<ConversationHideReason, string>>;
   ask: string;
+  withdraw: string;
 };
 
 const COPY: Readonly<Record<UserLocale, AskCopy>> = {
@@ -39,6 +40,7 @@ const COPY: Readonly<Record<UserLocale, AskCopy>> = {
       other: "그 밖",
     },
     ask: "숨기기 부탁",
+    withdraw: "부탁 취소",
   },
   ja: {
     reason: "理由を選ぶ（任意）",
@@ -48,6 +50,7 @@ const COPY: Readonly<Record<UserLocale, AskCopy>> = {
       other: "その他",
     },
     ask: "非表示を依頼",
+    withdraw: "依頼を取り消す",
   },
   en: {
     reason: "Choose a reason (optional)",
@@ -57,6 +60,7 @@ const COPY: Readonly<Record<UserLocale, AskCopy>> = {
       other: "Other",
     },
     ask: "Ask to hide",
+    withdraw: "Cancel request",
   },
 };
 
@@ -93,28 +97,56 @@ export function slackHideAskBlocks(
   ];
 }
 
+/**
+ * What a line about hiding is shown as when it holds a button: the question,
+ * and that a request waits, with the one that takes it back.
+ */
+export function slackHideBlocks(
+  locale: UserLocale,
+  notice: SlackNotice,
+  threadTs: string,
+): unknown[] | undefined {
+  switch (notice.message) {
+    case "hideAsk":
+      return slackHideAskBlocks(locale, threadTs);
+    case "hideAsked":
+    case "hideAlreadyAsked":
+      return [
+        { type: "section", text: plain(slackNoticeText(locale, notice)) },
+        {
+          type: "actions",
+          elements: [
+            button(
+              COPY[locale].withdraw,
+              SLACK_INTERACTION_ACTIONS.hideWithdraw,
+              JSON.stringify({ t: threadTs }),
+            ),
+          ],
+        },
+      ];
+    default:
+      return undefined;
+  }
+}
+
 export type HideAskDeps = Parameters<typeof authorizeSlackInput>[0] & {
-  hides: Pick<ConversationHideAsks, "toldOf" | "ask">;
+  hides: Pick<ConversationHideAsks, "toldOf" | "ask" | "withdrawAt">;
   connectUrl: string;
 };
 
+type Asked = {
+  event: SlackInput["event"];
+  user: SlackInput["user"];
+  channelId: string;
+  threadTs: string;
+};
+type Asker = { workspaceId: string; userId: string; ref: HidingRef };
+
 /**
- * Whether the person may ask that the thread's conversation be hidden,
- * judged as their message there would be and then as whoever started it: who
- * they ask as, or what they alone are told instead, null for nothing.
+ * Who the person is in the thread, judged as their message there would be, or
+ * what they alone are told instead, null for nothing.
  */
-export async function slackHideAsker(
-  deps: HideAskDeps,
-  asked: {
-    event: SlackInput["event"];
-    user: SlackInput["user"];
-    channelId: string;
-    threadTs: string;
-  },
-): Promise<
-  | { told: SlackNotice | null }
-  | { asker: { workspaceId: string; userId: string; ref: HidingRef } }
-> {
+async function slackHideCaller(deps: HideAskDeps, asked: Asked) {
   const { channelId, threadTs } = asked;
   const requestId = crypto.randomUUID();
   const decided = await authorizeSlackInput(deps, {
@@ -139,9 +171,23 @@ export async function slackHideAsker(
     userId,
     ref: { by: "slack", channelId, ts: threadTs, threadTs } as const,
   };
+  return { asker, caller: slackCallerOf(decided, requestId) };
+}
+
+/**
+ * Whether the person may ask that the thread's conversation be hidden: who
+ * they ask as, if they started it, or what they are told instead.
+ */
+export async function slackHideAsker(
+  deps: HideAskDeps,
+  asked: Asked,
+): Promise<{ told: SlackNotice | null } | { asker: Asker }> {
+  const judged = await slackHideCaller(deps, asked);
+  if ("told" in judged) return judged;
+  const { asker, caller } = judged;
   const { mayAsk, request, hidden } = await deps.hides.toldOf({
     ...asker,
-    ...(await viewerFor(deps.authorization, slackCallerOf(decided, requestId))),
+    ...(await viewerFor(deps.authorization, caller)),
   });
   if (mayAsk && request === null) return { asker };
   if (mayAsk) return { told: { message: "hideAlreadyAsked" } };
@@ -164,18 +210,26 @@ function reasonOf(
   return null;
 }
 
+type HidePressDeps = Omit<HideAskDeps, "hides"> & {
+  hides?: HideAskDeps["hides"];
+  slack: Pick<SlackBotApi, "userInfo">;
+};
+
 /**
- * [Ask to hide] pressed: its presser is judged again, whoever the card was
- * shown to, then their request goes to the admins and they alone are told.
+ * A press of a button about hiding, whose value names its thread: `settle`
+ * answers what its presser alone is told, `failed` when it cannot.
  */
-export function createHidePress(
+function createThreadPress(
   host: PressHost,
-  deps: Omit<HideAskDeps, "hides"> & {
-    hides?: HideAskDeps["hides"];
-    slack: Pick<SlackBotApi, "userInfo">;
-  },
+  deps: HidePressDeps,
+  failed: SlackNotice,
+  settle: (
+    deps: HideAskDeps,
+    asked: Asked,
+    payload: SlackEphemeralBlockActionsPayload,
+  ) => Promise<SlackNotice | null>,
 ) {
-  return async function pressHide(
+  return async function press(
     agentId: string,
     app: PressApp,
     payload: SlackEphemeralBlockActionsPayload,
@@ -200,9 +254,9 @@ export function createHidePress(
     host.defer(async () => {
       const locale = await host.localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
-      let told: SlackNotice | null = { message: "hideFailed" };
+      let told: SlackNotice | null = failed;
       try {
-        const judged = await slackHideAsker(
+        told = await settle(
           { ...deps, hides },
           {
             event: { appId: app.appId, teamId: input.teamId, agentId },
@@ -210,26 +264,68 @@ export function createHidePress(
             channelId: input.channelId,
             threadTs,
           },
+          payload,
         );
-        if ("told" in judged) {
-          told = judged.told;
-        } else if (
-          await hides.ask({
-            ...judged.asker,
-            reason: reasonOf(payload.state),
-            requestId: crypto.randomUUID(),
-          })
-        ) {
-          told = { message: "hideAsked" };
-        }
       } catch (error) {
         host.failed(pressed, error);
       }
       if (told !== null) {
-        await host.tell(pressed, slackNoticeText(locale, told), told.link_url);
+        await host.tell(
+          pressed,
+          slackNoticeText(locale, told),
+          told.link_url,
+          slackHideBlocks(locale, told, threadTs),
+        );
       }
       host.handled(agentId, host.ok(`hide:${told?.message ?? "dropped"}`));
     });
     return host.ok("accepted");
   };
 }
+
+/**
+ * [Ask to hide] pressed: its presser is judged again, whoever the card was
+ * shown to, then their request goes to the admins and they alone are told.
+ */
+export const createHidePress = (host: PressHost, deps: HidePressDeps) =>
+  createThreadPress(
+    host,
+    deps,
+    { message: "hideFailed" },
+    async (held, asked, { state }) => {
+      const judged = await slackHideAsker(held, asked);
+      if ("told" in judged) return judged.told;
+      const sent = await held.hides.ask({
+        ...judged.asker,
+        reason: reasonOf(state),
+        requestId: crypto.randomUUID(),
+      });
+      return { message: sent === null ? "hideFailed" : "hideAsked" };
+    },
+  );
+
+const WITHDRAWN = {
+  withdrawn: "hideWithdrawn",
+  cancelled: "hideWithdrawnBefore",
+  hidden: "hideDoneBefore",
+  refused: "hideRefusedBefore",
+} as const;
+
+/**
+ * [Cancel request] pressed: the presser's own request that waits for the
+ * thread's conversation is taken back; one settled before says how it went.
+ */
+export const createHideWithdrawPress = (host: PressHost, deps: HidePressDeps) =>
+  createThreadPress(
+    host,
+    deps,
+    { message: "hideWithdrawFailed" },
+    async (held, asked) => {
+      const judged = await slackHideCaller(held, asked);
+      if ("told" in judged) return judged.told;
+      const went = await held.hides.withdrawAt(judged.asker);
+      return {
+        message: went === null ? "hideWithdrawFailed" : WITHDRAWN[went],
+      };
+    },
+  );
