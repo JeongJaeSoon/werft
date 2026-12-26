@@ -1784,7 +1784,7 @@ export interface paths {
         };
         /**
          * Execution settings for the whole installation
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `audit_export_enabled` (default false) copies the installation's audit rows to the object store under `audit-log/`, those from before it was turned on too; saving true answers 400 (`details.reason_code: object_store_disabled`) where this API has no object store. `audit_export` is not a setting: how that copy stands. Its `state` is `off`, `unavailable` (no object store), `waiting` (on, and the reconciler has said nothing for 10 minutes), `running` or `stopped` (on, and nothing goes out since `stopped_since`), and `reason` says why it is unavailable or stopped: `object_store_disabled`, `key_missing` or `key_differs` (the reconciler has no export key, or not the one the database holds: run the migrate step again), `object_store_failed`, or `rows_failed` (the rows of some table could not be read or confirmed; the others go out). `waiting_rows` are the rows not copied yet (null while it is off), without those from before the start still to be counted while `reading_earlier_rows`. Absent from an API older than it. `workspace_stopped_ttl_sec`, `workspace_paused_ttl_sec` and `workspace_detached_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. `workspace_detached_ttl_sec` is absent from an API older than it. `workspace_reuse` is whether a session that rested comes back to the workspace volume it left where that still matches its checkpoint; off, no volume is marked and no mark is used. Read at each claim and each worker exit; absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. What an agent asks back about work another agent handed it is waited for as long. A session's `permission_wait` only shortens the first two. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_utc_minute` (0 to 1439, default 240, which is 04:00 UTC) and `slack_channel_kind_check_interval_hours` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `audit_export_enabled` (default false) copies the installation's audit rows to the object store under `audit-log/`, those from before it was turned on too; saving true answers 400 (`details.reason_code: object_store_disabled`) where this API has no object store. `audit_export` is not a setting: how that copy stands. Its `state` is `off`, `unavailable` (no object store), `waiting` (on, and the reconciler has said nothing for 10 minutes), `running` or `stopped` (on, and nothing goes out since `stopped_since`), and `reason` says why it is unavailable or stopped: `object_store_disabled`, `key_missing` or `key_differs` (the reconciler has no export key, or not the one the database holds: run the migrate step again), `object_store_failed`, or `rows_failed` (the rows of some table could not be read or confirmed; the others go out). `waiting_rows` are the rows not copied yet (null while it is off), without those from before the start still to be counted while `reading_earlier_rows`. Absent from an API older than it. `workspace_stopped_ttl_sec`, `workspace_paused_ttl_sec` and `workspace_detached_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. `workspace_detached_ttl_sec` is absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. What an agent asks back about work another agent handed it is waited for as long. A session's `permission_wait` only shortens the first two. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. `budget_time_zone` (an IANA time zone name, default `UTC`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. `budget_time_zone_change` is not a setting: `{previous, applies_from}` while a saved zone waits for that 1st, `previous` cutting months until `applies_from`, and null once the saved zone cuts them. A second change in the same month keeps `previous` and `applies_from`. Absent from an API older than it. `slack_channel_kind_check_utc_minute` (0 to 1439, default 240, which is 04:00 UTC) and `slack_channel_kind_check_interval_hours` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4413,7 +4413,7 @@ export interface paths {
         };
         /**
          * List API connections
-         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, which requests the key goes with (`methods`, `path_patterns` and `follows_allowed`), whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.
+         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, which requests the key goes with (`methods`, `path_patterns` and `follows_allowed`), whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close. On a host, it is true when the address closes for every agent there is now, or, while there is none, for agents made later. When it closes for some agents only, `stays_open_to` names those it stays open to. When it closes for none there is now but for those made later, `closes_to_new_agents` is true. Agents made later are judged by the defaults they are made with (GitHub on, public web read off). On an agent of `replaced_by`, `closes_on_delete` lists the addresses where only this connection opens some of the requests the agent's own key goes with. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there; when that holds for some agents only, `unused_for` names them. No key or part of a key is returned.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6630,7 +6630,7 @@ export interface paths {
         get: operations["getRoutine"];
         /**
          * Edit a routine
-         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
+         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6681,7 +6681,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a routine on again
-         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Deleting an agent ends its routines for good: whoever holds `routine.resume` is 403 `agent_deleted`, anyone else 404. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6702,7 +6702,7 @@ export interface paths {
         get?: never;
         /**
          * Set the public channels a look-around routine reads
-         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -6724,7 +6724,7 @@ export interface paths {
         get?: never;
         /**
          * Save a routine's instructions
-         * @description Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.
+         * @description Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6747,7 +6747,7 @@ export interface paths {
         put?: never;
         /**
          * Run a routine now
-         * @description Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`). What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. When the managing team changes meanwhile no run opens: 409 `REVISION_CONFLICT`, ask again. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.
+         * @description Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`), its 403s and 503 included. What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. When the managing team changes meanwhile no run opens: 409 `REVISION_CONFLICT`, ask again. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10691,7 +10691,6 @@ export interface components {
             slack_events_agent_per_minute?: number;
             slack_events_bot_per_minute?: number;
             slack_close_links?: boolean;
-            workspace_reuse?: boolean;
             turn_stall_after_sec?: number;
             queue_owner_share_percent?: number;
             queue_slot_hold_sec?: number;
@@ -12740,6 +12739,21 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            mcp_refusals?: ({
+                server: string;
+                /** @enum {string} */
+                reason: "reconnect" | "forbidden";
+                /**
+                 * @description Whose account the call was to go out on.
+                 * @enum {string}
+                 */
+                account: "own" | "agent" | "workspace";
+            } | {
+                server: string;
+                /** @enum {string} */
+                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+            })[];
         };
         TurnDetail: {
             turn_id: string;
@@ -12905,6 +12919,21 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            mcp_refusals?: ({
+                server: string;
+                /** @enum {string} */
+                reason: "reconnect" | "forbidden";
+                /**
+                 * @description Whose account the call was to go out on.
+                 * @enum {string}
+                 */
+                account: "own" | "agent" | "workspace";
+            } | {
+                server: string;
+                /** @enum {string} */
+                reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+            })[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -13278,7 +13307,7 @@ export interface components {
                 summary?: {
                     verb: {
                         /** @enum {string} */
-                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
+                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.postToThread" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                         params?: {
                             [key: string]: string;
                         };
@@ -13390,7 +13419,7 @@ export interface components {
                 summary?: {
                     verb: {
                         /** @enum {string} */
-                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
+                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.postToThread" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                         params?: {
                             [key: string]: string;
                         };
@@ -13513,7 +13542,7 @@ export interface components {
                     summary?: {
                         verb: {
                             /** @enum {string} */
-                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
+                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.postToThread" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                             params?: {
                                 [key: string]: string;
                             };
@@ -13855,6 +13884,21 @@ export interface components {
                         /** @enum {string} */
                         used: "agent" | "workspace" | "none";
                     }[];
+                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+                    mcp_refusals?: ({
+                        server: string;
+                        /** @enum {string} */
+                        reason: "reconnect" | "forbidden";
+                        /**
+                         * @description Whose account the call was to go out on.
+                         * @enum {string}
+                         */
+                        account: "own" | "agent" | "workspace";
+                    } | {
+                        server: string;
+                        /** @enum {string} */
+                        reason: "not_connected" | "no_account" | "blocked" | "unavailable";
+                    })[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
@@ -16513,12 +16557,6 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
-            workspace_reuse: {
-                value: boolean;
-                default: boolean;
-                saved: boolean;
-                blocked: boolean;
-            };
             turn_stall_after_sec: {
                 value: number;
                 default: number;
@@ -16860,12 +16898,6 @@ export interface components {
                 blocked: boolean;
             };
             slack_close_links: {
-                value: boolean;
-                default: boolean;
-                saved: boolean;
-                blocked: boolean;
-            };
-            workspace_reuse: {
                 value: boolean;
                 default: boolean;
                 saved: boolean;
@@ -22259,6 +22291,12 @@ export interface components {
                     closes_on_delete: boolean;
                     unused?: boolean;
                     stays_open_to?: {
+                        /** Format: uuid */
+                        agent_id: string;
+                        name: string;
+                    }[];
+                    closes_to_new_agents?: boolean;
+                    unused_for?: {
                         /** Format: uuid */
                         agent_id: string;
                         name: string;
@@ -40293,12 +40331,6 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
-                     *       "workspace_reuse": {
-                     *         "value": true,
-                     *         "default": true,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
                      *       "turn_stall_after_sec": {
                      *         "value": 1800,
                      *         "default": 1800,
@@ -40689,12 +40721,6 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "slack_close_links": {
-                     *         "value": true,
-                     *         "default": true,
-                     *         "saved": false,
-                     *         "blocked": false
-                     *       },
-                     *       "workspace_reuse": {
                      *         "value": true,
                      *         "default": true,
                      *         "saved": false,

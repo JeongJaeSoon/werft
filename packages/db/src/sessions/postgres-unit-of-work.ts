@@ -24,8 +24,6 @@ import {
   type SseEvent,
   sseEventSchema,
   type TurnDetail,
-  taskClosingSchema,
-  taskInterpretationSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -217,7 +215,7 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
-import { writeTaskRequest } from "./task-open.ts";
+import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
@@ -552,14 +550,7 @@ export function createPostgresSessionUnitOfWork(
           callerLimit,
           callerLimitDigest:
             callerLimit === null ? null : callerLimitDigest(callerLimit),
-          ...(input.task === undefined
-            ? {}
-            : {
-                taskInterpretation: taskInterpretationSchema.parse(
-                  input.task.interpretation,
-                ),
-                taskClosing: taskClosingSchema.parse(input.task.closing),
-              }),
+          ...taskRecord(input.task),
         });
         await writeStartShare(tx, {
           sessionId,
@@ -621,6 +612,13 @@ export function createPostgresSessionUnitOfWork(
           if (linkId !== undefined) {
             await participation.attachLink(tx, { linkId, sessionId });
           }
+        }
+        if (input.accountAskId !== undefined) {
+          await participation.attachAsked(tx, {
+            askId: input.accountAskId,
+            sessionId,
+            userId: actor?.userId ?? null,
+          });
         }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {

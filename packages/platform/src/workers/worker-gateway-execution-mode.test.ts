@@ -121,6 +121,30 @@ describe("restore candidates", () => {
   });
 });
 
+describe("a session attached to a thread", () => {
+  test("runs with the tool that posts there, whatever its caller took away; no other session does", async () => {
+    const toolsOf = async (extra: Partial<WorkerBinding>) =>
+      (
+        await claim("auto", {
+          spec: testSpecSource({
+            permission_mode: "auto",
+            tools: ["Read", "Bash"],
+          }),
+          ...extra,
+        })
+      ).runtime_config.tools;
+    expect(await toolsOf({ threadAttached: true })).toEqual([
+      "Read",
+      "Bash",
+      "mcp__werft__post_to_thread",
+    ]);
+    expect(
+      await toolsOf({ threadAttached: true, callerToolsDeny: ["Bash"] }),
+    ).toEqual(["Read", "mcp__werft__post_to_thread"]);
+    expect(await toolsOf({})).toEqual(["Read", "Bash"]);
+  });
+});
+
 describe("the row's platform prompt", () => {
   const prompt: PlatformPrompt = {
     prompt_revision: 1,

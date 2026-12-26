@@ -3,6 +3,7 @@ import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
 import type {
   EgressForwardFinding,
   EgressForwardRead,
+  SessionGitHubApi,
 } from "@werft-ai/platform";
 import {
   apiConnectionHeaderOf,
@@ -32,11 +33,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import {
-  agentGitHubApi,
-  attemptReadsOnly,
-  sessionGitHubApi,
-} from "../github/index.ts";
+import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -61,17 +58,25 @@ const narrowed = (entry: {
 const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
   sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
 
-/** `publicWebReadOf` where no session asks; the workspace's alone for no agent. */
-export async function publicWebReadFor(
-  db: Database,
-  { workspaceId, agentId }: { workspaceId: string; agentId: string | null },
-): Promise<boolean> {
-  const [found] = await db
-    .select({ on: publicWebReadOf(workspaces.id, sql`${agentId}::uuid`) })
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId));
-  return found?.on === true;
-}
+/** What is set for one address, for one agent. */
+type AddressSettings = {
+  /**
+   * The entries placed for it: the agent's own first, so its allow's network
+   * is the one told, and the exact host's before a wildcard's.
+   */
+  entries: ReadonlyArray<
+    Pick<
+      typeof egressBundleEntries.$inferSelect,
+      "id" | "host" | "kind" | "methods" | "pathPatterns" | "network"
+    >
+  >;
+  /** The GitHub API it goes to in the App's name; null when it does not. */
+  github: SessionGitHubApi | null;
+  /** The fields of the connections whose keys go there. */
+  fields: ReadonlyArray<
+    Parameters<typeof apiConnectionHeaderOf>[0] & { opensAddress: boolean }
+  >;
+};
 
 /**
  * The address judged for a proxy that holds an entry's methods and paths:
@@ -90,18 +95,15 @@ async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
-    /** Null where no session asks: a session the agent starts now is judged. */
-    sessionId: string | null;
+    sessionId: string;
     agentId: string | null;
     host: string;
     port: number;
     apiConnections: boolean;
     publicWebRead: boolean;
-    /** A connection taken for deleted. */
-    without?: string | undefined;
   },
 ): Promise<EgressForwardFinding> {
-  const found = await db
+  const entries = await db
     .select({
       id: egressBundleEntries.id,
       host: egressBundleEntries.host,
@@ -123,18 +125,41 @@ async function findForEntryRules(
         placedFor(where.agentId),
       ),
     )
-    // The agent's own first, so its allow's network is the one told, and
-    // the exact host's before a wildcard's.
     .orderBy(
       sql`${egressBundlePlaces.agentId} NULLS LAST`,
       sql`${egressBundleEntries.host} = ${where.host} DESC`,
       egressBundleEntries.id,
     );
+  const { agentId } = where;
+  const asks =
+    where.apiConnections && agentId !== null && !entries.some(blocksWhole);
+  const github = asks
+    ? await sessionGitHubApi(db, where.sessionId, where)
+    : null;
+  const fields =
+    asks && (github === null || github.enterpriseRoot === null)
+      ? await agentApiConnectionFields(db, {
+          workspaceId: where.workspaceId,
+          agentId,
+          address: where,
+        })
+      : [];
+  return findAmong({ entries, github, fields }, where);
+}
+
+const blocksWhole = (entry: AddressSettings["entries"][number]): boolean =>
+  entry.kind === "block" && !narrowed(entry);
+
+/** `findForEntryRules` over settings already read. */
+function findAmong(
+  { entries: placed, github, fields: going }: AddressSettings,
+  where: { workspaceId: string; host: string; publicWebRead: boolean },
+): EgressForwardFinding {
   // A bundle placed on the workspace and on the agent names its entry twice.
   const entries = [
-    ...new Map(found.map((entry) => [entry.id, entry])).values(),
+    ...new Map(placed.map((entry) => [entry.id, entry])).values(),
   ];
-  if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
+  if (entries.some(blocksWhole)) {
     return { outcome: "unlisted", blocked: true };
   }
   const ruleOf = (entry: (typeof entries)[number]) => ({
@@ -142,12 +167,6 @@ async function findForEntryRules(
     methods: entry.methods,
     pathPatterns: entry.pathPatterns,
   });
-  const github =
-    !where.apiConnections || where.agentId === null
-      ? null
-      : where.sessionId === null
-        ? await agentGitHubApi(db, where.agentId, where)
-        : await sessionGitHubApi(db, where.sessionId, where);
   // No allow opens the host its repositories' git credentials go to, so the
   // API stands there by itself; what an entry blocks stays shut.
   if (github !== null && github.enterpriseRoot !== null) {
@@ -169,17 +188,7 @@ async function findForEntryRules(
           }),
     };
   }
-  const fields =
-    where.apiConnections && where.agentId !== null
-      ? (
-          await agentApiConnectionFields(db, {
-            workspaceId: where.workspaceId,
-            agentId: where.agentId,
-            address: where,
-            without: where.without,
-          })
-        ).filter((field) => apiConnectionHeaderOf(field) !== null)
-      : [];
+  const fields = going.filter((field) => apiConnectionHeaderOf(field) !== null);
   const headers = [
     ...fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []),
     ...(github === null ? [] : ["authorization"]),
@@ -243,11 +252,11 @@ async function findForEntryRules(
 }
 
 /**
- * Whether the gate opens the address, `findForEntryRules` and the credential
- * routes judged together as `createEgressForwardService` does.
+ * Whether the gate opens the address by these settings, them and the
+ * credential routes judged together as `createEgressForwardService` does.
  */
-export async function gateOpens(
-  db: Database,
+export function gateOpens(
+  settings: AddressSettings,
   /** As the credential routes answer for the workspace. */
   {
     routed,
@@ -256,10 +265,10 @@ export async function gateOpens(
     "routed" | "modelEndpoint",
     (host: string, port: number) => boolean
   >,
-  where: Parameters<typeof findForEntryRules>[1],
-): Promise<boolean> {
+  where: Parameters<typeof findAmong>[1] & { port: number },
+): boolean {
   const { host, port } = where;
-  const found = await findForEntryRules(db, where);
+  const found = findAmong(settings, where);
   return (
     found.outcome === "listed" &&
     (found.enterpriseApi === true ||

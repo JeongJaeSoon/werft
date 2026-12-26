@@ -225,6 +225,18 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### 残っている Codex の記録を先に削除するリリース [#남은-codex-기록을-먼저-지우는-릴리스]
+
+`v0.6.20` の次の版の migrate Job は、廃止した Codex エンジンの release か有効化の記録が残っていると、残っている数を書いて失敗します。この時点では、この版が削除する表と行はまだ残っています。先に実行されたこの版のほかの migration は適用されたまま残ることがありますが、元に戻す必要はありません。**上げる前に**、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스)の SQL で残っている数を確認し、あればその節のとおりに削除します。この版が削除する表と行は[その次の節](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스)を参照してください。
+
+### エージェントが別のエージェントに仕事を任せるリリース [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
+
+`v0.6.20` の次の版から、エージェントが別のエージェントに仕事を任せます。前の版に戻すと、任せた仕事から戻った答えは、任せたセッションを見られる人全員に見えます。戻す前にすることは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)を参照してください。
+
+### 削除したエージェントの bot token をしばらく残すリリース [#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스]
+
+**`v0.6.20` の次の版でエージェントを削除した場合は、その版のサーバーを動かしたまま 10 分待ってから `v0.6.20` に戻します。** 理由と、すでに戻した後でマスターキーの変更が止まった場合にすることは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스)を参照してください。
+
 ### worker イメージに開発ツールが入るリリース [#worker-이미지에-개발-도구가-들어가는-릴리스]
 
 `v0.6.20` の次の版から、worker イメージに npm（`npx` を含む）、pip、make、gcc、g++、curl、jq、Go が入ります。この変更に DB の migration はありません。
@@ -232,7 +244,7 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 - **上げる前にノードのディスクを確認します。** 取得するサイズは約 490 MB から約 750 MB に、展開後のサイズは約 1.1 GB から約 1.9 GB に増えます。前の版のイメージは、ノードが削除するまで一緒に残ります。
 - **イメージのないノードでは、最初のセッションの起動が遅くなります。** GitHub の標準ランナーで測ると、イメージの取得が11〜13 秒長くなりました。ノードのネットワークとディスクによって変わります。イメージのあるノードでは、起動するまでの時間は前の版と同じです。
 - 最初のセッションを待たせないためには、`worker.prePull.enabled: true` でイメージを[事前に取得します](/run-server/self-hosting/kubernetes#4-설치와-rollout)。既定はこれまでどおりオフです。
-- **PostgreSQL を worker や `conversation-runtime` と同じノードに置いている場合は、動いているセッションが少ないときに、そのノードで新しい worker イメージを先に取得します**（`crictl pull <イメージ>`）。イメージを取得して展開する間は PostgreSQL の応答が遅れることがあり、約 18 秒を超えて応答しないと、動いているセッションは worker を失い、最後の checkpoint から再開します。`worker.prePull` は上げるときに一緒に取得するため、これを防げません。PostgreSQL を[クラスターの外に置いている場合](/run-server/self-hosting/kubernetes)は不要です。
+- **PostgreSQL が worker や `conversation-runtime` と同じノードで動いている場合は、上げる前に、動いているセッションが少ない時間を選んで、そのノードで新しい worker イメージを[直接取得しておきます](/run-server/self-hosting/kubernetes#4-설치와-rollout)。** イメージを取得して展開する間は、PostgreSQL の応答が遅れることがあります。約 18 秒を超えて応答がないと、動いているセッションは中断し、最後の checkpoint から再開します。`worker.prePull` は上げ始めてからイメージを取得するため、この作業の代わりにはなりません。PostgreSQL が別のノードやクラスターの外にある場合は不要です。
 - **公開パッケージの取得は、上げてもオンになりません。** 既存のエージェントは値がそのままで、新しく作るエージェントも、ワークスペースの管理者が[既定値をオンにする](/agents/network-access#package-registries)まではオフです。
 - 前の版に戻せます。戻す前に、[仕事を任せるリリース](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)を先に読みます。戻すと、これらのツールはセッションからなくなり、新しいエージェントは再びオフで作られます。
 - **戻した後に起動できないセッションがあれば、PVC に残ったパッケージフォルダを書き込み可能にします。** 強制終了された worker や、フォルダが多すぎて終了までに処理しきれなかった worker は、書き込みできないフォルダを残すことがあり、前の版の worker はそれを削除できずに起動に失敗します。それ以外で正常に終わった worker は自分で書き込み可能にするため、何もする必要はありません。[セッションの PVC をマウントする `ws-copy` Pod](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기) を、worker Pod のある namespace に `readOnly` を 2 か所とも `false` にして起動し、次を一度実行してからその Pod を削除します。止まったセッションは[復旧](/run-server/self-hosting/recover)の `start_fresh` で続けます。セッションの作業ファイルは変わりませんが、エージェントは以前の会話の文脈を引き継がずに続けます。
@@ -241,10 +253,6 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 kubectl -n <worker namespace> exec ws-copy -- \
   sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
 ```
-
-### エージェントが別のエージェントに仕事を任せるリリース [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
-
-`v0.6.20` の次の版から、エージェントが別のエージェントに仕事を任せます。前の版に戻すと、任せた仕事から戻った答えは、任せたセッションを見られる人全員に見えます。戻す前にすることは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)を参照してください。
 
 ### この版の migration [#이-판의-migration]
 

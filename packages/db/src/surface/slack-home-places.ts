@@ -12,7 +12,12 @@ import {
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
-import { conversations, pendingRequests, sessions } from "../schema.ts";
+import {
+  conversations,
+  pendingRequests,
+  sessions,
+  threadPersonalSessions,
+} from "../schema.ts";
 import {
   sessionCleanedUp,
   sessionNeedsInput,
@@ -270,6 +275,31 @@ export function createPostgresSlackHomePlaces(db: Database) {
           },
         ]),
       );
+    },
+
+    /**
+     * The channel each session attached to a thread for its requester alone was
+     * asked in. It says where the work is from and nothing more: such a session
+     * has no link, so nothing is pressed or stopped there.
+     */
+    async attachedChannelsOf(
+      agentId: string,
+      sessionIds: readonly string[],
+    ): Promise<Map<string, string>> {
+      if (sessionIds.length === 0) return new Map();
+      const rows = await db
+        .select({
+          sessionId: threadPersonalSessions.sessionId,
+          channelId: threadPersonalSessions.channelId,
+        })
+        .from(threadPersonalSessions)
+        .where(
+          and(
+            inArray(threadPersonalSessions.sessionId, [...sessionIds]),
+            eq(threadPersonalSessions.agentId, agentId),
+          ),
+        );
+      return new Map(rows.map((row) => [row.sessionId, row.channelId]));
     },
   };
 }

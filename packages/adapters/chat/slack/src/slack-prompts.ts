@@ -10,6 +10,7 @@ import {
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   slackCutOffWords,
+  THREAD_POST_REQUEST_TOOL,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
@@ -860,11 +861,14 @@ export function slackPromptMessage(
     const toAgent = writesToAgent(asked.tool);
     // An allow is for a text the person can read whole here.
     const whole = toAgent ? wholeInput(asked.input, options.guard) : null;
-    const allowable = !toAgent || whole !== null;
+    // A post to the thread is allowed on the card that draws it as the thread
+    // will (`slackThreadPostCard`), or on the web; never here.
+    const post = asked.tool === THREAD_POST_REQUEST_TOOL;
+    const allowable = !post && (!toAgent || whole !== null);
     // A call auto mode refused is allowed once, never for the session. What
     // is written to an agent says itself how long its allow lasts.
     const offer =
-      prompt.classifier === undefined && !toAgent
+      prompt.classifier === undefined && !toAgent && !post
         ? prompt.rememberOffer
         : undefined;
     const summary = summarizeToolRequest(
@@ -911,7 +915,7 @@ export function slackPromptMessage(
           : [folded(copy.rawInput, texts)]),
       );
     }
-    if (toAgent) {
+    if (toAgent || !allowable) {
       blocks.push({
         type: "context",
         elements: [

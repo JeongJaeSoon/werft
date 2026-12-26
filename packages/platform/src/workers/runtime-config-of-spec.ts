@@ -5,6 +5,7 @@ import {
   type SpecSource,
 } from "@werft-ai/contracts";
 import { withoutDeniedTools } from "../catalog/index.ts";
+import { THREAD_POST_REQUEST_TOOL } from "../extensions/index.ts";
 
 /**
  * The runtime config a spec source means. The engine's permission mode is
@@ -45,6 +46,8 @@ export function sessionRuntimeConfig(
     /** Null for a session that has no repository. */
     repository: object | null;
     callerToolsDeny?: readonly string[];
+    /** `WorkerBinding.threadAttached`. */
+    threadAttached?: boolean;
   },
   providerToken: string,
 ): RuntimeConfig {
@@ -53,7 +56,14 @@ export function sessionRuntimeConfig(
     providerToken,
     session.repository !== null,
   );
-  const tools = withoutDeniedTools(config.tools, session.callerToolsDeny);
+  const allowed = withoutDeniedTools(config.tools, session.callerToolsDeny);
+  // In the run's own list, not in what the built-in server's entry trusts:
+  // the engine judges each call of it. The list is in the fingerprint, so
+  // only the sessions that post to a thread have it, and always.
+  const tools =
+    session.threadAttached === true
+      ? [...allowed, THREAD_POST_REQUEST_TOOL]
+      : allowed;
   const limited = tools === config.tools ? config : { ...config, tools };
   const prompt = session.platformPrompt;
   return prompt ? { ...limited, platform_prompt: prompt } : limited;

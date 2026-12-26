@@ -36,6 +36,7 @@ import {
   followUpWorld,
 } from "../testing/follow-ups.ts";
 import { idOf, person } from "../testing/people.ts";
+import { dropFollowUpsOfAgent } from "./follow-up-wake.ts";
 import { insertHiddenConversation } from "./hidden-conversation-rows.ts";
 
 const THREAD_TS = "1700000000.000100";
@@ -209,6 +210,25 @@ describe("what a due follow-up may still reach", () => {
     expect(await wake(out, { asker: "not_member" })).toBe("asker_gone");
     expect(await left(out.id)).toEqual(closedAs("asker_gone"));
     expect(await wake(within, { asker: "member" })).toBe("issued");
+  });
+
+  test("an agent deleted since is woken no more: its reminder ends with it, and one an earlier release left open ends when it is due", async () => {
+    const leftOpen = await due();
+    await client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [world.agentId, await member()],
+    );
+    expect(await wake(leftOpen)).toBe("agent_stopped");
+    expect(await left(leftOpen.id)).toEqual(closedAs("agent_stopped"));
+
+    await client.query(
+      "UPDATE agents SET status = 'active', deleted_at = NULL, deleted_by = NULL WHERE id = $1",
+      [world.agentId],
+    );
+    const ended = await due();
+    await dropFollowUpsOfAgent(db, world, "agent_stopped");
+    expect(await wake(ended)).toBe("gone");
+    expect(await left(ended.id)).toEqual(closedAs("agent_stopped"));
   });
 
   test("an asker the agent is no longer for is woken for no more, linked to Werft or not", async () => {

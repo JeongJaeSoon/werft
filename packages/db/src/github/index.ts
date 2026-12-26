@@ -20,8 +20,8 @@ export {
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";
 export {
-  agentGitHubApi,
   githubApiAt,
+  githubApis,
   githubLendRefusal,
   sessionGitHubApi,
   sessionLendsGitHub,

@@ -68,9 +68,16 @@ function unique<T extends { name: string }>(kind: string, items: T[]): T[] {
   return items;
 }
 
-/** The tools `parts` serve, by the server's own names. */
+/**
+ * The tools `parts` serve that a claim trusts, by the server's own names:
+ * all but a `judged` one.
+ */
 export function werftMcpToolNames(parts: readonly WerftMcpPart[]): string[] {
-  return parts.flatMap((part) => (part.tools ?? []).map((tool) => tool.name));
+  return parts.flatMap((part) =>
+    (part.tools ?? [])
+      .filter((tool) => tool.judged !== true)
+      .map((tool) => tool.name),
+  );
 }
 
 export function createWerftMcpServer(deps: {
@@ -170,6 +177,14 @@ export function createWerftMcpServer(deps: {
     switch (method) {
       case "initialize": {
         const asked = params.protocolVersion;
+        let ofSession: (string | null)[];
+        try {
+          ofSession = await Promise.all(
+            deps.parts.map((part) => part.instructions?.(call) ?? null),
+          );
+        } catch (error) {
+          return faulted("instructions", error);
+        }
         return answer({
           protocolVersion:
             typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked)
@@ -181,7 +196,10 @@ export function createWerftMcpServer(deps: {
             title: "Werft",
             version: deps.version,
           },
-          instructions: WERFT_MCP_INSTRUCTIONS,
+          instructions: [
+            WERFT_MCP_INSTRUCTIONS,
+            ...ofSession.filter((text) => text !== null),
+          ].join("\n\n"),
         });
       }
       case "ping":

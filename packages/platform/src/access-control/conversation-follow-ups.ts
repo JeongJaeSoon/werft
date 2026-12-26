@@ -126,6 +126,11 @@ export function createConversationFollowUpService(deps: {
       kind: "agent",
       id: agentId,
     }).catch(asNotFound);
+    await standingAgent(caller, agentId);
+  }
+
+  /** 404 once the agent is deleted, for whoever asked it for something too. */
+  async function standingAgent(caller: Caller, agentId: string) {
     if ((await agents.get(caller.ownerId, agentId)) === null) {
       throw NOT_FOUND();
     }
@@ -236,7 +241,7 @@ export function createConversationFollowUpService(deps: {
         row.agentId.toLowerCase() === agentId &&
         row.askedBy.kind === "user" &&
         row.askedBy.id.toLowerCase() === person.toLowerCase();
-      if (!asker) await seenAgent(caller, agentId);
+      await (asker ? standingAgent : seenAgent)(caller, agentId);
       if (row === null || row.agentId.toLowerCase() !== agentId) {
         throw NOT_FOUND();
       }
