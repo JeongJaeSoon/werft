@@ -130,7 +130,7 @@ const ko = {
   hideWithdrawnBefore:
     "이 부탁은 이미 취소했어요. 필요하면 다시 부탁해 주세요.",
   hideDoneBefore:
-    "부탁하신 대로 어드민이 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요. 다시 보아야 하면 DM으로 보낸 안내를 확인해 주세요.",
+    "부탁하신 대로 어드민이 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요. 다시 보아야 하면 프라이머리 오너에게 말해 주세요.",
   hideRefusedBefore:
     "어드민이 이미 이 대화를 숨기지 않기로 했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
   hideWithdrawFailed:
@@ -246,7 +246,7 @@ export const SLACK_THREAD_NOTICES = {
     hideWithdrawnBefore:
       "この依頼はすでに取り消しています。必要ならもう一度依頼してください。",
     hideDoneBefore:
-      "依頼どおり、管理者がすでにこの会話を非表示にしたため、依頼を取り消せません。再度見る必要がある場合は、DM で送った案内を確認してください。",
+      "依頼どおり、管理者がすでにこの会話を非表示にしたため、依頼を取り消せません。再度見る必要がある場合は、プライマリーオーナーに伝えてください。",
     hideRefusedBefore:
       "管理者はすでに、この会話を非表示にしないことにしました。会話は今までどおり続けられます。",
     hideWithdrawFailed:
@@ -357,7 +357,7 @@ export const SLACK_THREAD_NOTICES = {
     hideWithdrawnBefore:
       "You already cancelled this request. Ask again if you need to.",
     hideDoneBefore:
-      "An admin already hid this conversation as you asked, so the request can't be cancelled. If you need it back, see the direct message sent to you about it.",
+      "An admin already hid this conversation as you asked, so the request can't be cancelled. If you need it back, tell the primary owner.",
     hideRefusedBefore:
       "An admin already decided not to hide this conversation. You can go on here as before.",
     hideWithdrawFailed:
