@@ -74,6 +74,7 @@ const homeWith = (
   services: Services = servicesOver(),
   /** What Slack says a channel is called; null for one it does not tell of. */
   channelName: string | null = null,
+  consoleOrigin: string | null = CONSOLE,
 ) =>
   slackHome({
     db,
@@ -85,7 +86,7 @@ const homeWith = (
       botName: async () => null,
     },
     githubOAuth: { client: async () => (github ? ({} as never) : null) },
-    consoleOrigin: CONSOLE,
+    consoleOrigin,
     logger,
     ...(followUps === undefined ? {} : { followUps }),
   });
@@ -1191,6 +1192,38 @@ describe("the Home tab and the channels its work stands in", () => {
       );
     expect(await open(me)).toContain(asking.requestId);
     expect(await open(admin)).not.toContain(asking.requestId);
+  }, 60_000);
+
+  test("the title of work done with their own account opens its session on the web, or the post they asked with where there is no web address", async () => {
+    await setBinding("public_channel");
+    const attached = await work(me, "With my account, from a post");
+    const plain = await work(me, "Answered in the thread");
+    await attachedTo(me, attached);
+    const permalink = "https://acme.slack.com/archives/C0PRESS/p1700000000";
+    for (const { id, threadTs } of [attached, plain]) {
+      await db
+        .update(schema.turns)
+        .set({
+          slackMessage: {
+            team_id: "T0PRESS",
+            channel_id: CHANNEL,
+            ts: threadTs,
+            thread_ts: null,
+            permalink,
+          },
+        })
+        .where(eq(schema.turns.sessionId, id));
+    }
+    expect(await rowOf(me, attached.id)).toMatchObject({
+      permalink: null,
+      webUrl: `${CONSOLE}/sessions/${attached.id}`,
+    });
+    expect(await rowOf(me, plain.id)).toMatchObject({ permalink });
+    const noWeb = homeWith("record", false, servicesOver(), null, null);
+    expect(await rowOf(me, attached.id, noWeb)).toMatchObject({
+      permalink,
+      webUrl: null,
+    });
   }, 60_000);
 
   test("unlinking Slack on the tab stops what its person asked for with their own account, and nobody else's", async () => {

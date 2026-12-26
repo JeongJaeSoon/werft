@@ -174,6 +174,7 @@ export function slackHome(
     return Promise.all(
       going.map(async (session) => {
         const link = threads.get(session.id);
+        const web = webUrl(session.id);
         return {
           sessionId: session.id,
           title: session.title,
@@ -182,8 +183,12 @@ export function slackHome(
             session.status === "queued"
               ? null
               : (open.get(session.id)?.since ?? new Date(session.created_at)),
-          permalink: session.slack_permalink,
-          webUrl: webUrl(session.id),
+          // An attached session goes on, and is stopped, on the web alone.
+          permalink:
+            attached.has(session.id) && web !== null
+              ? null
+              : session.slack_permalink,
+          webUrl: web,
           stopLinkId: await stopLinkOf(session.id, link),
         };
       }),
