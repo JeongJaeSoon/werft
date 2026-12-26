@@ -15,28 +15,36 @@ export interface FileSender {
   ): Promise<boolean>;
   /**
    * Has the files go under the running turn's answer; asked again for one, it
-   * changes nothing. `no_turn`: none is running. `too_many`: past what one
-   * turn may send, and none of these was taken.
+   * changes nothing. `no_turn`: none is running. `room`: how many more the
+   * answer takes, when these are past it and none of them was taken.
    */
   pick(
     call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
     paths: readonly string[],
-  ): Promise<"picked" | "no_turn" | "too_many">;
+  ): Promise<"picked" | "no_turn" | { room: number }>;
 }
+
+const TELL_LEFT_OUT =
+  "If a file the person should get is still left out, say in your answer how many are not in Slack and that they can get them in the session. When all of them go, such as in one archive, there is nothing to say.";
 
 const DESCRIPTION = [
   "Has files from this session's `out/` folder put in the Slack thread, in one post right under the answer you are writing.",
-  `Save each file in \`out/\` first, then name it here by its path, such as "out/report.xlsx". Up to ${SENT_FILES_MAX} files an answer, ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB each.`,
+  `Save each file in \`out/\` first, then name it here by its path, such as "out/report.xlsx". Up to ${SENT_FILES_MAX} files an answer, ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB each: put more than that in one archive. ${TELL_LEFT_OUT}`,
   "Pick only what the person asked for or needs, never your working files. A file you do not name here stays in the session. To send a file you made again, name it again: it goes under the new answer, and the earlier one stays as it is.",
 ].join(" ");
 
 const PICKED =
   "Noted. Once this turn ends, Werft checks the files and puts them under your answer. They are not in Slack yet, and one may be held back: Werft tells the thread if so. In your answer, say what the files are, not that they were uploaded.";
-const REFUSED = {
-  no_turn:
-    "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.",
-  too_many: `Refused: an answer goes with up to ${SENT_FILES_MAX} files. Pick fewer, or put them in one archive.`,
-};
+const NO_TURN =
+  "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.";
+const tooMany = (room: number) =>
+  [
+    `Refused: an answer goes with up to ${SENT_FILES_MAX} files, and none of this call's were added.`,
+    room === 0
+      ? "It has that many already and takes no more."
+      : `It takes ${room} more: put these in one archive in \`out/\` and name that, or pick fewer.`,
+    TELL_LEFT_OUT,
+  ].join(" ");
 
 export function sendFilesPart(sender: FileSender): WerftMcpPart {
   return {
@@ -58,17 +66,16 @@ export function sendFilesPart(sender: FileSender): WerftMcpPart {
                     'must be a file in out/, such as "out/report.xlsx"',
                   ),
               )
-              .min(1)
-              .max(SENT_FILES_MAX),
+              // No max here: `tooMany` says more than a schema error would.
+              .min(1),
           }),
           async call({ paths }, call) {
             const answer = await sender.pick(call, [...new Set(paths)]);
-            return answer === "picked"
-              ? { content: [{ type: "text", text: PICKED }] }
-              : {
-                  isError: true,
-                  content: [{ type: "text", text: REFUSED[answer] }],
-                };
+            if (answer === "picked") {
+              return { content: [{ type: "text", text: PICKED }] };
+            }
+            const text = answer === "no_turn" ? NO_TURN : tooMany(answer.room);
+            return { isError: true, content: [{ type: "text", text }] };
           },
         }),
         writes: true,

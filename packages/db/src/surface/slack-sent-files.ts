@@ -172,7 +172,8 @@ export function createPostgresSentFiles(
           .where(filesOf(of));
         const before = new Set(picked.map(({ path }) => path));
         const more = paths.filter((path) => !before.has(path));
-        if (before.size + more.length > SENT_FILES_MAX) return "too_many";
+        const room = SENT_FILES_MAX - before.size;
+        if (more.length > room) return { room };
         if (more.length === 0) return "picked";
         const linkId = turn.link;
         await tx.insert(f).values(

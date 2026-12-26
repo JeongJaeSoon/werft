@@ -75,12 +75,12 @@ A file is kept in its session's storage, seen only by those who can see the sess
 
 Ask for a spreadsheet or a document, and the agent picks the files to hand over and posts them in one message right under its answer. Working files it did not pick are not posted. A file it made again goes under the new answer, and the earlier one stays as it is.
 
-- **Number and size**: Up to 10 files an answer and 64 MB a file.
+- **Number and size**: Up to 10 files an answer and 64 MB a file. With more than 10, the agent posts them in one archive, or says in its answer how many it left out and that you can get them in the session.
 - **Forms it can post**: Excel, Word and PowerPoint (`.xlsx`, `.docx`, `.pptx`), PDF, text and CSV, zip, tar and gzip, images, video and sound. The form is told by the contents, not the name. A file that is locked or broken, or that could not be opened to be checked, is not posted.
 - **Secret values**: Before posting, the file's name and contents are compared with the secret values given to the session, and a file that has one is not posted. Words inside images, video and sound are not compared.
 - **Where it posts**: Only in the thread its answer goes to, and not when the answer is held back. In a channel shared with another organization, or one Slack could not confirm is not, it posts no file and leaves only a note that files were made, with a link to the session.
 - **When it cannot**: Under the answer it leaves only how many files could not be posted, with a link to the session. The session's screen in the web console shows the names and reasons. A file that may or may not have reached Slack is not posted again, and the note says so.
-- **Permission**: The app needs its permission to post files (`files:write`) approved. Until then it posts only the answer.
+- **Permission**: The app needs its permission to post files (`files:write`) approved. Until then it posts only the answer, and the files stay in the session.
 
 Hiding or deleting a session leaves the files already posted in Slack. Delete them in Slack.
 

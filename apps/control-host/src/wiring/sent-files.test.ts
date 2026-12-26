@@ -21,6 +21,7 @@ import { StructuredLogger } from "@werft-ai/observability";
 import {
   createWorkerSentFiles,
   SecretKey,
+  sendFilesPart,
   type TurnRecord,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -602,6 +603,49 @@ describe("files an agent picked for its answer", () => {
   });
 });
 
+describe("more files than an answer takes", () => {
+  const paths = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => `out/${from + at}.csv`);
+  const send = async (at: Work, some: string[]) => {
+    const [tool] = sendFilesPart(files()).tools ?? [];
+    const answer = await tool?.call(
+      { paths: some },
+      { ...at, requestId: randomUUID() },
+    );
+    return { refused: answer?.isError, text: answer?.content[0]?.text };
+  };
+  const picked = async () =>
+    (await client.query("SELECT 1 FROM session_sent_files")).rows.length;
+  const leftOut = /say in your answer how many .* in the session/;
+
+  test("in one call: none is taken, and the agent is to say what it leaves out", async () => {
+    const at = await work();
+    const { refused, text } = await send(at, paths(1, 11));
+    expect(refused).toBe(true);
+    expect(text).toMatch(leftOut);
+    expect(text).toContain("It takes 10 more: put these in one archive");
+    expect(await picked()).toBe(0);
+    expect((await send(at, ["out/all.zip"])).refused).toBeUndefined();
+    expect(await picked()).toBe(1);
+  });
+
+  test("over two calls: the first stand, and the agent is to say what it leaves out", async () => {
+    const at = await work();
+    expect((await send(at, paths(1, 8))).refused).toBeUndefined();
+    const over = await send(at, paths(9, 11));
+    expect(over.refused).toBe(true);
+    expect(over.text).toMatch(leftOut);
+    expect(over.text).toContain("It takes 2 more");
+    expect(await picked()).toBe(8);
+    expect((await send(at, paths(9, 10))).refused).toBeUndefined();
+    const full = await send(at, paths(11, 11));
+    expect(full.refused).toBe(true);
+    expect(full.text).toMatch(leftOut);
+    expect(full.text).toContain("takes no more");
+    expect(await picked()).toBe(10);
+  });
+});
+
 describe("what Slack answers of the post", () => {
   const complete = "files.completeUploadExternal";
   for (const [what, answer] of [
@@ -706,6 +750,23 @@ describe("[보안] files go only where their answer may", () => {
     expect(posts()[1]).toContain("만든 파일이 1개 있어요");
     expect(posts()[1]).toContain(`/sessions/${at.sessionId}`);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
+  });
+
+  test("which is told only of the files the session has, and the others apart", async () => {
+    await sharedNow(true);
+    const at = await work();
+    await answered(at, {
+      "out/a.csv": "clear",
+      "out/b.csv": "clear",
+      "out/plan.csv": "secret",
+      "out/locked.pdf": "unchecked",
+      "out/huge.zip": "too_large",
+      "out/never-made.txt": "missing",
+    });
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
+    expect(posts()[1]).toContain("만든 파일이 2개 있어요");
+    expect(posts()[1]).toContain("파일 4개는 Slack에 올리지 못했어요");
   });
 
   test("nor to one Slack does not tell of", async () => {

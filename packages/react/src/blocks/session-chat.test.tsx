@@ -1607,7 +1607,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         (line) => line.textContent,
       );
     const said = [
-      "trace.zip · 다른 회사 사람이 올린 파일은 열지 않습니다",
+      "trace.zip · 다른 조직 사람이 올린 파일은 열지 않습니다",
       "이름 없는 파일 · 64MB를 넘습니다",
       "21.csv · 메시지 하나에서 앞의 20개까지만 읽습니다",
     ];

@@ -36,24 +36,25 @@ export const SLACK_SENT_FILES_MESSAGES: Record<
 > = {
   ko: {
     unsent: (n) =>
-      `파일 ${n}개는 Slack에 올리지 못했어요. 세션에서 볼 수 있어요`,
+      `파일 ${n}개는 Slack에 올리지 못했어요. 이유는 세션에서 볼 수 있어요`,
     unsure: (n) =>
       `파일 ${n}개가 Slack에 올라갔는지 확인하지 못했어요. 세션에서 볼 수 있어요`,
     shared: (n) => `만든 파일이 ${n}개 있어요. 세션에서 볼 수 있어요`,
   },
   ja: {
     unsent: (n) =>
-      `ファイル${n}件はSlackに投稿できませんでした。セッションで見られます`,
+      `ファイル${n}件はSlackに投稿できませんでした。理由はセッションで確認できます`,
     unsure: (n) =>
       `ファイル${n}件がSlackに投稿されたか確認できませんでした。セッションで見られます`,
     shared: (n) => `作成したファイルが${n}件あります。セッションで見られます`,
   },
   en: {
     unsent: (n) =>
-      `${count(n, "file")} could not be posted to Slack. See the session`,
+      `${count(n, "file")} could not be posted to Slack. The session shows why`,
     unsure: (n) =>
-      `We couldn't confirm that ${count(n, "file")} reached Slack. See the session`,
-    shared: (n) => `The work made ${count(n, "file")}. See the session`,
+      `I couldn't confirm that ${count(n, "file")} reached Slack. You can see them in the session`,
+    shared: (n) =>
+      `The work made ${count(n, "file")}. You can see them in the session`,
   },
 };
 
