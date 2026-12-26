@@ -116,6 +116,8 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
 
+crates.io, Maven Central, GitHub downloads 묶음과 직접 넣은 주소에서는 새 버전을 기다리지 않고 바로 받는다. [새 버전을 기다리는 기간](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)은 [공개 패키지 레지스트리](#package-registries)인 npm, PyPI, RubyGems, Go에 적용되고, 그 주소를 표에 넣어도 그대로 적용된다.
+
 ## 메서드와 경로로 좁히기 [#methods-and-paths]
 
 메서드를 고르거나 경로 패턴을 건 줄(좁힌 줄)이 하나라도 있는 주소는 egress proxy가 HTTPS를 풀어 요청마다 판정한다([HTTPS 풀기](#https-inspection)). 좁힌 줄이 없는 주소는 지금처럼 풀지 않고 연결 단계에서만 판정한다.

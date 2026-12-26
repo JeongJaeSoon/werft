@@ -92,7 +92,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Traces: largest whole trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
 | Wait for a web message to appear in Slack (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
 | Time to route a reply during work (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
-| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)) |
+| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems and Go. Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Does not apply to crates.io, Maven, GitHub downloads or allowed addresses you add yourself |
 | Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
 | Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
 | Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |

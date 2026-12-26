@@ -94,7 +94,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 기본 켜짐·꺼짐 | 에이전트마다 다릅니다. 새로 만드는 에이전트의 값은 [워크스페이스의 스위치](/agents/network-access#package-registries)가 정하며, 새 설치에서는 켜짐이고 앞선 판에서 올린 설치에서는 꺼짐입니다. | 꺼짐. token과 허용 목록을 등록해야 합니다. | 켜짐. 설치에 필요합니다. pre-pull은 꺼짐 |
 | 에이전트 관리자나 어드민이 끄는 법 | 에이전트 **설정**의 "패키지 레지스트리"를 끕니다. | token 또는 허용 목록을 지웁니다. | 끄지 않고 사내 미러로 바꿉니다. |
 
-공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
+공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. crates.io, Maven Central, GitHub 내려받기 묶음과 직접 넣은 허용 주소에서는 새 버전을 기다리지 않고 바로 받습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
 
 **사내 미러를 쓰는 설치**
 

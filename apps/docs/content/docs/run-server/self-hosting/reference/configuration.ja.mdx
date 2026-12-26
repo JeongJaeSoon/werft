@@ -92,7 +92,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | トレース1件の最大サイズ（`TRACE_MAX_BYTES_PER_TRACE`） | `20971520`（`20` MiB） | `1`–`1073741824` bytes | 超過後の span は内容を省いて受信 |
 | Web の投稿が Slack に届くのを待つ時間（`SLACK_ROLE_INPUT_HOLD_SEC`） | `3600`（`1` 時間） | `1`–`86400` 秒 | 超過時に保留行を `failed(input_unplaced)` で終了 |
 | 作業中の返信の行き先を決める時間（`SLACK_ROLE_TASK_REPLY_WAIT_SEC`） | `30` | `0`–`3600` 秒 | 超過時に作業セッションへ直接転送 |
-| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | 未満の版を一覧除外し `403` 拒否（[実行隔離](/run-server/self-hosting/explanation/isolation)） |
+| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go に適用。未満の版を一覧除外し `403` 拒否（[実行隔離](/run-server/self-hosting/explanation/isolation)）。crates.io、Maven、GitHub のダウンロードと自分で追加した許可アドレスには適用されない |
 | park までの待ち時間（`pending_request_park_after_sec`、API 専用） | `300` | `1`–`604800` 秒 | 未応答ターンを park してスロット返却 |
 | park 後の有効期間（`parked_request_ttl_sec`、API 専用） | `604800`（`7` 日） | `1`–`604800` 秒 | 期限切れで要求終了、セッションは `paused` 維持 |
 | Slack イベント全体（`slack_events_global_per_minute`、API 専用） | `1000` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |

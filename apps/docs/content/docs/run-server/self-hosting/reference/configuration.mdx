@@ -92,7 +92,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 트레이스: 기록 한 건의 최대 크기 (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | 초과 후 span은 내용 제외하고 수신 |
 | 웹에서 쓴 글이 Slack에 오르길 기다리는 시간 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
 | 작업 중 답글을 어디로 보낼지 정하는 시간 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
-| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)) |
+| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | npm, PyPI, RubyGems, Go에 적용. 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)). crates.io, Maven, GitHub 내려받기와 직접 넣은 허용 주소에는 적용되지 않음 |
 | park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
 | park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |

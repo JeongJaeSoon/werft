@@ -116,6 +116,8 @@ The first release's sets (all on port `443`, read only):
 | Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
 
+From the crates.io, Maven Central and GitHub downloads sets, and from addresses you add yourself, new versions download right away, with no wait. The [wait before using a new package version](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) applies to the [public package registries](#package-registries), npm, PyPI, RubyGems and Go, and still applies when their addresses are in the table.
+
 ## Narrow by method and path [#methods-and-paths]
 
 For an address with at least one entry that picks methods or sets path patterns (a narrowed entry), the egress proxy opens HTTPS and judges each request ([HTTPS inspection](#https-inspection)). An address with no narrowed entry is not opened and is judged only when the connection starts, as before.

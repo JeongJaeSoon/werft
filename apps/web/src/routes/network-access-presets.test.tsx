@@ -101,6 +101,23 @@ async function importSets(names: readonly string[], scope?: string) {
 }
 
 describe("허용 주소 [묶음 가져오기]", () => {
+  test("새 버전을 바로 받는다는 말은 대기 기간이 없는 세 묶음에만 붙는다", async () => {
+    renderAt(PAGE, routes([]));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "묶음 가져오기" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "묶음 가져오기" });
+    const said = within(dialog).getAllByText(
+      /새 버전을 기다리지 않고 바로 받습니다/,
+    );
+    expect(said.map((line) => line.textContent?.split(" ")[0])).toEqual([
+      "Cargo",
+      "Maven",
+      "GitHub",
+    ]);
+  });
+
   test("다른 탭에서 가져와도 허용 주소 탭으로 옮겨 저장 전 줄을 보인다", async () => {
     renderAt(`${PAGE}?tab=web`, routes([]));
     await importSets(["npm"]);

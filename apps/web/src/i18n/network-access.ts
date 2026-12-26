@@ -24,10 +24,12 @@ export const networkAccessKo = {
   "networkAccess.preset.npm": "npm 패키지 내려받기(읽기 전용).",
   "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기 전용).",
   "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기 전용).",
-  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기 전용).",
-  "networkAccess.preset.maven": "Maven Central 내려받기(읽기 전용).",
+  "networkAccess.preset.crates":
+    "Cargo 색인과 crate 내려받기(읽기 전용). 새 버전을 기다리지 않고 바로 받습니다.",
+  "networkAccess.preset.maven":
+    "Maven Central 내려받기(읽기 전용). 새 버전을 기다리지 않고 바로 받습니다.",
   "networkAccess.preset.github_content":
-    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기 전용).",
+    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기 전용). 새 버전을 기다리지 않고 바로 받습니다.",
   "networkAccess.pending.title": "저장 전 줄",
   "networkAccess.pending.body":
     "아직 아무것도 열리지 않았습니다. [저장]을 누르면 남은 줄이 보통 허용 주소로 저장되고, 저장할 수 없는 줄은 까닭과 함께 남습니다. 이 화면을 떠나면 저장 전 줄은 사라집니다.",
@@ -49,7 +51,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "에이전트가 직접 여는 주소입니다. 검색은 따로 정합니다:",
+    "에이전트가 직접 여는 주소입니다. 공개 패키지 레지스트리(npm, PyPI, RubyGems, Go)가 아닌 주소에서는 새 버전을 기다리지 않고 바로 받습니다. 검색은 따로 정합니다:",
   "networkAccess.table.for": "누구에게",
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
@@ -377,10 +379,12 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "pip package index and file downloads (read only).",
   "networkAccess.preset.go":
     "Go module proxy and checksum database (read only).",
-  "networkAccess.preset.crates": "Cargo index and crate downloads (read only).",
-  "networkAccess.preset.maven": "Maven Central downloads (read only).",
+  "networkAccess.preset.crates":
+    "Cargo index and crate downloads (read only). New versions download right away, with no wait.",
+  "networkAccess.preset.maven":
+    "Maven Central downloads (read only). New versions download right away, with no wait.",
   "networkAccess.preset.github_content":
-    "GitHub source archives, raw files and release assets (read only).",
+    "GitHub source archives, raw files and release assets (read only). New versions download right away, with no wait.",
   "networkAccess.pending.title": "Unsaved rows",
   "networkAccess.pending.body":
     "Nothing is open yet. Save stores the remaining rows as ordinary allowed addresses; a row that cannot be saved stays with its reason. Leaving this page drops the unsaved rows.",
@@ -403,7 +407,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "Addresses agents open themselves. Search is set separately:",
+    "Addresses agents open themselves. Except on the public package registries (npm, PyPI, RubyGems, Go), new versions download right away, with no wait. Search is set separately:",
   "networkAccess.table.for": "For",
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
@@ -734,11 +738,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.preset.go":
     "Go モジュールプロキシとチェックサムデータベースです（読み取り専用）。",
   "networkAccess.preset.crates":
-    "Cargo のインデックスと crate のダウンロードです（読み取り専用）。",
+    "Cargo のインデックスと crate のダウンロードです（読み取り専用）。新しい版も待たずにすぐ取得します。",
   "networkAccess.preset.maven":
-    "Maven Central のダウンロードです（読み取り専用）。",
+    "Maven Central のダウンロードです（読み取り専用）。新しい版も待たずにすぐ取得します。",
   "networkAccess.preset.github_content":
-    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取り専用）。",
+    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取り専用）。新しい版も待たずにすぐ取得します。",
   "networkAccess.pending.title": "未保存の行",
   "networkAccess.pending.body":
     "まだ何も開いていません。［保存］を押すと残りの行が通常の許可アドレスとして保存され、保存できない行は理由とともに残ります。この画面を離れると未保存の行は消えます。",
@@ -761,7 +765,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "エージェントが直接開くアドレスです。検索は別に設定します:",
+    "エージェントが直接開くアドレスです。公開パッケージレジストリ（npm、PyPI、RubyGems、Go）以外のアドレスでは、新しい版も待たずにすぐ取得します。検索は別に設定します:",
   "networkAccess.table.for": "対象",
   "networkAccess.table.allows": "許可する操作",
   "networkAccess.table.addedBy": "追加者・日付",

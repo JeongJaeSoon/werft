@@ -966,6 +966,21 @@ describe("the page's data", () => {
   });
 });
 
+test("the wait for new package versions names what it applies to and what it does not, in any language", () => {
+  for (const words of [
+    executionLimitsKo,
+    executionLimitsEn,
+    executionLimitsJa,
+  ]) {
+    for (const held of ["npm", "PyPI", "RubyGems", "Go"]) {
+      expect(words["limits.packageAge.hint"]).toContain(held);
+    }
+    for (const free of ["crates.io", "Maven", "GitHub"]) {
+      expect(words["limits.packageAge.detail"]).toContain(free);
+    }
+  }
+});
+
 test("the Korean words are the glossary's, with no internal name or English term", () => {
   const english =
     /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
