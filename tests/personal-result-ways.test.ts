@@ -1,14 +1,15 @@
 // [Security] Every way what a personal session attached to a thread found out,
 // on its person's own accounts, could reach somebody else. The session is
-// theirs alone (`shareScope: "private"`); one way leads out, the post they
-// agreed to. A new outbox kind, tool of the `werft` server, or reader of what
-// a session said is red here until it is listed with what holds it back.
+// theirs alone (`shareScope: "private"`); one way leads into the thread, the
+// post they agreed to. A new outbox kind, tool of a built-in server, or reader
+// of what a session said is red here until it is listed with what decides it.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
+import { GITHUB_MCP_FIXED_TOOLS } from "../packages/contracts/src/action/github-mcp.ts";
 import type { Database } from "../packages/db/src/queries.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import { createPostgresSlackOutboxStore } from "../packages/db/src/surface/slack-outbox.ts";
@@ -84,6 +85,25 @@ const TOOL_WAYS: Record<string, string> = {
   get_status: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
+};
+
+/**
+ * To whoever reads the repository, as from any session of the agent: by the
+ * agent's GitHub settings and the engine's auto mode. `git push` goes the
+ * same way.
+ */
+const REPOSITORY = "who reads the repository";
+
+const GITHUB_WAYS: Record<string, string> = {
+  open_pull_request: REPOSITORY,
+  update_pull_request: REPOSITORY,
+  comment_pull_request: REPOSITORY,
+  merge_pull_request: REPOSITORY,
+  dispatch_workflow: REPOSITORY,
+  rerun_workflow: REPOSITORY,
+  submit_review: REPOSITORY,
+  list_repositories: "reads",
+  attach_repository: "reads",
 };
 
 /** Read for whoever may see the session: the web, the list, search, a wait's page. */
@@ -171,6 +191,12 @@ test("each tool of the built-in server is listed with what its call lets out", (
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),
   ).toEqual(Object.keys(TOOL_WAYS).sort());
+});
+
+test("each tool of the built-in GitHub server is listed with who reads what it writes", () => {
+  expect([...GITHUB_MCP_FIXED_TOOLS].sort()).toEqual(
+    Object.keys(GITHUB_WAYS).sort() as typeof GITHUB_MCP_FIXED_TOOLS,
+  );
 });
 
 const [WORKSPACE, AGENT, INSTALL, APP, PERSON, ADMIN, SESSION, LINK, BINDING] =
