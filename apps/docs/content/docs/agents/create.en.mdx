@@ -136,6 +136,7 @@ When the agent stops:
 - A session with a checkpoint is paused. A session that needs recovery or has stopped already is left as it is.
 - Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
 - Until it is turned on again, the agent takes no new session or conversation, from Slack channels and routines included.
+- Until it is turned on again, nothing new such as an answer or a finish notice is posted in Slack, and lines and cards already up are edited in place. For the posts that still go out, such as the notice of the stop, see [Slack posts under an emergency stop](/integrations/slack-use#turn-it-on-and-off).
 - A band under the agent's header shows who stopped it, when, and why.
 - Work already done outside (a push, for example) is not undone.
 
