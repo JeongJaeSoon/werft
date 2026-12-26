@@ -47,7 +47,7 @@ import type {
   WorkspaceStampRequest,
   WorkspaceStampResponse,
 } from "@werft-ai/contracts";
-import { ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { ERROR_DEFINITIONS, isErrorCode } from "@werft-ai/contracts/errors";
 import { AppError } from "./app-error.ts";
 
 // The worker's only door to the control plane. The port stays transport-free
@@ -216,7 +216,7 @@ export class WorkerGatewayRequestError extends AppError {
     readonly details?: unknown,
   ) {
     super(
-      code === null ? "outside" : ERROR_DEFINITIONS[code].category,
+      isErrorCode(code) ? ERROR_DEFINITIONS[code].category : "outside",
       message,
     );
   }
