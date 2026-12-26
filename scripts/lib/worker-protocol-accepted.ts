@@ -20,12 +20,12 @@ export const ACCEPTED: readonly {
 }[] = [
   {
     problem: `${TURN}: no branch of the receiver's union accepts the sender; the closest one refuses:`,
-    why: "the line under it",
+    why: "the lines under it",
     proof: TURNS,
   },
-  {
-    problem: `  ${TURN}.scheduled_work_tools: the receiver refuses this key (additionalProperties: false)`,
+  ...["handoff_tools", "scheduled_work_tools"].map((field) => ({
+    problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
     why: "handed only to a runtime that names it in takes",
     proof: TURNS,
-  },
+  })),
 ];

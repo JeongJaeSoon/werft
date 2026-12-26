@@ -414,8 +414,9 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     ).toEqual(["bobPrivateX", "bobWorkspaceX", "mine"]);
   });
 
-  test("counts equal the list read to its end, per status, for every filter", async () => {
-    for (const who of ["alice", "bob", "dave"] as const) {
+  test.each(["alice", "bob", "dave"] as const)(
+    "counts equal the list read to its end, per status, for every filter of %s",
+    async (who) => {
       for (const relation of SESSION_RELATION_VALUES) {
         for (const q of [undefined, "fix", "to"]) {
           const filter = { relation, ...(q ? { q } : {}) };
@@ -427,8 +428,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
           let total = 0;
           for (const status of SESSION_STATUS_VALUES) {
             const listed = await readAll(viewer(who), { ...filter, status });
-            expect([who, relation, q, status, counted.counts[status]]).toEqual([
-              who,
+            expect([relation, q, status, counted.counts[status]]).toEqual([
               relation,
               q,
               status,
@@ -439,7 +439,10 @@ integration("session list relations, search and counts on PostgreSQL", () => {
           expect(counted.total).toBe(total);
         }
       }
-    }
+    },
+  );
+
+  test("counts tell each status apart", async () => {
     expect(
       await reader().countSessions(workspaceId, {}, viewer("alice")),
     ).toEqual({

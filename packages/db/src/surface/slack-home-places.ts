@@ -9,6 +9,7 @@ import {
   channelKindOf,
   sessionRelationIs,
 } from "../access-control/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { conversations, pendingRequests, sessions } from "../schema.ts";
 import {
@@ -70,17 +71,22 @@ export function createPostgresSlackHomePlaces(db: Database) {
     },
 
     /**
-     * The private channels where the agent has work the person started that has
-     * not ended, and with `lookBacks` where it is to look back for them.
+     * The private channels where the agent has work on for the person that they
+     * started or that waits for an answer, and with `lookBacks` where it is to
+     * look back for them. Each with the agent that is in the channel, which for
+     * work handed on is the one that handed it.
      */
     async privateChannelsOf(asked: {
       workspaceId: string;
       agentId: string;
       userId: string;
       lookBacks: boolean;
-    }): Promise<string[]> {
+    }): Promise<{ agentId: string; channelId: string }[]> {
       const started = await db
-        .selectDistinct({ channelId: conversations.channelId })
+        .selectDistinct({
+          agentId: conversations.agentId,
+          channelId: conversations.channelId,
+        })
         .from(sessions)
         .innerJoin(
           conversations,
@@ -89,16 +95,22 @@ export function createPostgresSlackHomePlaces(db: Database) {
         .where(
           and(
             eq(sessions.ownerId, asked.workspaceId),
-            sessionRelationIs(
-              db,
-              { userId: asked.userId, apiKeyId: null, keyAgentId: null },
-              "started",
-            ),
             or(
-              inArray(sessions.status, ["queued", ...IN_FLIGHT_STATUSES]),
-              sessionNeedsInput(db),
+              and(
+                sessionRelationIs(
+                  db,
+                  { userId: asked.userId, apiKeyId: null, keyAgentId: null },
+                  "started",
+                ),
+                inArray(sessions.status, ["queued", ...IN_FLIGHT_STATUSES]),
+                eq(conversations.agentId, asked.agentId),
+              ),
+              and(
+                eq(sessions.createdByUserId, asked.userId),
+                eq(agentIdOfRelease(sessions.agentReleaseId), asked.agentId),
+                sessionNeedsInput(db),
+              ),
             ),
-            eq(conversations.agentId, asked.agentId),
             eq(conversations.kind, "channel"),
             behindPrivateChannel,
           ),
@@ -117,12 +129,20 @@ export function createPostgresSlackHomePlaces(db: Database) {
                 AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'`),
           )
         : [];
+      const places = [
+        ...started,
+        ...lookedBack.map((row) => ({
+          agentId: asked.agentId,
+          channelId: row.channel_id,
+        })),
+      ].flatMap(({ agentId, channelId }) =>
+        channelId === null ? [] : [{ agentId, channelId }],
+      );
       return [
-        ...new Set([
-          ...started.map((row) => row.channelId),
-          ...lookedBack.map((row) => row.channel_id),
-        ]),
-      ].filter((id) => id !== null);
+        ...new Map(
+          places.map((place) => [`${place.agentId} ${place.channelId}`, place]),
+        ).values(),
+      ];
     },
 
     /** The card each request was posted on, in its session's open thread. */

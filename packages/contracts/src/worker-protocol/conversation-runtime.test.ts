@@ -406,6 +406,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "follow_up_tools",
       "wait_tools",
       "scheduled_work_tools",
+      "handoff_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
@@ -496,6 +497,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/follow-up-tool",
       "/wait-tool",
       "/scheduled-work-tool",
+      "/handoff-tool",
       "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
@@ -623,6 +625,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "follow_up_tools",
       "wait_tools",
       "scheduled_work_tools",
+      "handoff_tools",
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",

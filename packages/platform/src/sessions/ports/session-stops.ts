@@ -33,7 +33,10 @@ export type StopQueuedResult =
       outcome: "cancelled";
       /** How many queued turns were cancelled. */
       cancelled: number;
-      /** How many of the session's open waits were taken back. */
+      /**
+       * How many of the session's open waits were taken back, what it had
+       * handed to other agents counted as one.
+       */
       waits: number;
       /** The turn running now, the one to interrupt; null for none. */
       runningTurnId: string | null;

@@ -508,6 +508,14 @@ describe("an enrolled runtime's bearer", () => {
               },
             }
           : {}),
+        ...(path === "/handoff-tool"
+          ? {
+              turn_id: crypto.randomUUID(),
+              lease_id: crypto.randomUUID(),
+              tool: "read_handoffs",
+              args: {},
+            }
+          : {}),
       },
     }));
 

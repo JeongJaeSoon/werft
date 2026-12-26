@@ -111,6 +111,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackHome } from "./slack-home.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
@@ -771,6 +772,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     home: slackHome(deps),
+    handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
       inbox: inboxWithRequestTrace(

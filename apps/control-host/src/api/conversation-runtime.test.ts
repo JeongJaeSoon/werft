@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   FOLLOW_UP_WAKING,
+  givingToolDefinitions,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import {
@@ -345,6 +346,12 @@ describe("a mention's conversation turn", () => {
       work,
       work,
     ]);
+    // Refused there too where it may not, with why.
+    const handing = givingToolDefinitions().map(({ name }) => name);
+    expect(handing.length).toBeGreaterThan(0);
+    expect(
+      queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
+    ).toEqual([handing, handing, handing]);
     // One who called may ask of another channel, from a channel or their DM.
     // The search is not among them while no app asks for its scope.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([

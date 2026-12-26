@@ -75,6 +75,7 @@ export {
   drainSlackOutbox,
   exchangeSlackCode,
   forgettingChannelsOnBindingPut,
+  type HandoffViewer,
   type HomeAt,
   type HomeMove,
   type HomePlace,

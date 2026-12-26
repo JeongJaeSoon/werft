@@ -43,6 +43,7 @@ function waiting(answer: () => Answer = () => ({ outcome: "none_set" })) {
       return answer();
     },
     scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
+    handoffTool: async () => ({ outcome: "turn_not_held" }),
   });
   const server = t.server("key-1", ["reply"], [], CHANNEL_READ_TOOL_VALUES, [
     CONVERSATION_WAIT_TOOL,

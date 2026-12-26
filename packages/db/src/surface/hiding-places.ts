@@ -80,18 +80,23 @@ async function placeOfTopic(
 /**
  * The place of the workspace's session: the topic whose turn opened it, else
  * the thread it is linked to, its open link before a closed one, else itself.
+ * One that does work another session handed on is in that session's.
  */
 async function placeOfSession(
   db: Database,
   workspaceId: string,
   sessionId: string,
 ): Promise<HidingPlace | null> {
-  const [session] = rowsOf(
+  const [session] = rowsOf<{ giver_id: string | null }>(
     await db.execute(sql`
-      SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid
+      SELECT handed_from_session_id::text AS giver_id FROM sessions
+      WHERE id = ${sessionId}::uuid
         AND workspace_id = ${workspaceId}::uuid`),
   );
   if (session === undefined) return null;
+  if (session.giver_id !== null) {
+    return placeOfSession(db, workspaceId, session.giver_id);
+  }
   const [row] = rowsOf<PlaceRow>(
     await db.execute(sql`
       SELECT * FROM (
@@ -102,6 +107,12 @@ async function placeOfSession(
         JOIN conversation_turns ct ON ct.id = ts.turn_id
         JOIN conversation_topics tp ON tp.id = ct.topic_id
         WHERE ts.session_id = ${sessionId}::uuid
+        UNION ALL
+        SELECT 0, h.created_at, tp.id::text, tp.slack_team_id,
+          tp.slack_channel_id, tp.slack_thread_ts
+        FROM agent_handoffs h
+        JOIN conversation_topics tp ON tp.id = h.giver_topic_id
+        WHERE h.receiver_session_id = ${sessionId}::uuid
         UNION ALL
         SELECT CASE WHEN l.closed_at IS NULL THEN 1 ELSE 2 END, l.created_at,
           NULL, i.team_id, l.channel_id, l.thread_id
@@ -216,7 +227,11 @@ const linkMade = sessionMadeUnderLinkKey("l");
 function sessionsAt(place: HidingPlace): SQL {
   const opened = sql`SELECT ts.session_id AS id FROM conversation_turns ct
     JOIN conversation_turn_sessions ts ON ts.turn_id = ct.id
-    WHERE ct.topic_id IN (${topicsAt(place)})`;
+    WHERE ct.topic_id IN (${topicsAt(place)})
+    -- Those that do work a turn there handed on.
+    UNION SELECT h.receiver_session_id FROM agent_handoffs h
+    WHERE h.giver_topic_id IN (${topicsAt(place)})
+      AND h.receiver_session_id IS NOT NULL`;
   const { workspaceId, thread, sessionId } = place;
   const itself = sql`SELECT s.id FROM sessions s WHERE s.id = ${sessionId}::uuid`;
   if (thread === null) return sql`${opened} UNION ${itself}`;
@@ -239,11 +254,17 @@ function sessionsAt(place: HidingPlace): SQL {
       WHERE ${here}`;
 }
 
-type HeldSession = { id: string; relation: HiddenSessionRelation };
+type HeldSession = {
+  id: string;
+  relation: HiddenSessionRelation;
+  /** Of one that does work another of these handed on, that one. */
+  giverId?: string;
+};
 
 /**
  * Every session of the conversation but those deleted with it before: a copy
- * is one forked from any of its own, or from a copy.
+ * is one forked from any of its own, or from a copy. One that does work a
+ * session handed on is what that session is.
  */
 async function heldAt(
   db: Database,
@@ -265,6 +286,18 @@ async function heldAt(
     for (const id of last) held.set(id, { id, relation: "copy" });
   }
   if (held.size === 0) return [];
+  // Handed work hands nothing on and has no copy, so this is the last step.
+  const handed = rowsOf<{ id: string; giver_id: string }>(
+    await db.execute(sql`
+      SELECT h.receiver_session_id AS id, h.giver_session_id AS giver_id
+      FROM agent_handoffs h
+      WHERE h.giver_session_id IN ${idsIn([...held.keys()])}
+        AND h.receiver_session_id IS NOT NULL`),
+  );
+  for (const { id, giver_id: giverId } of handed) {
+    const relation = held.get(giverId)?.relation ?? "own";
+    held.set(id, { id, relation, giverId });
+  }
   const deleted = await idsOf(sql`
     SELECT hs.session_id AS id FROM hidden_sessions hs
     JOIN hidden_conversations hc ON hc.id = hs.hidden_id
@@ -291,26 +324,28 @@ export async function holdsAnything(
 
 /**
  * The sessions, its own first: with `visible`, whether the viewer may see it,
- * whatever hid it.
+ * whatever hid it, and `handed`, whether it does work another agent handed on.
  */
 async function seenBy(
   db: Database,
   held: readonly HeldSession[],
   viewer: SessionViewer,
-): Promise<(HeldSession & { visible: boolean })[]> {
+): Promise<(HeldSession & { visible: boolean; handed: boolean })[]> {
   if (held.length === 0) return [];
-  const rows = rowsOf<{ id: string; visible: boolean }>(
+  const rows = rowsOf<{ id: string; visible: boolean; handed: boolean }>(
     await db.execute(sql`
       SELECT ${sessions.id}::text AS id,
+        ${sessions}.handed_by_agent_id IS NOT NULL AS handed,
         ${sessionVisibleTo(db, viewer)} IS TRUE AS visible
       FROM ${sessions} WHERE ${sessions.id} IN ${idsIn(held.map(({ id }) => id))}
       ORDER BY ${sessions.createdAt}, ${sessions.id}`),
   );
-  const relations = new Map(held.map(({ id, relation }) => [id, relation]));
+  const byId = new Map(held.map((session) => [session.id, session]));
   const ofRelation = (relation: HiddenSessionRelation) =>
-    rows
-      .filter((row) => relations.get(row.id) === relation)
-      .map((row) => ({ ...row, relation }));
+    rows.flatMap((row) => {
+      const session = byId.get(row.id);
+      return session?.relation === relation ? [{ ...session, ...row }] : [];
+    });
   return [...ofRelation("own"), ...ofRelation("copy")];
 }
 
@@ -485,16 +520,26 @@ export async function readPlace(
   const own = held.filter((session) => session.relation === "own");
   const seen =
     own.some((session) => session.visible) || topics.some((t) => t.visible);
+  // Work handed on names the conversation only once nothing else of it is left.
+  const spoken =
+    topics.length > 0 || own.some((session) => !session.handed)
+      ? own.filter((session) => !session.handed)
+      : own;
   // The one it was found by, if they see it, else the first they do.
   const named =
-    own.find((s) => s.visible && s.id === place.sessionId) ??
-    own.find((s) => s.visible) ??
-    own.find((s) => s.id === place.sessionId) ??
-    own[0];
+    spoken.find((s) => s.visible && s.id === place.sessionId) ??
+    spoken.find((s) => s.visible) ??
+    spoken.find((s) => s.id === place.sessionId) ??
+    spoken[0];
   const topic = topics[0];
   const nameId = named?.id ?? topic?.id;
   if (nameId === undefined) return null;
-  const shown = held.filter((session) => reader.all || session.visible);
+  const shown = held.filter(
+    (session) =>
+      (reader.all || session.visible) &&
+      // Nobody chooses for work a copy handed on: it goes as the copy does.
+      !(session.relation === "copy" && session.giverId !== undefined),
+  );
   const details = await detailsOf(db, [
     ...new Set([
       ...shown.map((session) => session.id),

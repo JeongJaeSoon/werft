@@ -147,6 +147,7 @@ describe("the internal listener's runtime routes at start", () => {
             scheduledWorkTool: {
               call: async () => ({ outcome: "refused", reason: "not_found" }),
             },
+            handoffTools: { call: async () => ({ outcome: "unknown_turn" }) },
           },
         );
       expect(await routes(false)).toEqual({});

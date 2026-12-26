@@ -1,6 +1,7 @@
 import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
 import type { ChannelMemberStore } from "@werft-ai/platform";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { hastenLinesIn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -165,6 +166,7 @@ export function createPostgresChannelMemberStore(
         ON CONFLICT (installation_id, channel_id) DO UPDATE
           SET member_ids = '{}',
             invalidated_at = greatest(statement_timestamp(), ${cache.fetchedAt})`);
+      await hastenLinesIn(db, installationId, channelId);
     },
   };
 }

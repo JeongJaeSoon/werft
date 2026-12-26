@@ -51,6 +51,7 @@ const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
   "/follow-up-tool": "other",
   "/wait-tool": "other",
   "/scheduled-work-tool": "other",
+  "/handoff-tool": "other",
 };
 
 /**

@@ -15,6 +15,7 @@ import type {
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
@@ -174,6 +175,7 @@ export function startConversationRuntimeEnrollment(deps: {
         followUpTool: Pick<FollowUpTool, "call">;
         waitTool: Pick<ConversationWaitTool, "call">;
         scheduledWorkTool: Pick<ScheduledWorkTool, "call">;
+        handoffTools: Pick<ConversationHandoffTools, "call">;
       },
       telemetry: Pick<TelemetryPolicy, "claim">,
     ) =>
@@ -184,6 +186,7 @@ export function startConversationRuntimeEnrollment(deps: {
         followUpTool: reads.followUpTool,
         waitTool: reads.waitTool,
         scheduledWorkTool: reads.scheduledWorkTool,
+        handoffTools: reads.handoffTools,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

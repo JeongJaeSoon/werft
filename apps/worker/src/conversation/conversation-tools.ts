@@ -16,6 +16,7 @@ import {
   COPIED_TEXT_RUN,
   type ConversationDecision,
   type ConversationDecisionToolRefusal,
+  type ConversationHandoffTool,
   type ConversationReadTool,
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
@@ -505,7 +506,11 @@ export class ConversationTools {
   constructor(
     private readonly source: Pick<
       ConversationTurnSource,
-      "readTool" | "decisionTool" | "waitTool" | "scheduledWorkTool"
+      | "readTool"
+      | "decisionTool"
+      | "waitTool"
+      | "scheduledWorkTool"
+      | "handoffTool"
     >,
   ) {}
 
@@ -546,7 +551,8 @@ export class ConversationTools {
   /**
    * The tool server a session started on `key` gives its engine: the read
    * tools, the repository and channel read tools it was started with, those it
-   * acts with, then its decision tools.
+   * acts with, those that hand work on, as the control host words them, then
+   * its decision tools.
    */
   server(
     key: string,
@@ -554,6 +560,7 @@ export class ConversationTools {
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
     channelReads: readonly ChannelReadTool[] = [],
     acting: readonly ConversationActingTool[] = [],
+    handoffs: readonly ConversationHandoffTool[] = [],
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -612,10 +619,25 @@ export class ConversationTools {
             call: (signal, input) => this.scheduledWork(key, input, signal),
           },
     );
+    const handing: LocalTool[] = handoffs.map(
+      ({ name, description, input_schema: inputSchema }) => ({
+        name,
+        description,
+        inputSchema,
+        call: (signal, input) => this.handOn(key, name, input, signal),
+      }),
+    );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-9:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")}`,
-      tools: [...reads, ...repositories, ...channels, ...acts, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-9:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      tools: [
+        ...reads,
+        ...repositories,
+        ...channels,
+        ...acts,
+        ...handing,
+        ...decides,
+      ],
     };
   }
 
@@ -739,6 +761,52 @@ export class ConversationTools {
     } catch {
       return {
         text: `The call did not arrive, so what it asked may or may not be done; call ${SCHEDULED_WORK_TOOL} with list to see.`,
+        isError: true,
+      };
+    }
+  }
+
+  /** Its arguments are the control host's to judge, but for one rule kept here. */
+  private async handOn(
+    key: string,
+    tool: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const told = this.told.get(key);
+    // Another agent reads it, which was let search nothing.
+    if (
+      told !== undefined &&
+      copiesMessage(wordsOf(JSON.stringify(args)), told.found, told.said)
+    ) {
+      return {
+        text: `Not sent: it copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Say it in your own words and call ${tool} again.`,
+        isError: true,
+      };
+    }
+    try {
+      const answer = await this.source.handoffTool(
+        turn,
+        { tool, args },
+        signal,
+      );
+      if (answer.outcome === "answered") {
+        told?.said.push(answer.text);
+        return { text: answer.text, isError: answer.is_error };
+      }
+      const reason =
+        answer.outcome === "refused" ? answer.reason : "turn_not_held";
+      return {
+        text: `Refused (${reason}); go on with what else this turn has.`,
+        isError: true,
+      };
+    } catch {
+      return {
+        text: `The answer did not arrive, so it may not be done. Call ${tool} again with the same words: what was done already is not done twice.`,
         isError: true,
       };
     }

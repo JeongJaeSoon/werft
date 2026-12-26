@@ -58,6 +58,7 @@ import {
   holdDeletionRecord,
   storePendingRecord,
 } from "../deletion-records.ts";
+import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -267,6 +268,12 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
+  // One that answered has told what came back, and is settled as any other.
+  await giveUpWakesOfTurns(
+    tx,
+    sql`SELECT ct.id FROM conversation_turns ct
+      WHERE ct.topic_id IN (${topics}) AND ct.state <> 'decided'`,
+  );
   await giveUpAnswers(
     tx,
     sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i
@@ -284,7 +291,7 @@ async function withdraw(
   const hidden = new Map<string, HiddenSessionRelation>();
   for (;;) {
     const found = (await sessionsNow()).filter(({ id }) => !hidden.has(id));
-    if (found.length === 0) break;
+    const sessionIds = found.map((session) => session.id);
     await hideSessions(
       tx,
       id,
@@ -295,11 +302,14 @@ async function withdraw(
     );
     await stopSessionsWork(
       tx,
-      found.map((session) => session.id),
+      sessionIds,
       { now, attempt, cause: TURN_CONVERSATION_HIDDEN_REASON },
       agentSessionStopParts,
     );
     for (const session of found) hidden.set(session.id, session.relation);
+    // After the sessions, as an answer to handed work takes them.
+    const ended = await stopHiddenHandoffs(tx, { topics, sessionIds });
+    if (found.length === 0 && !ended) break;
   }
   const ids = [...hidden.keys()];
   await failForksOf(tx, ids);
@@ -465,15 +475,23 @@ export function createPostgresConversationHiding(
         sessionId,
         topicId,
       },
-      async () =>
+      async () => {
+        const all = await sessionsOfPlace(tx, place, act.viewer);
         // A copy left out that the admin may not see goes with the rest, and
         // nothing says so.
-        (await sessionsOfPlace(tx, place, act.viewer)).filter(
-          (session) =>
-            session.relation === "own" ||
-            !session.visible ||
-            !why.keep.has(session.id),
-        ),
+        const goes = new Set(
+          all
+            .filter(
+              (session) =>
+                session.relation === "own" ||
+                !session.visible ||
+                !why.keep.has(session.id),
+            )
+            .map((session) => session.id),
+        );
+        // Handed work goes, or stays, with the session that handed it on.
+        return all.filter(({ id, giverId }) => goes.has(giverId ?? id));
+      },
     );
     const sessionIds = held.map((session) => session.id);
     await cancelWaitingRequests(tx, {

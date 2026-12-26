@@ -19,8 +19,9 @@ import { slackAccountOf } from "../access-control/index.ts";
 
 /**
  * The turns woken by something an earlier one left, as rows to select from:
- * by a follow-up, or by a wait whose event was delivered to the turn. Each
- * with the mention it rests on and whom it was asked for by.
+ * by a follow-up, by a wait whose event was delivered to the turn, or by what
+ * came back from the agents it handed work to. Each with the mention it rests
+ * on and whom it was asked for by.
  */
 export const wokenTurns = sql`(
   SELECT f.woken_turn_id AS turn_id, 'follow_up' AS method, f.id,
@@ -34,7 +35,12 @@ export const wokenTurns = sql`(
   FROM inbound_events e
   JOIN agent_waits w ON e.target_kind = 'wait' AND w.id = e.target_id
   JOIN conversation_topics tp ON tp.id = w.topic_id
-  WHERE e.conversation_turn_id IS NOT NULL)`;
+  WHERE e.conversation_turn_id IS NOT NULL
+  UNION ALL
+  SELECT k.turn_id, 'handoff_turn', k.turn_id,
+    h.workspace_id, h.giver_agent_id, h.conversation_id, h.giver_source_ts,
+    'user', h.asked_by_user_id::text
+  FROM handoff_wakes k JOIN agent_handoffs h ON h.id = k.handoff_id)`;
 
 /**
  * The mention a woken turn goes on from, as a SQL value: what a proposal of
@@ -63,6 +69,16 @@ type AskerNow = {
 };
 
 /**
+ * Where a topic's thread is in Slack, to join LATERAL: a DM's conversation
+ * names no channel, and its threads do.
+ */
+export const slackPlaceOf = (topicId: SQL) => sql`LATERAL (
+  SELECT pc.kind, coalesce(pc.team_id, pt.slack_team_id) AS team_id,
+    coalesce(pc.channel_id, pt.slack_channel_id) AS channel_id
+  FROM conversation_topics pt JOIN conversations pc ON pc.id = pt.conversation_id
+  WHERE pt.id = ${topicId})`;
+
+/**
  * The ask behind the turn aliased `t`, to join LATERAL: one row, or none for
  * a turn that hands nothing on. `ts` is the post that asked, for a woken turn
  * the mention it rests on, which may be another person's than the one the
@@ -75,7 +91,7 @@ export const askOfTurn = () => sql`(
   WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
     AND t.requester_kind = 'user'
   UNION ALL
-  SELECT wc.team_id, wc.channel_id, woke.source_ts, woke.asked_by_id, NULL::jsonb,
+  SELECT wp.team_id, wp.channel_id, woke.source_ts, woke.asked_by_id, NULL::jsonb,
     (SELECT to_jsonb(account) || jsonb_build_object('binding',
         (SELECT jsonb_build_object('id', sb.id, 'channel_kind', sb.surface_kind,
             'ceiling', jsonb_build_object(
@@ -84,15 +100,16 @@ export const askOfTurn = () => sql`(
           FROM surface_bindings sb
           WHERE sb.installation_id = t.slack_installation_id
             AND sb.agent_id = t.agent_id AND sb.revoked_at IS NULL
-            AND sb.external_surface_id = wc.channel_id))
+            AND CASE wp.kind WHEN 'dm' THEN sb.surface_kind = 'dm'
+              ELSE sb.external_surface_id = wp.channel_id END))
       FROM ${slackAccountOf({
         workspaceId: sql`woke.workspace_id`,
-        teamId: sql`wc.team_id`,
+        teamId: sql`wp.team_id`,
         userId: sql`woke.asked_by_id`,
       })} account),
     jsonb_build_object('method', woke.method, woke.method || '_id', woke.id)
   FROM ${wokenTurns} woke
-  JOIN conversations wc ON wc.id = woke.conversation_id
+  JOIN ${slackPlaceOf(sql`t.topic_id`)} wp ON true
   WHERE woke.turn_id = t.id AND woke.asked_by_kind = 'user')`;
 
 /** The columns `askOfTurn` gives, as a row reads them. */

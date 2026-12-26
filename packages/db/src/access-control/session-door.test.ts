@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresRoutineStore,
   createPostgresSessionCleanupAdmin,
+  createPostgresSessionFleet,
   createPostgresSessionReader,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -332,22 +333,20 @@ describe("a session passes the door of where it was asked for, then its share", 
     });
   });
 
-  test("a DM's is its person's alone, whatever its share", async () => {
-    const everyChannel = Object.values(conversation);
-    for (const present of [[], everyChannel]) {
-      expect(
-        await seenBy(
-          "dm",
-          present.filter((id) => id !== conversation.dm),
-        ),
-      ).toEqual({
+  test.each([
+    ["no channel", []],
+    ["every channel", [conversation.public, conversation.private]],
+  ])(
+    "a DM's is its person's alone, whatever its share, for people in %s",
+    async (_, present) => {
+      expect(await seenBy("dm", present)).toEqual({
         workspace: ["starter"],
         people: ["starter"],
         team: ["starter"],
         private: ["starter"],
       });
-    }
-  });
+    },
+  );
 
   test("a public channel's needs the use of its agent, a share naming someone who has none included", async () => {
     expect(await seenBy("public", [])).toEqual({
@@ -360,12 +359,17 @@ describe("a session passes the door of where it was asked for, then its share", 
     });
   });
 
-  test("a private channel's needs being in it now, its starter included", async () => {
-    const none = { workspace: [], people: [], team: [], private: [] };
+  test("a private channel's is nobody's who is not in it, its starter included", async () => {
     expect(await seenBy("private", [])).toEqual({
-      ...none,
+      workspace: [],
+      people: [],
+      team: [],
+      private: [],
       private_channel: [],
     });
+  });
+
+  test("a private channel's needs being in it now", async () => {
     expect(await seenBy("private", [conversation.private])).toEqual({
       workspace: ["starter", "inside"],
       people: ["starter", "named"],
@@ -711,6 +715,151 @@ describe("a session passes the door of where it was asked for, then its share", 
       "private/private_channel",
     ]);
     expect(await still(randomUUID())).toEqual(open);
+  });
+
+  describe("[보안] work handed on from another session", () => {
+    const undo = new Error("undo");
+    const child = () => sessionOf.get("console/workspace") as string;
+
+    /** The console's session as one that `giver` handed its work, undone after. */
+    const handedFrom = (giver: string, use: (tx: Database) => Promise<void>) =>
+      db
+        .transaction(async (tx) => {
+          await tx
+            .update(schema.sessions)
+            .set({
+              handedByAgentId: agentId,
+              handedFromSessionId: sessionOf.get(giver) as string,
+            })
+            .where(eq(schema.sessions.id, child()));
+          await use(tx as unknown as Database);
+          throw undo;
+        })
+        .catch((error) => {
+          if (error !== undo) throw error;
+        });
+
+    const goesOn = async (tx: Database, userId: string) =>
+      (
+        await submittedSessionsInShare(tx, ws, [child()], {
+          userId,
+          apiKeyId: null,
+        })
+      ).has(child());
+    const sees = async (tx: Database, viewer: SessionViewer) =>
+      (
+        await tx
+          .select({ id: schema.sessions.id })
+          .from(schema.sessions)
+          .where(
+            and(
+              eq(schema.sessions.id, child()),
+              sessionVisibleTo(tx, viewer, "view_session"),
+            ),
+          )
+      ).length === 1;
+
+    test("a turn already let in goes on for one who sees that session, and for no other", async () => {
+      await handedFrom("console/private", async (tx) => {
+        expect(await goesOn(tx, people.starter)).toBe(true);
+        expect(await goesOn(tx, people.inside)).toBe(false);
+      });
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await goesOn(tx, people.inside)).toBe(true);
+      });
+    });
+
+    test("is nobody's once that session's content is cleaned up", async () => {
+      const inside = await viewerOf("inside", []);
+      const starter = await viewerOf("starter", []);
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await sees(tx, starter)).toBe(true);
+        await seedSessionCleanup(tx, {
+          sessionId: sessionOf.get("dm/workspace") as string,
+          workspaceId: ws,
+          state: "deleted",
+        });
+        for (const viewer of [inside, starter]) {
+          expect(await sees(tx, viewer)).toBe(false);
+          expect(await goesOn(tx, viewer.userId as string)).toBe(false);
+        }
+      });
+    });
+
+    test.each([
+      "console/private",
+      "console/people",
+      "dm/workspace",
+      "public/workspace",
+      "private/private_channel",
+    ])(
+      "is counted for those who see it, and for the others among what they cannot: from %s",
+      async (giver) => {
+        const totalOf = (counts: Record<string, number>) =>
+          Object.values(counts).reduce((sum, n) => sum + n, 0);
+        const counted = new Set<number>();
+        const present = [conversation.private, conversation.public];
+        const starter = await viewerOf("starter", present);
+        const viewers = [starter];
+        for (const who of PEOPLE) viewers.push(await viewerOf(who, present));
+        await handedFrom(giver, async (tx) => {
+          const reader = createPostgresSessionReader(tx);
+          const fleet = createPostgresSessionFleet(tx);
+          const same = async (viewer: SessionViewer) => {
+            const one = (await sees(tx, viewer)) ? 1 : 0;
+            const query = { q: child(), by: "agent" } as const;
+            const { counts } = await reader.countSessions(ws, query, viewer);
+            expect(totalOf(counts)).toBe(one);
+            const unseen = await fleet.outOfViewCounts(
+              ws,
+              { q: child() },
+              viewer,
+            );
+            expect(totalOf(unseen)).toBe(1 - one);
+            counted.add(one);
+          };
+          for (const viewer of viewers) await same(viewer);
+          await seedSessionCleanup(tx, {
+            sessionId: sessionOf.get(giver) as string,
+            workspaceId: ws,
+            state: "deleted",
+          });
+          await same(starter);
+        });
+        expect([...counted].sort()).toEqual([0, 1]);
+      },
+    );
+
+    test("is counted for nobody who may not use the agent that does it", async () => {
+      const starter = { ...(await viewerOf("starter", [])), agentIds: [] };
+      const totalOf = (counts: Record<string, number>) =>
+        Object.values(counts).reduce((sum, n) => sum + n, 0);
+      await handedFrom("dm/workspace", async (tx) => {
+        const query = { q: child() };
+        const { counts, agents } = await createPostgresSessionReader(
+          tx,
+        ).countSessions(ws, { ...query, by: "agent" }, starter);
+        expect(totalOf(counts)).toBe(0);
+        expect(agents).toEqual([]);
+        expect(
+          totalOf(
+            await createPostgresSessionFleet(tx).outOfViewCounts(
+              ws,
+              query,
+              starter,
+            ),
+          ),
+        ).toBe(1);
+      });
+    });
+
+    test("is not seen by one who may not use the agent that does it, though they asked for it", async () => {
+      const starter = await viewerOf("starter", []);
+      await handedFrom("dm/workspace", async (tx) => {
+        expect(await sees(tx, starter)).toBe(true);
+        expect(await sees(tx, { ...starter, agentIds: [] })).toBe(false);
+      });
+    });
   });
 
   test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {

@@ -143,6 +143,7 @@ export function createPostgresSessionForks(
         if (await agentIsDeleted(tx, source.agentReleaseId)) {
           return { outcome: "agent_deleted" };
         }
+        if (source.handedByAgentId !== null) return { outcome: "handed_work" };
         const pointer = hasRestorePoint(source)
           ? await readCheckpointPointer(tx, source)
           : null;

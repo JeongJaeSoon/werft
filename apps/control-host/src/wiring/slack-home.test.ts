@@ -956,7 +956,10 @@ describe("the Home tab and the channels its work stands in", () => {
     await unanswered.press(other, A.homeShowAll, "running");
     expect(unanswered.shown.at(-1)).toContain("isn't shown because");
 
-    // Work that only waits for an answer counts too.
+    // Work that only runs counts, and work that only waits for an answer.
+    const runner = await stage.member();
+    await work(runner, "Runs and asks nothing");
+    expect((await workOf(runner)).unread).toBe(true);
     const asker = await stage.member();
     await work(asker, "Asks and does no more", permission);
     expect((await workOf(asker)).unread).toBe(true);
@@ -968,7 +971,7 @@ describe("the Home tab and the channels its work stands in", () => {
     expect((await workOf(admin, homeWith("on"))).unread).toBe(true);
     // Nor is one who opens another agent's tab told of this one's.
     const elsewhere = { agentId: randomUUID() };
-    for (const person of [asker, admin]) {
+    for (const person of [runner, asker, admin]) {
       const theirs = await homeWith("on").work(confirmed(person), {
         ...at(person),
         ...elsewhere,
@@ -999,6 +1002,100 @@ describe("the Home tab and the channels its work stands in", () => {
           .catch(() => "refused"),
       ).toBe(moved);
     }
+  }, 60_000);
+
+  /** Makes it work another agent handed on, which has no thread of its own. */
+  const handedOn = async (
+    id: string,
+    conversationId: string = stage.conversationId,
+  ) => {
+    await client.exec("SET session_replication_role = replica");
+    for (const [query, ...values] of [
+      ["DELETE FROM slack_outbox WHERE session_id = $1"],
+      ["DELETE FROM session_links WHERE session_id = $1"],
+      [
+        `UPDATE sessions SET handed_by_agent_id = $2, handed_share_scope = 'workspace',
+           parent_conversation_id = $3 WHERE id = $1`,
+        GIVER,
+        conversationId,
+      ],
+      [
+        `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+         SELECT id, owner_id, workspace_id, 'private' FROM sessions WHERE id = $1`,
+      ],
+    ] as const) {
+      await client.query(query, [id, ...values]);
+    }
+    await client.exec("SET session_replication_role = DEFAULT");
+  };
+  const GIVER = randomUUID();
+
+  test("work another agent handed on is not among what the person runs, and what it asks them is answered on the web, by them alone", async () => {
+    await setBinding("public_channel");
+    const doing = await work(me, "Handed on, running");
+    const asking = await work(me, "Handed on, asking", permission);
+    for (const { id } of [doing, asking]) await handedOn(id);
+    const mine = await workOf(me);
+    expect(mine.running.map(({ sessionId }) => sessionId)).not.toContain(
+      doing.id,
+    );
+    expect(
+      mine.waiting.find(({ sessionId }) => sessionId === asking.id),
+    ).toMatchObject({
+      onCard: false,
+      webUrl: `${CONSOLE}/sessions/${asking.id}`,
+    });
+    for (const one of [other, admin]) {
+      const { running, waiting } = await workOf(one);
+      expect(
+        [...running, ...waiting].map(({ sessionId }) => sessionId),
+      ).not.toContain(asking.id);
+    }
+    // A button made up for it opens no window that takes an answer.
+    const { press, shown } = pressesOver(servicesOver());
+    const value = { s: asking.id, r: asking.requestId };
+    expect(await press(me, A.homeAnswer, value)).toBe("home:refused:no_card");
+    expect(shown.at(-1)).toContain(`${CONSOLE}/sessions/${asking.id}`);
+  }, 60_000);
+
+  test("what work handed on in a private channel asks is said to be missing while the agent there cannot tell who is in it", async () => {
+    const asker = await stage.member();
+    const conversationId = randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', 'T0PRESS', 'C0GIVER')`,
+      [conversationId, stage.workspaceId, GIVER],
+    );
+    await client.exec("SET session_replication_role = DEFAULT");
+    const running = await work(asker, "Handed on in private, running");
+    await handedOn(running.id, conversationId);
+    // It is on no list, so nothing of it is missing.
+    expect((await workOf(asker)).unread).toBe(false);
+    const asking = await work(asker, "Handed on in private", permission);
+    await handedOn(asking.id, conversationId);
+
+    const services = servicesOver();
+    const asked: unknown[] = [];
+    const channelMembers = {
+      ...services.channelMembers,
+      answerMembership: (
+        input: Parameters<typeof services.channelMembers.answerMembership>[0],
+      ) => {
+        asked.push([input.agentId, input.channelId]);
+        return services.channelMembers.answerMembership(input);
+      },
+    };
+    const home = homeWith("record", false, { ...services, channelMembers });
+    expect(await workOf(asker, home)).toMatchObject({
+      waiting: [],
+      unread: true,
+    });
+    expect(asked).toEqual([[GIVER, "C0GIVER"]]);
+    // Nobody else is told so, nor is the asker on another agent's tab.
+    expect((await workOf(await stage.member(), home)).unread).toBe(false);
+    const elsewhere = { ...at(asker), agentId: randomUUID() };
+    expect((await home.work(confirmed(asker), elsewhere)).unread).toBe(false);
   }, 60_000);
 
   test("nothing of a conversation an admin hid is on the tab", async () => {

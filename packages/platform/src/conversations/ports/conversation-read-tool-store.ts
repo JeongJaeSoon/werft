@@ -18,6 +18,7 @@ import type {
   RepositoryReadLocation,
   RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
+import type { GivingToolName } from "../../handoffs/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
@@ -174,8 +175,9 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool, the wait tool or the scheduled work tool: each counts
-       * the same. Only a read tool's name is kept as what the turn read.
+       * follow-up tool, the wait tool, the scheduled work tool or one that
+       * hands work on: each counts the same. Only a read tool's name is kept as
+       * what the turn read.
        */
       tool:
         | ConversationReadTool
@@ -184,7 +186,8 @@ export interface ConversationReadToolStore {
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL
-        | typeof SCHEDULED_WORK_TOOL;
+        | typeof SCHEDULED_WORK_TOOL
+        | GivingToolName;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;

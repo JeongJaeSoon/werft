@@ -197,15 +197,15 @@ export function slackHome(
    * Slack did not say of one.
    */
   async function channelsRead(at: HomeAt, userId: string): Promise<boolean> {
-    const { workspaceId, agentId } = at;
-    const channelIds = await places.privateChannelsOf({
+    const { workspaceId } = at;
+    const channels = await places.privateChannelsOf({
       workspaceId,
-      agentId,
+      agentId: at.agentId,
       userId,
       lookBacks: scheduledWork.lookBacksOn,
     });
     const answers = await Promise.all(
-      channelIds.map((channelId) =>
+      channels.map(({ agentId, channelId }) =>
         deps.channelMembers.answerMembership({
           workspaceId,
           agentId,

@@ -52,6 +52,7 @@ export function fakeConversationTools(): FakeConversationTools {
       },
       waitTool: async () => ({ outcome: "none_set" }),
       scheduledWorkTool: async () => ({ outcome: "stopped" }),
+      handoffTool: async () => ({ outcome: "turn_not_held" }),
     }),
     {
       answer: (tool: ReadToolName): ReadAnswer => ({

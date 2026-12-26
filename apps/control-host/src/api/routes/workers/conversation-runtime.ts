@@ -27,7 +27,9 @@ import {
 } from "../../app.ts";
 import {
   type FollowUpToolCall,
+  type HandoffToolCall,
   registerFollowUpToolRoute,
+  registerHandoffToolRoute,
   registerScheduledWorkToolRoute,
   registerWaitToolRoute,
   type ScheduledWorkToolCall,
@@ -75,6 +77,7 @@ export function registerConversationRuntimeRoutes(
     followUpTool?: FollowUpToolCall;
     waitTool?: WaitToolCall;
     scheduledWorkTool?: ScheduledWorkToolCall;
+    handoffTools?: HandoffToolCall;
     /** What a session's claim is told of tracing; left out, a turn is told none. */
     telemetry?: { claim(): Promise<ClaimTelemetry> };
     runtimeTokenOf: (
@@ -414,6 +417,7 @@ export function registerConversationRuntimeRoutes(
     ownProcess,
     caller,
   });
+  registerHandoffToolRoute(router, deps.handoffTools, { ownProcess, caller });
 }
 
 /**

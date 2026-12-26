@@ -418,7 +418,7 @@ export function slackOutboxPresentation(
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(card, locale, label, foot),
-      fallback: false,
+      fallback: claim.kind === "handoff_line",
     };
   }
   if (slackNoticeLook(claim)) {

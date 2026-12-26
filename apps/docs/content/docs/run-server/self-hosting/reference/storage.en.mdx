@@ -108,6 +108,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 | Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal | None |
 | Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | Conversation deletion | None |
+| Work handed to another agent and what the two wrote (`agent_handoffs`, `handoff_messages`) | PostgreSQL | Indefinite | Unused session cleanup purge and conversation deletion, the text only | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, conversation deletion | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
@@ -143,12 +144,12 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 
 ## Hiding and deleting a conversation [#대화-숨기기와-삭제]
 
-An admin hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it and the sessions forked from those. [Roles and permissions](/roles-and-permissions) says who may do what.
+An admin hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread or one DM topic, with the sessions opened from it, the sessions forked from those, and the sessions of [work they handed to another agent](/sessions/waiting-and-resume#handoffs). [Roles and permissions](/roles-and-permissions) says who may do what.
 
 ### Once hidden [#숨기면]
 
 - **The data stays on the server.** It only stops showing on screens, in search, in the API, in an agent's context and in channel summaries. Only the primary owner reads it, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view) and with a reason.
-- Running work stops, and approvals and questions that waited are cancelled. Restoring it does not start the work again; it goes on once someone writes there.
+- Running work stops, and approvals and questions that waited are cancelled. Restoring it does not start the work again; it goes on once someone writes there. Work handed to another agent ends, and restoring the conversation does not carry it on.
 - A new message in the thread is answered once, asking for a new thread. A routine opens a new session at its next run.
 - Unused session cleanup does not touch a hidden conversation.
 - Messages in Slack and the agent's memory files stay. Delete the messages in Slack yourself, and check the memory on the [memory screen](/agents/memory).

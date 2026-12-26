@@ -6,6 +6,7 @@ import type { SessionViewer } from "@werft-ai/platform";
 import { and, type SQL, sql } from "drizzle-orm";
 import {
   agentsNamedInSessions,
+  seenGivers,
   sessionVisibilityBranches,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -32,16 +33,33 @@ export function countVisibleSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
 ): Promise<Pick<CountSessionsResponse, "counts" | "agents">> {
-  const listed = sessionFilter(db, sources, ownerId, query, viewer, true);
+  const listed = sessionFilter(
+    db,
+    sources,
+    ownerId,
+    query,
+    viewer,
+    "givers_first",
+  );
+  const givers = seenGivers(db, ownerId, viewer);
   const counts = (on: Database) =>
-    statusCounts(on, listed, sessionVisibilityBranches(on, viewer, true));
+    statusCounts(
+      on,
+      listed,
+      sessionVisibilityBranches(on, viewer, true),
+      givers,
+    );
   if (query.by !== "agent")
     return counts(db).then((read) => ({ counts: read }));
   return db.transaction(
-    async (tx) => ({
-      counts: await counts(tx),
-      agents: await agentCounts(tx, listed, viewer),
-    }),
+    async (tx) => {
+      // As statusCounts: compiling the plan would cost more than running it.
+      await tx.execute(sql`SET LOCAL jit = off`);
+      return {
+        counts: await counts(tx),
+        agents: await agentCounts(tx, givers, listed, viewer),
+      };
+    },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }
@@ -52,6 +70,7 @@ export function countVisibleSessions(
  */
 async function agentCounts(
   db: Database,
+  givers: SQL,
   listed: SQL | undefined,
   viewer: SessionViewer,
 ): Promise<AgentCounts> {
@@ -71,7 +90,7 @@ async function agentCounts(
     needs_input: number;
     idle: number;
   }>(
-    await db.execute(sql`
+    await db.execute(sql`${givers}
       SELECT a.id, a.name, ${sum("running")} AS running,
         ${sum("needs_input")} AS needs_input, ${sum("idle")} AS idle
       FROM (${sql.join(inStatus, sql` UNION ALL `)}) c

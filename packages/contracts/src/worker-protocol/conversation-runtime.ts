@@ -410,6 +410,19 @@ export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
 const FRESH_TEXT_WITH_INSTRUCTIONS_MAX =
   CONVERSATION_TURN_FRESH_TEXT_MAX + CONVERSATION_INSTRUCTIONS_MAX_BYTES;
 
+const handoffToolNameSchema = z.string().regex(/^[a-z_]{1,64}$/);
+/** One tool as the model is given it, `input_schema` a JSON Schema. */
+const conversationHandoffToolSchema = z
+  .object({
+    name: handoffToolNameSchema,
+    description: z.string().min(1).max(8_000),
+    input_schema: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type ConversationHandoffTool = z.infer<
+  typeof conversationHandoffToolSchema
+>;
+
 export const conversationRuntimeTurnSchema = z
   .object({
     turn_id: conversationTurnIdSchema,
@@ -517,6 +530,17 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
+     * The tools the engine hands work to other agents with, whole: a runtime
+     * gives them to it as they are and sends each call on as it came. Of a
+     * person's call, and of a turn such an agent's answer woke. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`).
+     */
+    handoff_tools: z
+      .array(conversationHandoffToolSchema)
+      .min(1)
+      .max(32)
+      .optional(),
+    /**
      * The tools that read the chat's other channels the engine is given, by
      * name: those of a person's turn, and of the agent's reply in a thread it
      * is in. A runtime ends the topic's session after a turn that read with
@@ -580,6 +604,7 @@ export const CONVERSATION_TURN_TAKES = [
   "follow_up_tools",
   "wait_tools",
   "scheduled_work_tools",
+  "handoff_tools",
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
@@ -1173,6 +1198,43 @@ export type ConversationScheduledWorkToolResponse = z.infer<
   typeof conversationScheduledWorkToolResponseSchema
 >;
 
+/**
+ * A call of one of a turn's `handoff_tools`. Its arguments are the tool's
+ * own, read by the control host, which answers what the model is told.
+ */
+export const conversationHandoffToolRequestSchema = z
+  .object({
+    ...leaseShape,
+    tool: handoffToolNameSchema,
+    args: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type ConversationHandoffToolRequest = z.infer<
+  typeof conversationHandoffToolRequestSchema
+>;
+/** `text` is the model's to read, as it is; `reason` as a wait tool's is. */
+export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("answered"),
+        text: z.string().min(1),
+        is_error: z.boolean(),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationHandoffToolResponse = z.infer<
+  typeof conversationHandoffToolResponseSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
 /**
  * Where a runtime asks for its bearer, under /internal and alone on the
@@ -1216,6 +1278,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/scheduled-work-tool": {
     request: conversationScheduledWorkToolRequestSchema,
     response: conversationScheduledWorkToolResponseSchema,
+  },
+  "/handoff-tool": {
+    request: conversationHandoffToolRequestSchema,
+    response: conversationHandoffToolResponseSchema,
   },
   // Gives the bearer up, once the runtime has reported every turn it ran.
   "/leave": {

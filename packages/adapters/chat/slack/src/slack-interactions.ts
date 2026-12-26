@@ -78,6 +78,10 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
+import {
+  createHandoffPress,
+  type HandoffViewer,
+} from "./slack-handoff-line.ts";
 import { createHidePress, type HideAskDeps } from "./slack-hide-ask.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
@@ -155,6 +159,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   waits?: WaitTurner;
   /** Arms again what a restart ended for whoever pressed [Wait again]. */
   rearm?: WaitRearmer;
+  /** What agents wrote each other, to whoever pressed and may read it. */
+  handoffs?: HandoffViewer;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
@@ -307,6 +313,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const presses = new Map<string, ReturnType<typeof createWaitPress>>([
     [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
     [SLACK_INTERACTION_ACTIONS.waitRearm, createRearmPress(pressHost, deps)],
+    [
+      SLACK_INTERACTION_ACTIONS.handoffView,
+      createHandoffPress(pressHost, { ...deps, channelLeftFor }),
+    ],
     [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
       createDockerPress({ ...pressHost, blocker: deps.docker }),

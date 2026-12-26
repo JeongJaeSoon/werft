@@ -2,8 +2,10 @@ import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
   ApiConnectionRequestStore,
   DeletionRecords,
+  ReadBy,
   SecretKey,
   SessionReader,
+  TurnRecord,
 } from "@werft-ai/platform";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
@@ -22,6 +24,8 @@ import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
 } from "./conversations/follow-up-wake.ts";
+import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
+import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
@@ -40,6 +44,14 @@ import {
   cutAgentRepositories,
 } from "./github/agent-github.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
+import {
+  createPostgresHandoffReader as createHandoffReaderWith,
+  createPostgresHandoffStore as createHandoffStoreWith,
+  handedSessions,
+  stopsHandedOn,
+  withoutUnseenCalls,
+  withoutUnseenWords,
+} from "./handoffs/index.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -63,6 +75,7 @@ import {
   createPostgresAchievementJudgments as createAchievementJudgmentsWith,
   createPostgresJudgmentEgress as createJudgmentEgressWith,
 } from "./sessions/achievement-judgments.ts";
+import { agentsNamedIn } from "./sessions/agent-names.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
@@ -158,6 +171,7 @@ import {
   forgetWaitNotes,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
+  sessionHasOpenWait,
   type WaitWakeParts,
 } from "./waits/index.ts";
 
@@ -226,6 +240,11 @@ export { createPostgresDirectMessageReadStore } from "./conversations/direct-mes
 export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
+export { createPostgresConversationHandingStore } from "./conversations/handoff-turns.ts";
+export type {
+  DueTopicReturns,
+  TopicReturnsJudged,
+} from "./conversations/handoff-wakes.ts";
 export {
   bookedDeletions,
   releasedDeletions,
@@ -527,6 +546,7 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
     db,
     slackSessionInputParticipation,
     continuationSources,
+    handedSessions,
   );
 /**
  * The acceptance alone, for an installation no surface takes part in. A
@@ -597,48 +617,59 @@ export const createPostgresSessionReader = (
     options,
     slackSessionCloseParticipation,
   );
-  return {
-    ...reader,
-    async listTurns(ownerId, sessionId, query) {
-      const page = await reader.listTurns(ownerId, sessionId, query);
-      if (!page) return page;
-      const { items } = page;
-      return {
-        ...page,
-        items: await withStartingRoutines(
-          db,
-          ownerId,
-          await withUnreadFiles(
-            db,
-            sessionId,
-            await withLateAnswers(
-              db,
-              sessionId,
-              await withTurnWords(db, sessionId, items),
-            ),
-          ),
-          sources,
-        ),
-      };
-    },
-    async getTurn(ownerId, sessionId, turnId) {
-      const turn = await reader.getTurn(ownerId, sessionId, turnId);
-      if (!turn) return turn;
-      const [asked] = await withStartingRoutines(
+  const turnsAsRead = async <T extends TurnRecord>(
+    ownerId: string,
+    sessionId: string,
+    turns: T[],
+    readBy: ReadBy | undefined,
+  ): Promise<T[]> => {
+    const seen = await withoutUnseenWords(
+      db,
+      sessionId,
+      await withUnreadFiles(
         db,
-        ownerId,
-        await withUnreadFiles(
+        sessionId,
+        await withLateAnswers(
           db,
           sessionId,
-          await withLateAnswers(
-            db,
-            sessionId,
-            await withTurnWords(db, sessionId, [turn]),
-          ),
+          await withTurnWords(db, sessionId, turns),
         ),
-        sources,
+      ),
+      readBy,
+    );
+    const messages = seen.map(({ message }) => message);
+    const named = await agentsNamedIn(db, sessionId, messages, readBy);
+    return withStartingRoutines(
+      db,
+      ownerId,
+      seen.map((turn) => ({ ...turn, message: named(turn.message) })),
+      sources,
+    );
+  };
+  return {
+    ...reader,
+    async listTurns(ownerId, sessionId, query, readBy) {
+      const page = await reader.listTurns(ownerId, sessionId, query);
+      if (!page) return page;
+      return {
+        ...page,
+        items: await turnsAsRead(ownerId, sessionId, page.items, readBy),
+      };
+    },
+    async getTurn(ownerId, sessionId, turnId, readBy) {
+      const turn = await reader.getTurn(ownerId, sessionId, turnId);
+      if (!turn) return turn;
+      const [shown] = await turnsAsRead(ownerId, sessionId, [turn], readBy);
+      return shown ?? null;
+    },
+    async readEvents(ownerId, sessionId, query, readBy) {
+      const page = await reader.readEvents(ownerId, sessionId, query);
+      return (
+        page && {
+          ...page,
+          items: await withoutUnseenCalls(db, sessionId, page.items, readBy),
+        }
       );
-      return asked ?? turn;
     },
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
@@ -780,6 +811,7 @@ export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
+    ...stopsHandedOn,
     async contextRestarted(tx, restart) {
       await endWaitsOfRestart(tx, restart);
       await dropFollowUpsOfRestart(tx, restart);
@@ -882,6 +914,26 @@ export const createPostgresWaitReadStore = (
   },
 ) => createWaitReadStoreWith(db, waitWakeParts, onError);
 
+/** The work agents hand each other: a session with a wait open goes on. */
+export const createPostgresHandoffStore = (
+  db: Database,
+  onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
+) =>
+  createHandoffStoreWith(db, {
+    goesOn: sessionHasOpenWait,
+    placeOf: slackSessionPlaceParticipation.place,
+    conversationTurnRuns,
+    onError,
+  });
+
+/** What came back to threads, for the person who asked as Slack knows them now. */
+export const createPostgresTopicHandoffWakes = (db: Database) =>
+  createTopicHandoffWakesWith(db, slackAskerKind);
+
+/** The work a session was handed and handed on, a deleted source's title withheld. */
+export const createPostgresHandoffReader = (db: Database) =>
+  createHandoffReaderWith(db, sessionSources.servedTitle);
+
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (
   db: Database,
@@ -967,7 +1019,7 @@ export const createPostgresTurnInterrupts = (
 ) =>
   createTurnInterruptsWith(
     db,
-    { ...continuationSources, ...slackOutsideStopNotices },
+    { ...continuationSources, ...slackOutsideStopNotices, ...stopsHandedOn },
     options,
   );
 
@@ -1045,6 +1097,7 @@ export * from "./sessions/settings-document.ts";
 export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
 export * from "./sessions/stop-control.ts";
 export * from "./sessions/storage-counter-check.ts";
+export { endHandedSession } from "./sessions/system-terminate.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";
@@ -1081,6 +1134,7 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export * from "./surface/follow-up-notices.ts";
+export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";

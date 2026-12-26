@@ -79,10 +79,12 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
  * person's alone; a channel no binding calls public is private. A Slack
  * session with no conversation is held to its requester, like a DM. A
  * session kept private is its starter's before any of these, as it is shared
- * now and not when the turn asked.
+ * now and not when the turn asked. So is one that does another agent's work:
+ * its starter is the person whose request it was, and no thread shows it.
  */
 export function approvalPlaceOf(row: {
   shareScope: SessionShareScope | null;
+  handed: boolean;
   conversationKind: string | null;
   behind: boolean;
   channel: string | null;
@@ -95,7 +97,7 @@ export function approvalPlaceOf(row: {
    */
   carriesRoutine?: boolean;
 }): ApprovalPlace {
-  if (row.shareScope === "private") return "private_session";
+  if (row.handed || row.shareScope === "private") return "private_session";
   const asking = askingKind(row);
   if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
     return "scheduled";
