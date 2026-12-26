@@ -1043,11 +1043,16 @@ describe("a stop reaches the work handed on from a thread", () => {
     test("once the woken turn answered: what it was told stays told", async () => {
       const { thread } = await cameBack();
       await h.wakes();
+      await w.runNext(FAILED);
+      await w.endings();
+      expect(await h.wakes()).toMatchObject({ queued: 1 });
       await w.runNext(REPLY);
       await hiding().restore(await hiding().hide(thread.topicId));
       expect(await h.wakes()).toEqual(QUIET);
-      const { rows } = await sql("SELECT state FROM handoff_wakes");
-      expect(rows).toEqual([{ state: "taken" }]);
+      const { rows } = await sql(
+        "SELECT state FROM handoff_wakes ORDER BY attempt",
+      );
+      expect(rows).toEqual([{ state: "again" }, { state: "taken" }]);
     });
 
     test("before the work began: it ends and opens no session", async () => {
