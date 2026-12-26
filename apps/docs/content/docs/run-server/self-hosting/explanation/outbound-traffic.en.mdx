@@ -9,7 +9,9 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 ## Principle [#principle]
 
-By default, all outbound traffic from agents is blocked. Only what an administrator registers is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+By default, outbound traffic from agents is blocked. Only what an administrator registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+
+Public package downloads are the one exception. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/network-access#package-registries) from the start, and only download. An agent admin or a workspace admin turns this off for an agent, and a workspace admin turns off the default for new agents.
 
 The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an administrator adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
 

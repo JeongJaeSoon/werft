@@ -233,6 +233,12 @@ From the release after `v0.6.20`, the worker image has npm (with `npx`), pip, ma
 - So that no first session waits, [download the image ahead of time](/run-server/self-hosting/kubernetes#4-설치와-rollout) with `worker.prePull.enabled: true`. It is still off by default.
 - **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries).
 - You can roll back to the earlier release. Sessions then lose these tools, and new agents are made with package downloads off again.
+- **If a session cannot start after a rollback, make the package folders left on its PVC writable.** A worker that was killed can leave folders that nothing can be deleted from, and the earlier release's worker fails to start because it cannot remove them. A worker that ends normally makes them writable itself, so there is nothing to do. Start the [`ws-copy` Pod that mounts the session's PVC](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기) in the namespace of the worker Pods, with both `readOnly` values set to `false`, run this once, and delete the Pod. Continue the stopped session with `start_fresh` in [recovery](/run-server/self-hosting/recover). The session's work files do not change.
+
+```sh
+kubectl -n <worker namespace> exec ws-copy -- \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
 
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 

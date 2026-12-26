@@ -148,6 +148,12 @@ worker イメージに npm（`npx` を含む）、pip、make、gcc、g++、curl�
 - **公開パッケージの取得は、上げてもオンになりません。** 既存のエージェントは値がそのままで、新しく作るエージェントも、ワークスペースの管理者が[既定値をオンにする](/agents/network-access#package-registries)まではオフです。最初からオンなのは、新しくインストールした Werft だけです。
 - Docker のセッションでは、`/tmp` に置いたプログラムはこれまでどおり実行できません。ソースからビルドするパッケージが、このために失敗することがあります（[取得したパッケージの置き場所と `/tmp` の `noexec`](/run-server/self-hosting/build-images#package-directories)）。
 - 前の版に戻せます。戻すと、これらのツールはセッションからなくなり、新しいエージェントは再びオフで作られます。
+- **戻した後に起動できないセッションがあれば、ボリュームに残ったパッケージフォルダを書き込み可能にします。** 強制終了された worker は書き込みできないフォルダを残すことがあり、前の版の worker はそれを削除できずに起動に失敗します。正常に終わった worker は自分で書き込み可能にするため、何もする必要はありません。[セッションのボリューム名を探し](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기)、次を一度実行してから、止まったセッションを[復旧](/run-server/self-hosting/recover)の `start_fresh` で続けます。セッションの作業ファイルは変わりません。
+
+```sh
+docker run --rm --network none -v <volume>:/workspace alpine \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
 
 <a id="v0618-다음-판으로-올릴-때" />
 ### `v0.6.18` より後の版へ上げるとき

@@ -66,7 +66,7 @@ When multiple installations share one Docker daemon, give each a distinct `EXECU
 <a id="worker-컨테이너-환경과-프로세스-격리" />
 ### Worker container environment and process isolation
 
-Worker containers (`WORKER_IMAGE`) never mount the Docker socket or host `HOME`. `/tmp` and `HOME` are `noexec` tmpfs mounts owned by the worker uid/gid, so a program placed there does not run ([what this means for builds](/run-server/self-hosting/build-images#package-directories)), and the `/workspace` named volume initializes from the image's `/workspace` ownership. Environment variables passed to the container are strictly limited to:
+Worker containers (`WORKER_IMAGE`) never mount the Docker socket or host `HOME`. `/tmp` and `HOME` are `noexec` tmpfs mounts owned by the worker uid/gid, so a program placed there does not run ([what this means for builds](/run-server/self-hosting/build-images#package-directories)). Under `HOME`, `~/.npm`, `~/.cache`, `~/.local` and `~/go` lead to the workspace volume, so a program placed in those does run. The `/workspace` named volume initializes from the image's `/workspace` ownership. Environment variables passed to the container are strictly limited to:
 
 - **Bootstrap and control**: `WORKER_EXECUTION_ID`, `WORKER_EXECUTION_GENERATION`, `WORKER_BOOTSTRAP_NONCE`, `WORKER_GATEWAY_URL`
 - **Proxy and credential route**: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (both cases, including the proxy's own hostname), `NODE_USE_ENV_PROXY=1`, `WORKER_EGRESS_CREDENTIAL_URL`
@@ -212,7 +212,7 @@ On each claim, the worker writes `0600` user-level config files into the `HOME` 
 | --- | --- | --- |
 | npm (also read by pnpm/Bun) | `.npmrc` | `registry=<relay>/packages/npm/` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` pointing to `<relay>/packages/rubygems` |
-| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go` (no `direct`), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly`, `GOTMPDIR=~/go/tmp` |
+| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go` (no `direct`), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly -modcacherw`, `GOTMPDIR=~/go/tmp` |
 | pip | `.config/pip/pip.conf` | `index-url = <relay>/packages/pypi/simple/` and `break-system-packages = true` under `[global]` |
 
 When GitHub owners are allowlisted, `packages.github` in the claim lists owner names only (no tokens), and the worker adds `replace-registry-host=always` and `@<owner>:registry=<relay>/packages/github-npm/` to `.npmrc`, plus `https://rubygems.pkg.github.com/<owner>/` mirrors to `.bundle/config` (use lowercase owners in `Gemfile` `source` because Bundler reads lowercase mirror keys; remove any repo `.npmrc` line pinning `@<owner>:registry=https://npm.pkg.github.com`). Go omits `direct` from `GOPROXY` and leaves `GONOSUMDB`, `GOPRIVATE`, and `GONOSUMCHECK` unset so every module is verified against the checksum DB.

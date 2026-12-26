@@ -5,7 +5,7 @@ description: Add external domains workspace agents may reach without credentials
 
 This page explains how workspace admins and agent admins add and inspect allowed external network destinations for agents, check refused addresses, and handle allow requests.
 
-By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential.
+By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential. Public package downloads are the one exception: an agent made in a new installation of Werft can download from the [public package registries](#package-registries) with nothing registered.
 
 An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses and this installation's own addresses never open. A `host:port` that carries credentials is handled by the credential route even when listed, with a model connection address as the one [exception](#credential-addresses) (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
@@ -297,7 +297,7 @@ The sessions of an agent with this on fetch packages from the public npm, RubyGe
 
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |
-| One agent | **Package registries** on the agent's **Settings** tab | Agent managers | `packages_enabled` of `PATCH /v1/agents/{id}` |
+| One agent | **Package registries** on the agent's **Settings** tab | Agent admins, workspace admins | `packages_enabled` of `PATCH /v1/agents/{id}` |
 | The default for agents made from now on | **Package registries** under **Settings > System > Website access** | Workspace admins | `POST /v1/workspaces/{id}/new-agent-packages` |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an admin turns it on.

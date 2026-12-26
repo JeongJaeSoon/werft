@@ -66,7 +66,7 @@ kill intent（terminate・lease 期限切れ・quarantine）、drain 期限超�
 <a id="worker-컨테이너-환경과-프로세스-격리" />
 ### worker コンテナ環境とプロセス隔離
 
-worker コンテナ（`WORKER_IMAGE`）には Docker socket やホスト `HOME` をマウントしません。`/tmp` と `HOME` は worker uid/gid 所有の `noexec` tmpfs なので、そこに置いたプログラムは実行できません（[ビルド時の制限](/run-server/self-hosting/build-images#package-directories)）。`/workspace` named volume はイメージ内 `/workspace` の所有権で初期化されます。コンテナへ渡す環境変数は次の項目に限られます。
+worker コンテナ（`WORKER_IMAGE`）には Docker socket やホスト `HOME` をマウントしません。`/tmp` と `HOME` は worker uid/gid 所有の `noexec` tmpfs なので、そこに置いたプログラムは実行できません（[ビルド時の制限](/run-server/self-hosting/build-images#package-directories)）。`HOME` のうち `~/.npm`、`~/.cache`、`~/.local`、`~/go` はワークスペースのボリュームにつながるため、そこに置いたプログラムは実行できます。`/workspace` named volume はイメージ内 `/workspace` の所有権で初期化されます。コンテナへ渡す環境変数は次の項目に限られます。
 
 - **bootstrap・制御**: `WORKER_EXECUTION_ID`、`WORKER_EXECUTION_GENERATION`、`WORKER_BOOTSTRAP_NONCE`、`WORKER_GATEWAY_URL`
 - **プロキシ・credential route**: `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`（大文字・小文字の両表記、proxy 自身のホスト名を含む）、`NODE_USE_ENV_PROXY=1`、`WORKER_EGRESS_CREDENTIAL_URL`
@@ -212,7 +212,7 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 | --- | --- | --- |
 | npm（pnpm・Bun も参照） | `.npmrc` | `registry=<relay>/packages/npm/` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` を `<relay>/packages/rubygems` に指定 |
-| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`（`direct` なし）、`GOSUMDB=sum.golang.org <relay>/packages/gosum`、`GOFLAGS=-mod=readonly`、`GOTMPDIR=~/go/tmp` |
+| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`（`direct` なし）、`GOSUMDB=sum.golang.org <relay>/packages/gosum`、`GOFLAGS=-mod=readonly -modcacherw`、`GOTMPDIR=~/go/tmp` |
 | pip | `.config/pip/pip.conf` | `[global]` の `index-url = <relay>/packages/pypi/simple/`、`break-system-packages = true` |
 
 許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<relay>/packages/github-npm/` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。

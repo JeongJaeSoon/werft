@@ -25,7 +25,7 @@ export const GITHUB_TOOLS_NOT_GH = [
  */
 export const SESSION_TOOLS = [
   "The commands installed here for building and testing are `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests with them before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one.",
-  "`npm`, `pip` and `go` are already set to download from the public npm, PyPI and Go registries, so leave their registry settings as they are. A release only a few days old may be held back: pick an older one. When every download is refused, public package downloads are off for this agent, and an admin turns them on in the agent's settings.",
+  "`npm`, `pip` and `go` are already set to download from the public npm, PyPI and Go registries, so leave their registry settings as they are. A release only a few days old may be held back: pick an older one. When every download is refused, public package downloads are off for this agent, and an admin of the agent or of the workspace turns them on in the agent's settings.",
 ].join("\n\n");
 
 /** Added where `/tmp` is mounted `noexec`: the Docker backend's workers. */
