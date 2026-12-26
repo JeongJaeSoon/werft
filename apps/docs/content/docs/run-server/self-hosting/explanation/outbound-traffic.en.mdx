@@ -123,7 +123,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
-| Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack |
+| Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |
 | Out | api | Model list of a model connection (`GET /v1/models`) | Port of the connection address | When the list is read in the console |
 | Out | api | Workspace MCP server (connection check and sign-in) | Port of the server URL | When an MCP server is registered |

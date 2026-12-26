@@ -35,6 +35,8 @@ Werft의 목표는 자격 증명과 `.gitignore` 대상 파일의 값이 어디�
 
 Slack 앱을 지우거나 Slack 연결을 끊어도, 게스트나 다른 회사 소속으로 확인된 계정은 Slack 계정 ID와 그 구분이 PostgreSQL에 남는다. 지우면 그 사람이 [게스트](/integrations/slack#guest-use)가 아니라 구성원으로 다뤄지기 때문이다. 다시 연결한 계정이 구성원으로 확인된 뒤 앱을 지우면 함께 지워진다.
 
+에이전트가 [답 아래에 올린 파일](/integrations/slack-use#sent-files)은 Slack에도 남는다. 세션을 숨기거나 삭제해도, Slack 앱을 삭제해도 Werft는 Slack에 올린 파일을 삭제하지 않는다.
+
 DB와 bucket의 백업에는 위 내용이 그대로 들어가며, 백업의 보존과 열람은 Werft 밖에서 정한다.
 
 ## 누가 읽을 수 있는가 [#readers]

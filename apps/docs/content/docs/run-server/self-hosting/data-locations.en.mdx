@@ -35,6 +35,8 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 
 After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
 
+A [file the agent posted under its answer](/integrations/slack-use#sent-files) is kept in Slack too. Werft does not delete it there when the session is hidden or deleted, or when the Slack app is deleted.
+
 Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
 
 ## Who can read it [#readers]
