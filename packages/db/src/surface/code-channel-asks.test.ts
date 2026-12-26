@@ -191,6 +191,33 @@ test("a refusal comes with the reason Werft tells people", async () => {
   expect(await kept()).toEqual([]);
 });
 
+test("work begun in a code channel is told that it goes on there", async () => {
+  await run(
+    `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+       installation_id, state, channel_id, conversation_id, link_id, opened_at,
+       origin_link_id, origin_channel_id, origin_thread_ts,
+       origin_private, requested_slack_user_id, locale)
+     VALUES ($1, $2, $3, $4, $5, 'open', 'C0ORIGIN', $6, $7, now(), $8,
+       'C0FIRST', '800.1', false, 'U1', 'en')`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      AGENT,
+      randomUUID(),
+      INSTALLATION,
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+  await turnOf({ kind: "slack_user", id: "U1" });
+  expect(await ask()).toEqual({
+    refused: SLACK_NOTICE_MESSAGES.en.codeChannelNested,
+  });
+  expect(await asker().availableTo(SESSION)).toBe(true);
+  expect(await kept()).toHaveLength(1);
+});
+
 test("the tool is there while the work is in a thread, one it may not leave too", async () => {
   const there = () => asker().availableTo(SESSION);
   expect(await there()).toBe(true);

@@ -892,6 +892,7 @@ describe("a request to hide", () => {
       mayAsk: false,
       request: null,
       onConsole: false,
+      inCodeChannel: false,
       hidden: {
         hiddenAt: hidden.hiddenAt,
         requestedAt: asked?.requestedAt ?? null,

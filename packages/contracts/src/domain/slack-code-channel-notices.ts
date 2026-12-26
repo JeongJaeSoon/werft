@@ -52,6 +52,9 @@ const ko = {
   codeChannelOpenFailed:
     "코드 채널을 열지 못했어요. 이 스레드에서 이어서 할게요.",
   codeChannelThere: "이 작업은 이미 코드 채널에서 하고 있어요.",
+  // Of work begun in a code channel, not moved to it.
+  codeChannelNested:
+    "코드 채널에서 하는 작업은 다른 코드 채널로 옮기지 않아요. 여기에서 이어서 할게요. 새 채널이 필요하면 원래 스레드나 다른 채널의 새 스레드에서 부탁해 주세요.",
   codeChannelOpening: "코드 채널을 여는 중이에요.",
 } as const;
 
@@ -104,6 +107,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelOpenFailed:
       "コードチャンネルを開けませんでした。このスレッドで続けます。",
     codeChannelThere: "この作業はすでにコードチャンネルで進めています。",
+    codeChannelNested:
+      "コードチャンネルで進めている作業は、別のコードチャンネルに移しません。ここで続けます。新しいチャンネルが必要なら、元のスレッドか、別のチャンネルの新しいスレッドで頼んでください。",
     codeChannelOpening: "コードチャンネルを開いています。",
   },
   en: {
@@ -152,6 +157,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelOpenFailed:
       "I could not open a code channel. I will go on in this thread.",
     codeChannelThere: "This work is already in a code channel.",
+    codeChannelNested:
+      "I do not move work from one code channel to another. I will go on here. If you need a new channel, ask in the original thread or in a new thread in another channel.",
     codeChannelOpening: "The code channel is being opened.",
   },
 } as const satisfies Readonly<

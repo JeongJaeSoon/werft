@@ -13,6 +13,17 @@ import { slackAppCanSql } from "./slack-app-features.ts";
 // What a session link's readers ask of code channels.
 
 /**
+ * Whether link `l` is in a code channel, whichever work and agent's: what is
+ * begun there is not moved on to another.
+ */
+export const linkInCodeChannel = sql<boolean>`EXISTS (
+  SELECT 1 FROM code_channels ic
+  JOIN slack_installations oi ON oi.id = ic.installation_id
+  JOIN slack_installations li ON li.id = l.installation_id
+  WHERE ic.workspace_id = l.workspace_id AND ic.channel_id = l.channel_id
+    AND oi.team_id = li.team_id)`;
+
+/**
  * Whether the button that moves work to a code channel stands under the
  * progress message of the link `linkId`. The ask judges it all again.
  */
@@ -24,6 +35,7 @@ export const linkMovable = (linkId: SQL) => sql<boolean>`EXISTS (
   WHERE l.id = ${linkId} AND l.channel_id NOT LIKE 'D%'
     AND ${slackAppCanSql(sql`sa.bot_scopes`, SLACK_FEATURES.code_channels)}
     AND NOT b.external_shared AND NOT ${linkedSessionNarrowed}
+    AND NOT ${linkInCodeChannel}
     AND NOT EXISTS (SELECT 1 FROM code_channels cc
       WHERE cc.session_id = l.session_id AND cc.state IN ('asked', 'open')))`;
 

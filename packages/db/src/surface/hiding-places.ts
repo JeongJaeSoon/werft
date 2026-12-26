@@ -212,6 +212,22 @@ async function placeOfMessage(
     : placeOfRow(workspaceId, row, row.session_id);
 }
 
+/** Whether `ref` is a message of a code channel. */
+export async function inCodeChannel(
+  db: Database,
+  workspaceId: string,
+  ref: HidingRef,
+): Promise<boolean> {
+  if (ref.by !== "slack") return false;
+  const found = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM code_channels cc
+      WHERE cc.workspace_id = ${workspaceId}::uuid
+        AND cc.channel_id = ${ref.channelId} LIMIT 1`),
+  );
+  return found.length > 0;
+}
+
 /** The place `ref` names; a session's prefix finds one `shown` lets it find. */
 export async function placeOfRef(
   db: Database,
@@ -258,7 +274,7 @@ export function topicsAt({ workspaceId, thread, topicId }: HidingPlace): SQL {
 
 /** The code channels, as `cc`, the conversation's work was moved to. */
 const codeChannelsAt = ({ workspaceId, thread, sessionId }: HidingPlace) =>
-  sql`(SELECT c.channel_id, c.installation_id, ci.team_id FROM code_channels c
+  sql`(SELECT c.channel_id, c.session_id, ci.team_id FROM code_channels c
     JOIN slack_installations ci ON ci.id = c.installation_id
     WHERE c.workspace_id = ${workspaceId}::uuid AND c.channel_id IS NOT NULL
       AND (c.session_id = ${sessionId}::uuid
@@ -288,39 +304,62 @@ export const topicsWithCodeChannelsAt = (place: HidingPlace): SQL => sql`
 
 const linkMade = sessionMadeUnderLinkKey("l");
 
-/** The ids of the sessions opened from the conversation, as a query. */
-function sessionsAt(place: HidingPlace): SQL {
-  const { workspaceId, thread, sessionId } = place;
-  const opened = sql`SELECT ts.session_id AS id FROM conversation_turns ct
+/** The sessions the turns of `topics` opened, and those they handed work to. */
+const sessionsOfTopics = (topics: SQL): SQL => sql`
+  SELECT ts.session_id AS id FROM conversation_turns ct
     JOIN conversation_turn_sessions ts ON ts.turn_id = ct.id
-    WHERE ct.topic_id IN (${topicsWithCodeChannelsAt(place)})
-    UNION SELECT l.session_id FROM ${codeChannelsAt(place)}
-      JOIN session_links l ON l.installation_id = cc.installation_id
-        AND l.channel_id = cc.channel_id
-      WHERE l.session_id IS NOT NULL
-    -- Those that do work a turn there handed on.
-    UNION SELECT h.receiver_session_id FROM agent_handoffs h
-    WHERE h.giver_topic_id IN (${topicsWithCodeChannelsAt(place)})
+    WHERE ct.topic_id IN (${topics})
+  UNION SELECT h.receiver_session_id FROM agent_handoffs h
+    WHERE h.giver_topic_id IN (${topics})
       AND h.receiver_session_id IS NOT NULL`;
-  const itself = sql`SELECT s.id FROM sessions s WHERE s.id = ${sessionId}::uuid`;
-  if (thread === null) return sql`${opened} UNION ${itself}`;
-  const links = sql`slack_installations i
+
+/**
+ * The sessions of the Slack channel's thread, or with none of all of it, by
+ * whichever install of `installs`, which it reads as `i`.
+ */
+function sessionsInSlack(installs: SQL, channelId: SQL, threadTs?: string) {
+  const inThread = (column: SQL) =>
+    threadTs === undefined ? sql`` : sql`AND ${column} = ${threadTs}`;
+  const links = sql`${installs}
     JOIN session_links l ON l.installation_id = i.id
-      AND l.channel_id = ${thread.channelId}
-      AND l.thread_id = ${thread.threadTs}`;
-  const here = sql`i.workspace_id = ${workspaceId}::uuid
-    AND i.team_id = ${thread.teamId}`;
-  return sql`${opened} UNION ${itself}
-    UNION SELECT l.session_id FROM ${links}
-      WHERE ${here} AND l.session_id IS NOT NULL
+      AND l.channel_id = ${channelId} ${inThread(sql`l.thread_id`)}`;
+  return sql`SELECT l.session_id AS id FROM ${links}
+      WHERE l.session_id IS NOT NULL
     -- One made and not linked yet.
     UNION SELECT ${linkMade.session} FROM ${links} ${linkMade.join}
-      WHERE ${here} AND l.session_id IS NULL AND ${linkMade.made}
-    UNION SELECT p.session_id FROM slack_installations i
+      WHERE l.session_id IS NULL AND ${linkMade.made}
+    UNION SELECT p.session_id FROM ${installs}
       JOIN thread_personal_sessions p ON p.installation_id = i.id
-        AND p.channel_id = ${thread.channelId}
-        AND p.thread_ts = ${thread.threadTs}
-      WHERE ${here}`;
+        AND p.channel_id = ${channelId} ${inThread(sql`p.thread_ts`)}`;
+}
+
+const itselfAt = ({ sessionId }: HidingPlace) =>
+  sql`SELECT s.id FROM sessions s WHERE s.id = ${sessionId}::uuid`;
+
+/**
+ * The ids of the sessions opened from the conversation where it began, as a
+ * query: not those of its code channels but the one moved there.
+ */
+export function sessionsWhereItBegan(place: HidingPlace): SQL {
+  const { workspaceId, thread } = place;
+  const opened = sessionsOfTopics(topicsAt(place));
+  if (thread === null) return sql`${opened} UNION ${itselfAt(place)}`;
+  const installs = sql`(SELECT id FROM slack_installations
+    WHERE workspace_id = ${workspaceId}::uuid
+      AND team_id = ${thread.teamId}) i`;
+  return sql`${opened}
+    UNION ${sessionsInSlack(installs, sql`${thread.channelId}`, thread.threadTs)}
+    UNION SELECT cc.session_id FROM ${codeChannelsAt(place)}`;
+}
+
+/** The ids of the sessions opened from the conversation, as a query. */
+function sessionsAt(place: HidingPlace): SQL {
+  const installs = sql`${codeChannelsAt(place)}
+    JOIN slack_installations i ON i.team_id = cc.team_id
+      AND i.workspace_id = ${place.workspaceId}::uuid`;
+  return sql`${sessionsWhereItBegan(place)} UNION ${itselfAt(place)}
+    UNION ${sessionsOfTopics(topicsWithCodeChannelsAt(place))}
+    UNION ${sessionsInSlack(installs, sql`cc.channel_id`)}`;
 }
 
 type HeldSession = {
@@ -386,7 +425,7 @@ export async function holdsAnything(
   const turns = rowsOf(
     await db.execute(sql`
       SELECT 1 FROM conversation_turns ct
-      WHERE ct.topic_id IN (${topicsAt(place)}) LIMIT 1`),
+      WHERE ct.topic_id IN (${topicsWithCodeChannelsAt(place)}) LIMIT 1`),
   );
   return turns.length > 0;
 }
@@ -428,13 +467,18 @@ export const sessionsOfPlace = async (
 type Topic = {
   id: string;
   visible: boolean;
+  /** Of a code channel its work was moved to. */
+  moved: boolean;
   agent_id: string;
   asker: string | null;
   kind: HidingPlaceView["kind"];
   last_at: Date | string;
 };
 
-/** The conversation's topics, those the viewer may see first. */
+/**
+ * The conversation's topics: those of where it began before those of its code
+ * channels, and of each those the viewer may see first.
+ */
 async function topicsOfPlace(
   db: Database,
   place: HidingPlace,
@@ -444,6 +488,7 @@ async function topicsOfPlace(
     await db.execute(sql`
       SELECT tp.id::text AS id, tp.agent_id::text AS agent_id,
         ${conversationVisibleTo(viewer, sql`tp.conversation_id`)} AS visible,
+        tp.id NOT IN (${topicsAt(place)}) AS moved,
         CASE WHEN c.kind = 'dm' THEN 'dm'
           WHEN ${channelKindOf(sql`c`)} = 'public_channel' THEN 'channel'
           ELSE 'private_channel' END AS kind,
@@ -455,8 +500,8 @@ async function topicsOfPlace(
           WHERE ct.topic_id = tp.id), tp.created_at) AS last_at
       FROM conversation_topics tp
       JOIN conversations c ON c.id = tp.conversation_id
-      WHERE tp.id IN (${topicsAt(place)})
-      ORDER BY visible DESC, tp.id = ${place.topicId}::uuid DESC,
+      WHERE tp.id IN (${topicsWithCodeChannelsAt(place)})
+      ORDER BY moved, visible DESC, tp.id = ${place.topicId}::uuid DESC,
         tp.created_at, tp.id`),
   );
 }
@@ -541,9 +586,12 @@ async function leftElsewhere(
           ORDER BY p.created_at, p.url) AS pull_requests,
         EXISTS (SELECT 1 FROM channel_summary_line_sources hs
           WHERE hs.workspace_id = ${workspaceId}::uuid
-            AND hs.team_id = ${thread?.teamId ?? null}
-            AND hs.channel_id = ${thread?.channelId ?? null}
-            AND ${thread?.threadTs ?? null}::text IN (hs.ts, hs.thread_ts))
+            AND ((hs.team_id = ${thread?.teamId ?? null}
+              AND hs.channel_id = ${thread?.channelId ?? null}
+              AND ${thread?.threadTs ?? null}::text IN (hs.ts, hs.thread_ts))
+            OR (hs.team_id, hs.channel_id) IN (
+              SELECT cc.team_id, cc.channel_id
+              FROM ${codeChannelsAt(place)})))
           AS summarized,
         (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id,
             'agentId', r.agent_id, 'name', r.name) ORDER BY r.created_at, r.id),
@@ -562,12 +610,31 @@ async function leftElsewhere(
 }
 
 export type SeenPlace = {
-  /** The reader may see a part of it: a session opened there, or a topic. */
+  /**
+   * The reader may see a part of it where it began: a session opened there,
+   * or a topic. One who sees its code channel alone is told nothing of where
+   * its work came from.
+   */
   seen: boolean;
   /** The session, else the topic, that names it to this reader. */
   nameId: string;
   conversation: HidingConversation;
 };
+
+/** Whether one of the sessions was opened where the conversation began. */
+async function anyWhereItBegan(
+  db: Database,
+  place: HidingPlace,
+  sessionIds: readonly string[],
+): Promise<boolean> {
+  if (sessionIds.length === 0) return false;
+  const found = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM (${sessionsWhereItBegan(place)}) began
+      WHERE began.id IN ${idsIn(sessionIds)} LIMIT 1`),
+  );
+  return found.length > 0;
+}
 
 /**
  * The conversation as the reader is shown it: the parts they may see, or
@@ -588,7 +655,12 @@ export async function readPlace(
   );
   const own = held.filter((session) => session.relation === "own");
   const seen =
-    own.some((session) => session.visible) || topics.some((t) => t.visible);
+    topics.some((t) => t.visible && !t.moved) ||
+    (await anyWhereItBegan(
+      db,
+      place,
+      own.filter((session) => session.visible).map((session) => session.id),
+    ));
   // Work handed on names the conversation only once nothing else of it is left.
   const spoken =
     topics.length > 0 || own.some((session) => !session.handed)

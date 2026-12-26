@@ -45,6 +45,7 @@ import {
   codeChannelAudienceOf,
   originAudienceOfLink,
 } from "./code-channel-audience.ts";
+import { linkInCodeChannel } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { closingReportMode } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
@@ -238,6 +239,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
           can: boolean;
           shared: boolean;
           kind: string | null;
+          nested: boolean;
           active: string | null;
           activeChannel: string | null;
         }>(
@@ -246,6 +248,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
               l.agent_id AS "agentId", l.installation_id AS "installationId",
               l.channel_id AS "channelId", l.thread_id AS "threadTs",
               ${linkedSessionNarrowed} AS narrowed,
+              ${linkInCodeChannel} AS nested,
               ${slackAppCanSql(sql`sa.bot_scopes`, SLACK_FEATURES.code_channels)} AS can,
               b.external_shared AS shared, b.surface_kind AS kind,
               cc.state AS active, cc.channel_id AS "activeChannel"
@@ -269,6 +272,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
         if (link.active === "open" && link.activeChannel !== null) {
           return { outcome: "there", channelId: link.activeChannel };
         }
+        if (link.nested) return { outcome: "nested" };
         if (link.channelId.startsWith("D")) return refused("direct");
         if (link.narrowed) return refused("private_session");
         if (link.shared) return refused("shared");

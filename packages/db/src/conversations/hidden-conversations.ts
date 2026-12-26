@@ -301,19 +301,37 @@ export async function threadHidingOf(
 /**
  * `threadHidingOf` with the thread held until the transaction ends: what
  * joins it here is found by a hide that follows, or finds one made before.
+ * All of a code channel is of the thread its work came from, so that one is
+ * held and asked about.
  */
 export async function lockedThreadHiding(
   tx: Database,
   thread: InstalledThread,
 ): Promise<string | null> {
-  const [install] = rowsOf<{ team_id: string }>(
+  const [found] = rowsOf<{
+    team_id: string;
+    channel_id: string | null;
+    thread_ts: string | null;
+  }>(
     await tx.execute(sql`
-      SELECT team_id FROM slack_installations
-      WHERE id = ${thread.installationId}::uuid`),
+      SELECT i.team_id, cc.origin_channel_id AS channel_id,
+        cc.origin_thread_ts AS thread_ts
+      FROM slack_installations i
+      LEFT JOIN (code_channels cc
+        JOIN slack_installations ci ON ci.id = cc.installation_id)
+        ON cc.workspace_id = i.workspace_id AND ci.team_id = i.team_id
+          AND cc.channel_id = ${thread.channelId}
+      WHERE i.id = ${thread.installationId}::uuid
+      ORDER BY cc.created_at DESC LIMIT 1`),
   );
-  if (install === undefined) return null;
-  await lockThreadHiding(tx, { teamId: install.team_id, ...thread }, "shared");
-  return threadHidingOf(tx, thread);
+  if (found === undefined) return null;
+  const at = {
+    installationId: thread.installationId,
+    channelId: found.channel_id ?? thread.channelId,
+    threadTs: found.thread_ts ?? thread.threadTs,
+  };
+  await lockThreadHiding(tx, { teamId: found.team_id, ...at }, "shared");
+  return threadHidingOf(tx, at);
 }
 
 /**

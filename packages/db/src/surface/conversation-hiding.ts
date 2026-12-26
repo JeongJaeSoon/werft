@@ -83,11 +83,13 @@ import {
 import {
   type HidingPlace,
   holdsAnything,
+  inCodeChannel,
   leftUnsettled,
   placeOfRef,
   readPlace,
   type SeenPlace,
   sessionsOfPlace,
+  sessionsWhereItBegan,
   topicsAt,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
@@ -366,7 +368,7 @@ export const withdrawalOf = async (
 /** The requests, of `r`, for the place or a session hidden with it. */
 const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
   sql`r.workspace_id = ${place.workspaceId}::uuid
-    AND (r.topic_id IN (${topicsAt(place)})
+    AND (r.topic_id IN (${topicsWithCodeChannelsAt(place)})
       OR r.session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[]))`;
 
 /** One of the workspace's requests, of `r`. */
@@ -860,6 +862,7 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
         mayAsk: false,
         request: null,
         onConsole: false,
+        inCodeChannel: await inCodeChannel(db, workspaceId, ref),
         hidden: null,
       };
       const place = await placeOfRef(db, workspaceId, ref);
@@ -994,7 +997,8 @@ async function startedBy(
           WHERE ct.topic_id IN (${topicsAt(place)})
           ORDER BY ct.created_at, ct.id LIMIT 1),
         (SELECT s.created_by_user_id = ${userId}::uuid FROM sessions s
-          WHERE s.id = ${place.sessionId}::uuid)) AS mine`),
+          WHERE s.id = ${place.sessionId}::uuid
+            AND s.id IN (${sessionsWhereItBegan(place)}))) AS mine`),
   );
   return row?.mine === true;
 }

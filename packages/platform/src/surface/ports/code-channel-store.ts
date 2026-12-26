@@ -23,6 +23,8 @@ export type CodeChannelAsked =
   | { outcome: "opening" }
   /** The work is in a code channel already. */
   | { outcome: "there"; channelId: string }
+  /** The work was begun in another's code channel, and stays there. */
+  | { outcome: "nested" }
   | { outcome: "refused"; reason: CodeChannelRefusal };
 
 /** Where a code channel's lines go: the thread the work came from. */

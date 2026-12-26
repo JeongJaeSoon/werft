@@ -22,6 +22,7 @@ const MAY_ASK: HidingTold = {
   mayAsk: true,
   request: null,
   onConsole: true,
+  inCodeChannel: false,
   hidden: null,
 };
 const ASKED: HidingTold = {
@@ -161,6 +162,12 @@ describe("asking in a thread that its conversation be hidden", () => {
       "hideAlreadyAskedNoPage",
     ],
     ["one who did not start it", NOT_THEIRS, "hideNotYours"],
+    // The message alone, which says neither the thread nor who started it.
+    [
+      "in a code channel, one who did not start the thread",
+      { ...NOT_THEIRS, inCodeChannel: true },
+      "hideNotYoursInCodeChannel",
+    ],
   ] as const)("%s is told so, with no button", async (_who, told, message) => {
     expect(
       (await said("<@U0BOT> hide this conversation", told))?.notices,

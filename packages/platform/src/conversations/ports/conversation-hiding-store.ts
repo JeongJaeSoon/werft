@@ -114,6 +114,8 @@ export type HidingTold = {
   request: { id: string; requestedAt: Date } | null;
   /** They may ask, and the console has a page where they can take it back. */
   onConsole: boolean;
+  /** They ask by a message of a code channel its work was moved to. */
+  inCodeChannel: boolean;
   /** Null as well for one they could not have seen. */
   hidden: {
     hiddenAt: Date;

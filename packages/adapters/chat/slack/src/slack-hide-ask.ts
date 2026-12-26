@@ -142,10 +142,14 @@ export async function slackHideAsker(
     userId,
     ref: { by: "slack", channelId, ts: threadTs, threadTs } as const,
   };
-  const { mayAsk, request, onConsole, hidden } = await deps.hides.toldOf({
-    ...asker,
-    ...(await viewerFor(deps.authorization, slackCallerOf(decided, requestId))),
-  });
+  const { mayAsk, request, onConsole, inCodeChannel, hidden } =
+    await deps.hides.toldOf({
+      ...asker,
+      ...(await viewerFor(
+        deps.authorization,
+        slackCallerOf(decided, requestId),
+      )),
+    });
   if (mayAsk && request === null) return { asker, onConsole };
   if (mayAsk) {
     return {
@@ -154,7 +158,12 @@ export async function slackHideAsker(
       },
     };
   }
-  return { told: { message: hidden === null ? "hideNotYours" : "hideFailed" } };
+  if (hidden !== null) return { told: { message: "hideFailed" } };
+  return {
+    told: {
+      message: inCodeChannel ? "hideNotYoursInCodeChannel" : "hideNotYours",
+    },
+  };
 }
 
 /** The reason chosen on the card when its button was pressed. */

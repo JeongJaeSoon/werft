@@ -3386,6 +3386,14 @@
       "WHERE osh.session_id = nss.id),",
       "'workspace') NOT IN ('workspace',",
       "'private_channel'))",
+      "AND NOT EXISTS (",
+      "SELECT 1",
+      "FROM code_channels ic",
+      "JOIN slack_installations oi ON oi.id = ic.installation_id",
+      "JOIN slack_installations li ON li.id = l.installation_id",
+      "WHERE ic.workspace_id = l.workspace_id",
+      "AND ic.channel_id = l.channel_id",
+      "AND oi.team_id = li.team_id)",
       "AND NOT EXISTS (SELECT 1",
       "FROM code_channels cc",
       "WHERE cc.session_id = l.session_id",
@@ -14653,7 +14661,19 @@
       "li.id::text)",
       "AND b.emergency_stopped_at IS NOT NULL"
     ],
-    ["SELECT team_id", "FROM slack_installations", "WHERE id = $1::uuid"],
+    [
+      "SELECT i.team_id,",
+      "cc.origin_channel_id AS channel_id,",
+      "cc.origin_thread_ts AS thread_ts",
+      "FROM slack_installations i",
+      "LEFT JOIN (code_channels cc",
+      "JOIN slack_installations ci ON ci.id = cc.installation_id) ON cc.workspace_id = i.workspace_id",
+      "AND ci.team_id = i.team_id",
+      "AND cc.channel_id = $1",
+      "WHERE i.id = $2::uuid",
+      "ORDER BY cc.created_at DESC",
+      "LIMIT 1"
+    ],
     ["SELECT pg_advisory_xact_lock_shared(hashtextextended($1,", "0))"],
     [
       "SELECT hc.id::text AS id",
@@ -14789,7 +14809,19 @@
       "li.id::text)",
       "AND b.emergency_stopped_at IS NOT NULL"
     ],
-    ["SELECT team_id", "FROM slack_installations", "WHERE id = $1::uuid"],
+    [
+      "SELECT i.team_id,",
+      "cc.origin_channel_id AS channel_id,",
+      "cc.origin_thread_ts AS thread_ts",
+      "FROM slack_installations i",
+      "LEFT JOIN (code_channels cc",
+      "JOIN slack_installations ci ON ci.id = cc.installation_id) ON cc.workspace_id = i.workspace_id",
+      "AND ci.team_id = i.team_id",
+      "AND cc.channel_id = $1",
+      "WHERE i.id = $2::uuid",
+      "ORDER BY cc.created_at DESC",
+      "LIMIT 1"
+    ],
     ["SELECT pg_advisory_xact_lock_shared(hashtextextended($1,", "0))"],
     [
       "SELECT hc.id::text AS id",

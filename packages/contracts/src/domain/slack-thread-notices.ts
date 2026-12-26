@@ -127,6 +127,9 @@ const ko = {
     "이미 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있고, 취소하려면 어드민에게 말해 주세요.",
   hideNotYours:
     "숨기기는 이 대화를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 어드민에게 이 스레드의 링크를 보내 주세요.",
+  // Names neither the thread nor who started it: the asker may not see it.
+  hideNotYoursInCodeChannel:
+    "이 대화는 원래 스레드와 함께 숨겨져요. 그래서 원래 스레드를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 어드민에게 이 채널에 있는 글의 링크를 보내 주세요. 어드민이 숨길 수 있어요.",
   hideNothing:
     "여기에는 아직 숨길 대화가 없어요. 숨기려는 대화의 스레드 안에서 말해 주세요.",
   hideFailed: "부탁하지 못했어요. 잠시 뒤 다시 말해 주세요.",
@@ -236,6 +239,8 @@ export const SLACK_THREAD_NOTICES = {
       "すでに依頼しています。非表示になるまでは今までどおり続けられます。取り消すには、管理者に伝えてください。",
     hideNotYours:
       "非表示を依頼できるのは、この会話を始めた人だけです。非表示が必要な場合は、このスレッドのリンクを管理者に送ってください。",
+    hideNotYoursInCodeChannel:
+      "この会話は元のスレッドと一緒に非表示になるため、依頼できるのは元のスレッドを始めた人だけです。非表示が必要な場合は、このチャンネルにあるメッセージのリンクを管理者に送ってください。管理者が非表示にできます。",
     hideNothing:
       "ここにはまだ非表示にする会話がありません。非表示にしたい会話のスレッドの中で伝えてください。",
     hideFailed:
@@ -342,6 +347,8 @@ export const SLACK_THREAD_NOTICES = {
       "You already asked. Until an admin hides it you can go on here as before. To cancel, tell an admin.",
     hideNotYours:
       "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an admin the link to this thread.",
+    hideNotYoursInCodeChannel:
+      "This conversation is hidden together with the original thread, so only the person who started that thread can ask. If it has to be hidden, send an admin the link to a message in this channel. An admin can hide it.",
     hideNothing:
       "There's no conversation to hide here yet. Ask inside the thread of the conversation you want hidden.",
     hideFailed: "I couldn't send your request. Ask again in a moment.",

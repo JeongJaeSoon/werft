@@ -13,10 +13,10 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type CodeChannelId,
-  formatSurfaceRef,
+  type ConversationId,
   SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
-import type { HidingRef } from "@werft-ai/platform";
+import type { Caller, HidingRef } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -27,6 +27,14 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionHidingOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  allowCodeChannels,
+  askToMove,
+  begunWork,
+  linkIn,
+  moveWork,
+  type Work,
+} from "../testing/code-channel-hiding.ts";
 import { rowsHolding } from "../testing/conversation-words.ts";
 import {
   actIn,
@@ -37,13 +45,16 @@ import {
   type HidingWorld,
   hidingThread,
   hidingWorld,
+  openedSession,
 } from "../testing/hiding.ts";
-import { idOf } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
+import { linkMovable } from "./code-channel-links.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { endHiddenPost } from "./hidden-threads.ts";
+import { createPostgresSessionLinkStore } from "./session-links.ts";
 
 const LEASE = 60_000;
 
@@ -74,45 +85,15 @@ beforeEach(async () => {
   await run(sql`DELETE FROM code_channels`);
   await run(sql`DELETE FROM hidden_conversations`);
   world = await hidingWorld(db);
-  await run(sql`
-    UPDATE slack_apps SET bot_scopes = ARRAY['code_channels:manage']
-    WHERE agent_id = ${world.agentId}::uuid`);
-  await run(sql`
-    UPDATE surface_bindings SET external_shared = false,
-      external_shared_at = now()
-    WHERE id = ${world.bindingId}::uuid`);
+  await allowCodeChannels(db, world);
   const made = await one<{ app_id: string }>(sql`
     SELECT app_id FROM slack_installations
     WHERE id = ${world.installationId}::uuid`);
   app = { appId: made?.app_id ?? "", teamId: HIDING_TEAM };
 });
 
-type Work = HidingTopic & { threadTs: string; link: string };
-
-/** Work a person began in a thread of the channel, linked to it. */
-async function begun(): Promise<Work> {
-  const threadTs = thread();
-  const topic = await hidingThread(db, world, threadTs);
-  const link = randomUUID();
-  await run(sql`
-    INSERT INTO session_links (id, workspace_id, owner_id, session_id,
-      installation_id, surface_binding_id, surface_ref, channel_id, thread_id,
-      opened_by_ts, agent_id, release_id, report_mode, created_at)
-    VALUES (${link}::uuid, ${world.workspaceId}::uuid, ${world.workspaceId},
-      ${topic.sessionId}::uuid, ${world.installationId}::uuid,
-      ${world.bindingId}::uuid, ${formatSurfaceRef(HIDING_CHANNEL, threadTs)},
-      ${HIDING_CHANNEL}, ${threadTs}, ${threadTs}, ${world.agentId}::uuid,
-      ${world.releaseId}, 'progress', now() - interval '1 hour')`);
-  return { ...topic, threadTs, link };
-}
-
-const ask = (work: Work) =>
-  store().ask({
-    sessionId: work.sessionId,
-    requestedBy: idOf(world.member),
-    slackUserId: "U1",
-    locale: "en",
-  });
+const begun = () => begunWork(db, world, thread());
+const ask = (work: Work) => askToMove(db, world, work);
 
 async function asked(work: Work): Promise<CodeChannelId> {
   const answer = await ask(work);
@@ -125,13 +106,7 @@ type Moved = Work & { id: CodeChannelId; channel: string };
 async function moved(): Promise<Moved> {
   const work = await begun();
   const channel = `C0CODE${tick}`;
-  const id = await asked(work);
-  await store().opened(id, channel);
-  expect(
-    await store().move(id, { originPrivate: false, isPrivate: false }),
-  ).toBe("moved");
-  await store().told(id);
-  return { ...work, id, channel };
+  return { ...work, channel, id: await moveWork(db, world, work, channel) };
 }
 
 const byId = (id: string): HidingRef => ({ by: "id", id });
@@ -343,6 +318,461 @@ describe("hidden from either place", () => {
     await hide(byId(work.sessionId));
     const after = await outboxRow(work.channel, "x");
     expect(await endHiddenPost(db, after)).toBe(true);
+  });
+});
+
+/** The conversation at `ref` as the primary owner is shown it before a hide. */
+async function shownTo(of: HidingWorld, ref: HidingRef) {
+  const got = await hiding().preview({ ...actIn(of, of.primaryOwner), ref });
+  if (got.outcome !== "found") throw new Error(got.outcome);
+  return got.conversation;
+}
+
+const statusOf = (sessionId: string) =>
+  one(sql`SELECT status FROM sessions WHERE id = ${sessionId}::uuid`);
+
+describe.each(["thread", "code channel"] as const)(
+  "a session made in the %s as the conversation is hidden",
+  (where) => {
+    /** One another agent began there, its link not holding it yet. */
+    async function unlinked() {
+      const work = await moved();
+      const beside = await besideAgent(db, world);
+      const link = await linkIn(db, beside, {
+        ...(where === "thread"
+          ? { channelId: HIDING_CHANNEL, threadTs: work.threadTs }
+          : { channelId: work.channel, threadTs: thread() }),
+        sessionId: null,
+      });
+      const sessionId = await openedSession(db, beside, world.member, null);
+      return { work, link, sessionId };
+    }
+
+    test("and linked after is hidden with it, and stopped", async () => {
+      const { work, link, sessionId } = await unlinked();
+      const queued = await statusOf(sessionId);
+      const hiddenId = await hide(byId(work.sessionId));
+      expect(await statusOf(sessionId)).toEqual(queued);
+      await createPostgresSessionLinkStore(db).attachSession(link, sessionId);
+      expect(await sessionHidingOf(db, sessionId)).toBe(hiddenId);
+      expect(await statusOf(sessionId)).not.toEqual(queued);
+      expect(await statusOf(sessionId)).toEqual(await statusOf(work.sessionId));
+    });
+
+    test("and not linked by then is found by what made it, and stopped", async () => {
+      const { work, link, sessionId } = await unlinked();
+      const receipt = randomUUID();
+      await run(sql`
+        INSERT INTO receipts (id, owner_id, operation, target_ref, status,
+          result)
+        VALUES (${receipt}::uuid, ${world.workspaceId}, 'create_session',
+          '{}'::jsonb, 'succeeded',
+          jsonb_build_object('session_id', ${sessionId}::text))`);
+      await run(sql`
+        INSERT INTO idempotency_keys (principal, operation, resource, key,
+          payload_hash, receipt_id)
+        VALUES (${world.workspaceId}, 'create_session', 'sessions', ${link},
+          'hash', ${receipt}::uuid)`);
+      const hiddenId = await hide(byId(work.sessionId));
+      expect(await sessionHidingOf(db, sessionId)).toBe(hiddenId);
+      expect(await statusOf(sessionId)).toEqual(await statusOf(work.sessionId));
+    });
+  },
+);
+
+test("another agent's session linked in the code channel, or its person's own there, is hidden too", async () => {
+  const work = await moved();
+  const beside = await besideAgent(db, world);
+  const [linked, own] = [
+    await openedSession(db, beside, world.member, null),
+    await openedSession(db, beside, world.member, null),
+  ];
+  const at = { channelId: work.channel, threadTs: thread() };
+  await linkIn(db, beside, { ...at, sessionId: linked });
+  await run(sql`
+    INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+      installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+    VALUES (${own}::uuid, ${world.workspaceId}::uuid,
+      ${beside.agentId}::uuid, ${beside.installationId}::uuid,
+      ${at.channelId}, ${at.threadTs}, ${idOf(world.member)}::uuid,
+      'review')`);
+  const hiddenId = await hide(byId(work.sessionId));
+  for (const id of [linked, own]) {
+    expect(await sessionHidingOf(db, id)).toBe(hiddenId);
+  }
+});
+
+test("two agents' code channels of one thread are hidden and deleted as one, another thread's and another workspace's kept", async () => {
+  const work = await moved();
+  const beside = await besideAgent(db, world);
+  await allowCodeChannels(db, beside);
+  const second = await begunWork(db, beside, work.threadTs);
+  await moveWork(db, beside, second, "C0TWO");
+  const near = await begun();
+  const elsewhere = await hidingWorld(db);
+  const same = await hidingThread(
+    db,
+    elsewhere,
+    thread(),
+    elsewhere.member,
+    work.channel,
+  );
+  const word = randomUUID();
+  await run(sql`
+    UPDATE conversation_turns SET answer_text = ${word}
+    WHERE id IN (${near.turnId}::uuid, ${same.turnId}::uuid)`);
+  const hiddenId = await hide({
+    by: "slack",
+    channelId: "C0TWO",
+    ts: "1790000000.000900",
+    threadTs: null,
+  });
+  for (const { sessionId } of [work, second]) {
+    expect(await sessionHidingOf(db, sessionId)).toBe(hiddenId);
+  }
+  for (const { sessionId } of [near, same]) {
+    expect(await sessionHidingOf(db, sessionId)).toBeNull();
+  }
+  await deleted(hiddenId);
+  expect((await toDo()).toShut).toBe(2);
+  expect(
+    await one(sql`
+      SELECT count(*)::int AS n FROM conversation_turns
+      WHERE answer_text = ${word}`),
+  ).toEqual({ n: 2 });
+});
+
+describe("work in a code channel", () => {
+  const movable = async (link: string) =>
+    (
+      await one<{ may: boolean }>(
+        sql`SELECT ${linkMovable(sql`${link}::uuid`)} AS may`,
+      )
+    )?.may;
+
+  test("begun there is not moved to another; what was moved there is said to be there", async () => {
+    const work = await moved();
+    const beside = await besideAgent(db, world);
+    await allowCodeChannels(db, beside);
+    const other = await begunWork(db, beside, thread(), work.channel);
+    expect(await movable(other.link)).toBe(false);
+    expect(await askToMove(db, beside, other)).toEqual({ outcome: "nested" });
+    expect(await ask(work)).toEqual({
+      outcome: "there",
+      channelId: work.channel,
+    });
+    // Nor by the agent whose work was moved there.
+    const again = await begunWork(db, world, thread(), work.channel);
+    expect(await ask(again)).toEqual({ outcome: "nested" });
+    // Back in a thread of the channel it may.
+    const outside = await begunWork(db, beside, thread());
+    expect(await movable(outside.link)).toBe(true);
+    expect((await askToMove(db, beside, outside)).outcome).toBe("asked");
+  });
+
+  test("a channel with the id of another workspace's code channel, or another Slack team's, is none", async () => {
+    const work = await moved();
+    const elsewhere = await hidingWorld(db);
+    const beside = await besideAgent(db, world);
+    await run(sql`
+      UPDATE slack_installations SET team_id = 'T0OTHER'
+      WHERE id = ${beside.installationId}::uuid`);
+    for (const of of [elsewhere, beside]) {
+      await allowCodeChannels(db, of);
+      const link = await linkIn(db, of, {
+        channelId: work.channel,
+        threadTs: thread(),
+        sessionId: await openedSession(db, of, of.member, null),
+      });
+      expect(await movable(link)).toBe(true);
+    }
+  });
+});
+
+describe("work a private channel moved to a private code channel", () => {
+  /** The work, another agent's in the code channel, and who reads them. */
+  async function privately() {
+    world = await hidingWorld(db, "private_channel");
+    await allowCodeChannels(db, world);
+    const work = await begun();
+    const channel = `C0PRIV${tick}`;
+    const id = await moveWork(db, world, work, channel, true);
+    const other = await calledIn({ ...work, id, channel });
+    await run(sql`
+      UPDATE surface_bindings SET external_surface_id = ${channel},
+        surface_kind = 'private_channel'
+      WHERE id = ${other.beside.bindingId}::uuid`);
+    const there = await one<{ id: ConversationId }>(sql`
+      SELECT conversation_id AS id FROM code_channels
+      WHERE id = ${id}::uuid`);
+    const act = actIn(world, world.admin);
+    const readerIn = (...privateChannels: ConversationId[]) => ({
+      ...act,
+      viewer: { ...act.viewer, privateChannels },
+    });
+    const inCode = [other.conversationId, there?.id as ConversationId] as const;
+    return {
+      work,
+      other,
+      channel,
+      inCodeChannel: readerIn(...inCode),
+      inOrigin: readerIn(work.conversationId),
+      inBoth: readerIn(work.conversationId, ...inCode),
+    };
+  }
+
+  test("an admin in the code channel alone hides it and is told nothing of where it came from", async () => {
+    const { work, other, channel, inCodeChannel } = await privately();
+    const nothing = (of: unknown) => {
+      const said = JSON.stringify(of);
+      for (const word of [
+        HIDING_CHANNEL,
+        work.threadTs,
+        work.topicId,
+        work.sessionId,
+        idOf(world.member),
+      ]) {
+        expect(said).not.toContain(word);
+      }
+    };
+    for (const ref of [
+      byId(other.sessionId),
+      byId(other.topicId),
+      {
+        by: "slack",
+        channelId: channel,
+        ts: "1790000000.000900",
+        threadTs: null,
+      },
+    ] satisfies HidingRef[]) {
+      expect(await hiding().preview({ ...inCodeChannel, ref })).toEqual({
+        outcome: "found",
+        conversation: null,
+      });
+    }
+    const done = await hiding().hide({
+      ...inCodeChannel,
+      ref: byId(other.sessionId),
+      reason: "sensitive",
+      keep: [],
+    });
+    nothing(done);
+    if (done.outcome !== "hidden") throw new Error(done.outcome);
+    const { hiddenId } = done;
+    expect(await sessionHidingOf(db, work.sessionId)).toBe(hiddenId);
+    const found = await hiding().find({ ...inCodeChannel, hiddenId });
+    expect(found).toMatchObject({ id: hiddenId, conversation: null });
+    nothing(found);
+    const listed = await hiding().list({
+      ...inCodeChannel,
+      cursor: undefined,
+      limit: 5,
+    });
+    expect(listed.items).toHaveLength(1);
+    nothing(listed);
+    // Not theirs to bring back, as they cannot see all that would be.
+    expect(await hiding().restore({ ...inCodeChannel, hiddenId })).toEqual({
+      outcome: "primary_owner_only",
+    });
+  });
+
+  test("whoever is in the channel it came from is shown it, and of the code channel what they may see", async () => {
+    const { work, other, inOrigin, inBoth } = await privately();
+    const shown = async (reader: typeof inOrigin) => {
+      const got = await hiding().preview({
+        ...reader,
+        ref: byId(other.sessionId),
+      });
+      const of = got.outcome === "found" ? got.conversation : null;
+      return [
+        of?.place.channelId,
+        of?.topicId,
+        of?.sessions.map((session) => session.id),
+      ];
+    };
+    expect(await shown(inOrigin)).toEqual([HIDING_CHANNEL, work.topicId, []]);
+    expect(await shown(inBoth)).toEqual([
+      HIDING_CHANNEL,
+      work.topicId,
+      [work.sessionId, other.sessionId],
+    ]);
+  });
+});
+
+test("only who began the thread may ask for the hide, told in the code channel that it is the thread's", async () => {
+  const work = await moved();
+  const other = await calledIn(work);
+  const caller = await person(db, world.workspaceId, "member");
+  await run(sql`
+    UPDATE conversation_turns SET requester_id = ${idOf(caller)}
+    WHERE id = ${other.turnId}::uuid`);
+  await run(sql`
+    UPDATE sessions SET created_by_user_id = ${idOf(caller)}::uuid
+    WHERE id = ${other.sessionId}::uuid`);
+  const told = async (who: Caller, ref: HidingRef) => {
+    const { workspaceId, userId, viewer } = actIn(world, who);
+    const { mayAsk, inCodeChannel } = await hiding().toldOf({
+      workspaceId,
+      userId,
+      viewer,
+      ref,
+    });
+    return { mayAsk, inCodeChannel };
+  };
+  const at = (channelId: string, threadTs: string): HidingRef => ({
+    by: "slack",
+    channelId,
+    ts: threadTs,
+    threadTs,
+  });
+  const places = [
+    [at(work.channel, other.threadTs), true],
+    [at(work.channel, SLACK_CHANNEL_THREAD_TS), true],
+    [byId(other.sessionId), false],
+    [at(HIDING_CHANNEL, work.threadTs), false],
+  ] as const;
+  for (const [ref, inCodeChannel] of places) {
+    expect(await told(caller, ref)).toEqual({ mayAsk: false, inCodeChannel });
+    expect(await told(world.member, ref)).toEqual({
+      mayAsk: true,
+      inCodeChannel,
+    });
+  }
+  // Where nobody spoke first in the thread, who asked for the work did.
+  await run(sql`
+    DELETE FROM conversation_turn_sessions
+    WHERE turn_id = ${work.turnId}::uuid`);
+  await run(sql`
+    DELETE FROM conversation_turns WHERE id = ${work.turnId}::uuid`);
+  expect((await told(caller, byId(other.sessionId))).mayAsk).toBe(false);
+  expect((await told(world.member, byId(work.sessionId))).mayAsk).toBe(true);
+});
+
+test.each(["thread", "code channel"] as const)(
+  "a routine made in the %s is among what stays",
+  async (where) => {
+    const work = await moved();
+    const other = await calledIn(work);
+    const [at, agentId] =
+      where === "thread"
+        ? [work, world.agentId]
+        : [other, other.beside.agentId];
+    const routine = randomUUID();
+    await run(sql`
+      INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+        schedule, time_zone, installation_id, channel_id, state)
+      VALUES (${routine}::uuid, ${world.workspaceId}::uuid, ${agentId}::uuid,
+        'n', 'i', '{"kind":"daily","time":"09:00"}', 'Asia/Seoul',
+        ${world.installationId}::uuid, ${HIDING_CHANNEL}, 'on')`);
+    await run(sql`
+      INSERT INTO routine_proposals (id, workspace_id, agent_id,
+        conversation_id, topic_id, turn_id, installation_id, channel_id,
+        draft, state, expires_at, routine_id, started_by_user_id, started_at)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+        ${agentId}::uuid, ${at.conversationId}::uuid, ${at.topicId}::uuid,
+        ${at.turnId}::uuid, ${world.installationId}::uuid, ${HIDING_CHANNEL},
+        '{}'::jsonb, 'started', now() + interval '1 day', ${routine}::uuid,
+        ${idOf(world.member)}::uuid, now())`);
+    const shown = await shownTo(world, byId(work.sessionId));
+    expect(shown?.routines.map(({ id }) => id)).toEqual([routine]);
+  },
+);
+
+test("a line the channel's summary has of the code channel is among what stays", async () => {
+  const work = await moved();
+  const summarized = async () =>
+    (await shownTo(world, byId(work.sessionId)))?.summarized;
+  expect(await summarized()).toBe(false);
+  await saidIn(work, randomUUID());
+  expect(await summarized()).toBe(true);
+});
+
+describe("another workspace", () => {
+  /** One with a thread of the same id, whose agent may open code channels. */
+  async function elsewhereWith(work: Work) {
+    const elsewhere = await hidingWorld(db);
+    await allowCodeChannels(db, elsewhere);
+    return {
+      elsewhere,
+      twin: await begunWork(db, elsewhere, work.threadTs),
+    };
+  }
+
+  test("with a channel of the code channel's id keeps all of its own, as does another Slack team", async () => {
+    const work = await moved();
+    const mine = world;
+    const { elsewhere, twin } = await elsewhereWith(work);
+    const word = randomUUID();
+    world = elsewhere;
+    await saidIn({ ...work, ...twin }, word);
+    const row = await outboxRow(work.channel, "x");
+    world = mine;
+    const theirs = rowsOf<{ id: string }>(
+      await run(sql`
+        SELECT id::text AS id FROM sessions
+        WHERE workspace_id = ${elsewhere.workspaceId}::uuid`),
+    );
+    const said = await one<{ id: string }>(sql`
+      SELECT id::text AS id FROM conversation_topics
+      WHERE workspace_id = ${elsewhere.workspaceId}::uuid
+        AND slack_channel_id = ${work.channel}`);
+    const shown = await shownTo(elsewhere, byId(said?.id ?? ""));
+    expect(shown?.place.channelId).toBe(work.channel);
+
+    const before = await rowsHolding(db, word);
+    const hiddenId = await hide(byId(work.sessionId));
+    for (const { id } of theirs) {
+      expect(await sessionHidingOf(db, id)).toBeNull();
+    }
+    const at = "1790000000.000900";
+    expect(await hiddenAt(work.channel, at, elsewhere)).toBeNull();
+    const withheld = async (workspaceId: string, teamId: string) =>
+      (
+        await createPostgresConversationReadToolStore(db).withheldAmong(
+          workspaceId,
+          [{ teamId, channelId: work.channel, ts: at }],
+        )
+      ).length;
+    expect(await withheld(mine.workspaceId, HIDING_TEAM)).toBe(1);
+    expect(await withheld(elsewhere.workspaceId, HIDING_TEAM)).toBe(0);
+    expect(await withheld(mine.workspaceId, "T0OTHER")).toBe(0);
+    expect(await endHiddenPost(db, row)).toBe(false);
+    await deleted(hiddenId);
+    expect(await rowsHolding(db, word)).toEqual(before);
+  });
+
+  test("whose work of the same thread id has a code channel keeps it, and its id is no code channel here", async () => {
+    const work = await moved();
+    const { elsewhere, twin } = await elsewhereWith(work);
+    await moveWork(db, elsewhere, twin, "C0TWIN");
+    const beside = await besideAgent(db, world);
+    const threadTs = thread();
+    const own = await hidingThread(
+      db,
+      beside,
+      threadTs,
+      world.member,
+      "C0TWIN",
+    );
+    for (const ref of [
+      byId(own.topicId),
+      { by: "slack", channelId: "C0TWIN", ts: threadTs, threadTs: null },
+    ] satisfies HidingRef[]) {
+      expect((await shownTo(world, ref))?.place.channelId).toBe("C0TWIN");
+    }
+    // One made there is no part of the other's thread, hidden or not.
+    const link = await linkIn(db, beside, {
+      channelId: "C0TWIN",
+      threadTs: thread(),
+      sessionId: null,
+    });
+    await hide(byId(work.sessionId));
+    const late = await openedSession(db, beside, world.member, null);
+    await createPostgresSessionLinkStore(db).attachSession(link, late);
+    for (const id of [twin.sessionId, own.sessionId, late]) {
+      expect(await sessionHidingOf(db, id)).toBeNull();
+    }
+    expect(await hiddenAt("C0TWIN", "1790000000.000900", elsewhere)).toBeNull();
   });
 });
 
