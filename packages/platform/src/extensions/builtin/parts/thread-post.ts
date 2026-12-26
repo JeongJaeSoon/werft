@@ -39,6 +39,8 @@ const SAID: Record<ThreadPostOutcome, string> = {
     "This text was sent to the thread before, and Slack never confirmed it, so whether it is there is not known. It is not sent again. The requester is told to look.",
   masked:
     "Not posted: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part and post that.",
+  unseen:
+    "Not posted: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them and post that.",
   unapproved:
     "Not posted: the requester approves each post of this session, and there is no approval of this text that was not used already.",
   not_attached: "Not posted: this session is attached to no thread to post to.",

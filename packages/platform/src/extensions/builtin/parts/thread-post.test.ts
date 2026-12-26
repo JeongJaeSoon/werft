@@ -247,6 +247,7 @@ describe("the post tool of the werft server", () => {
   test.each([
     ["unsure", "whether it is there is not known"],
     ["masked", "Write it again without that part"],
+    ["unseen", "Write it again without them"],
     ["unapproved", "there is no approval of this text"],
   ] as const)(
     "a post the store answers with %s is told as no post, with why",

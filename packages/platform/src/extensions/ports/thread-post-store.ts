@@ -50,6 +50,8 @@ export type ThreadPostTarget = {
  * attempt's engine listed the tool when it did not, so nobody was asked
  * about this call. `masked`: part of the text is hidden wherever a person is
  * shown it (`redactValue`), so nobody could read all that would be posted.
+ * `unseen`: the text holds characters a person does not see, or that change
+ * the order they read it in (`holdsUnseen`).
  * `unapproved`: the session posts after its requester's review, and no
  * approval of theirs for this text is left to use.
  */
@@ -59,6 +61,7 @@ export type ThreadPostOutcome =
   | "undelivered"
   | "unsure"
   | "masked"
+  | "unseen"
   | "unapproved"
   | "not_attached"
   | "fenced"
@@ -93,8 +96,8 @@ export type ThreadPostStore = {
    * attempt's engine be started again before the session's next turn. Any
    * other call under `review` uses up one approval the requester gave for
    * this text. A post no person approved is sent only where nobody is a guest
-   * as it goes. A text part of which is hidden from people is never posted,
-   * and its receipt does not say which part.
+   * as it goes. A text part of which is hidden from people, or not seen by
+   * them, is never posted, and its receipt does not say which part.
    */
   post(input: ThreadPostCall & { text: string }): Promise<ThreadPostOutcome>;
 };

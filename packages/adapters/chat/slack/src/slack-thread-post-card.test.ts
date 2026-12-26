@@ -20,6 +20,9 @@ const VALUE = JSON.stringify({ s: SESSION, r: "toolu_1" });
 const WEB = `https://console.example/sessions/${SESSION}`;
 const REASON = "Names a person's salary";
 const MASKED = "Wi-Fi password: ask the desk\nTwo people join in April";
+/** A post as the card is given it, with these characters in its middle. */
+const withUnseen = (...points: number[]) =>
+  redactValue({ text: `Two people${String.fromCodePoint(...points)} join` });
 const { guard } = slackOutboxGuard({
   kind: "notice",
   channelId: "C0ROOM",
@@ -184,10 +187,18 @@ describe("the card of a call of the post tool", () => {
   test.each([
     ["with a part hidden from people", redactValue({ text: MASKED })],
     ["Slack would show nothing of", { text: "**@channel**" }],
+    ["with tag characters", withUnseen(0xe0067, 0xe006f)],
+    ["with a direction override", withUnseen(0x202e)],
+    ["with a zero-width space", withUnseen(0x200b)],
   ])("a post %s gets no button to post it", (_name, input) => {
     const { blocks, actions } = cardOf(asked(input));
     expect(actions).toEqual(ON_THE_WEB);
     expect(JSON.stringify(blocks)).not.toContain(TOO_LONG);
+  });
+
+  test("a post with an emoji made of joined ones is answered here", () => {
+    const text = `Done ${String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb)}`;
+    expect(cardOf(asked({ text })).actions).toEqual(ANSWERED_HERE);
   });
 
   test("an input that is not one text gets no button to post it, and is not called long", () => {

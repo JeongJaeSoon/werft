@@ -17,7 +17,7 @@ import {
   type ThreadPostStore,
 } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { redactValue } from "@werft-ai/system";
+import { holdsUnseen, redactValue } from "@werft-ai/system";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -398,6 +398,13 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
             "Part of the text is hidden from the people it is shown to",
           );
           return "masked";
+        }
+        if (holdsUnseen(input.text)) {
+          await refuse(
+            "post_unseen",
+            "The text holds characters that people cannot see or that change its reading order",
+          );
+          return "unseen";
         }
         const dedupeKey = threadPostDedupeKey({ ...to, ...input });
         const before = await postedBefore(tx, dedupeKey);

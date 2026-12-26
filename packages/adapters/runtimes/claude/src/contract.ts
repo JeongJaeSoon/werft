@@ -46,6 +46,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import { holdsUnseen } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -690,8 +691,19 @@ class ClaudeContractRun implements AgentRun {
           "The AskUserQuestion arguments are not a question that can be shown",
       };
     }
-    // An allow posts the text as the model wrote it, and the person would be
-    // shown it with a part hidden: they are not asked, and nothing is posted.
+    // An allow posts the text as the model wrote it. Where the person would
+    // not see all of it, they are not asked, and nothing is posted.
+    if (
+      request.tool === THREAD_POST_REQUEST_TOOL &&
+      typeof request.input.text === "string" &&
+      holdsUnseen(request.input.text)
+    ) {
+      return {
+        behavior: "deny",
+        message:
+          "Not posted, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them and post that.",
+      };
+    }
     if (
       request.tool === THREAD_POST_REQUEST_TOOL &&
       view.kind === "permission" &&

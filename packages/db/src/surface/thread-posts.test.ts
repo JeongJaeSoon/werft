@@ -478,6 +478,36 @@ describe("a post of a session attached to a thread", () => {
     expect(await post(of, "Two people join in April")).toBe("posted");
   });
 
+  test.each([
+    ["tag characters", [0xe0067, 0xe006f]],
+    ["a direction override", [0x202e]],
+    ["a zero-width space", [0x200b]],
+  ] as const)(
+    "a text with %s is not posted, whichever way the session posts, and nothing of it is kept",
+    async (_name, points) => {
+      const text = `Two people${String.fromCodePoint(...points)} join in April`;
+      const of = await session();
+      expect(await post(of, text)).toBe("unseen");
+      await reviewAll(true);
+      await approve(of, text);
+      expect(await post(of, text)).toBe("unseen");
+      expect(await outboxRows()).toEqual([]);
+      const receipts = await receiptRows();
+      expect(
+        receipts.map(({ status, result }) => [
+          status,
+          (result as { reason: string }).reason,
+        ]),
+      ).toEqual([["failed", "post_unseen"]]);
+      expect(JSON.stringify(receipts)).not.toMatch(/people join|April/);
+    },
+  );
+
+  test("an emoji made of joined ones is posted as it is", async () => {
+    const joined = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
+    expect(await post(await session(), `Done ${joined}`)).toBe("posted");
+  });
+
   test("goes no more once the message that asked for it is deleted", async () => {
     const of = await session();
     const ts = "1700000000.000200";

@@ -499,9 +499,18 @@ describe("claudeContractRun", () => {
     expect(refused).toMatchObject({ behavior: "deny" });
     expect(JSON.stringify(refused)).toContain("Write it again without");
     expect(JSON.stringify(refused)).not.toContain("desk");
+    const unseen = `Two people${String.fromCodePoint(0xe0067)} join`;
+    expect(
+      await ask("toolu_4", "mcp__werft__post_to_thread", { text: unseen }),
+    ).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("characters people cannot see"),
+    });
+    const joined = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
     for (const [id, tool, input] of [
-      ["toolu_2", "mcp__werft__post_to_thread", { text: "The summary." }],
+      ["toolu_2", "mcp__werft__post_to_thread", { text: `Done ${joined}` }],
       ["toolu_3", "Bash", { command: masked }],
+      ["toolu_5", "Bash", { command: unseen }],
     ] as const) {
       script.push(toolUseFrame(id));
       void ask(id, tool, input);

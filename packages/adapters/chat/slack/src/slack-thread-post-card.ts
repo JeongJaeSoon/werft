@@ -9,7 +9,7 @@ import {
   THREAD_POST_REQUEST_TOOL,
   type ThreadPostHold,
 } from "@werft-ai/platform";
-import { REDACTED } from "@werft-ai/system";
+import { holdsUnseen, REDACTED } from "@werft-ai/system";
 import { slackShowsNothing } from "./outbox-delivery.ts";
 import {
   type SlackTextGuard,
@@ -52,6 +52,8 @@ function answerBlocks(
   // The input is the redacted copy: with a part of it hidden, it is not what
   // would be posted, and the post is refused.
   if (input.text.includes(REDACTED)) return null;
+  // Nor is one refused for what its reader would not see of it.
+  if (holdsUnseen(input.text)) return null;
   if (slackShowsNothing(input.text, guard)) return null;
   const body = { text: guard(input.text) };
   if (body.text.trim() === "") return null;
