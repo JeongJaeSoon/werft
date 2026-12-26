@@ -9,7 +9,6 @@ import {
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
-import { messageOf } from "../message-of.ts";
 import type { TopicSessions } from "./topic-sessions.ts";
 import type { ConversationTurnRunner } from "./turn-runner.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
@@ -139,7 +138,7 @@ export class ConversationHost {
           break;
         }
         logger.warn("conversation_runtime.poll_failed", {
-          error: messageOf(error),
+          error,
         });
         await this.pause(retryMs);
         continue;
@@ -150,7 +149,7 @@ export class ConversationHost {
         .catch((error) =>
           logger.error("conversation_turn.serve_failed", {
             conversation_turn_id: turnId,
-            error: messageOf(error),
+            error,
           }),
         )
         .finally(() => serving.delete(served));
@@ -168,7 +167,7 @@ export class ConversationHost {
     await beats;
     await sessions.dropAll().catch((error) =>
       logger.error("conversation_runtime.sessions_not_dropped", {
-        error: messageOf(error),
+        error,
       }),
     );
     logger.info("conversation_runtime.stopped");
@@ -178,7 +177,7 @@ export class ConversationHost {
   private async sweep(): Promise<void> {
     await this.deps.sessions.sweep().catch((error) =>
       this.deps.logger.error("conversation_runtime.sessions_not_swept", {
-        error: messageOf(error),
+        error,
       }),
     );
   }
@@ -225,7 +224,7 @@ export class ConversationHost {
       } catch (error) {
         logger.error("conversation_turn.runner_failed", {
           ...fields,
-          error: messageOf(error),
+          error,
         });
         ran = { outcome: "failed", reason: "runtime_failed" };
       } finally {
@@ -336,13 +335,13 @@ export class ConversationHost {
         if (Date.now() >= leaseEnds) {
           this.deps.logger.error("conversation_turn.report_abandoned", {
             ...fields,
-            error: messageOf(error),
+            error,
           });
           return;
         }
         this.deps.logger.warn("conversation_turn.report_failed", {
           ...fields,
-          error: messageOf(error),
+          error,
         });
         await Bun.sleep(retryMs);
       }
@@ -394,7 +393,7 @@ export class ConversationHost {
         if (this.beatsEnd.signal.aborted) break;
         if (!failing) {
           logger.warn("conversation_runtime.beat_failed", {
-            error: messageOf(error),
+            error,
             ...(error instanceof WorkerGatewayRequestError
               ? { status: error.status, code: error.code }
               : {}),

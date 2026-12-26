@@ -194,7 +194,7 @@ export async function runFollowUpPass(
         result.failed += 1;
         deps.logger.warn("Follow-up not advanced", {
           follow_up_id: due.followUp.id,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

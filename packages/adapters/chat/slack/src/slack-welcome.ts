@@ -14,7 +14,6 @@ import type {
   SurfaceOutboxWriter,
   WelcomeOutcome,
 } from "@werft-ai/platform";
-import { messageOf } from "@werft-ai/platform";
 import type { ChannelGuests } from "./slack-channel-guests.ts";
 import type { SlackChannelRef } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -295,7 +294,7 @@ export function createSlackWelcome(deps: {
             deps.logger.warn("Deployment welcome failed", {
               agent_id: agentId,
               release_id: releaseId,
-              error: messageOf(error),
+              error,
             }),
         );
         return outcome;
@@ -303,7 +302,7 @@ export function createSlackWelcome(deps: {
         deps.logger.warn("Deployment welcome failed", {
           agent_id: agentId,
           release_id: releaseId,
-          error: messageOf(error),
+          error,
         });
         return null;
       }

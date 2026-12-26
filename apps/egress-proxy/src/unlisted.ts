@@ -142,7 +142,7 @@ export function createUnlisted(options: {
       } catch (error) {
         logger.warn("Egress denial report failed", {
           ...destination,
-          error: messageOf(error),
+          error,
         });
       }
     }

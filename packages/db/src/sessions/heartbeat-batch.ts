@@ -206,7 +206,7 @@ export function heartbeatLane(
       options.logger?.warn("Heartbeat batch failed; its beats go again once", {
         event: "heartbeat.batch_failed",
         beats,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
   });
 }

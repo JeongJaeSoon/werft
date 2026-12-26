@@ -492,7 +492,7 @@ export function createM1BatchJudge(deps: {
       }
     } catch (error) {
       deps.logger?.warn?.("Channel summary fold failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   };
@@ -776,7 +776,7 @@ async function startAnswer(
   } catch (error) {
     deps.logger?.warn?.("An answer decided on did not start", {
       judgment_id: id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 }
@@ -940,7 +940,7 @@ async function judgeReply(
   } catch (error) {
     deps.logger.warn("Reply judgment failed", {
       judgment_id: claimed.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return {
       claimed,
@@ -1306,7 +1306,7 @@ export function createM1JudgmentRunner(deps: {
       }
     } catch (error) {
       deps.logger.warn("Answers that had not started were not gone on with", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     const places = EGRESS_EXCHANGES_AT_ONCE;
@@ -1388,7 +1388,7 @@ export function createM1JudgmentRunner(deps: {
           const line: Promise<void> = end
             .catch((error) =>
               deps.logger.warn("M1 judgment failed after its wait", {
-                error: error instanceof Error ? error.message : String(error),
+                error,
               }),
             )
             .finally(() => waiting.delete(line));
@@ -1442,7 +1442,7 @@ export function createM1JudgmentRunner(deps: {
   function start(intervalMs = M1_POLL_INTERVAL_MS) {
     const polling = startPolling(intervalMs, runOnce, (error) =>
       deps.logger.warn("M1 judgment pass failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
     );
     const stopping = new AbortController();

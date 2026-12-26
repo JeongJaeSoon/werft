@@ -1,6 +1,5 @@
 import { DEFAULT_SECURITY_LEVEL } from "@werft-ai/contracts";
 import type { SchedulerLogger } from "./options.ts";
-import { messageOf } from "./pass-context.ts";
 import {
   type InstalledIsolation,
   lowestOf,
@@ -94,7 +93,7 @@ export async function writeLaunchPlans(input: {
     } catch (error) {
       logger.error("Launch plan not written", {
         session_id: candidate.sessionId,
-        error: messageOf(error),
+        error,
       });
       result.failed.push(candidate.sessionId);
       continue;

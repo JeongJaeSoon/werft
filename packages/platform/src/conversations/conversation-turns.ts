@@ -763,7 +763,7 @@ export async function endMentionTurns(deps: {
       } catch (error) {
         deps.logger.warn("Mention turn retry line not written", {
           conversation_turn_id: turnId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     });

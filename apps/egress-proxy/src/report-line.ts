@@ -1,5 +1,4 @@
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 
 /** How many reports go to the control host together; the rest wait in line. */
 export const SENT_AT_ONCE = 16;
@@ -102,7 +101,7 @@ export function createReportLine<T>(options: {
         putBack(entry);
         options.logger.warn("Report failed, kept in line", {
           ...fields,
-          error: messageOf(error),
+          error,
           waiting: waiting.length,
         });
         pause(null);

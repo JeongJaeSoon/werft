@@ -1,6 +1,5 @@
 import { rename, writeFile } from "node:fs/promises";
 import { reportFailure } from "@werft-ai/observability";
-import { messageOf } from "@werft-ai/platform";
 import { onStopSignals } from "../role-start.ts";
 
 /**
@@ -624,7 +623,7 @@ async function writeStatus(
   } catch (error) {
     // No crash: a status that stops updating already fails the healthcheck.
     logger.error("Pass status file could not be written", {
-      error: messageOf(error),
+      error,
       path,
     });
   }

@@ -360,7 +360,7 @@ export async function slackRoutineStep(
     return null;
   } catch (error) {
     logger.warn("Slack routine runs pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
     return error instanceof InstallationConfigUnavailableError ? error : null;
   }

@@ -241,7 +241,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Unanswered requests not parked", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });
@@ -261,7 +261,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Parked approval waits not reminded", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });
@@ -275,7 +275,7 @@ export async function runReconciler(input: {
     .catch((error: unknown) => {
       input.logger.warn("Session statuses not settled", {
         dry_run: dryRun,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     });

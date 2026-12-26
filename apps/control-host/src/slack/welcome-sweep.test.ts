@@ -248,6 +248,10 @@ test("a pass that fails is logged and does not stop the pass it is a step of", a
     throw new Error("db down");
   }, failed.logger);
   expect(failed.lines).toEqual([
-    ["warn", "Slack welcome sweep pass failed", { error: "db down" }],
+    [
+      "warn",
+      "Slack welcome sweep pass failed",
+      { error: new Error("db down") },
+    ],
   ]);
 });

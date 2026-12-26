@@ -12,7 +12,6 @@ import {
   isStopRequest,
   type JudgmentBufferStore,
   lifecycleStopOf,
-  messageOf,
   RETRYABLE_SESSION_CODES,
   type SessionLinkStore,
   type SessionRestartResult,
@@ -848,7 +847,7 @@ async function continueCutTurn(
   } catch (error) {
     deps.logger.warn("Slack notice update failed", {
       ...asked.ids,
-      error: messageOf(error),
+      error,
     });
   }
   return went;

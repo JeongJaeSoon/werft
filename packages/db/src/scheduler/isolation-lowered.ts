@@ -66,7 +66,7 @@ export async function announceLowered(
     logger?.warn("Admins not told that a session ran at a lower level", {
       session_id: plan.sessionId,
       agent_id: agentId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 }

@@ -111,7 +111,6 @@ import {
   sessionMovedUnder,
   toldSession,
 } from "./mcp-session-renewal.ts";
-import { messageOf } from "./message-of.ts";
 import { type ModelCall, modelCallRecord } from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
@@ -928,7 +927,7 @@ export function startCredentialProxy(
           if (backoff === undefined || Date.now() + backoff > deadline) {
             logger.warn("Credential route upstream unavailable", {
               ...fields,
-              error: messageOf(error),
+              error,
             });
             return builtinUnavailable();
           }
@@ -1854,7 +1853,7 @@ export function startCredentialProxy(
           logger.warn("Credential route upstream failed", {
             ...logged(),
             status: response.status,
-            error: messageOf(error),
+            error,
           });
           return reply(502, "upstream connection failed", route.purpose);
         }

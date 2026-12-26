@@ -1,8 +1,7 @@
-import {
-  messageOf,
-  type UnsureAnswer,
-  type UnsureAnswerFound,
-  type UnsureAnswerStore,
+import type {
+  UnsureAnswer,
+  UnsureAnswerFound,
+  UnsureAnswerStore,
 } from "@werft-ai/platform";
 import {
   SlackRateLimitedError,
@@ -77,7 +76,7 @@ export async function settleUnsureAnswers(deps: {
   } catch (error) {
     // The pass's other work goes on; the rows are looked at in the next.
     deps.logger.warn("Unconfirmed Slack answers were not looked up", {
-      error: messageOf(error),
+      error,
     });
   }
 }

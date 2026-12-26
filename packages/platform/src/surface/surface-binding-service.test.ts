@@ -816,7 +816,7 @@ describe("a private channel waits for one of the agent's admins", () => {
         fields: {
           installationId: "installation-1",
           channelId: "G0PRIVATE",
-          error: "database gone",
+          error: new Error("database gone"),
         },
       },
     ]);

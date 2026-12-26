@@ -580,7 +580,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine run's line not closed", {
         run_id: runId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   };
@@ -704,7 +704,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine not taken", {
         routine_id: routine.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   }
@@ -1076,7 +1076,7 @@ export async function runRoutinePass(
     await deps.postLookAroundProposals(options.limit);
   } catch (error) {
     deps.logger.warn("Look-around proposals not posted", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 
@@ -1134,7 +1134,7 @@ export async function runRoutinePass(
         deps.logger.warn("Routine run not advanced", {
           routine_id: run.routineId,
           run_id: run.id,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

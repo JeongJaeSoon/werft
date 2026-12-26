@@ -1,4 +1,3 @@
-import { messageOf } from "@werft-ai/runtime-core";
 import {
   GitHubCallError,
   type GitHubGate,
@@ -65,7 +64,7 @@ export function createRetiredPushes(deps: {
       logger.warn("GitHub did not say how an earlier push ended", {
         session_id: send.sessionId,
         push_request_id: send.id,
-        error: messageOf(error),
+        error,
       });
       return { of: "unknown" };
     }
@@ -90,7 +89,7 @@ export function createRetiredPushes(deps: {
     start() {
       const failed = (error: unknown) =>
         logger.warn("Earlier push requests were not ended", {
-          error: messageOf(error),
+          error,
         });
       const until = Date.now() + FOR_MS;
       const first = runOnce().catch(failed);

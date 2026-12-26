@@ -10,7 +10,7 @@ import type {
   SurfaceCardSettleStore,
   SurfaceToldPlace,
 } from "@werft-ai/platform";
-import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { slackReplyAgain } from "./outbox-delivery.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
@@ -574,7 +574,7 @@ export async function settleSlackCards(deps: {
         // One card's failure leaves the others, and the outbox, going.
         deps.logger.warn("Slack card step failed for a card", {
           ...ids,
-          error: messageOf(error),
+          error,
         });
       }
     }

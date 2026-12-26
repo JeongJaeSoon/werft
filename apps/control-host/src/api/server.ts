@@ -1885,7 +1885,7 @@ const workers = createWorkerGateway({
                 "Session title not generated; the derived one stays",
                 {
                   session_id: context.sessionId,
-                  error: error instanceof Error ? error.message : "error",
+                  error,
                 },
               ),
           }),

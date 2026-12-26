@@ -81,7 +81,7 @@ describe("the Slack pass's steps on agents' days", () => {
       {
         level: "warn",
         message: "Slack shadow days pass failed",
-        fields: { error: "connection lost" },
+        fields: { error: new Error("connection lost") },
       },
     ]);
   });

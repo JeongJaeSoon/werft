@@ -141,7 +141,7 @@ export async function migrateWorkspaces(
           } catch (error) {
             failed++;
             logger.error("Workspace migration failed", {
-              error: messageOf(error),
+              error,
               session_id: sessionId,
             });
             if (lock.signal.aborted) break;

@@ -101,7 +101,7 @@ export function createEgressLeafHandler(deps: {
       // a database that did not answer. Never a key.
       deps.logger.warn("Leaf not signed", {
         host,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return problem(
         503,

@@ -585,7 +585,7 @@ describe("deployment welcome", () => {
         message: "Deployment welcome failed",
         agent_id: AGENT,
         release_id: R1.id,
-        error: "database gone",
+        error: new Error("database gone"),
       },
     ]);
   });

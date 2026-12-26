@@ -5,7 +5,6 @@ import {
   type Node,
   type Toleration,
 } from "@werft-ai/execution-kubernetes";
-import { messageOf } from "@werft-ai/platform";
 import type { PassLoopLogger } from "../pass-loop/loop.ts";
 import type { SchedulerExecution } from "./config.ts";
 
@@ -139,7 +138,7 @@ export async function checkNodeCapacity(input: {
     nodes = await input.listNodes(input.nodeSelector);
   } catch (error) {
     logger.warn("Node capacity check skipped: the nodes could not be read", {
-      error: messageOf(error),
+      error,
     });
     return;
   }

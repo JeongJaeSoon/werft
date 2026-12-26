@@ -52,7 +52,6 @@ import {
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
-  messageOf,
   NOT_FOUND,
   type PermissionReader,
   PRIMARY_OWNER,
@@ -695,7 +694,7 @@ export function registerPublicAuthRoutes(
       .catch((error: unknown) =>
         deps.logger?.warn("Blank name not filled", {
           user_id: person.userId,
-          error: messageOf(error),
+          error,
         }),
       );
   };
@@ -1409,7 +1408,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         ?.slackAccountOf?.(subject)
         .catch((error: unknown) => {
           deps.logger?.warn("Linked Slack account not read", {
-            error: messageOf(error),
+            error,
           });
           return null;
         });

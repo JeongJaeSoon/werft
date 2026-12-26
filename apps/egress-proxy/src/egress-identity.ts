@@ -5,7 +5,6 @@ import { egressTraceIdOf } from "./denial-report.ts";
 import { createEgressBind } from "./egress-bind.ts";
 import type { ForwardAllow, ForwardMarkedBy } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 import type { EgressDecision } from "./policy.ts";
 import type { ProxyAuthorization } from "./request.ts";
 
@@ -165,7 +164,7 @@ export function createEgressWho(options: {
       return "unanswered";
     } catch (error) {
       options.logger.warn("Egress identity could not be read", {
-        error: messageOf(error),
+        error,
       });
       return "unanswered";
     }

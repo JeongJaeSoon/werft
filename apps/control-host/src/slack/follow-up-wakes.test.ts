@@ -399,7 +399,7 @@ describe("the follow-ups' step of the Slack role's pass", () => {
       {
         level: "warn",
         message: "Slack follow-ups pass failed",
-        fields: { error: "store down" },
+        fields: { error: new Error("store down") },
       },
     ]);
   });

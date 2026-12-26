@@ -216,7 +216,7 @@ export function createSlackAppCleanups(deps: {
       // The try's lease runs out and another one follows.
       deps.logger?.warn("Slack app delete cleanup not recorded", {
         slack_app_id: tried.slackAppId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     return cleanup;

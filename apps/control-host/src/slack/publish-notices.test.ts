@@ -47,7 +47,7 @@ test("the DM step logs under its own name, and its failure is logged and stops n
   );
   expect(sent.lines).toEqual([
     ["info", "Slack publish DMs pass", { sent: 1, waiting: 0 }],
-    ["warn", "Slack publish DMs pass failed", { error: "db down" }],
+    ["warn", "Slack publish DMs pass failed", { error: new Error("db down") }],
   ]);
 });
 
@@ -57,13 +57,17 @@ test("a pass that fails is logged and does not stop the pass it is a step of", a
     throw new Error("db down");
   }, failed.logger);
   expect(failed.lines).toEqual([
-    ["warn", "Slack publish notices pass failed", { error: "db down" }],
+    [
+      "warn",
+      "Slack publish notices pass failed",
+      { error: new Error("db down") },
+    ],
   ]);
   const odd = loggerOf();
   await slackPublishNoticeStep(async () => {
     throw "boom";
   }, odd.logger);
   expect(odd.lines).toEqual([
-    ["warn", "Slack publish notices pass failed", { error: "error" }],
+    ["warn", "Slack publish notices pass failed", { error: "boom" }],
   ]);
 });

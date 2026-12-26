@@ -23,7 +23,6 @@ import {
 import {
   fieldsOf,
   keyOf,
-  messageOf,
   type PassContext,
   pinnedTo,
   refOf,
@@ -123,7 +122,7 @@ export async function reconcileRows(ctx: PassContext): Promise<void> {
       summary.reconcileFailed.push(ref);
       logger.error("Reconciling execution failed; row left as is", {
         ...fieldsOf(ref),
-        error: messageOf(error),
+        error,
         session_id: execution.sessionId,
       });
     }
@@ -155,7 +154,7 @@ async function stillRunning(
     lock.throwIfAborted();
     // Each inspect says what is wrong with the provider, row by row.
     logger.warn("Listing execution resources failed; each is inspected", {
-      error: messageOf(error),
+      error,
     });
     return unchanged;
   }
@@ -577,7 +576,7 @@ async function reconcile(
     } catch (error) {
       logger.error("Reclaiming exited execution resource failed", {
         ...fieldsOf(ref),
-        error: messageOf(error),
+        error,
         session_id: execution.sessionId,
       });
       summary.reclaimFailed.push(ref);

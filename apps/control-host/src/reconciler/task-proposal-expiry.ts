@@ -31,7 +31,7 @@ export async function runTaskProposalExpiry(input: {
     await input.stopIgnored(runIds).catch((error: unknown) => {
       input.logger.warn("Ignored look-around routines not stopped", {
         run_count: runIds.length,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     });
   }

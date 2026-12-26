@@ -108,7 +108,9 @@ describe("welcome sweep", () => {
       waiting: 1,
       next: null,
     });
-    expect(w.logged).toEqual([{ agent_id: "a1", error: "database gone" }]);
+    expect(w.logged).toEqual([
+      { agent_id: "a1", error: new Error("database gone") },
+    ]);
   });
 
   test("a full page names where the next sweep starts", async () => {

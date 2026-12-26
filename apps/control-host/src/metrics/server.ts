@@ -5,10 +5,7 @@ import * as schema from "@werft-ai/db";
 import { readPlatformMetrics } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
-import {
-  InstallationConfigUnavailableError,
-  messageOf,
-} from "@werft-ai/platform";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { roleLogger } from "../role-logger.ts";
@@ -60,7 +57,7 @@ export function metricsHandler(
       });
     } catch (error) {
       logger.error("metrics read failed", {
-        error: messageOf(error),
+        error,
       });
       return new Response("metrics read failed\n", { status: 503 });
     }

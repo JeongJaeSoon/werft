@@ -297,7 +297,7 @@ export function introductionChannelReader(deps: {
       deps.logger.warn("Slack channel not read for its introduction", {
         agent_id: intro.agentId,
         channel_id: intro.channelId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
       return null;
     }
@@ -402,7 +402,7 @@ export async function slackChannelIntroductionStep(
     }
   } catch (error) {
     logger.warn("Slack channel introductions pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

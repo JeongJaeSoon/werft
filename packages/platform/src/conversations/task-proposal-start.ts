@@ -887,7 +887,7 @@ export async function startTaskProposal(
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     });
   return "started";

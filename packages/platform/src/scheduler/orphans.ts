@@ -1,11 +1,5 @@
 import type { ReclaimOptions, SchedulerRunSummary } from "./options.ts";
-import {
-  fieldsOf,
-  keyOf,
-  messageOf,
-  type PassWith,
-  refOf,
-} from "./pass-context.ts";
+import { fieldsOf, keyOf, type PassWith, refOf } from "./pass-context.ts";
 import type {
   NetworkReconcileResult,
   TerminateExecutionResult,
@@ -41,7 +35,7 @@ export async function terminateOrphans(
       // occupies the host, so it is counted against capacity below.
       logger.error("Terminating orphan resource failed", {
         ...fieldsOf(resource),
-        error: messageOf(error),
+        error,
         provider_ref: resource.providerRef,
       });
       summary.orphansUnresolved.push(refOf(resource));
@@ -85,7 +79,7 @@ export async function reconcileNetworks(
   } catch (error) {
     summary.networkScanFailed = true;
     logger.error("Listing worker networks failed; none reconciled", {
-      error: messageOf(error),
+      error,
     });
     return;
   }

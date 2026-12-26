@@ -453,7 +453,7 @@ export function createForwardAllow(options: {
           } catch (error) {
             logger.warn("A credential route host did not resolve", {
               host,
-              error: messageOf(error),
+              error,
             });
           }
         }

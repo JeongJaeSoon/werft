@@ -4,7 +4,6 @@ import type {
   SurfaceThreadStatusFacts,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
-import { messageOf } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -291,7 +290,7 @@ export async function writeSlackThreadStatuses(deps: {
         // One thread's failure leaves the others, and the outbox, going.
         deps.logger.warn("Slack status step failed for a thread", {
           ...ids,
-          error: messageOf(error),
+          error,
         });
       }
     }

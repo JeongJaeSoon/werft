@@ -37,7 +37,7 @@ export async function leaveRuntimeBearer(
 ): Promise<void> {
   await source.leave().catch((error) =>
     logger.warn("conversation_runtime.leave_failed", {
-      error: messageOf(error),
+      error,
     }),
   );
 }

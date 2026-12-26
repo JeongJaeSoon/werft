@@ -430,7 +430,7 @@ export function createSlackLastNotice(
     await deps.store.settle(claim, result).catch((error: unknown) =>
       deps.logger.warn("Slack member notice not settled", {
         id: claim.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       }),
     );
   };

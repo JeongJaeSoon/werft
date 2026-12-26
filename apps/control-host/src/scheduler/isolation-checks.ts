@@ -23,7 +23,6 @@ import {
   dockerPodDoomed,
   type IsolationCheckDetails,
   judgeDockerGate,
-  messageOf,
   verdictOf,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -161,7 +160,7 @@ export function dockerGateKeeper(deps: {
     );
     if (run.error !== undefined) {
       logger.warn("The Docker gate's check Pod did not run", {
-        error: messageOf(run.error),
+        error: run.error,
       });
     }
     // A session's slot failed while this one ran: it started too early to
@@ -259,7 +258,7 @@ export function dockerGateKeeper(deps: {
         .catch((error: unknown) => {
           if (stopping.signal.aborted) return;
           logger.warn("The Docker gate was not checked; it is tried again", {
-            error: messageOf(error),
+            error,
           });
         })
         .finally(() => {
@@ -423,7 +422,7 @@ export function startIsolationChecks(options: {
     // Said once per run of failures; what is stored stands meanwhile.
     if (failed !== undefined && !failing && !stopped) {
       logger.warn("Isolation checks not read or not stored; tried again", {
-        error: messageOf(failed.reason),
+        error: failed.reason,
       });
     }
     failing = failed !== undefined;

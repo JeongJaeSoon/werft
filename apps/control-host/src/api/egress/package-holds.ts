@@ -107,7 +107,7 @@ export function createPackageHoldHandler(deps: {
     } catch (error) {
       deps.logger.warn("Package hold not recorded", {
         ...what,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return problem(503, "BACKEND_UNAVAILABLE", "Hold not recorded");
     }

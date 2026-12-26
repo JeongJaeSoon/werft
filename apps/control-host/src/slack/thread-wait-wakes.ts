@@ -112,7 +112,7 @@ export function slackThreadWaitWakes(
             result.failed += 1;
             deps.logger.warn("Thread wait not advanced", {
               wait_id: one.waitId,
-              error: error instanceof Error ? error.message : "error",
+              error,
             });
           }
         }

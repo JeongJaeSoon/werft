@@ -1,6 +1,5 @@
 import { isWireValue, WIRE_VALUES } from "@werft-ai/system/wire-values";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 
 /**
  * Why a request to an address the workspace allows was refused all the same:
@@ -183,7 +182,7 @@ function createReporter<T>(
       .catch((error: unknown) => {
         options.logger.warn(`${name} report failed`, {
           ...fields,
-          error: messageOf(error),
+          error,
         });
       })
       .finally(() => {
