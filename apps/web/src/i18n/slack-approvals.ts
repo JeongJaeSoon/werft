@@ -17,6 +17,7 @@ export const slackApprovalsKo = {
   "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
   "slackApprovals.feature.direct_messages": "웹에서 쓴 글을 Slack DM에 남기기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
+  "slackApprovals.feature.send_files": "만든 파일을 답 아래에 올리기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
   "slackApprovals.feature.code_channels": "긴 일을 코드 채널로 옮기기",
   "slackApprovals.feature.channel_search": "공개 채널에서 찾기",
@@ -28,7 +29,9 @@ export const slackApprovalsKo = {
   "slackApprovals.featureHint.direct_messages":
     "웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.",
   "slackApprovals.featureHint.files":
-    "사람이 글에 붙인 그림, PDF, 글 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
+    "사람이 글에 붙인 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
+  "slackApprovals.featureHint.send_files":
+    "부탁받아 만든 엑셀이나 문서 같은 파일을 스레드의 답 바로 아래에 올립니다. 승인 전에는 답만 올립니다.",
   "slackApprovals.featureHint.quick_asks":
     "다른 사람의 글에 🤖 같은 이모지를 붙이거나 ⋯ 메뉴를 골라 일을 맡깁니다. 승인 전에는 멘션으로만 부탁합니다.",
   "slackApprovals.featureHint.code_channels":
@@ -125,6 +128,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.direct_messages":
     "Copying messages written on the web to a Slack DM",
   "slackApprovals.feature.files": "Reading files attached to a message",
+  "slackApprovals.feature.send_files": "Posting files it made under its answer",
   "slackApprovals.feature.quick_asks":
     "Asking with an emoji or from a message's menu",
   "slackApprovals.feature.code_channels": "Moving long work to a code channel",
@@ -137,7 +141,9 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.direct_messages":
     "Copies the message to the Slack DM of a person who wrote on the web first. Until approved it does so only in a DM that is already open.",
   "slackApprovals.featureHint.files":
-    "Lets the agent read pictures, PDFs and text files people attach to a message. Until approved its answer says it could not read them.",
+    "Lets the agent read the files people attach to a message. Until approved its answer says it could not read them.",
+  "slackApprovals.featureHint.send_files":
+    "Puts files it was asked to make, such as a spreadsheet or a document, in the thread right under its answer. Until approved it posts only the answer.",
   "slackApprovals.featureHint.quick_asks":
     "Lets people hand over a message by putting an emoji such as 🤖 on it or from its ⋯ menu. Until approved they ask with a mention.",
   "slackApprovals.featureHint.code_channels":
@@ -225,6 +231,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.direct_messages":
     "Web で書いたメッセージを Slack の DM に残す",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
+  "slackApprovals.feature.send_files": "作ったファイルを回答の下に投稿する",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
   "slackApprovals.feature.code_channels": "長い作業をコードチャンネルに移す",
   "slackApprovals.feature.channel_search": "公開チャンネルから探す",
@@ -236,7 +243,9 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.direct_messages":
     "Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、すでに開いている DM にだけ残します。",
   "slackApprovals.featureHint.files":
-    "投稿に添付した画像、PDF、テキストファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
+    "投稿に添付したファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
+  "slackApprovals.featureHint.send_files":
+    "依頼されて作った Excel や文書などのファイルを、スレッドの回答のすぐ下に投稿します。承認するまでは回答だけを投稿します。",
   "slackApprovals.featureHint.quick_asks":
     "ほかの人の投稿に 🤖 などの絵文字を付けるか ⋯ メニューから選んで、作業を任せます。承認するまではメンションで依頼します。",
   "slackApprovals.featureHint.code_channels":

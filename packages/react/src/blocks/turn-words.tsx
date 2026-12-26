@@ -58,22 +58,60 @@ export function UnreadFiles({
   const { t } = useBlockText();
   if (files === undefined) return null;
   return (
+    <FileReasons
+      slot="session-unread-files"
+      title={t("session.unreadFiles.title")}
+      files={files.map(({ name, reason }) => [
+        name ?? t("session.unreadFiles.unnamed"),
+        t(`session.unreadFile.${reason}`, {
+          max: TURN_FILE_MAX_BYTES / (1024 * 1024),
+          count: MESSAGE_FILES_MAX,
+        }),
+      ])}
+    />
+  );
+}
+
+/** The files the agent picked to go under its answer that are not in Slack. */
+export function UnsentFiles({
+  files,
+}: {
+  readonly files: NonNullable<TurnSummary["unsent_files"]>;
+}) {
+  const { t } = useBlockText();
+  return (
+    <FileReasons
+      slot="session-unsent-files"
+      title={t("session.unsentFiles.title")}
+      files={files.map(({ path, reason }) => [
+        path,
+        t(`session.unsentFile.${reason}`),
+      ])}
+    />
+  );
+}
+
+/** Files, each by its name and why it is here. */
+function FileReasons({
+  slot,
+  title,
+  files,
+}: {
+  readonly slot: string;
+  readonly title: string;
+  readonly files: readonly (readonly [name: string, why: string])[];
+}) {
+  return (
     <div
-      data-slot="session-unread-files"
+      data-slot={slot}
       className="min-w-0 text-caption text-muted-foreground [overflow-wrap:anywhere]"
     >
-      <p className="font-medium text-foreground">
-        {t("session.unreadFiles.title")}
-      </p>
+      <p className="font-medium text-foreground">{title}</p>
       <ul>
-        {files.map(({ name, reason }, index) => (
+        {files.map(([name, why], index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name and a reason, and the list is only read.
           <li key={index}>
-            {name ?? t("session.unreadFiles.unnamed")} ·{" "}
-            {t(`session.unreadFile.${reason}`, {
-              max: TURN_FILE_MAX_BYTES / (1024 * 1024),
-              count: MESSAGE_FILES_MAX,
-            })}
+            {name} · {why}
           </li>
         ))}
       </ul>

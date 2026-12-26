@@ -17,6 +17,21 @@ export const sessionFilesKo = {
   "session.unreadFile.outsider": "다른 회사 사람이 올린 파일은 열지 않습니다",
   "session.unreadFile.unknown_poster":
     "누가 올렸는지 Slack에서 확인하지 못했습니다",
+  "session.unsentFiles.title": "Slack에 올리지 못한 파일",
+  "session.unsentFile.secret": "이름이나 내용에 세션에 넣은 비밀 값이 있습니다",
+  "session.unsentFile.unchecked": "열어서 확인하지 못했습니다",
+  "session.unsentFile.too_large": "세션이 보관하는 크기를 넘습니다",
+  "session.unsentFile.missing": "작업이 끝났을 때 파일이 없었습니다",
+  "session.unsentFile.shared":
+    "다른 회사와 함께 쓰는 채널이거나, 그런지 Slack에서 확인하지 못했습니다",
+  "session.unsentFile.no_answer":
+    "답이 Slack에 올라가지 않았거나, 스레드가 더는 글을 받지 않습니다",
+  "session.unsentFile.withheld":
+    "이 세션이 읽은 내용을 볼 수 없는 사람이 채널에 있거나, 그런지 확인하지 못했습니다",
+  "session.unsentFile.no_permission":
+    "에이전트의 Slack 앱에 파일을 올릴 권한이 없습니다",
+  "session.unsentFile.refused": "이번에는 올리지 못했습니다",
+  "session.unsentFile.unsure": "Slack에 올라갔는지 확인하지 못했습니다",
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
@@ -35,6 +50,22 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
     "files from people of another organization are not opened",
   "session.unreadFile.unknown_poster":
     "Slack could not confirm who posted the file",
+  "session.unsentFiles.title": "Files that could not be posted to Slack",
+  "session.unsentFile.secret":
+    "its name or contents have a secret value given to the session",
+  "session.unsentFile.unchecked": "could not be opened to be checked",
+  "session.unsentFile.too_large": "larger than the session keeps",
+  "session.unsentFile.missing": "not there when the work ended",
+  "session.unsentFile.shared":
+    "the channel is shared with another organization, or Slack could not confirm that it is not",
+  "session.unsentFile.no_answer":
+    "the answer is not in Slack, or its thread takes no more posts",
+  "session.unsentFile.withheld":
+    "someone in the channel cannot see what this session read, or that could not be confirmed",
+  "session.unsentFile.no_permission":
+    "the agent's Slack app has no permission to post files",
+  "session.unsentFile.refused": "could not be posted this time",
+  "session.unsentFile.unsure": "could not be confirmed to be in Slack",
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
@@ -52,4 +83,21 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.unreadFile.outsider": "ほかの会社の人が投稿したファイルは開きません",
   "session.unreadFile.unknown_poster":
     "誰が投稿したかを Slack で確認できませんでした",
+  "session.unsentFiles.title": "Slack に投稿できなかったファイル",
+  "session.unsentFile.secret":
+    "名前か内容に、セッションに渡したシークレットの値があります",
+  "session.unsentFile.unchecked": "開いて確認できませんでした",
+  "session.unsentFile.too_large": "セッションが保管するサイズを超えています",
+  "session.unsentFile.missing":
+    "作業が終わったときにファイルがありませんでした",
+  "session.unsentFile.shared":
+    "ほかの会社と共有しているチャンネルか、そうでないことを Slack で確認できませんでした",
+  "session.unsentFile.no_answer":
+    "回答が Slack に投稿されていないか、スレッドがもう投稿を受け付けません",
+  "session.unsentFile.withheld":
+    "このセッションが読んだ内容を見られない人がチャンネルにいるか、確認できませんでした",
+  "session.unsentFile.no_permission":
+    "エージェントの Slack アプリにファイルを投稿する権限がありません",
+  "session.unsentFile.refused": "今回は投稿できませんでした",
+  "session.unsentFile.unsure": "Slack に投稿されたか確認できませんでした",
 };

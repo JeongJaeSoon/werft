@@ -23,6 +23,7 @@
 | `reactions` | 부탁한 글에 일의 상태를 이모지로 단다 | `reactions:write` | 이모지 없이 답한다 |
 | `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남긴다 | `im:write` | 이미 열린 DM에만 남긴다 |
 | `files` | 글에 붙인 파일을 읽는다 | `files:read` | 읽지 못한 파일의 이름과 까닭을 답에 적는다 |
+| `send_files` | 에이전트가 고른 파일을 답 바로 아래에 올린다 | `files:write` | 파일을 올리지 않고, 올릴 수 있다고 말하지 않는다 |
 | `quick_asks` | 다른 사람의 글에 붙인 이모지와 메시지의 ⋯ 메뉴로 부탁을 받는다 | `reactions:read`, `commands` | 멘션과 스레드의 글로만 부탁을 받는다 |
 | `code_channels` | 사람이 부탁하면 하던 일을 코드 채널로 옮긴다 | `code_channels:manage` | 스레드에서 그대로 일하고, 부탁한 사람에게 까닭을 말한다 |
 | `channel_search` | 에이전트가 들어가지 않은 공개 채널의 글도 찾는다 | `search:read.public` | 들어가 있는 채널만 읽는다 |

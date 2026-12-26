@@ -77,6 +77,7 @@ import {
   instructionOf,
   isProposed,
   UnreadFiles,
+  UnsentFiles,
 } from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
@@ -238,6 +239,13 @@ export type ChatItem =
       readonly id: string;
       readonly at: string;
     }
+  | {
+      /** Under an answer whose files are not all in Slack (`unsent_files`). */
+      readonly kind: "unsentFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["unsent_files"]>;
+    }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
@@ -312,6 +320,10 @@ export function chatItems(
   });
   const lateForSlack = new Set(
     (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
+  // Taken by the first result of its turn, the answer they go under.
+  const unsentFiles = new Map(
+    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
   );
   const heldReplies = new Set<string>();
   const personStopped = new Set(
@@ -597,6 +609,15 @@ export function chatItems(
         id: `late:${frame.id}`,
         at: frame.occurredAt,
       });
+      continue;
+    }
+    if (payload.event === "result" && frame.turnId !== null && !withheld) {
+      const files = unsentFiles.get(frame.turnId);
+      unsentFiles.delete(frame.turnId);
+      if (files !== undefined) {
+        const id = `unsent:${frame.id}`;
+        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
+      }
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -1343,6 +1364,8 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {t("session.record.lateForSlack")}
                 </Text>
+              ) : item.kind === "unsentFiles" ? (
+                <UnsentFiles files={item.files} />
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />
               ) : item.kind === "reminder" ? (
