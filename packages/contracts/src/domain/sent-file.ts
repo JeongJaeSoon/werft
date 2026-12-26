@@ -45,5 +45,7 @@ export const SENT_FILE_KEPT_VALUES = [
   "refused",
   // Slack may have it: the call that posts it had no answer.
   "unsure",
+  // An emergency stop came before it was in Slack.
+  "stopped",
 ] as const;
 export type SentFileKept = (typeof SENT_FILE_KEPT_VALUES)[number];

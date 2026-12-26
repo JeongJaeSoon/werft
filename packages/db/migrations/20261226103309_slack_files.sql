@@ -42,10 +42,11 @@ CREATE TABLE IF NOT EXISTS "session_sent_files" (
 	"slack_file_id" text,
 	"tries" integer DEFAULT 0 NOT NULL,
 	"next_at" timestamp with time zone,
+	"stopped_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_sent_files_state_check" CHECK ("session_sent_files"."state" IN ('picked','clear','uploaded','posted','kept')),
 	CONSTRAINT "session_sent_files_kept_check" CHECK (("session_sent_files"."state" = 'kept') = ("session_sent_files"."kept" IS NOT NULL)
-        AND ("session_sent_files"."kept" IS NULL OR "session_sent_files"."kept" IN ('secret','unchecked','too_large','missing','shared','no_answer','withheld','no_permission','refused','unsure'))),
+        AND ("session_sent_files"."kept" IS NULL OR "session_sent_files"."kept" IN ('secret','unchecked','too_large','missing','shared','no_answer','withheld','no_permission','refused','unsure','stopped'))),
 	CONSTRAINT "session_sent_files_object_check" CHECK ("session_sent_files"."state" IN ('picked', 'kept') OR ("session_sent_files"."object_key" IS NOT NULL AND "session_sent_files"."sha256" IS NOT NULL AND "session_sent_files"."bytes" IS NOT NULL)),
 	CONSTRAINT "session_sent_files_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action
 );--> statement-breakpoint

@@ -34,6 +34,7 @@ export const sessionFilesKo = {
     "에이전트의 Slack 앱에 파일을 올릴 권한이 없습니다",
   "session.unsentFile.refused": "이번에는 올리지 못했습니다",
   "session.unsentFile.unsure": "Slack에 올라갔는지 확인하지 못했습니다",
+  "session.unsentFile.stopped": "긴급 정지되어 올리지 않았습니다",
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
@@ -69,6 +70,7 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
     "the agent's Slack app has no permission to post files",
   "session.unsentFile.refused": "could not be posted this time",
   "session.unsentFile.unsure": "could not be confirmed to be in Slack",
+  "session.unsentFile.stopped": "not posted because of an emergency stop",
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
@@ -104,4 +106,5 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
     "エージェントの Slack アプリにファイルを投稿する権限がありません",
   "session.unsentFile.refused": "今回は投稿できませんでした",
   "session.unsentFile.unsure": "Slack に投稿されたか確認できませんでした",
+  "session.unsentFile.stopped": "緊急停止されたため投稿しませんでした",
 };

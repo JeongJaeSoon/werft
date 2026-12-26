@@ -186,6 +186,11 @@ export const sessionSentFiles = pgTable(
      * all are posted or kept and the thread was told of those that are kept.
      */
     nextAt: timestamp("next_at", { withTimezone: true }),
+    /**
+     * When an emergency stop found the turn's files on their way: none goes to
+     * Slack after it, once the stop has ended too.
+     */
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
