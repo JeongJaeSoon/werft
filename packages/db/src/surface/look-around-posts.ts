@@ -9,9 +9,10 @@ import {
   type SurfaceOutboxWriter,
   storedSourceSet,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
+  deleteProposalRows,
   liveHome,
   lookAroundSources,
   lookedAtChannels,
@@ -30,6 +31,49 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
 export const lookAroundProposalKey = (proposalId: string) =>
   `look_around_proposal:${proposalId}`;
+
+/**
+ * Deletes look-around proposals, named by a subquery of their ids, with what
+ * they post or posted: each one's card, and its run's list. A list that names
+ * others still kept loses its text once it may be in Slack, as a list written
+ * again would go up twice; one that is not yet is written again without them.
+ * Messages in Slack stay. Answers how many proposals and outbox rows went.
+ */
+export async function deleteLookAroundProposals(
+  tx: Database,
+  ids: SQL,
+): Promise<{ proposals: number; posts: number }> {
+  // The posts before their proposals, as a send takes them.
+  await tx.execute(sql`
+    SELECT 1 FROM slack_outbox o WHERE o.dedupe_key IN (
+      SELECT unnest(ARRAY['look_around_proposal:' || p.id::text,
+        'look_around_post:' || p.routine_run_id::text])
+      FROM task_proposals p
+      WHERE p.source_kind = 'look_around' AND p.id IN ${ids})
+    ORDER BY o.id FOR UPDATE`);
+  const gone = await deleteProposalRows(tx, ids);
+  if (gone.length === 0) return { proposals: 0, posts: 0 };
+  const keys = (of: string[]) =>
+    sql`(${sql.join(
+      [...new Set(of)].map((key) => sql`${key}`),
+      sql`, `,
+    )})`;
+  const lists = keys(gone.map((row) => lookAroundPostKey(row.run_id)));
+  const kept = sql`EXISTS (SELECT 1 FROM task_proposals p
+    WHERE o.dedupe_key = 'look_around_post:' || p.routine_run_id::text)`;
+  const wentUp = sql`o.status IN ('sending', 'sent', 'uncertain')`;
+  await tx.execute(sql`
+    UPDATE slack_outbox o SET body = jsonb_set(o.body, '{text}', '""')
+    WHERE o.dedupe_key IN ${lists} AND ${wentUp} AND ${kept}`);
+  const posts = rowsOf(
+    await tx.execute(sql`
+      DELETE FROM slack_outbox o
+      WHERE o.dedupe_key IN ${keys(gone.map((row) => lookAroundProposalKey(row.id)))}
+        OR (o.dedupe_key IN ${lists} AND NOT (${wentUp} AND ${kept}))
+      RETURNING o.id`),
+  );
+  return { proposals: gone.length, posts: posts.length };
+}
 
 /** The language a look-around proposal's card was posted in; null for none. */
 export async function lookAroundCardLocale(

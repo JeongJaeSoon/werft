@@ -233,8 +233,8 @@ export const modelCalls = pgTable(
     outputTokens: integer("output_tokens"),
     cacheCreationInputTokens: integer("cache_creation_input_tokens"),
     cacheReadInputTokens: integer("cache_read_input_tokens"),
-    // The answer's head, not its first word, in ms from the request's going:
-    // provider_usage's first_header_ms. Null when no head came.
+    // The answer's head, not its first word, in ms from the request's going.
+    // Null when no head came.
     firstHeaderMs: integer("first_header_ms"),
     // From the same instant to the answer's end, or to where it was cut off;
     // an error answer's is to its head. Null when nothing said.

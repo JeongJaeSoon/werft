@@ -367,7 +367,7 @@ describe("the pass that wakes follow-ups", () => {
         {
           follow_up_id: due.followUp.id,
           agent_id: "agent",
-          turn_id: pass.turnId,
+          conversation_turn_id: pass.turnId,
         },
       ],
     ]);

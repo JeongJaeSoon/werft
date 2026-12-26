@@ -37,7 +37,7 @@ import {
   DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
 } from "./boundary-stop.ts";
-import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import { claimScope, type WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EventPublisher } from "./event-publisher.ts";
@@ -769,6 +769,8 @@ export class WorkerHost {
   private async claimAndActivate(): Promise<
     { claim: BootstrapClaimResponse; lease: ClaimedLease } | WorkerRunSummary
   > {
+    // Nothing of a session worked for before in this process.
+    this.logger.identify?.({});
     for (let reclaimed = false; ; reclaimed = true) {
       let claimed: Awaited<ReturnType<WorkerHost["claim"]>>;
       try {
@@ -808,19 +810,15 @@ export class WorkerHost {
         claim.object_store.access.token,
         claim.object_prefix,
       );
-      this.scopeValue = {
+      this.scopeValue = claimScope(claim);
+      this.logger.identify?.({
         session_id: claim.session_id,
-        turn_id: null,
         attempt_id: claim.attempt_id,
-        lease_epoch: claim.lease_epoch,
-        execution_generation: claim.execution_generation,
-        auth_revision: claim.auth_revision,
-      };
+        workspace_id: claim.workspace_id,
+      });
       this.approvals.claimed(claim);
       this.checkpointRevision = claim.restore?.revision ?? null;
       this.logger.info("worker.claimed", {
-        session_id: claim.session_id,
-        attempt_id: claim.attempt_id,
         restore_revision: claim.restore?.revision ?? null,
       });
       const activation = await this.activate(claimed);

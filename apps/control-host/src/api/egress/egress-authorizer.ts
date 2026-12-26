@@ -31,7 +31,6 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
-  firstHeaderMsOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
@@ -54,7 +53,6 @@ export {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_FEATURES_HEADER,
-  EGRESS_FIRST_HEADER_MS_HEADER,
   EGRESS_LINE_CALLER_WAITS,
   EGRESS_LINE_CALLER_WAITS_HEADER,
   EGRESS_PROVIDER_ASKED_AGAIN_HEADER,
@@ -386,8 +384,7 @@ export function createEgressAuthorizer(
       if (status === null || status === "413") {
         deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
-      const firstHeaderMs = firstHeaderMsOf(request.headers);
-      return answerWithin(() => recordUsage(deps, report, firstHeaderMs), {
+      return answerWithin(() => recordUsage(deps, report), {
         purpose: "usage",
       });
     }

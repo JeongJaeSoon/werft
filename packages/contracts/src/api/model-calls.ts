@@ -12,6 +12,7 @@ import {
   sessionIdSchema,
   timestampSchema,
 } from "../shared/index.ts";
+import { USAGE_TOOL_CALL_OUTCOME_VALUES } from "./usage.ts";
 
 /** From this many milliseconds a call counts as slow. */
 export const MODEL_CALL_SLOW_MS = 10_000;
@@ -275,6 +276,20 @@ export const modelCallDetailResponseSchema = z
         items: z.array(modelCallSchema),
       })
       .strict(),
+    // What it asked for, in order: empty for a call that asked for no tool or
+    // whose tools are not known. An API from before it answers without it.
+    tools: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            occurred_at: timestampSchema,
+            duration_ms: msSchema.nullable(),
+            outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

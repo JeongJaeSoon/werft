@@ -23,9 +23,8 @@ import {
   type Caller,
   requirePermitted,
   SessionServiceError,
-  wouldAllow,
 } from "../access-control/index.ts";
-import { viewerFor } from "../sessions/index.ts";
+import { modelCallReaderOf } from "./model-call-reader.ts";
 import type {
   ModelCallBusySpell,
   ModelCallChoice,
@@ -40,7 +39,6 @@ import type {
   ModelCallStore,
   ModelCallTokens,
 } from "./ports/model-call-store.ts";
-import type { AgentUsageSpan } from "./ports/usage-reader.ts";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -332,48 +330,7 @@ export function createModelCallService(deps: {
         "Model calls are read by a signed-in person",
       );
     }
-    const workspaceId = actor.ownerId;
-    const [{ viewer }, everyAgent] = await Promise.all([
-      viewerFor(authorization, actor),
-      wouldAllow(authorization, actor, "usage.installation_read", {
-        kind: "workspace",
-        id: workspaceId,
-      }),
-    ]);
-    const hiddenAgentIds = await store.agentsHiddenFrom(workspaceId, viewer);
-    const as = { workspaceId, viewer, hiddenAgentIds };
-    if (scope === "all" && everyAgent) {
-      return { reader: { ...as, agentIds: null }, everyAgent };
-    }
-    const agentIds: string[] = [];
-    const spans: AgentUsageSpan[] = [];
-    if (scope === "all") {
-      for (const span of await store.agentSpans(workspaceId, userId)) {
-        // The policy judges the agent as it is managed now; a time that ended
-        // is its team's, who may no longer be let into the agent.
-        const allowed =
-          span.until !== null ||
-          (await wouldAllow(authorization, actor, "usage.agent_read", {
-            kind: "agent",
-            id: span.agentId,
-          }));
-        if (!allowed) continue;
-        if (span.since === null && span.until === null) {
-          agentIds.push(span.agentId);
-        } else {
-          spans.push(span);
-        }
-      }
-    }
-    return {
-      reader: {
-        ...as,
-        agentIds,
-        ...(spans.length > 0 && { spans }),
-        own: true,
-      },
-      everyAgent,
-    };
+    return modelCallReaderOf(deps, actor, userId, scope);
   }
 
   const callsOf = async (
@@ -611,11 +568,12 @@ export function createModelCallService(deps: {
         throw new SessionServiceError("NOT_FOUND", "Model call not found");
       }
       const { connectionId, model } = row;
-      const [usual, near] = await Promise.all([
+      const [usual, near, tools] = await Promise.all([
         connectionId === null
           ? null
           : store.usual(reader, { connectionId, model }, now()),
         store.near(reader, row, NEAR),
+        store.tools(row),
       ]);
       const names = await store.names([row, ...near.rows]);
       const own = names.get(row.exchangeId);
@@ -650,6 +608,12 @@ export function createModelCallService(deps: {
             callOf(reader, of, names.get(of.exchangeId)),
           ),
         },
+        tools: tools.map((tool) => ({
+          name: tool.name,
+          occurred_at: tool.occurredAt.toISOString(),
+          duration_ms: tool.durationMs,
+          outcome: tool.outcome,
+        })),
       };
     },
   };

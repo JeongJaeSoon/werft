@@ -64,10 +64,11 @@ import {
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
-import type {
-  CheckpointCaptureContext,
-  RuntimeResumePlan,
-  WorkerCheckpointPort,
+import {
+  type CheckpointCaptureContext,
+  claimScope,
+  type RuntimeResumePlan,
+  type WorkerCheckpointPort,
 } from "./checkpoint.ts";
 import { leftOutRecord, readLeftOut } from "./checkpoint-left-out.ts";
 import {
@@ -1934,18 +1935,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : { manifest_version: stored.version }),
     };
   }
-}
-
-/** The fenced identity a claim runs under, before any turn. */
-function claimScope(claim: BootstrapClaimResponse): WorkerScope {
-  return {
-    session_id: claim.session_id,
-    turn_id: null,
-    attempt_id: claim.attempt_id,
-    lease_epoch: claim.lease_epoch,
-    execution_generation: claim.execution_generation,
-    auth_revision: claim.auth_revision,
-  };
 }
 
 /**
