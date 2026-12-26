@@ -148,7 +148,7 @@ worker イメージに npm（`npx` を含む）、pip、make、gcc、g++、curl�
 - **公開パッケージの取得は、上げてもオンになりません。** 既存のエージェントは値がそのままで、新しく作るエージェントも、ワークスペースの管理者が[既定値をオンにする](/agents/network-access#package-registries)まではオフです。最初からオンなのは、新しくインストールした Werft だけです。
 - Docker のセッションでは、`/tmp` に置いたプログラムはこれまでどおり実行できません。ソースからビルドするパッケージが、このために失敗することがあります（[取得したパッケージの置き場所と `/tmp` の `noexec`](/run-server/self-hosting/build-images#package-directories)）。
 - 前の版に戻せます。戻すと、これらのツールはセッションからなくなり、新しいエージェントは再びオフで作られます。
-- **戻した後に起動できないセッションがあれば、ボリュームに残ったパッケージフォルダを書き込み可能にします。** 強制終了された worker は書き込みできないフォルダを残すことがあり、前の版の worker はそれを削除できずに起動に失敗します。正常に終わった worker は自分で書き込み可能にするため、何もする必要はありません。[セッションのボリューム名を探し](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기)、次を一度実行してから、止まったセッションを[復旧](/run-server/self-hosting/recover)の `start_fresh` で続けます。セッションの作業ファイルは変わりません。
+- **戻した後に起動できないセッションがあれば、ボリュームに残ったパッケージフォルダを書き込み可能にします。** 強制終了された worker や、フォルダが多すぎて終了までに処理しきれなかった worker は、書き込みできないフォルダを残すことがあり、前の版の worker はそれを削除できずに起動に失敗します。それ以外で正常に終わった worker は自分で書き込み可能にするため、何もする必要はありません。[セッションのボリューム名を探し](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기)、次を一度実行してから、止まったセッションを[復旧](/run-server/self-hosting/recover)の `start_fresh` で続けます。セッションの作業ファイルは変わりませんが、エージェントは以前の会話の文脈を引き継がずに続けます。
 
 ```sh
 docker run --rm --network none -v <volume>:/workspace alpine \

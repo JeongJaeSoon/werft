@@ -145,7 +145,7 @@ worker 이미지에 npm(`npx` 포함), pip, make, gcc, g++, curl, jq, Go가 들�
 - **공개 패키지 받기는 올려도 켜지지 않는다.** 있던 에이전트는 값이 그대로이고, 새로 만드는 에이전트도 워크스페이스 어드민이 [기본값을 켜기](/agents/network-access#package-registries) 전에는 꺼진 채다. 새로 설치한 Werft에서만 처음부터 켜져 있다.
 - Docker 세션에서는 `/tmp`에 둔 프로그램이 전처럼 실행되지 않는다. 소스에서 빌드하는 패키지가 이 때문에 실패할 수 있다([받은 패키지가 놓이는 곳과 `/tmp`의 `noexec`](/run-server/self-hosting/build-images#package-directories)).
 - 앞선 판으로 되돌릴 수 있다. 되돌리면 이 도구들이 세션에서 없어지고, 새 에이전트는 다시 꺼진 채로 만들어진다.
-- **되돌린 뒤 시작하지 못하는 세션이 있으면 볼륨에 남은 패키지 폴더의 권한을 푼다.** 강제로 종료된 worker는 쓰기가 막힌 폴더를 남길 수 있고, 앞선 판의 worker는 그 폴더를 지우지 못해 시작에 실패한다. 정상으로 끝난 worker는 스스로 풀어 두므로 할 일이 없다. [세션의 볼륨 이름을 찾아](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기) 아래를 한 번 돌리고, 멈춘 세션은 [복구](/run-server/self-hosting/recover)에서 `start_fresh`로 잇는다. 세션의 작업 파일은 바뀌지 않는다.
+- **되돌린 뒤 시작하지 못하는 세션이 있으면 볼륨에 남은 패키지 폴더의 권한을 푼다.** 강제로 종료됐거나 폴더가 너무 많아 끝나기 전에 다 풀지 못한 worker는 쓰기가 막힌 폴더를 남길 수 있고, 앞선 판의 worker는 그 폴더를 지우지 못해 시작에 실패한다. 그 밖에 정상으로 끝난 worker는 스스로 풀어 두므로 할 일이 없다. [세션의 볼륨 이름을 찾아](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기) 아래를 한 번 돌리고, 멈춘 세션은 [복구](/run-server/self-hosting/recover)에서 `start_fresh`로 잇는다. 세션의 작업 파일은 바뀌지 않지만, 에이전트는 앞의 대화 맥락 없이 이어 간다.
 
 ```sh
 docker run --rm --network none -v <volume>:/workspace alpine \
