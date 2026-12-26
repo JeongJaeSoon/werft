@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  CONTINUED_FROM_SAVE_SUBTYPE,
-  TURN_EMERGENCY_STOPPED_REASON,
-} from "@werft-ai/contracts";
+import { CONTINUED_FROM_SAVE_SUBTYPE } from "@werft-ai/contracts";
 import type { EndingWork } from "@werft-ai/platform";
 import {
   and,
@@ -95,6 +92,7 @@ export async function savedPointOf(
   session: SessionRow,
 ): Promise<SavedPoint | null> {
   if (
+    // An agent's or a channel's emergency stop leaves it paused.
     (session.admissionState !== "active" &&
       session.admissionState !== "recovery_required") ||
     // A person ended the run whose turn it waits on.
@@ -103,7 +101,6 @@ export async function savedPointOf(
     session.executionRevokedAt !== null ||
     session.sourceDeletedAt !== null ||
     session.adminStop !== null ||
-    session.pauseReason === TURN_EMERGENCY_STOPPED_REASON ||
     session.workspaceReclaimId !== null ||
     session.contextRestartRequestedAt !== null ||
     stoppedByRestores(session) ||

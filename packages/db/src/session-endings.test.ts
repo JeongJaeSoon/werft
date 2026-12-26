@@ -18,6 +18,7 @@ import {
   type SessionId,
   SLACK_NOTICE_MESSAGES,
   slackDateTime,
+  TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
@@ -2109,6 +2110,19 @@ describe("a session cut off after its last save", () => {
       expect(await pass()).toBe(0);
     });
 
+    test("over a push GitHub had already taken", async () => {
+      const s = await savedOnce(await world());
+      const push = await pushOf(s);
+      await db
+        .update(sessionPushes)
+        .set({ state: "pushed", endedAt: new Date() })
+        .where(eq(sessionPushes.id, push));
+      await cut(s);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      await says(s);
+      expect((await nextWorker(s)).message).not.toContain(UNCONFIRMED_LINE);
+    });
+
     test("over a web request alone of a turn that was cut, which the agent is told may have gone through", async () => {
       const s = await savedOnce(await world());
       await reachedOut(s);
@@ -2255,6 +2269,26 @@ describe("a session cut off after its last save", () => {
         turns: await turnsOf(s),
       }).toEqual(before);
       expect(await dmsOf(w)).toEqual([]);
+    });
+
+    test.each([
+      ["before its people were told: they are, as of any closed session", 0],
+      ["after they were told: they are not told again", 1],
+    ])("or ends it, %s", async (_, before) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      const push = await pushOf(s);
+      await cut(s);
+      await lose(push);
+      if (before === 1) await timeUp(s);
+      expect(await pass()).toBe(before);
+      await ask(s, "terminate");
+      expect(await stateOf(s)).toMatchObject({ admissionState: "closed" });
+      await timeUp(s);
+      expect(await pass()).toBe(1 - before);
+      expect(await pass()).toBe(0);
+      expect(await dmsOf(w)).toHaveLength(1);
     });
 
     test("or starts it over: a new context then, with nothing of the save", async () => {
@@ -2407,6 +2441,33 @@ describe("a session cut off after its last save", () => {
             .where(eq(sessions.id, s.sessionId)),
       ],
       ["once a person ended it", (s) => ask(s, "terminate")],
+      ...(
+        [
+          [
+            "once an admin stopped it",
+            { adminStop: { at: new Date().toISOString(), reason: "test" } },
+          ],
+          [
+            "once its agent's emergency stop cut it",
+            {
+              admissionState: "paused",
+              pauseReason: TURN_EMERGENCY_STOPPED_REASON,
+            },
+          ],
+          [
+            "while its workspace is being taken away",
+            { workspaceReclaimId: randomUUID() },
+          ],
+          ["once its run was ended", { status: "stopped" }],
+        ] as const
+      ).map(
+        ([name, set]) =>
+          [
+            name,
+            (s: Working) =>
+              db.update(sessions).set(set).where(eq(sessions.id, s.sessionId)),
+          ] as [string, (s: Working) => Promise<unknown>],
+      ),
     ])("%s", async (_, before) => {
       const s = await savedOnce(await world());
       await s.finish("completed");
