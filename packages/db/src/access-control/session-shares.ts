@@ -1,18 +1,15 @@
-import {
-  type ConversationKind,
-  type ConversationTopicId,
-  type ListAuditTargetsResponse,
-  type NewSessionShareScope,
-  type PendingRequestKind,
-  type SessionRelation,
-  type SessionShareScope,
-  type SessionStatus,
-  WORKSPACE_MANAGER_ROLES,
-  type WorkspaceRole,
+import type {
+  ConversationKind,
+  ConversationTopicId,
+  ListAuditTargetsResponse,
+  NewSessionShareScope,
+  PendingRequestKind,
+  SessionRelation,
+  SessionShareScope,
+  SessionStatus,
 } from "@werft-ai/contracts";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   PrivateChannelPlace,
   RequestPlace,
   SessionReachAct,
@@ -29,13 +26,10 @@ import {
   asc,
   desc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
-  ne,
   not,
-  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -78,6 +72,7 @@ import {
   sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { approverCandidatePages } from "./approver-candidates.ts";
 import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
@@ -89,12 +84,7 @@ import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
-import {
-  agentRelationOf,
-  agentUsable,
-  hasAgentRelation,
-  workspaceAdmin,
-} from "./relations.ts";
+import { agentUsable, hasAgentRelation, workspaceAdmin } from "./relations.ts";
 import {
   insideTeamAt,
   openedToTeamAt,
@@ -1211,10 +1201,6 @@ async function auditTargetsPage(
   };
 }
 
-// Candidates read at a time. A reader goes on to the next page until it has
-// what it needs, so a managing team bigger than one page loses no member.
-const APPROVER_CANDIDATES_PAGE_SIZE = 500;
-
 type PlaceRow = {
   ownerId: string;
   sessionId: string;
@@ -1430,83 +1416,4 @@ export async function turnPlacesWithoutChannels(
     ...placeRead(row),
     channels: [],
   }));
-}
-
-/** SessionShareStore.approverCandidatePages. */
-export async function* approverCandidatePages(
-  db: Database,
-  workspaceId: string,
-  agentId: string | null,
-  requesterUserId: string | null,
-  pageSize = APPROVER_CANDIDATES_PAGE_SIZE,
-): AsyncGenerator<ApproverCandidate[]> {
-  if (!UUID.test(workspaceId)) return;
-  const agent =
-    agentId !== null && UUID.test(agentId) ? agentId.toLowerCase() : null;
-  const requester =
-    requesterUserId !== null && UUID.test(requesterUserId)
-      ? requesterUserId.toLowerCase()
-      : null;
-  // The requester first, then by user id: past the requester a page goes on
-  // after the last id the one before ended at.
-  const order = [
-    ...(requester === null
-      ? []
-      : [sql`(${memberships.userId} = ${requester}) DESC`]),
-    asc(memberships.userId),
-  ];
-  let after: string | null = null;
-  for (;;) {
-    const rows = await db
-      .select({
-        userId: memberships.userId,
-        role: memberships.role,
-        agentRelation:
-          agent === null
-            ? sql<null>`null`
-            : agentRelationOf(db, workspaceId, memberships.userId, agent),
-      })
-      .from(memberships)
-      .innerJoin(
-        users,
-        and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
-      )
-      .where(
-        and(
-          eq(memberships.workspaceId, workspaceId),
-          isNull(memberships.disabledAt),
-          or(
-            inArray(memberships.role, [...WORKSPACE_MANAGER_ROLES]),
-            requester === null ? undefined : eq(memberships.userId, requester),
-            agent === null
-              ? undefined
-              : hasAgentRelation(
-                  db,
-                  workspaceId,
-                  memberships.userId,
-                  agent,
-                  "team_member",
-                ),
-          ),
-          requester === null || after === null
-            ? undefined
-            : ne(memberships.userId, requester),
-          after === null || after === requester
-            ? undefined
-            : gt(memberships.userId, after),
-        ),
-      )
-      .orderBy(...order)
-      .limit(pageSize);
-    if (rows.length > 0) {
-      yield rows.map((row) => ({
-        userId: row.userId,
-        role: row.role as WorkspaceRole,
-        agentRelation: row.agentRelation,
-      }));
-    }
-    const last = rows.at(-1);
-    if (rows.length < pageSize || last === undefined) return;
-    after = last.userId;
-  }
 }

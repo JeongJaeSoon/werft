@@ -1,9 +1,9 @@
 import { relationHolds, type UserId } from "@werft-ai/contracts";
-import { approverRule } from "../access-control/index.ts";
-import type {
-  ApprovalPlace,
-  ApproverCandidate,
-} from "./ports/session-share-store.ts";
+import {
+  type ApproverCandidate,
+  approverRule,
+} from "../access-control/index.ts";
+import type { ApprovalPlace } from "./ports/session-share-store.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

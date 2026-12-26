@@ -31,10 +31,10 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { createPostgresAgentAdminStore } from "./agent-admins.ts";
+import { approverCandidatePages } from "./approver-candidates.ts";
 import { lockedHoldsAgent } from "./locked-relations.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { hasAgentRelation, someoneHolds } from "./relations.ts";
-import { approverCandidatePages } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;
 

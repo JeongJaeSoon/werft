@@ -3,13 +3,15 @@ import type {
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
   PendingRequestKind,
-  RelationTo,
   SessionShareScope,
   SessionShareView,
   SessionStatus,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal, SessionReachAct } from "../../access-control/index.ts";
+import type {
+  ApproverCandidate,
+  Principal,
+  SessionReachAct,
+} from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -91,14 +93,6 @@ export type RequestPlace = {
   holderUserId?: string | null;
   /** The channels a private_channel request's session is in. */
   channels: readonly PrivateChannelPlace[];
-};
-
-/** A live member of the workspace whom the approver table may name. */
-export type ApproverCandidate = {
-  userId: string;
-  role: WorkspaceRole;
-  /** Who they are to the session's agent; null for none. */
-  agentRelation: RelationTo<"agent"> | null;
 };
 
 /** Who made a session. A null user is a key's session. */

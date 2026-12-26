@@ -18,10 +18,8 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import {
-  approverCandidatePages,
-  createPostgresSessionShareStore,
-} from "./session-shares.ts";
+import { approverCandidatePages } from "./approver-candidates.ts";
+import { createPostgresSessionShareStore } from "./session-shares.ts";
 
 /**
  * Everyone the approver table could name is read, a page at a time, however

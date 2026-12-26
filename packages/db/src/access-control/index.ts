@@ -33,6 +33,7 @@ export {
   repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
+export { approverCandidatePages } from "./approver-candidates.ts";
 export {
   authzDecisionsAuditSource,
   recordDecisionIn,
@@ -119,7 +120,6 @@ export {
 } from "./routine-writer.ts";
 export { workspaces } from "./schema.ts";
 export {
-  approverCandidatePages,
   behindPrivateChannel,
   channelsToAnswer,
   conversationVisibleTo,

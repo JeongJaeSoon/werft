@@ -3,7 +3,6 @@ import type { WorkspaceRole } from "@werft-ai/contracts";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   RequestPlace,
 } from "../sessions/ports/session-share-store.ts";
 import type {
@@ -12,6 +11,7 @@ import type {
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
 import {
+  type ApproverCandidate,
   anyApprover,
   approval,
   approverRule,

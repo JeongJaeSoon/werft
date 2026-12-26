@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   RequestPlace,
   SessionShareStore,
 } from "../sessions/ports/session-share-store.ts";
@@ -13,6 +12,14 @@ import type {
   AnswerMembership,
   ChannelMemberCheckable,
 } from "../surface/ports/channel-member-checkable.ts";
+
+/** A live member of the workspace whom the approver table may name. */
+export type ApproverCandidate = {
+  userId: string;
+  role: WorkspaceRole;
+  /** Who they are to the session's agent; null for none. */
+  agentRelation: RelationTo<"agent"> | null;
+};
 
 /** The one membership question the approver table asks of a channel. */
 export type AnswerMembershipCheck = Pick<

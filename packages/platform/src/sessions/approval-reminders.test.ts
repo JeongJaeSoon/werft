@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
-import { approversOf } from "../access-control/approvers.ts";
+import {
+  type ApproverCandidate,
+  approversOf,
+} from "../access-control/approvers.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
   APPROVAL_REMINDER_EVERY_MS,
@@ -14,7 +17,6 @@ import {
 } from "./approval-reminders.ts";
 import type {
   ApprovalPlace,
-  ApproverCandidate,
   RequestPlace,
 } from "./ports/session-share-store.ts";
 
