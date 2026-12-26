@@ -159,8 +159,8 @@ When GitHub is on for the agent, it can also use GitHub with `gh`, scripts and `
 | clone, fetch | App | Egress proxy | Access record | Repositories not turned on for the agent |
 | `git push` | App | Server | `push` receipt | [Below](#git-push) |
 | Open, edit, comment on, review or merge a PR | App | Server (built-in `github` tools) | Receipt | Capability switches, tool permissions, a person's approval |
-| REST reads (`gh api`, `gh pr view`) | App, read-only token | Egress proxy | One row per request | Methods other than `GET` and `HEAD` |
-| GraphQL (`POST /graphql`) | App, read-only token | Egress proxy | One row per request | Only a token without write permission is attached |
+| REST reads (`gh api`) | App, read-only token | Egress proxy | One row per request | Methods other than `GET` and `HEAD` |
+| GraphQL (`gh issue view`, `gh pr view`) | App, read-only token | Egress proxy | One row per request | Only a token without write permission is attached |
 | Run or rerun Actions | App | Server (built-in `github` tools) | Receipt | The **Run workflows directly** switch, the allowed workflows, [branches an agent has pushed to or merged into](#git-push) |
 
 The pushes and pull requests of a private session are listed only for people who can see that session. Commits and pull requests that are on GitHub can be seen by everyone who can see the repository.

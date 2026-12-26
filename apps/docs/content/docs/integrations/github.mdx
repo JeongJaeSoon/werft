@@ -158,8 +158,8 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | clone·fetch | App | egress proxy | 접속 기록 | 에이전트에 켜지 않은 저장소 |
 | `git push` | App | 서버 | `push` receipt | [아래](#git-push) |
 | PR 열기·고치기·댓글·리뷰·머지 | App | 서버(내장 `github` 도구) | receipt | 기능 스위치, 도구 권한, 사람의 승인 |
-| REST 읽기(`gh api`, `gh pr view`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | `GET`·`HEAD` 밖의 메서드 |
-| GraphQL(`POST /graphql`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | 쓰기 권한이 없는 token만 붙는다 |
+| REST 읽기(`gh api`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | `GET`·`HEAD` 밖의 메서드 |
+| GraphQL(`gh issue view`, `gh pr view`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | 쓰기 권한이 없는 token만 붙는다 |
 | Actions 실행·재실행 | App | 서버(내장 `github` 도구) | receipt | **workflow 직접 실행** 스위치, 허용한 workflow, [에이전트가 push하거나 병합한 브랜치](#git-push) |
 
 개인 세션의 push 기록과 PR 목록은 그 세션을 볼 수 있는 사람에게만 보인다. GitHub에 올라간 commit과 PR은 그 저장소를 볼 수 있는 사람 모두에게 보인다.

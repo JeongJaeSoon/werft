@@ -159,8 +159,8 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | clone・fetch | App | egress プロキシ | 接続記録 | エージェントでオンにしていないリポジトリ |
 | `git push` | App | サーバー | `push` receipt | [下記](#git-push) |
 | PR の作成・編集・コメント・レビュー・マージ | App | サーバー（内蔵 `github` ツール） | receipt | 機能スイッチ、ツール権限、人の承認 |
-| REST の読み取り（`gh api`、`gh pr view`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | `GET`・`HEAD` 以外のメソッド |
-| GraphQL（`POST /graphql`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | 書き込み権限のない token だけが付きます |
+| REST の読み取り（`gh api`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | `GET`・`HEAD` 以外のメソッド |
+| GraphQL（`gh issue view`、`gh pr view`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | 書き込み権限のない token だけが付きます |
 | Actions の実行・再実行 | App | サーバー（内蔵 `github` ツール） | receipt | **workflow の直接実行** スイッチ、許可した workflow、[エージェントが push またはマージしたブランチ](#git-push) |
 
 個人セッションの push の記録と PR の一覧は、そのセッションを見られる人にだけ表示されます。GitHub に上がった commit と PR は、そのリポジトリを見られる人全員に見えます。
