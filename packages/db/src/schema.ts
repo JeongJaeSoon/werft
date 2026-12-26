@@ -55,6 +55,7 @@ export * from "./surface/schema-install-states.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-member-notices.ts";
 export * from "./surface/schema-session-files.ts";
+export * from "./surface/schema-slack-app-cleanups.ts";
 export * from "./surface/schema-slack-emoji.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./surface/schema-slack-post-authors.ts";

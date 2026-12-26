@@ -26586,6 +26586,8 @@
               "set_slack_secret",
               "delete_slack_secret",
               "delete_slack_app",
+              "recheck_slack_app_delete",
+              "recreate_slack_app",
               "install_slack_system_app",
               "disconnect_slack_system_app",
               "start_slack_app_approval",
@@ -26725,6 +26727,7 @@
               "approve_slack_notice",
               "revoke_slack_notice",
               "resolve_unknown_budget",
+              "adjust_unknown_budget",
               "set_conversation_rollout",
               "set_agent_proactive",
               "emergency_stop_surface_binding",
@@ -26753,6 +26756,8 @@
               "pause_routine",
               "resume_routine",
               "save_routine_instructions",
+              "edit_routine",
+              "run_routine",
               "delete_routine",
               "set_routine_channels",
               "cancel_follow_up",
@@ -38472,6 +38477,9 @@
                       "deleted"
                     ]
                   },
+                  "uncertain": {
+                    "type": "boolean"
+                  },
                   "app_id": {
                     "anyOf": [
                       {
@@ -38874,6 +38882,9 @@
                       "deleting",
                       "deleted"
                     ]
+                  },
+                  "uncertain": {
+                    "type": "boolean"
                   },
                   "app_id": {
                     "anyOf": [
@@ -39568,6 +39579,9 @@
                   "deleted"
                 ]
               },
+              "uncertain": {
+                "type": "boolean"
+              },
               "app_id": {
                 "anyOf": [
                   {
@@ -39800,6 +39814,9 @@
                   "deleted"
                 ]
               },
+              "uncertain": {
+                "type": "boolean"
+              },
               "app_id": {
                 "anyOf": [
                   {
@@ -39918,6 +39935,9 @@
                   },
                   "bot_token_unreadable": {
                     "type": "boolean"
+                  },
+                  "retrying": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -39986,6 +40006,185 @@
                         "deleting",
                         "deleted"
                       ]
+                    },
+                    "uncertain": {
+                      "type": "boolean"
+                    },
+                    "app_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[A-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "client_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "redirect_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "created_by_token_user": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[A-Z0-9]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "secrets": {
+                      "type": "object",
+                      "properties": {
+                        "slack_signing_secret": {
+                          "$ref": "#/components/schemas/SlackSecretSummary"
+                        },
+                        "slack_client_secret": {
+                          "$ref": "#/components/schemas/SlackSecretSummary"
+                        },
+                        "slack_bot_token": {
+                          "$ref": "#/components/schemas/SlackSecretSummary"
+                        }
+                      },
+                      "required": [
+                        "slack_signing_secret",
+                        "slack_client_secret",
+                        "slack_bot_token"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "agent_id",
+                    "state",
+                    "app_id",
+                    "client_id",
+                    "redirect_url",
+                    "created_by_token_user",
+                    "created_at",
+                    "updated_at",
+                    "secrets"
+                  ],
+                  "additionalProperties": false
+                },
+                "agent": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "installed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "installed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "slack_app",
+                "agent"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "left_in_slack": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slack_app": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "agent",
+                        "link",
+                        "manual"
+                      ]
+                    },
+                    "agent_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "creating",
+                        "created",
+                        "failed",
+                        "abandoned",
+                        "deleting",
+                        "deleted"
+                      ]
+                    },
+                    "uncertain": {
+                      "type": "boolean"
                     },
                     "app_id": {
                       "anyOf": [
@@ -40761,6 +40960,9 @@
                   "deleting",
                   "deleted"
                 ]
+              },
+              "uncertain": {
+                "type": "boolean"
               },
               "app_id": {
                 "anyOf": [
@@ -75498,38 +75700,6 @@
               "results"
             ],
             "additionalProperties": false
-          },
-          "shadow_speech": {
-            "type": "object",
-            "properties": {
-              "settled_before": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              },
-              "speak": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "speak_called": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "quiet_called": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "settled_before",
-              "speak",
-              "speak_called",
-              "quiet_called"
-            ],
-            "additionalProperties": false
           }
         },
         "required": [
@@ -76733,6 +76903,10 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -77563,6 +77737,10 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "is_private": {
+                                    "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -79807,6 +79985,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "is_private": {
+                        "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -80156,6 +80338,10 @@
                                         "null"
                                       ]
                                     },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
+                                    },
                                     "days": {
                                       "type": "integer",
                                       "exclusiveMinimum": 0,
@@ -80183,6 +80369,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -80913,6 +81103,10 @@
                                         "null"
                                       ]
                                     },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
+                                    },
                                     "days": {
                                       "type": "integer",
                                       "exclusiveMinimum": 0,
@@ -80940,6 +81134,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "is_private": {
+                                      "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -82614,8 +82812,14 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
+                "revision": {
+                  "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "allowed": {
-                  "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                  "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                   "type": "object",
                   "properties": {
                     "pause": {
@@ -82632,6 +82836,21 @@
                     },
                     "save_instructions": {
                       "type": "boolean"
+                    },
+                    "edit": {
+                      "type": "boolean"
+                    },
+                    "outside_channel": {
+                      "description": "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "resume",
+                          "edit",
+                          "set_channels"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -83649,8 +83868,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -83667,6 +83892,21 @@
                   },
                   "save_instructions": {
                     "type": "boolean"
+                  },
+                  "edit": {
+                    "type": "boolean"
+                  },
+                  "outside_channel": {
+                    "description": "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "resume",
+                        "edit",
+                        "set_channels"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -84159,8 +84399,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -84177,6 +84423,21 @@
                   },
                   "save_instructions": {
                     "type": "boolean"
+                  },
+                  "edit": {
+                    "type": "boolean"
+                  },
+                  "outside_channel": {
+                    "description": "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "resume",
+                        "edit",
+                        "set_channels"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -84680,8 +84941,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -84698,6 +84965,21 @@
                   },
                   "save_instructions": {
                     "type": "boolean"
+                  },
+                  "edit": {
+                    "type": "boolean"
+                  },
+                  "outside_channel": {
+                    "description": "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "resume",
+                        "edit",
+                        "set_channels"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -84778,10 +85060,211 @@
             "type": "string",
             "minLength": 1,
             "description": "At most 32768 bytes of UTF-8, not whitespace alone"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "instructions"
+        ],
+        "additionalProperties": false
+      },
+      "EditRoutineRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that."
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most 32768 bytes of UTF-8, not whitespace alone"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "once"
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "date",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "daily"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "weekdays"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "weekly"
+                  },
+                  "days": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "monthly"
+                  },
+                  "day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "day",
+                  "time"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "every_hours"
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hours",
+                  "date",
+                  "time"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "time_zone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "name",
+          "instructions",
+          "schedule",
+          "time_zone",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "RunRoutineResponse": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "run_id",
+          "receipt_id"
         ],
         "additionalProperties": false
       },
@@ -85239,8 +85722,14 @@
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
               },
+              "revision": {
+                "description": "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "allowed": {
-                "description": "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+                "description": "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
                 "type": "object",
                 "properties": {
                   "pause": {
@@ -85257,6 +85746,21 @@
                   },
                   "save_instructions": {
                     "type": "boolean"
+                  },
+                  "edit": {
+                    "type": "boolean"
+                  },
+                  "outside_channel": {
+                    "description": "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "resume",
+                        "edit",
+                        "set_channels"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -85379,6 +85883,10 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "manual": {
+                  "description": "True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field.",
+                  "type": "boolean"
                 },
                 "session_id": {
                   "anyOf": [
@@ -85525,6 +86033,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "is_private": {
+                        "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                        "type": "boolean"
                       },
                       "state": {
                         "type": "string",
@@ -102616,7 +103128,7 @@
           "Workspace settings"
         ],
         "summary": "List the Slack apps this console made in the workspace",
-        "description": "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. Admins only; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. `left_in_slack` has the apps closed here that Werft could not take out of Slack and no longer tries to: an admin deletes each there, then calls `POST /v1/workspaces/{id}/slack/apps/{app_id}/cleanup`. One whose `secrets.slack_bot_token` is still stored has a bot token Slack did not confirm revoked, which may still work until the app is deleted. Admins only; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -102687,7 +103199,8 @@
                         "installed": true
                       }
                     }
-                  ]
+                  ],
+                  "left_in_slack": []
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ListWorkspaceSlackAppsResponse"
@@ -103576,7 +104089,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `SLACK_INSTALL_REJECTED`: Slack's answer was not stored: `error.details.reason_code` is `app` or `team` (another app or Slack team than expected), `enterprise` (an org-wide install), `scope` (`error.details.missing_scopes` lists the bot scopes not granted) or `slack_error` (Slack refused; `error.details.slack_error`). Here: Slack refused the manifest (`error.details.slack_error`).\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the app was deleted or replaced meanwhile.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `SLACK_INSTALL_REJECTED`: Slack's answer was not stored: `error.details.reason_code` is `app` or `team` (another app or Slack team than expected), `enterprise` (an org-wide install), `scope` (`error.details.missing_scopes` lists the bot scopes not granted) or `slack_error` (Slack refused; `error.details.slack_error`). Here: Slack refused the manifest (`error.details.slack_error`).\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the app was deleted or replaced meanwhile.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -106184,7 +106697,7 @@
           "Workspace settings"
         ],
         "summary": "Delete one of the workspace's Slack apps",
-        "description": "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. A bot token that does not open on this server (sealed under another master key, or its stored value is damaged) does not stop the delete: it is dropped unopened like the other secrets, `auth.revoke` is never sent and is named failed, and `slack_cleanup.bot_token_unreadable` and the receipt's `bot_token_unreadable` are true: revoke the token in the app's settings in Slack. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets but the bot token are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then Slack is asked to revoke the bot token (`auth.revoke`), which is dropped once Slack no longer takes it, and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps. While `slack_cleanup.retrying` is true Werft tries them again on its own, four more times over about three hours, a restart of the server included; false means an admin deletes the app in Slack's app management page and then calls `POST /v1/workspaces/{id}/slack/apps/{app_id}/cleanup`, which is where it stops at once when Slack refuses the delete or no config token works. Only when the revoke then got no answer is it tried again as often, alone, before the admin is waited for. While `auth.revoke` is among the failed steps the token may still work; deleting the app in Slack ends it too. Each try's outcome replaces the receipt's `slack_cleanup`. A bot token that does not open on this server (sealed under another master key, or its stored value is damaged) does not stop the delete: it is dropped unopened like the other secrets, `auth.revoke` is never sent and is named failed, and `slack_cleanup.bot_token_unreadable` and the receipt's `bot_token_unreadable` are true: revoke the token in the app's settings in Slack. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -106228,7 +106741,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Closed in Werft; the app as now stored, its secrets dropped. `slack_cleanup` is what Slack's side came to, null when the app was already deleted (nothing is tried again).",
+            "description": "Closed in Werft; the app as now stored. `slack_cleanup` is what Slack's side came to, null when the app was already deleted.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -106273,7 +106786,8 @@
                     "outcome": "done",
                     "failed_steps": [],
                     "message": null,
-                    "bot_token_unreadable": false
+                    "bot_token_unreadable": false,
+                    "retrying": false
                   }
                 },
                 "schema": {
@@ -106423,7 +106937,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -106446,6 +106960,296 @@
                               "type": "string",
                               "enum": [
                                 "SLACK_APP_CREATING"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup": {
+      "post": {
+        "operationId": "recheckDeletedSlackApp",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Check a deleted Slack app again after removing it in Slack",
+        "description": "For an app in `left_in_slack` of `GET /v1/workspaces/{id}/slack/apps`: an admin deletes it in Slack's app management page, then calls this. Slack is asked once more to revoke the bot token and to delete the app, and an app Slack says is not there counts as done, whichever Slack user's config token asked. What fails without an answer is tried again on its own; what Slack refuses waits for the admin again. Writes a `recheck_slack_app_delete` receipt with the outcome. When nothing waits for an admin, nothing is tried and `slack_cleanup` is null. Admins only; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "description": "The Slack app's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the try came to.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "slack_app": {
+                    "id": "6a1d3e5f-2b4c-4d8e-9f0a-1b2c3d4e5f60",
+                    "kind": "agent",
+                    "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                    "state": "deleted",
+                    "app_id": "A0B1C2D3E4F",
+                    "client_id": "1234567890.9876543210",
+                    "redirect_url": "https://console.example.ts.net/agents/8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d/slack/callback",
+                    "created_by_token_user": "U0ISSUER",
+                    "created_at": "2026-10-23T09:00:00Z",
+                    "updated_at": "2026-10-23T09:00:00Z",
+                    "secrets": {
+                      "slack_signing_secret": {
+                        "configured": true,
+                        "last4": "c3d4",
+                        "updated_at": "2026-10-23T09:00:00Z",
+                        "updated_by": null
+                      },
+                      "slack_client_secret": {
+                        "configured": true,
+                        "last4": "e5f6",
+                        "updated_at": "2026-10-23T09:00:00Z",
+                        "updated_by": null
+                      },
+                      "slack_bot_token": {
+                        "configured": false,
+                        "last4": null,
+                        "updated_at": null,
+                        "updated_by": null
+                      }
+                    }
+                  },
+                  "slack_cleanup": {
+                    "outcome": "done",
+                    "failed_steps": [],
+                    "message": null,
+                    "bot_token_unreadable": false,
+                    "retrying": false
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteSlackAppResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
                               ]
                             }
                           }
@@ -143950,7 +144754,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "description": "- `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -146797,7 +147601,7 @@
           "Agents"
         ],
         "summary": "Delete an agent",
-        "description": "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its Slack app stays in Slack, cut off from Werft: call `deleteSlackApp` before this to delete the app too, along with what came from Slack through it. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -180473,7 +181277,8 @@
                       "next_run_at": "2026-12-15T00:00:00.000Z",
                       "consecutive_misses": 0,
                       "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                      "created_at": "2026-12-14T02:10:00.000Z"
+                      "created_at": "2026-12-14T02:10:00.000Z",
+                      "revision": 0
                     }
                   ]
                 },
@@ -180731,7 +181536,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -181439,7 +182245,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "runs": [
                     {
@@ -181594,6 +182401,393 @@
                               "type": "string",
                               "enum": [
                                 "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "editRoutine",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Edit a routine",
+        "description": "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Yesterday's failed deploys",
+                "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                "schedule": {
+                  "kind": "weekdays",
+                  "time": "10:00"
+                },
+                "time_zone": "Asia/Seoul",
+                "revision": 0
+              },
+              "schema": {
+                "$ref": "#/components/schemas/EditRoutineRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the receipt that records it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "routine": {
+                    "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                    "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                    "name": "Yesterday's failed deploys",
+                    "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                    "schedule": {
+                      "kind": "weekdays",
+                      "time": "10:00"
+                    },
+                    "time_zone": "Asia/Seoul",
+                    "channel_id": "C0123456789",
+                    "thread_ts": null,
+                    "run_token_max": 200000,
+                    "kind": "task",
+                    "sources": null,
+                    "state": "on",
+                    "paused_reason": null,
+                    "next_run_at": "2026-12-15T01:00:00.000Z",
+                    "consecutive_misses": 0,
+                    "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 1,
+                    "held_reason": null
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
                               ]
                             }
                           }
@@ -181955,7 +183149,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -182156,7 +183351,7 @@
           "Agents"
         ],
         "summary": "Turn a routine on again",
-        "description": "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel the maker must also be in it now: otherwise 403 `not_channel_member`, or 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -182217,7 +183412,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -182488,7 +183684,7 @@
           "Agents"
         ],
         "summary": "Set the public channels a look-around routine reads",
-        "description": "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.",
+        "description": "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.",
         "security": [
           {
             "cookieSession": []
@@ -182582,7 +183778,8 @@
                     "next_run_at": "2026-12-15T00:00:00.000Z",
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "created_at": "2026-12-14T02:10:00.000Z"
+                    "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
                   "refused": [
@@ -182859,7 +184056,7 @@
           "Agents"
         ],
         "summary": "Save a routine's instructions",
-        "description": "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -182934,6 +184131,7 @@
                     "consecutive_misses": 0,
                     "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                     "created_at": "2026-12-14T02:10:00.000Z",
+                    "revision": 0,
                     "held_reason": null
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
@@ -183119,6 +184317,41 @@
               }
             }
           },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "413": {
             "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
             "headers": {
@@ -183143,6 +184376,318 @@
                               "type": "string",
                               "enum": [
                                 "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/routines/{id}/run": {
+      "post": {
+        "operationId": "runRoutine",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Run a routine now",
+        "description": "Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`). What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. When the managing team changes meanwhile no run opens: 409 `REVISION_CONFLICT`, ask again. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The run opened; the receipt that records it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "run_id": "7b2e4c90-1d5f-4a83-b6c7-0e9a3f8d2b14",
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RunRoutineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "AGENT_NOT_RUNNABLE",
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }
@@ -185680,7 +187225,7 @@
           "Agents"
         ],
         "summary": "Resolve up to 50 Slack channel IDs by name",
-        "description": "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -187192,7 +188737,7 @@
           "Agents"
         ],
         "summary": "Change the agent's conversation switch",
-        "description": "Sets the agent's conversation switch to `off`, `shadow` or `on`. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Sets the agent's conversation switch to `off`, `shadow` or `on`, for an install whose response servers are gone: at `off` the agent opens a session to answer a call. While a response server is there, the server raises an agent at `off` or `shadow` to `on` by itself, with speaking first turned off, so a value set here does not stay. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -194355,7 +195900,7 @@
           "Agents"
         ],
         "summary": "Create the agent's Slack app",
-        "description": "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain` (a read says so too), a workspace admin checks api.slack.com/apps, deletes any app made then, and retries with `replace_uncertain: true`. That retry takes `workspace.manage`, and its `recreate_slack_app` receipt says how it ended. An app Slack made that could not be recorded is deleted in Slack again. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -194627,7 +196172,7 @@
             }
           },
           "409": {
-            "description": "- `AGENT_NOT_ACTIVE`: The agent is not published yet; publish it first.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.",
+            "description": "- `AGENT_NOT_ACTIVE`: The agent is not published yet; publish it first.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -194990,7 +196535,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted, or was deleted while Slack was asked.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted, or was deleted while Slack was asked.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -195627,7 +197172,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -219273,7 +220818,7 @@
           "Limits & receipts"
         ],
         "summary": "Current outcome of an accepted command",
-        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `push`: `{verdict, refusal, repository_id, git_commit, target_branch, previous_commit, remote_ref}` and more, one for each branch or tag of a session's `git push`; `verdict` is `allow` or `refuse`, a refused one is `failed` with the reason in `refusal` and `error`, and fields it never read are null. `actor` names who asked for the turn.\n- `request_push`, `resolve_push`, `decide_push`: no longer written, since a session pushes with git; ones written before still read, with `{push_request_id, action | decision, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always) for `update_pull_request`. That one also has `{state, changed}`: the pull request's state after the call, and whether the call closed or reopened it. A merged pull request is neither closed nor reopened: `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request of the session with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session, such as one it found open on the branch; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`, a server command an earlier release had) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for one made on the server by an earlier release; it is written only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (made on the server by an earlier release) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `set_agent_proactive`: `{agent_id, before, after, by, buffered_dropped}`; `before` and `after` are the states `off`, `waiting`, `listening` and `on` of the agent's speaking first, `by` is `web` (the receipt's `actor`), and `buffered_dropped` counts the held messages a turn off removed. A turn on that also raised the conversation switch writes a `set_conversation_rollout` receipt too.\n- `start_slack_app_approval`, `approve_slack_app`: `{slack_app_id, app_id, agent_id, scopes}`: someone went to Slack to approve the agent's app, and Slack's approval was stored; `scopes` are the bot scopes asked for, then the ones granted.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered; `notices_ended` is there, and true, only when the app was the workspace's own and was sending members notices until then. No token is in it.\n- `disconnect_slack_system_app`: `{slack_app_id, app_id}` when an admin, the receipt's `actor`, stopped the workspace's own Slack app from sending notices; `{app_id, team_id, via}` with `via` `slack` and no `actor` when the app was found removed, or its token revoked, in Slack.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` server command (`by` `operator_cli`, no `actor`; one an earlier release wrote names the admin the command was given) for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. So does one on a person's API key (`create_api_key`, `revoke_api_key`) to anyone but its owner and those who manage members, and one on a workspace's API connection has a null `name` and `hosts` for who does not manage the connections. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `push`: `{verdict, refusal, repository_id, git_commit, target_branch, previous_commit, remote_ref}` and more, one for each branch or tag of a session's `git push`; `verdict` is `allow` or `refuse`, a refused one is `failed` with the reason in `refusal` and `error`, and fields it never read are null. `actor` names who asked for the turn.\n- `request_push`, `resolve_push`, `decide_push`: no longer written, since a session pushes with git; ones written before still read, with `{push_request_id, action | decision, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always) for `update_pull_request`. That one also has `{state, changed}`: the pull request's state after the call, and whether the call closed or reopened it. A merged pull request is neither closed nor reopened: `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request of the session with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session, such as one it found open on the branch; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`, a server command an earlier release had) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for one made on the server by an earlier release; it is written only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (made on the server by an earlier release) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `set_agent_proactive`: `{agent_id, before, after, by, buffered_dropped}`; `before` and `after` are the states `off`, `waiting`, `listening` and `on` of the agent's speaking first, `by` is `web` (the receipt's `actor`), and `buffered_dropped` counts the held messages a turn off removed. A turn on that also raised the conversation switch writes a `set_conversation_rollout` receipt too.\n- `start_slack_app_approval`, `approve_slack_app`: `{slack_app_id, app_id, agent_id, scopes}`: someone went to Slack to approve the agent's app, and Slack's approval was stored; `scopes` are the bot scopes asked for, then the ones granted.\n- `delete_slack_app`:`{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable, retrying}` of the last try (a receipt of an earlier release has only the first one's, without `retrying`); `notices_ended` is there, and true, only when the app was the workspace's own and was sending members notices until then. No token is in it.\n- `disconnect_slack_system_app`: `{slack_app_id, app_id}` when an admin, the receipt's `actor`, stopped the workspace's own Slack app from sending notices; `{app_id, team_id, via}` with `via` `slack` and no `actor` when the app was found removed, or its token revoked, in Slack.\n- `recheck_slack_app_delete`:`{slack_app_id, app_id, kind, agent_id, slack_cleanup}`: an admin had a deleted app that was left in Slack checked again. `slack_cleanup` is as above, and later tries are written here instead of to the delete's receipt.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the reconciler (`by` `reconciler`, no `actor`) for each budget reservation of unknown end it settles, a day after its end became unknown at the latest; `resolution` is `estimated` (charged at what it held, or at an estimate from the size of the request). An earlier release's server command wrote `spent` (charged at what it held) or `refunded` (charged nothing, with its `reason`), `by` `operator_cli`. `target_ref` is the account's owner (an agent, a person or a team) or, with no account, the workspace.\n- `adjust_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, charged_cost_usd, charged_tokens, reported_cost_usd, reported_tokens, difference_cost_usd, difference_tokens}`, written when the real usage of a call charged by estimate came later, with the difference put on the account it was charged to (negative gives some back). `target_ref` is as above.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. So does one on a person's API key (`create_api_key`, `revoke_api_key`) to anyone but its owner and those who manage members, and one on a workspace's API connection has a null `name` and `hosts` for who does not manage the connections. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {

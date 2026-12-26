@@ -1353,6 +1353,7 @@ describe("웹 DM 화면", () => {
                         history: [
                           { ...channel("고객문의"), days: 7 },
                           { ...channel(null), days: 1 },
+                          { ...channel(null), is_private: true, days: 2 },
                         ],
                         search: ["제품", "공지", "배포", "장애"].map(channel),
                         found_at: "2026-12-03T04:12:00.000Z",
@@ -1372,7 +1373,7 @@ describe("웹 DM 화면", () => {
     const articleOf = async (text: string) =>
       (await within(messages).findByText(text)).closest("article");
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
-      "읽은 곳: #고객문의(지난 7일), #C0OPS(지난 1일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
+      "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널 C0OPS(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
     expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
       "그냥 한 답",

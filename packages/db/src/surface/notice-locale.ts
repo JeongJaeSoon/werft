@@ -101,25 +101,41 @@ export async function conversationTurnLocale(
   return turn?.locale ?? DEFAULT_USER_LOCALE;
 }
 
+/** The language of who wrote the post an unasked turn answers. */
+const judgedWriterLocale = (turnId: SQL) => sql`(
+  SELECT wu.locale FROM conversation_judgments j
+  JOIN slack_post_authors post
+    ON (post.workspace_id, post.team_id, post.channel_id, post.ts)
+      = (j.workspace_id, j.slack_team_id, j.slack_channel_id, j.target_ts)
+    AND post.author_kind = 'slack_user'
+  JOIN linked_accounts la ON la.provider = 'slack' AND la.status <> 'revoked'
+    AND la.workspace_id = post.workspace_id
+    AND la.external_tenant = post.team_id
+    AND la.external_user_id = post.author_id
+  JOIN users wu ON wu.id = la.user_id
+  WHERE j.turn_id = ${turnId})`;
+
 /**
  * How the engine of a turn or a session tells its person to ask for a hide:
- * in their own language, else the one Werft's lines there are written in. A
- * channel's turn names no page: the console has none of a thread by itself.
+ * in their own language, else the one Werft's lines there are written in, and
+ * with a mention in a channel's thread. A channel's turn names no page: the
+ * console has none of a thread by itself.
  */
 export function createPostgresHideAskReader(db: Database) {
   const read = async (query: SQL): Promise<HideAsk | null> => {
-    const [row] = rowsOf<{ locale: UserLocale | null; page: boolean }>(
-      await db.execute(query),
-    );
+    const [row] = rowsOf<
+      Omit<HideAsk, "locale"> & { locale: UserLocale | null }
+    >(await db.execute(query));
     return row === undefined
       ? null
-      : { locale: row.locale ?? DEFAULT_USER_LOCALE, page: row.page };
+      : { ...row, locale: row.locale ?? DEFAULT_USER_LOCALE };
   };
   return {
     ofTurn: (turnId: string) =>
       read(sql`
-        SELECT coalesce(u.locale, ${turnNoticeLocale(sql`t`, sql`NULL`)})
-            AS locale, c.kind = 'dm' AS page
+        SELECT coalesce(u.locale, ${judgedWriterLocale(sql`t.id`)},
+            ${turnNoticeLocale(sql`t`, sql`NULL`)}) AS locale,
+          c.kind = 'dm' AS page, c.kind <> 'dm' AS mention
         FROM conversation_turns t
         JOIN conversations c ON c.id = t.conversation_id
         LEFT JOIN users u
@@ -131,7 +147,10 @@ export function createPostgresHideAskReader(db: Database) {
         WHERE l.session_id = ${session} ORDER BY l.created_at LIMIT 1)`;
       return read(sql`
         SELECT coalesce(${sessionPersonLocale(session, opener)},
-            ${sessionNoticeLocale(session, opener)}) AS locale, true AS page`);
+            ${sessionNoticeLocale(session, opener)}) AS locale, true AS page,
+          EXISTS (SELECT 1 FROM sessions s
+            JOIN conversations c ON c.id = s.parent_conversation_id
+            WHERE s.id = ${session} AND c.kind <> 'dm') AS mention`);
     },
   };
 }

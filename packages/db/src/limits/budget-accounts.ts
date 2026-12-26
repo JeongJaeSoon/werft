@@ -1,4 +1,9 @@
-import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
+import { randomUUID } from "node:crypto";
+import type {
+  BudgetAccountId,
+  BudgetAccountKind,
+  ReceiptOperation,
+} from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
   agentBudgetOf,
@@ -33,7 +38,9 @@ import {
   budgetLimits,
   budgetReservations,
   conversationCalls,
+  providerUsage,
 } from "../schema.ts";
+import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
@@ -419,10 +426,18 @@ export function spentIncrease(
   };
 }
 
-/** The settle in a transaction the caller holds, locked as reserveBudgetIn. */
+/**
+ * The settle in a transaction the caller holds, locked as reserveBudgetIn.
+ * `corrects`: the first settlement was the reconciler's estimate or a cut's,
+ * and this is what the call really used, so it is adjusted as a resolved one.
+ */
 export async function settleBudgetIn(
   tx: Database,
-  input: { callId: string; actual: BudgetActual },
+  input: {
+    callId: string;
+    actual: BudgetActual;
+    corrects?: boolean | undefined;
+  },
 ): Promise<BudgetSettleResult> {
   const { callId, actual } = input;
   assertBudgetAmount(actual);
@@ -433,12 +448,12 @@ export async function settleBudgetIn(
     .where(eq(budgetReservations.callId, callId))
     .for("update");
   if (!row) return "unknown";
-  if (row.state === "settled") return "already_settled";
+  if (row.state === "settled" && !input.corrects) return "already_settled";
   const costUsd = toStoredCost(
     row.unmetered ? (actual.convertedUsd ?? 0) : actual.costUsd,
   );
-  if (row.state === "resolved") {
-    return adjustResolvedIn(tx, row, { costUsd, tokens: actual.tokens });
+  if (row.state === "resolved" || row.state === "settled") {
+    return adjustChargedIn(tx, row, { costUsd, tokens: actual.tokens });
   }
   // A released reserve was already taken off; a call billed after its
   // release still spent what the settlement says. A reserved one whose end
@@ -503,31 +518,38 @@ export async function releaseBudgetIn(
 }
 
 /**
- * The late report a resolved call's adjustment keeps, for a read elsewhere
- * that counts what its calls cost: joined by the call's id, one row at most
- * (the adjustment is keyed by the call). `join` follows the read's FROM;
- * `costUsd` is what the report cost, the resolve's charge and the
- * adjustment together, and null with no report.
+ * What a conversation call whose unknown end was closed cost, for a read
+ * elsewhere that counts what its calls cost, as the budget counts it: its late
+ * report (budget_adjustments, one row at most), else what the close charged.
+ * `join` follows the read's FROM; `costUsd` is null for any other call, and
+ * so is not `known`.
  */
-export function lateReportJoin(callId: SQL): {
+export function closedCallCost(call: { id: SQL; state: SQL }): {
   join: SQL;
   costUsd: SQL;
-  reported: SQL;
+  known: SQL;
 } {
+  // Read only for a closed call, by its key: no join over every reservation.
+  const charged = sql`CASE WHEN ${call.state} IN ('resolved', 'timed_out') THEN (
+    SELECT CASE WHEN closed.unmetered THEN 0 ELSE closed.settled_cost_usd END
+    FROM ${budgetReservations} AS closed
+    WHERE closed.call_id = ${call.id}::text AND closed.state = 'resolved') END`;
+  const costUsd = sql`coalesce(late_report.reported_cost_usd, ${charged})`;
   return {
-    join: sql`LEFT JOIN ${budgetAdjustments} AS late_report ON late_report.call_id = ${callId}::text`,
-    costUsd: sql`late_report.reported_cost_usd`,
-    reported: sql`late_report.call_id IS NOT NULL`,
+    join: sql`LEFT JOIN ${budgetAdjustments} AS late_report ON late_report.call_id = ${call.id}::text`,
+    costUsd,
+    known: sql`(${costUsd}) IS NOT NULL`,
   };
 }
 
 /**
- * A late report of a reservation an operator resolved: the row stays as the
- * resolve left it, and the report's difference from what that charged is
- * added once, keyed by the call, to the spent of the account (and so the
- * month) the reservation was held on. Under the call's lock and the row's.
+ * A late report of a call already charged without one: the row stays as the
+ * charge left it, and the report's difference from it is added once, keyed by
+ * the call, to the spent of the account (and so the month) the reservation
+ * was held on, with an `adjust_unknown_budget` receipt. Under the call's lock
+ * and the row's.
  */
-async function adjustResolvedIn(
+async function adjustChargedIn(
   tx: Database,
   row: typeof budgetReservations.$inferSelect,
   reported: BudgetAmount,
@@ -556,7 +578,94 @@ async function adjustResolvedIn(
       .set(spentIncrease(row, adjustment))
       .where(eq(budgetAccounts.id, row.accountId));
   }
+  await writeBudgetCallReceipt(tx, "adjust_unknown_budget", row, {
+    charged_cost_usd: row.settledCostUsd,
+    charged_tokens: row.settledTokens,
+    reported_cost_usd: reported.costUsd,
+    reported_tokens: reported.tokens,
+    difference_cost_usd: adjustment.costUsd,
+    difference_tokens: adjustment.tokens,
+  });
   return "adjusted";
+}
+
+/** Which ledger a reservation's call is on; unlinked when neither row is left. */
+export type UnknownBudgetCallKind = "session" | "conversation" | "unlinked";
+
+/**
+ * The receipt of a change to one call's charge that no request made, in the
+ * change's transaction: whose call it was, whose account, and `result`.
+ */
+export async function writeBudgetCallReceipt(
+  tx: Database,
+  operation: Extract<
+    ReceiptOperation,
+    "resolve_unknown_budget" | "adjust_unknown_budget"
+  >,
+  row: { callId: string; workspaceId: string },
+  result: Record<string, unknown>,
+): Promise<{ callKind: UnknownBudgetCallKind; receiptId: string }> {
+  const [call] = await tx
+    .select({
+      accountId: budgetReservations.accountId,
+      ownerKind: budgetAccounts.ownerKind,
+      ownerId: budgetAccounts.ownerId,
+      periodStart: budgetAccounts.periodStart,
+      sessionId: providerUsage.sessionId,
+      agentId: conversationCalls.agentId,
+      conversationTurnId: conversationCalls.conversationTurnId,
+    })
+    .from(budgetReservations)
+    .leftJoin(
+      budgetAccounts,
+      eq(budgetAccounts.id, budgetReservations.accountId),
+    )
+    .leftJoin(
+      providerUsage,
+      eq(providerUsage.exchangeId, budgetReservations.callId),
+    )
+    .leftJoin(conversationCalls, conversationCallOf)
+    .where(eq(budgetReservations.callId, row.callId));
+  if (!call) throw new Error(`no budget reservation of call ${row.callId}`);
+  const callKind =
+    call.agentId !== null
+      ? "conversation"
+      : call.sessionId !== null
+        ? "session"
+        : "unlinked";
+  const receiptId = randomUUID();
+  await insertUnlinkedReceipt(tx, {
+    id: receiptId,
+    ownerId: row.workspaceId,
+    requestId: null,
+    operation,
+    // The account's owner, or the workspace for a call no account held.
+    targetRef:
+      call.ownerKind === "user"
+        ? { user_id: call.ownerId, workspace_id: row.workspaceId }
+        : {
+            resource:
+              call.ownerKind === null
+                ? { kind: "workspace", id: row.workspaceId }
+                : { kind: call.ownerKind, id: call.ownerId },
+            workspace_id: row.workspaceId,
+          },
+    status: "succeeded",
+    result: {
+      call_id: row.callId,
+      call_kind: callKind,
+      session_id: call.sessionId,
+      agent_id: call.agentId,
+      conversation_turn_id: call.conversationTurnId,
+      account_id: call.accountId,
+      owner_kind: call.ownerKind,
+      owner_id: call.ownerId,
+      period_start: call.periodStart,
+      ...result,
+    },
+    actor: null,
+  });
+  return { callKind, receiptId };
 }
 
 /**
@@ -792,9 +901,9 @@ export async function budgetUsageOf(
 /**
  * What an owner's account of the month starting `periodStart` was charged
  * each day, days cut in the zone that cuts its months. Three writes add to
- * an account's spent: a settle, an operator's or the reconciler's resolve
- * (both on the day the call ended) and a late report on a resolved call (on
- * the day it came), so the days add up to spent. A charge dated before the
+ * an account's spent: a settle, a close of an unknown end (both on the day the
+ * call ended) and a late report's adjustment (on the day it came), so the days
+ * add up to spent. A charge dated before the
  * month, on a call reserved before the month turned, counts on its first day.
  */
 export async function budgetDaysOf(

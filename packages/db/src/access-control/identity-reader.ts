@@ -1,13 +1,25 @@
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import type { IdentityReader } from "@werft-ai/platform";
-import { and, arrayContains, eq, isNull, ne } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  eq,
+  exists,
+  gte,
+  isNull,
+  ne,
+  notExists,
+  or,
+} from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
+  agentTeamChanges,
   apiKeys,
   linkedAccounts,
   memberships,
+  routineRuns,
   routines,
   users,
 } from "../schema.ts";
@@ -17,7 +29,6 @@ import {
   selectLiveApiKey,
 } from "./api-key-records.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
-
 export async function findLiveRole(
   db: Database,
   userId: string,
@@ -63,7 +74,43 @@ export async function agentAllowsSlackBot(
 }
 
 /**
- * The routine as it is on now, as `agentId`'s in the workspace, posting
+ * Whether a routine's row lets its run act now: it is on, or it is paused and
+ * a run a person started is open. One started before the agent's managing team
+ * last changed acts no more, as that change stops the runs of those on.
+ */
+export const routineRunsNow = (db: Database) =>
+  or(
+    eq(routines.state, "on"),
+    and(
+      eq(routines.state, "paused"),
+      exists(
+        db
+          .select({ id: routineRuns.id })
+          .from(routineRuns)
+          .where(
+            and(
+              eq(routineRuns.routineId, routines.id),
+              eq(routineRuns.state, "open"),
+              routineRuns.manual,
+              notExists(
+                db
+                  .select({ id: agentTeamChanges.agentId })
+                  .from(agentTeamChanges)
+                  .where(
+                    and(
+                      eq(agentTeamChanges.agentId, routines.agentId),
+                      gte(agentTeamChanges.changedAt, routineRuns.createdAt),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+      ),
+    ),
+  );
+
+/**
+ * The routine whose run may act now, as `agentId`'s in the workspace, posting
  * through the install that speaks for it: the channel it posts in, or null
  * when it is not. With `lock` its row is share-locked: a stop that commits
  * later waits for the caller's transaction, and one that committed earlier is
@@ -95,7 +142,7 @@ export async function routineOnFor(
         eq(routines.workspaceId, run.workspaceId),
         eq(routines.installationId, run.installationId.toLowerCase()),
         eq(routines.agentId, run.agentId.toLowerCase()),
-        eq(routines.state, "on"),
+        routineRunsNow(db),
       ),
     )
     .limit(1);

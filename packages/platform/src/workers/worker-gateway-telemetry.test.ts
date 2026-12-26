@@ -150,7 +150,7 @@ describe("claim telemetry", () => {
 
 describe("claim hide_ask", () => {
   test("says how the session's person asks for a hide, and is left out when that cannot be read", async () => {
-    const hide = { locale: "ja", page: true } as const;
+    const hide = { locale: "ja", page: true, mention: true } as const;
     const asked: string[] = [];
     const response = await claim(
       undefined,

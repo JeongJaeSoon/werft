@@ -287,6 +287,11 @@ export function createMemorySlackAppStore(input: {
   };
   /** Each delete's receipt, by id: its Slack cleanup once recorded. */
   const deleteReceipts = new Map<string, SlackAppCleanup | null>();
+  /** What is left to do in Slack, by app; no `nextAt` waits for an admin. */
+  const cleanups = new Map<
+    string,
+    { attempts: number; nextAt: Date | null; deleteRefused?: boolean }
+  >();
   const LIVE = new Set(["creating", "created", "deleting"]);
   const PURPOSES: SlackAppSecretPurpose[] = [
     "slack_signing_secret",
@@ -653,7 +658,14 @@ export function createMemorySlackAppStore(input: {
         .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
       return made[0]?.createdByTokenUser ?? null;
     },
-    async beginDelete({ workspaceId, slackAppId }) {
+    async listLeftInSlack(workspaceId) {
+      return [...cleanups]
+        .filter(([, cleanup]) => cleanup.nextAt === null)
+        .flatMap(([id]) => rows.get(id) ?? [])
+        .filter((row) => row.workspaceId === workspaceId)
+        .map((row) => ({ app: record(row), agent: null }));
+    },
+    async deleteApp({ workspaceId, slackAppId }) {
       const row = rows.get(slackAppId);
       if (!row || row.workspaceId !== workspaceId) {
         return { outcome: "not_found" };
@@ -664,32 +676,14 @@ export function createMemorySlackAppStore(input: {
       if (row.state !== "created" && row.state !== "deleting") {
         return { outcome: "settled", app: record(row) };
       }
-      touch(row, { state: "deleting" });
-      return { outcome: "begun", app: record(row) };
-    },
-    async finishDelete({ workspaceId, slackAppId }) {
-      const row = rows.get(slackAppId);
-      if (!row || row.workspaceId !== workspaceId) {
-        throw new Error("no such Slack app");
-      }
-      if (row.state === "deleted") {
-        return { outcome: "settled" as const, app: record(row) };
-      }
-      const stored =
-        input.secrets.values.get(
-          input.secrets.slotKey(slot(row, "slack_bot_token")),
-        )?.value ?? null;
-      const botTokenUnreadable =
-        stored !== null && faults.botTokenSealedElsewhere;
-      const botToken = botTokenUnreadable ? null : stored;
-      for (const purpose of PURPOSES) {
-        input.secrets.values.delete(input.secrets.slotKey(slot(row, purpose)));
-      }
+      drop(row, "slack_signing_secret");
+      drop(row, "slack_client_secret");
       touch(row, { state: "deleted" });
-      const receiptId = crypto.randomUUID();
-      deleteReceipts.set(receiptId, null);
+      deleteReceipts.set(row.id, null);
+      cleanups.set(row.id, { attempts: 0, nextAt: clock() });
       return {
-        outcome: "deleted" as const,
+        ...beginTry(row),
+        outcome: "deleted",
         app: record(row),
         closed: {
           installations: 0,
@@ -698,22 +692,89 @@ export function createMemorySlackAppStore(input: {
           outbox: 0,
           buffered: 0,
         },
-        botToken,
-        botTokenUnreadable,
         lastNotice: null,
-        receiptId,
       };
     },
-    async recordDeleteCleanup(_workspaceId, receiptId, cleanup) {
-      deleteReceipts.set(receiptId, cleanup);
+    async recheckCleanup({ workspaceId, slackAppId }) {
+      const row = rows.get(slackAppId);
+      if (row?.workspaceId !== workspaceId) return { outcome: "not_found" };
+      const cleanup = cleanups.get(row.id);
+      const waits = cleanup?.nextAt === null;
+      if (waits) cleanup.deleteRefused = false;
+      return waits
+        ? { outcome: "begun", app: record(row), tried: beginTry(row) }
+        : { outcome: "settled", app: record(row) };
+    },
+    async bookUnkeptApp(_workspaceId, slackAppId, made) {
+      const row = rows.get(slackAppId);
+      if (!row) throw new Error("no such Slack app");
+      if (row.appId === made.appId) return null;
+      touch(row, {
+        state: "abandoned",
+        appId: made.appId,
+        createdByTokenUser: made.maker,
+      });
+      cleanups.set(row.id, { attempts: 0, nextAt: clock() });
+      return beginTry(row);
+    },
+    async claimCleanup() {
+      const due = [...cleanups].find(
+        ([, { nextAt }]) => nextAt !== null && nextAt <= clock(),
+      );
+      const row = due && rows.get(due[0]);
+      return row ? beginTry(row) : null;
+    },
+    async settleCleanup(tried, { cleanup, tokenGone, deleteRefused, next }) {
+      const kept = cleanups.get(tried.slackAppId);
+      const row = rows.get(tried.slackAppId);
+      if (!row || kept?.attempts !== tried.attempt) return false;
+      kept.deleteRefused = deleteRefused;
+      if (next === "done") cleanups.delete(row.id);
+      else
+        kept.nextAt =
+          next === "admin" ? null : new Date(clock().getTime() + next.inMs);
+      if (tokenGone || next === "done") drop(row, "slack_bot_token");
+      deleteReceipts.set(row.id, cleanup);
+      return true;
     },
   };
+
+  function drop(
+    row: { workspaceId: string; id: string },
+    purpose: SlackAppSecretPurpose,
+  ) {
+    return input.secrets.values.delete(
+      input.secrets.slotKey(slot(row, purpose)),
+    );
+  }
+
+  function beginTry(row: Omit<SurfaceAppRecord, "secrets">) {
+    const cleanup = cleanups.get(row.id);
+    if (!cleanup || row.appId === null) throw new Error("nothing to clean up");
+    cleanup.attempts += 1;
+    cleanup.nextAt = new Date(clock().getTime() + 5 * 60_000);
+    const botTokenUnreadable =
+      faults.botTokenSealedElsewhere && drop(row, "slack_bot_token");
+    return {
+      botTokenUnreadable,
+      deleteRefused: cleanup.deleteRefused ?? false,
+      workspaceId: row.workspaceId,
+      slackAppId: row.id,
+      appId: row.appId,
+      maker: row.createdByTokenUser,
+      botToken:
+        input.secrets.values.get(
+          input.secrets.slotKey(slot(row, "slack_bot_token")),
+        )?.value ?? null,
+      attempt: cleanup.attempts,
+    };
+  }
 
   /** A row as a test needs it, e.g. a manual app. */
   function seed(row: Omit<SurfaceAppRecord, "secrets">) {
     rows.set(row.id, row);
   }
-  return { store, rows, faults, seed, deleteReceipts };
+  return { store, rows, faults, seed, deleteReceipts, cleanups };
 }
 
 type Behaviour<T> = (() => Promise<T>) | undefined;

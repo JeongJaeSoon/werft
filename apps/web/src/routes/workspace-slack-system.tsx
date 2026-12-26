@@ -40,12 +40,14 @@ import { worthAsking } from "../api/retry.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
 import { slackFailure } from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { reasonCodeOf } from "./workspace-slack.tsx";
+import { useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
 
 /** How often a notice on its way is asked after. */
 const SENDING_POLL_MS = 3_000;
@@ -145,6 +147,12 @@ export function SlackSystemSections({
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const apps = useWorkspaceSlackApps();
+  const cutShort =
+    app.data?.state !== "connected" &&
+    (apps.data?.items ?? []).some(
+      ({ slack_app }) => slack_app.kind === "link" && slack_app.uncertain,
+    );
   return (
     <>
       <SettingsSection
@@ -156,6 +164,8 @@ export function SlackSystemSections({
           app.data ? (
             app.data.state === "connected" ? (
               <ConnectedRows app={app.data} onOutcome={setOutcome} />
+            ) : cutShort ? (
+              <CutShortRow app={app.data} onOutcome={setOutcome} />
             ) : (
               <InstallRow app={app.data} onOutcome={setOutcome} />
             )
@@ -173,7 +183,9 @@ export function SlackSystemSections({
           )
         }
       >
-        {app.data ? <Head app={app.data} issuerTeam={issuerTeam} /> : null}
+        {app.data && !cutShort ? (
+          <Head app={app.data} issuerTeam={issuerTeam} />
+        ) : null}
         <OutcomeLine outcome={outcome} live />
       </SettingsSection>
       {app.data ? <Notices /> : null}
@@ -231,20 +243,12 @@ function Head({
   );
 }
 
-/** Before the install, and after Slack dropped it: one row, one button. */
-function InstallRow({
-  app,
-  onOutcome,
-}: {
-  readonly app: SlackSystemApp;
-  readonly onOutcome: OnOutcome;
-}) {
-  const { t, locale } = useI18n();
+/** Makes the app where there is none, then goes to Slack's approval screen. */
+function useInstallStart(onOutcome: OnOutcome) {
+  const { t } = useI18n();
   const { leave } = useAppServices();
-  const { client, id, name, refresh } = useWorkspace();
-  const [asking, setAsking] = useState(false);
-  const broken = app.state === "disconnected";
-  const start = useMutation<{ authorize_url: string }, ApiError, boolean>({
+  const { client, id, refresh } = useWorkspace();
+  return useMutation<{ authorize_url: string }, ApiError, boolean>({
     mutationFn: (replaceUncertain) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/slack/system-app/install", {
@@ -255,60 +259,96 @@ function InstallRow({
     onMutate: () => onOutcome(null),
     onSuccess: ({ authorize_url }) => leave(authorize_url),
     onError: (error) => {
-      if (uncertainCreation(error)) setAsking(true);
-      else onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      // Read again, the list of apps says so and what to do about it.
+      if (!uncertainCreation(error)) {
+        onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      }
       void refresh();
     },
   });
-  const at = app.install?.disconnected_at;
+}
+
+/** Nobody knows whether Slack made the app: a person looks, then goes on. */
+function CutShortRow({
+  app,
+  onOutcome,
+}: {
+  readonly app: SlackSystemApp;
+  readonly onOutcome: OnOutcome;
+}) {
+  const { t } = useI18n();
+  const name = `Werft · ${useWorkspace().name}`;
+  const start = useInstallStart(onOutcome);
+  const ready = app.config_token === "active";
   return (
-    <>
-      <SettingRow
-        title={t(
-          broken ? "slackSystem.broken.title" : "slackSystem.install.title",
-        )}
-        description={
-          broken && at
-            ? t("slackSystem.broken.hint", { at: formatTimestamp(at, locale) })
-            : t("slackSystem.install.hint")
-        }
-        meta={
-          app.config_token === "active" ? undefined : (
-            <Text variant="meta">{t("slackSystem.install.noToken")}</Text>
-          )
-        }
-        actions={
+    <RowListItem>
+      <SlackAppCheck
+        name={name}
+        action={
           <Button
             type="button"
-            size="sm"
-            disabled={start.isPending || app.config_token !== "active"}
-            onClick={() => start.mutate(false)}
+            disabled={start.isPending || !ready}
+            onClick={() => start.mutate(true)}
           >
             {t(
               start.isPending
                 ? "slackSystem.install.starting"
-                : broken
-                  ? "slackSystem.broken.action"
-                  : "slackSystem.install.action",
+                : "slack.appCheck.recreate",
             )}
           </Button>
         }
-      />
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title={t("slackSystem.uncertain.title")}
-        consequence={t("slackSystem.uncertain.hint")}
-        target={`Werft · ${name}`}
-        confirmLabel={t("slackSystem.uncertain.action")}
-        cancelLabel={t("common.cancel")}
-        busy={start.isPending}
-        onConfirm={() => {
-          setAsking(false);
-          start.mutate(true);
-        }}
-      />
-    </>
+      >
+        {t("slack.appCheck.cutShort", { name })}
+        {ready ? null : ` ${t("slackSystem.install.noToken")}`}
+      </SlackAppCheck>
+    </RowListItem>
+  );
+}
+
+/** Before the install, and after Slack dropped it: one row, one button. */
+function InstallRow({
+  app,
+  onOutcome,
+}: {
+  readonly app: SlackSystemApp;
+  readonly onOutcome: OnOutcome;
+}) {
+  const { t, locale } = useI18n();
+  const start = useInstallStart(onOutcome);
+  const broken = app.state === "disconnected";
+  const at = app.install?.disconnected_at;
+  return (
+    <SettingRow
+      title={t(
+        broken ? "slackSystem.broken.title" : "slackSystem.install.title",
+      )}
+      description={
+        broken && at
+          ? t("slackSystem.broken.hint", { at: formatTimestamp(at, locale) })
+          : t("slackSystem.install.hint")
+      }
+      meta={
+        app.config_token === "active" ? undefined : (
+          <Text variant="meta">{t("slackSystem.install.noToken")}</Text>
+        )
+      }
+      actions={
+        <Button
+          type="button"
+          size="sm"
+          disabled={start.isPending || app.config_token !== "active"}
+          onClick={() => start.mutate(false)}
+        >
+          {t(
+            start.isPending
+              ? "slackSystem.install.starting"
+              : broken
+                ? "slackSystem.broken.action"
+                : "slackSystem.install.action",
+          )}
+        </Button>
+      }
+    />
   );
 }
 

@@ -326,15 +326,15 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 
 - 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。ネームスペースの ResourceQuota や LimitRange に引っかかると Pod の作成が拒否され、`helm --wait` が失敗することがある。
 - Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。`v0.6.18` の次の版からは読まれないので、その版が落ち着いたら Secret から消す。`v0.6.15` 以前で応答サーバーを使っている場合は、その版へ直接上げず、`v0.6.16` 以降を経由する。
-- 無効にするには、先に `on` か `shadow` のエージェントを **オフ** に下げる（この節の末尾）。そのうえで設置の values に `conversationRuntime.enabled=false` を置く。
+- 無効にするには、先に設置の values に `conversationRuntime.enabled=false` を置いてアップグレードする。そのうえで、エージェントをセッションを開いて答えるように下げる（この節の末尾）。ランタイムがあるうちに下げたエージェントは自動でまた上がる。
 - ランタイムが初めて api にターンを問い合わせると、会話ロールアウトの最初の段階が始まる。これを踏まえてアップグレードする。
 - Claude の worker イメージがない設置（一覧がすべて取り下げ済み）ではランタイムだけが外れ、`helm` の NOTES に理由が一行出る。
 - chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
 - 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
 - `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。`v0.6.18` までのランタイムは、値があればその間その値で動く。
-- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻す前に `on` か `shadow` のエージェントを **オフ** に下げる。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
+- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻したあとにエージェントを下げる（この節の末尾）。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
-ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
+ランタイムがないと、`on` のエージェントはメンションと DM に答えられない。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[応答サーバーを外した環境](/integrations/slack-use#no-response-server) の方法で `off` に下げる。ランタイムを無効にした後に作ったエージェントは自動では上がらない。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 

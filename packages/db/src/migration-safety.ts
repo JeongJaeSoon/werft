@@ -188,6 +188,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "push_follow_ups",
     "queue_messages",
     "setup_links",
+    "slack_app_cleanups",
     "slack_install_states",
     "unassigned_sessions",
   ],

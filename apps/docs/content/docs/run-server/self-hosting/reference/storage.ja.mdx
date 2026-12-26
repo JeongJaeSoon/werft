@@ -121,7 +121,7 @@ Werft は API key で呼ぶ削除 API を持ちません。セッションや会
 | まだ bucket に書けていない削除の記録（`pending_deletion_records`） | PostgreSQL | bucket に書くまで | API・reconciler | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Docker では Compose サービスとセッションコンテナごとに `50` MB × `5` ファイル（試用の LocalStack は制限なし） | ローテーション。セッションコンテナのログはコンテナと一緒に削除 | Compose サービスは `x-logging`、セッションコンテナは固定、Kubernetes はノード設定 |
-| 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler・運用者 CLI | なし |
+| 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler | なし |
 
 - **本文保存とマスキング**: プロンプト・応答・ツール入出力は `turns.message`、セッションイベント、transcript、保管イベントに残ります。イベント・ログのマスク規則は[実行隔離](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)にあり、`turns.message` と transcript は原文のまま保持されます。
 - **会話記録・バッファの補足**: Slack 投稿削除やチャンネル聴取オフ時は判断バッファ行を即時削除し（`werft_conversation_overheard_unlistened_dropped_total` 集計）、チャンネル要約が `4,608` バイトを超えると `10` 分間隔で古い行を畳みます。未精算使用量予約はセッション費用の予算へ加算され続け、lease 超過時に reconciler が警告を出します。トレース出力は[トレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)を参照してください。
@@ -200,20 +200,18 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 - `v0.6.16` までのコマンドが残したものは、reconciler が会話ごとに 1 回削除します。削除したターンが Slack に投稿した、または投稿する予定だった内容の送信行（`slack_outbox`）、削除した時点で終わっていたルーティンのターン、チャンネルの最初の紹介が提案したタスクです。削除した時点で実行中だったルーティンのターンと、削除した後に待ち行列に入ったものや動いたものは残ります。
 - バックアップを復元すると、[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)に従ってもう一度削除します。
 
-## 終了不明の予算予約の解放 [#끝을-모르는-예산-예약-풀기]
+## 終了不明の予算予約 [#끝을-모르는-예산-예약]
 
-lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約のうち、終了済みターンの予約と、ターンなしの判断・要約呼び出しの予約は、開始 `1` 時間後に reconciler が推定確定（`resolution: "estimated"`）で自動精算します。ターンなしの判断・要約呼び出しはリクエストサイズから推定し、送信バイト数の 4 分の 1 を入力トークン、出力は `0` として計上します。その他（`outcome_unknown` ターン、ターンが削除された m2 呼び出し、呼び出し種別のない古い行）は運用者 CLI で確認・解放します。
+lease（`5` 分）内に使用量報告がない呼び出しは、いくら使ったかが分かりません。予約した金額は拘束されたまま残り（`unknown_at`）、reconciler が次の時点で自動的に使用済みとして処理します。人がすることはありません。
 
-```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --refund --reason "provider never billed"
-```
+| 呼び出し | 処理する時点 | 使用済みとする金額 |
+| --- | --- | --- |
+| 取り消された、または失敗したターンの呼び出し | 呼び出し開始の `1` 時間後 | 予約した金額 |
+| ターンなしの判断・要約呼び出し | 呼び出し開始の `1` 時間後 | リクエストサイズから推定した金額（送信バイト数の 4 分の 1 が入力トークン、出力は `0`） |
+| その他のすべての呼び出し | 終了不明になってから 1 日後 | 予約した金額 |
 
-- `list` はアカウント別の拘束件数・金額・トークンと古い予約一覧（既定 `100`、最大 `1000`）を読み取り専用で出力します。
-- `resolve` は一度に最大 `100` 件まで既定 `spent` で確定するか `--refund --reason` で返金（`refunded`）し、監査 receipt `resolve_unknown_budget` を残します。記録には人の名前ではなく、サーバーで実行したこと（`by: operator_cli`）が残ります。
-- 解放後に遅れた使用量報告が届いても予約は再開せず、差額を `budget_adjustments` として元月のアカウントへ一度だけ反映します。
+- 処理した金額は予算と使用量の画面に同じように加算され、監査記録 `resolve_unknown_budget` が残ります。
+- 後から実際の使用量が届くと、その金額に修正します。差額は呼び出した月の予算に一度だけ反映し、監査記録 `adjust_unknown_budget` に残します。
 
 ## セッションイベント保管 [#세션-이벤트-보관]
 

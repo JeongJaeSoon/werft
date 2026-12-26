@@ -41,7 +41,7 @@ afterAll(async () => {
   }
 });
 
-const HIDE_ASK = { locale: "ja", page: true } as const;
+const HIDE_ASK = { locale: "ja", page: true, mention: true } as const;
 
 /** A claim that hands `pem` as the one authority sessions trust. */
 class TrustingGateway extends FakeWorkerGateway {

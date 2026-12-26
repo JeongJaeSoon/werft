@@ -18,8 +18,7 @@ import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
 import { SlackAllJudgments, SlackJudgments } from "./slack/judgments.tsx";
-import { SlackConversationMode } from "./slack/mode.tsx";
-import { SlackProactive } from "./slack/proactive.tsx";
+import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
 import { SlackSearchSection } from "./slack/search.tsx";
 import {
@@ -128,7 +127,7 @@ export default function SlackTab({
     ...(manages ? (["token", "app"] as const) : []),
   ];
   const manageKeys: readonly SectionKey[] =
-    manages && app.data?.slack_app ? ["danger"] : [];
+    manages && slack.removable ? ["danger"] : [];
   const item = (key: SectionKey) => ({
     id: SECTION[key],
     label: t(SECTION_LABEL[key]),
@@ -155,17 +154,18 @@ export default function SlackTab({
             tabIndex={-1}
             className={SECTION_TARGET}
             titleAs="h3"
-            title={t("agentSlack.mode.section")}
+            title={t("agentSlack.conversation")}
             rows={
               <>
-                <SlackConversationMode agentId={agentId} />
                 <SlackProactive agentId={agentId} notify={notify} />
                 {installed && !homeStep ? (
                   <SlackAllowedBots agentId={agentId} notify={notify} />
                 ) : null}
               </>
             }
-          />
+          >
+            <SlackFirstDay agentId={agentId} />
+          </SettingsSection>
         ) : null}
         {connected ? (
           <SlackChannels

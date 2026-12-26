@@ -832,13 +832,23 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx): Promise<ConversationUnsolicitedTurnIssue> => {
-          // Before the scope: a record of `shadow` kept no topic for a turn.
+          // Before the scope: a record of `shadow`, or of a post overheard on
+          // the agent's first day, kept no topic for a turn.
           const { stopped } = await shareAgentRow(tx, input.agentId);
           const [before] = await tx
-            .select({ rollout: agents.conversationRollout })
+            .select({
+              rollout: agents.conversationRollout,
+              onlyListened: sql<boolean>`${agents.conversationShadowSince} IS NOT NULL
+                AND EXISTS (SELECT 1 FROM conversation_judgments j
+                  WHERE j.id = ${input.judgmentId}::uuid
+                    AND j.grade = 'buffer_m1')`,
+            })
             .from(agents)
             .where(eq(agents.id, input.agentId));
-          if (before !== undefined && before.rollout !== "on") {
+          if (
+            before !== undefined &&
+            (before.rollout !== "on" || before.onlyListened)
+          ) {
             return { outcome: "rollout_off" };
           }
           const refused = await turnScopeIn(tx, input);
