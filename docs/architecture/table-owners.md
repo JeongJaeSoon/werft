@@ -263,6 +263,7 @@
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
 | `slack_finish_tells` | `surface` | Wache. 부탁한 글에 🔔를 붙여 끝나면 알려 달라고 한 사람. 글의 자리와 Slack id만 둔다. DM을 보낼 줄을 만들었거나, 알릴 결과 없이 끝났거나, 세션이 스레드를 떠났으면 지운다 |
+| `slack_member_check_failures` | `surface` | Wache. 앱이 어느 채널의 멤버도 읽지 못하는 까닭과 다시 확인할 때. 설치마다 하나이고, Slack이 답하면 지운다 |
 | `slack_member_notices` | `surface` | Wache. 워크스페이스의 기본 Slack 앱이 구성원에게 보내는 알림 DM. 일 × 알림 종류 × 사람마다 하나이고, 같은 일을 두 번 알리지 않게 지우지 않는다. 글에 넣을 이름은 끝나면 비운다 |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |

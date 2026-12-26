@@ -235,6 +235,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "slack_channel_member_cache",
     "slack_config_tokens",
     "slack_installations",
+    "slack_member_check_failures",
     "slack_outbox_rate_blocks",
     "slack_people_reads",
     "slack_uninstall_purges",

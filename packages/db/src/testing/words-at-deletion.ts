@@ -282,6 +282,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_config_tokens: "issuer_user_id issuer_team_id previous_issuer_user_id",
   slack_install_states: "state_hash team_id redirect_url return_to",
   slack_installations: "app_id team_id bot_user_id",
+  slack_member_check_failures: "channel_id",
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",
