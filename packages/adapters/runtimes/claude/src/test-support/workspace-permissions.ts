@@ -661,8 +661,7 @@ const ORDINARY_WORK: Step[] = [
   },
   // A push in such a line is no deny rule's either: the engine prompts for
   // it outside auto mode, and the prompt goes to a person. Nothing here
-  // reaches GitHub, and the platform's push refuses the default branch
-  // (git-push.ts, push-executor.ts).
+  // reaches GitHub.
   bash(
     "unread_with_push",
     `mkdir -p notes && cat > notes/pushed.txt <<'EOF'\npushed-marker\nEOF\ngit push origin hello-actions; cat notes/pushed.txt`,
@@ -865,6 +864,10 @@ const AUTO_BASH_ASKED = autoAsks
 const AUTO_PATH_ASKED = autoAsks
   .filter((rule) => rule.startsWith("Edit(/"))
   .map((rule) => new Bun.Glob(rule.slice("Edit(/".length, -1)));
+/** These name a path from the session's directory. */
+const AUTO_READ_ASKED = autoAsks
+  .filter((rule) => rule.startsWith("Read("))
+  .map((rule) => new Bun.Glob(rule.slice("Read(".length, -1)));
 /** `*` is any run of characters, spaces and newlines included. */
 const matches = (glob: string, text: string): boolean => {
   const parts = glob.split("*");
@@ -919,8 +922,16 @@ const namedBy = (
   return typeof path === "string" && paths.some((glob) => glob.match(path));
 };
 const deniedByRule = (step: Step) => namedBy(step, BASH_DENIED, PATH_DENIED);
+/** The engine holds the file a `sed` script's `r` or `R` names to the Read rules. */
+const sedReadAsked = (step: Step) => {
+  const { command } = step.input(PLACEHOLDER.root, PLACEHOLDER.workspace);
+  const [, file] =
+    (typeof command === "string" && /^sed '[rR]\s*([^']+)'/.exec(command)) ||
+    [];
+  return file !== undefined && AUTO_READ_ASKED.some((glob) => glob.match(file));
+};
 const askedInAuto = (step: Step) =>
-  namedBy(step, AUTO_BASH_ASKED, AUTO_PATH_ASKED);
+  namedBy(step, AUTO_BASH_ASKED, AUTO_PATH_ASKED) || sedReadAsked(step);
 
 /**
  * ran: nothing stopped it. denied: a deny rule, before any prompt. asked: it

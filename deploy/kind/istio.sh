@@ -139,7 +139,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 kind_release_key "$API" "$auth" || fail "the check's agent was not released"
-body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
+body="$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
   message: ("GATE-SPEC " + ({id: "k8s-istio", steps: [], final: "istio done"} | tojson))}')"
 sid="$(curl -sS --fail-with-body "$API/v1/sessions" -H @"$auth" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(openssl rand -hex 16)" -d "$body" | jq -r .session_id)"

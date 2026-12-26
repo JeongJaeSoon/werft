@@ -48,5 +48,5 @@
 - 세션 목록: `relation`·`q`·`status` 필터와 `/v1/sessions/counts`. `channel`·`created_by`는 응답 필드이며 query 필터가 아니다. 목록·상세에 `agent`·`created_by`·`channel`·`model`·`repository`가 있다.
 - 사용량: `/operations/usage`의 내 사용량·설치 전체, `/operations`의 지금 도는 것, `/operations/limits`의 에이전트 예산(admin 전용). 설치 전체와 `/v1/limits`(`scope` 없음 또는 `installation`)는 owner cookie만 허용한다. `/v1/limits?scope=me`는 로그인한 구성원 누구나 세션 한도만 읽는다.
 - Slack: 서명 검증 → inbox 중복 제거 → slack role claim·lease → binding·연결 계정이 맞으면 세션 생성(P-SLACK-MENTION-ONLY) → 세션이 기다리는 요청의 카드 → 카드 버튼의 서명된 interaction(P-SLACK-APPROVAL-CLICK).
-- 조용히 듣기(a1): 스위치 shadow(승인 없음) → 멘션 없는 글의 버퍼·묶음·M1 판단 기록·채널 요약, 끝을 모르는 예약 풀기(mock Slack + 대화 런타임 overlay). M1은 Slack에 채널 안내 한 줄 말고는 올리지 않는다.
+- 새 에이전트의 첫 하루: 부르면 바로 답하고, 멘션 없는 글은 버퍼·묶음·M1 판단 기록만 남긴다(mock Slack + 대화 런타임 overlay). 하루 동안 M1은 Slack에 채널 안내 한 줄 말고는 올리지 않는다. 하루는 손님이 없다고 확인된 채널에서 시작한다. mock의 `users.list`는 앱의 봇을 내지 않으므로, 앱을 만든 뒤 설치하기 전에 `/fake/users`로 `U<app_id>BOT`(`is_bot:true`)을 심는다.
 - 데모: `VERIFY_DEMO_ACCOUNTS=1`로 별도 run을 띄운다. 기본 run은 bootstrap을 위해 seed를 끈다.

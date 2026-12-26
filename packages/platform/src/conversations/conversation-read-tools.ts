@@ -343,16 +343,20 @@ export function createConversationReadTools(deps: {
         return { outcome: "refused", reason: "unavailable" };
     }
     const { thread } = turn;
-    const deleted = new Set(
+    const withheld = new Set(
       (
-        await deps.store.deletedAmong(
+        await deps.store.withheldAmong(
           turn.workspaceId,
-          read.messages.map((message) => ({ ...thread, ts: message.ts })),
+          read.messages.map((message) => ({
+            ...thread,
+            ts: message.ts,
+            threadTs: thread.ts,
+          })),
         )
       ).map((place) => place.ts),
     );
     const shown = read.messages
-      .filter((message) => !deleted.has(message.ts))
+      .filter((message) => !withheld.has(message.ts))
       .map((message: ConversationThreadMessage) => ({
         ts: message.ts,
         author:

@@ -6,7 +6,12 @@ import {
   slackSecretSummarySchema,
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
-import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
+import {
+  agentIdSchema,
+  formerly,
+  timestampSchema,
+  withFormerNames,
+} from "../../shared/index.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -50,6 +55,12 @@ export const slackAppSchema = z
     kind: slackAppKindSchema,
     agent_id: agentIdSchema.nullable(),
     state: slackAppStateSchema,
+    /**
+     * True on a read of a `creating` app whose creation was cut short: Slack
+     * may or may not hold it, and a workspace admin makes it again. Left out
+     * of every other app.
+     */
+    uncertain: z.boolean().optional(),
     /** Slack's app id; null until Slack has answered the create call. */
     app_id: slackIdSchema.nullable(),
     client_id: z.string().min(1).max(64).nullable(),
@@ -86,9 +97,9 @@ export const slackWarningSchema = z
 
 /**
  * Why the agent's Slack mentions and DMs are refused with a notice while
- * connecting still goes ahead. `repository_required`: the active release
- * needs a repository and names none, or its GitHub settings cannot be read.
- * `release_unavailable`: the active release's connection is disabled or
+ * connecting still goes ahead. `repository_required`: the active settings
+ * need a repository and name none, or their GitHub settings cannot be read.
+ * `release_unavailable`: the active settings' connection is disabled or
  * gone, or its model left the connection's list. `no_active_release`:
  * nothing is activated yet.
  */
@@ -96,15 +107,19 @@ export const slackAgentWarningSchema = z.discriminatedUnion("code", [
   z
     .object({
       code: z.literal("repository_required"),
-      release_id: z.string(),
+      settings_id: z.string(),
+      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict(),
+    .strict()
+    .overwrite(withFormerNames({ settings_id: "release_id" })),
   z
     .object({
       code: z.literal("release_unavailable"),
-      release_id: z.string(),
+      settings_id: z.string(),
+      release_id: formerly(z.string(), "settings_id"),
     })
-    .strict(),
+    .strict()
+    .overwrite(withFormerNames({ settings_id: "release_id" })),
   z.object({ code: z.literal("no_active_release") }).strict(),
 ]);
 
@@ -335,7 +350,7 @@ export const slackAppSecretParamsSchema = slackAppParamsSchema
   .extend({ purpose: slackAppSecretPurposeSchema })
   .strict();
 
-/** The Slack calls a delete makes once Werft's side is closed, each once. */
+/** The Slack calls a delete makes once Werft's side is closed. */
 export const SLACK_APP_CLEANUP_STEP_VALUES = [
   "auth.revoke",
   "apps.manifest.delete",
@@ -343,10 +358,12 @@ export const SLACK_APP_CLEANUP_STEP_VALUES = [
 
 /**
  * What the Slack side of a delete came to. `failed`: the steps named did
- * not go through and are not tried again, so the app may still be in Slack;
- * the delete stands. `bot_token_unreadable`: the stored bot token did not
- * open under this server's master key, so `auth.revoke` was never sent and
- * the token may still work until it is revoked in Slack's app settings.
+ * not go through, so the app may still be in Slack; the delete stands.
+ * `retrying`: Werft tries them again on its own; false when it is done or
+ * waits for an admin, and absent in what an earlier release wrote.
+ * `bot_token_unreadable`: the stored bot token did not open under this
+ * server's master key, so `auth.revoke` was never sent and the token may
+ * still work until it is revoked in Slack's app settings.
  */
 export const slackAppCleanupSchema = z
   .object({
@@ -354,41 +371,48 @@ export const slackAppCleanupSchema = z
     failed_steps: z.array(z.enum(SLACK_APP_CLEANUP_STEP_VALUES)),
     message: z.string().nullable(),
     bot_token_unreadable: z.boolean(),
+    retrying: z.boolean().optional(),
   })
   .strict();
 
 export const deleteSlackAppResponseSchema = z
   .object({
     slack_app: slackAppSchema,
-    /** Null when the app was already deleted: nothing was tried again. */
+    /** Null when nothing was tried: it is done, or another try is due. */
     slack_cleanup: slackAppCleanupSchema.nullable(),
   })
   .strict();
 
-/**
- * The apps this console made in the workspace and still keeps: agent apps
- * and the account-link app, not ones failed, abandoned or deleted.
- */
+const madeSlackAppSchema = z
+  .object({
+    slack_app: slackAppSchema,
+    /** Null for the account-link app. */
+    agent: z
+      .object({
+        id: agentIdSchema,
+        name: z.string(),
+        slug: z.string(),
+        /** Whether the agent's bot is installed in Slack now. */
+        installed: z.boolean(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
 export const listWorkspaceSlackAppsResponseSchema = z
   .object({
-    items: z.array(
-      z
-        .object({
-          slack_app: slackAppSchema,
-          /** Null for the account-link app. */
-          agent: z
-            .object({
-              id: agentIdSchema,
-              name: z.string(),
-              slug: z.string(),
-              /** Whether the agent's bot is installed in Slack now. */
-              installed: z.boolean(),
-            })
-            .strict()
-            .nullable(),
-        })
-        .strict(),
-    ),
+    /**
+     * The apps this console made in the workspace and still keeps: agent apps
+     * and the account-link app, not ones failed, abandoned or deleted.
+     */
+    items: z.array(madeSlackAppSchema),
+    /**
+     * Apps closed here that Werft could not take out of Slack: an admin
+     * deletes each there, then has it checked again. One Werft still tries on
+     * its own is not listed.
+     */
+    left_in_slack: z.array(madeSlackAppSchema).optional(),
   })
   .strict();
 

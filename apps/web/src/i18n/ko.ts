@@ -18,9 +18,9 @@ import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentPackagesKo } from "./agent-packages.ts";
 import { agentProposalsKo } from "./agent-proposals.ts";
-import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
+import { agentSettingsHistoryKo } from "./agent-settings-history.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackKo } from "./agent-slack.ts";
 import { agentUsageKo } from "./agent-usage.ts";
@@ -38,6 +38,7 @@ import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
 import { githubDeliveriesKo } from "./github-deliveries.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
+import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
 import { inboxKo } from "./inbox.ts";
@@ -101,7 +102,7 @@ export const slackKo = {
   "slack.error.eventsUrl":
     "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
-    "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 어드민에게 확인한 뒤 새로고침하세요.",
+    "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
   "slack.error.denied":
     "Slack에서 설치를 허용하지 않았습니다. Slack 탭에서 다시 설치할 수 있습니다.",
@@ -169,15 +170,15 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "지금 설정({release})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
-  "slack.releaseUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
-  "slack.releaseUnavailable.body":
-    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
-  "slack.noActiveRelease.title": "지금 설정이 없습니다",
-  "slack.noActiveRelease.body":
+  "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
+  "slack.settingsUnavailable.body":
+    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+  "slack.noActiveSettings.title": "지금 설정이 없습니다",
+  "slack.noActiveSettings.body":
     "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
@@ -196,6 +197,8 @@ export const slackKo = {
   "slack.deleteWarning":
     "Slack에서 앱을 지우고 저장한 자격도 삭제합니다. 되돌릴 수 없고, 다시 연결하면 새 앱이 생깁니다.",
   "slack.deleted": "Slack 앱을 삭제했습니다.",
+  "slack.deletedStillCleaning":
+    "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
   "slack.deletedCleanupFailed":
     "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
   "slack.deletedTokenUnreadable":
@@ -222,6 +225,7 @@ export const slackKo = {
   "slack.channelConnect": "{channel} 연결",
   "slack.channelsAudience":
     "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
+  "slack.connectedChannels": "연결된 채널",
   "slack.noConnectedChannels": "연결된 채널이 없습니다",
   "slack.addChannelHint": "채널 추가에서 이 에이전트가 반응할 채널을 고르세요.",
   "slack.addChannel": "채널 추가",
@@ -232,38 +236,21 @@ export const slackKo = {
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
   "slack.proactive": "먼저 제안하기",
-  "slack.proactive.sentence.mixed":
-    "먼저 제안하는 채널이 {proposing}개, 부를 때만 답하는 채널이 {calling}개입니다.",
-  "slack.proactive.sentence.allProposing":
-    "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
-  "slack.proactive.sentence.allCalling":
-    "지금은 모든 채널에서 부를 때만 답합니다.",
-  "slack.proactive.sentence.noChannels":
-    "채널을 연결하면 그 채널에서 먼저 제안합니다.",
-  "slack.proactive.sentence.waiting":
-    "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안합니다.",
-  "slack.proactive.sentence.listening":
-    "지금은 듣기만 합니다. {time}부터 저절로 먼저 제안합니다.",
-  "slack.proactive.sentence.off":
-    "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
+  "slack.proactive.hint":
+    "부르지 않아도 채널의 글을 듣고 할 일을 찾아 제안합니다. 시작은 사람이 누릅니다. 듣는 데 모델 비용이 듭니다.",
+  "slack.proactive.firstDay.waiting":
+    "부르면 지금부터 답합니다. 먼저 제안하는 것은 채널에 처음 초대하고 하루 뒤부터입니다.",
+  "slack.proactive.firstDay.listening":
+    "부르면 지금부터 답합니다. 먼저 제안하는 것은 {time}부터입니다.",
   "slack.proactive.unavailable":
-    "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
-  "slack.proactive.offNote":
-    "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
-  "slack.proactive.threadNote":
-    "이미 대화하던 스레드에서는 부르지 않아도 이어서 답합니다.",
+    "이 설치에는 응답 서버가 없어 먼저 제안하기를 켤 수 없습니다. 부르면 세션을 열어 답합니다.",
   "slack.proactive.changedSlackBy": "{name} 님이 Slack에서 바꿈",
   "slack.proactive.changedSlack": "Slack에서 바꿈",
   "slack.proactive.changedWebBy": "{name} 님이 웹에서 바꿈",
   "slack.proactive.changedWeb": "웹에서 바꿈",
   "slack.proactive.savedOn": "먼저 제안하기를 켰습니다.",
   "slack.proactive.savedOff": "먼저 제안하기를 껐습니다.",
-  "slack.proactive.confirmTitle": "먼저 제안하기를 켤까요?",
-  "slack.proactive.confirmBody":
-    "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않습니다.",
-  "slack.proactive.confirm": "켜기",
   "slack.channelColumn": "채널",
-  "slack.useColumn": "사용",
   "slack.listenRefused": "저장 안 됨",
   "slack.reportColumn": "보고 방식",
   "slack.report.notify_only": "알림만",
@@ -300,9 +287,10 @@ export const slackKo = {
     "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다.",
   "slack.judgments.visibleOnly":
     "비공개 채널의 기록은 그 채널에 있는 사람에게만 보이고, 숫자는 내가 볼 수 있는 채널만 센 것입니다.",
-  "slack.judgments.hintQuiet": "지금은 Slack에 글을 올리지 않습니다.",
+  "slack.judgments.hintQuiet":
+    "지금은 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
   "slack.judgments.hintOn":
-    "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
+    "끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
     "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
@@ -310,7 +298,7 @@ export const slackKo = {
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
   "slack.judgments.empty": "볼 수 있는 판단 기록이 없습니다",
   "slack.judgments.emptyHint":
-    "조용히 듣기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
+    "먼저 제안하기를 켜고 듣기가 '모든 글'인 채널에 글이 쌓이면 판단 기록이 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
   "slack.judgments.count": "판단 수",
   "slack.judgments.deferred": "미룸",
@@ -322,11 +310,6 @@ export const slackKo = {
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "최근 {days}일 작업 제안 {count}건",
   "slack.judgments.proposalResultCount": "{result} {count}건",
-  "slack.judgments.shadowSpeak": "하루 지난 shadow 판단: 말했을 것 {count}건",
-  "slack.judgments.shadowSpeakCalled":
-    "그중 그 스레드에서 나중에 부름 {count}건",
-  "slack.judgments.shadowQuietCalled": "조용히 둔 글에 나중에 부름 {count}건",
-  "slack.judgments.shadowSpeechHint": "답글 스레드는 덜 셈",
   "slack.judgments.recent": "최근 판단",
   "slack.judgments.when": "판단 시각",
   "slack.judgments.decision": "판단",
@@ -351,15 +334,15 @@ export const slackKo = {
   "slack.judgments.quiet": "조용히",
   "slack.judgments.open": "Slack에서 보기",
   "slack.judgments.openOf": "{channel}의 글을 Slack에서 보기",
-  "slack.judgments.noRelease":
+  "slack.judgments.noSettings":
     "지금 설정이 없어 판단에 쓰는 에이전트 지침이 없습니다.",
   "slack.judgments.noSnapshot":
     "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
     "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
-  "slack.judgments.instructions": "M1 지침: 설정 {release}, commit {commit}",
+  "slack.judgments.instructions": "M1 지침: 설정 {settings}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 지침: 설정 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
+    "M1 지침: 설정 {settings}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
   "slack.judgments.instructionsNewer":
     "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.",
   "slack.judgments.headRefused":
@@ -388,6 +371,7 @@ export const slackKo = {
   "slack.homeChannel": "홈 채널",
   "slack.homeUnset": "선택 안 됨",
   "slack.channelId": "채널 ID: {id}",
+  "slack.privateChannel": "비공개 채널 {id}",
   "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
@@ -440,6 +424,8 @@ export const slackKo = {
   "slack.approved": "채널을 승인했습니다.",
   "slack.inactive": "비활성",
   "slack.channelMenu": "{channel} 메뉴",
+  "slack.channelSettings": "채널 설정",
+  "slack.channelSettingsOf": "{channel} 설정",
   "slack.emergencyStop.action": "긴급 정지",
   "slack.emergencyStop.lift": "긴급 정지 풀기",
   "slack.emergencyStop.badge": "긴급 정지됨",
@@ -505,7 +491,7 @@ export const ko = {
   ...agentListKo,
   ...agentNewKo,
   ...agentSettingsKo,
-  ...agentReleasesKo,
+  ...agentSettingsHistoryKo,
   ...agentDockerKo,
   ...agentIsolationKo,
   ...agentPackagesKo,
@@ -538,6 +524,7 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionCleanupsKo,
+  ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,

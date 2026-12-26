@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  heldEnvWords,
   WORKSPACE_POLICY,
   workspaceAskGroups,
   workspaceAskPatterns,
@@ -15,6 +16,28 @@ const base = {
   trusted: false,
   allowedTools: [] as string[],
 };
+
+/** The file rule for a policy path; auto takes the samples out of one. */
+const editRule = (path: string, auto: boolean) =>
+  auto && path === "**/.env.*"
+    ? `Edit(${path})`
+    : `Edit(//tenant/workspace/${path})`;
+
+/** A shell rule's text as the engine takes it: `*` any run, `\*` a star. */
+const asPattern = (rule: string) =>
+  new RegExp(
+    `^${rule
+      .split(/(\\\*|\*)/)
+      .map((part) =>
+        part === "*"
+          ? "[^]*"
+          : part === "\\*"
+            ? part
+            : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+      )
+      .join("")}$`,
+  );
+const covers = (rule: string, text: string) => asPattern(rule).test(text);
 
 describe("settings files", () => {
   // The two sets are separate literals in settings/auto.json; a rule edited in
@@ -78,10 +101,11 @@ describe("settings files", () => {
       ]);
       const kept = new Set([...ask, ...deny]);
       for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
-        expect(kept).toContain(`Edit(//tenant/workspace/${path})`);
+        expect(kept).toContain(editRule(path, auto));
       }
-      // A secret-named line that ends in the sample-sharing name stays an
-      // ask; its exact and known spellings are added as denies.
+      // A secret-named line that ends in the sample-sharing name is an ask,
+      // narrowed in auto (the next test); its exact and known spellings are
+      // added as denies.
       const groups = workspaceAskGroups();
       const judged = new Set(
         [
@@ -96,6 +120,7 @@ describe("settings files", () => {
       );
       for (const pattern of workspaceAskPatterns()) {
         const rule = `Bash(${pattern})`;
+        if (auto && pattern.includes(".env*")) continue;
         expect(kept.has(rule)).toBe(!(auto && judged.has(rule)));
       }
       for (const wrapper of WORKSPACE_POLICY.shellWrappers) {
@@ -110,17 +135,23 @@ describe("settings files", () => {
       const representatives: [string, "ask" | "deny" | "judged" | "none"][] = [
         [`${ws}/.git/**)`, "ask"], // 1
         [`${ws}/.claude/**)`, "none"], // the engine's own check, see below
-        [`${ws}/.mcp.json)`, "ask"], // 2
+        [`${ws}/.mcp.json)`, "none"], // likewise
+        [`${ws}/.aws/**)`, "ask"], // 2
         [`${ws}/.kube/**)`, "ask"], // 3
-        [`${ws}/**/.env.*)`, "ask"], // 4, a path the classifier cannot get
+        [editRule("**/.env.*", auto), "ask"], // 4, a path the classifier cannot get
+        ["Edit(!**/.env.example)", auto ? "ask" : "none"], // 4, a sample let by
         [`${ws}/**/*.pem)`, "deny"], // 5
         [`${ws}/**/credentials*)`, "ask"], // 6, likewise
         ["Bash(cat .env)", "deny"], // 7
         ["Bash(cat .env.local)", "deny"], // 7
         ["Bash(cat .env.local *)", "deny"], // 7
-        ["Bash(cat .env*)", "ask"], // 7, a sample file
+        ["Bash(cat .env*)", "judged"], // 7, a sample file
+        ["Bash(cat *.env*.qa)", auto ? "ask" : "none"], // 7, no sample
+        ["Bash(cat *{*/.env*)", auto ? "ask" : "none"], // 7, nor this
+        ["Read(**/.env*-prod)", "ask"], // 7, a longer name
+        ["Read(**/.env*.qa)", "ask"], // 7, another end
         ["Read(//tenant/workspace/**/.env)", "deny"], // 7
-        ["Read(//tenant/workspace/**/.env.staging.local)", "deny"], // 7
+        ["Read(//tenant/workspace/**/.env.*.local)", "deny"], // 7
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
@@ -129,6 +160,7 @@ describe("settings files", () => {
         ["Bash(git * --global*)", "deny"], // 12
         ["Bash(git format-patch*)", "judged"], // 13
         ["Bash(git add --force*)", "judged"], // 14
+        ["Bash(git push *--force*)", "judged"], // 14
         ["Bash(gh auth *)", "deny"], // 15
         ["Bash(rm /*)", "judged"], // 16
         ["Bash(cp *.key*)", "deny"], // 17
@@ -145,18 +177,14 @@ describe("settings files", () => {
       }
       // A sample file is read with the Read tool unasked: no Read rule names it.
       expect(
-        [...ask, ...deny, ...allow].filter((r) => r.includes(".env.example")),
+        [...ask, ...deny, ...allow].filter((r) => /^Read.*\.example/.test(r)),
       ).toEqual([]);
       // Nor does a refusal cover one by a wider pattern.
-      const covers = (rule: string, text: string) =>
-        new RegExp(
-          `^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
-        ).test(text);
       for (const sample of [
         ".env.example",
         ".env.local.example",
         ".env.staging.local.example",
-        ".env.testing",
+        ".env.qa",
       ]) {
         expect(
           deny.filter(
@@ -169,14 +197,123 @@ describe("settings files", () => {
     }
   });
 
-  // A write under .claude/ is left to the engine: it asks a person outside
-  // auto and hands the call to its classifier in auto. Every other kept path
-  // stays a rule of ours in both modes; the examples that need a card in auto
-  // (quickstart, e2e, kind, conformance) write under .kube/.
-  test("no file rule names .claude/ in any mode; every other kept edit path is still one", () => {
+  // The wide pattern every other mode asks by is what auto is held against:
+  // a sample is let by only where it is written out. The engine's own reading
+  // of such lines is `judged-groups.integration.test.ts`.
+  test("auto asks or refuses a line on a name that ends as a secret one, and on a sample the shell completes", () => {
+    // By the program a rule names, as each names one: the table is long.
+    const program = (text: string) => /^\w+/.exec(text)?.[0] ?? "";
+    const matcher = (rules: string[]) => {
+      const taken = new Map<string, RegExp[]>();
+      for (const rule of rules) {
+        if (!/^Bash\(\w/.test(rule)) continue;
+        const pattern = rule.slice("Bash(".length, -1);
+        const own = taken.get(program(pattern)) ?? [];
+        own.push(asPattern(pattern));
+        taken.set(program(pattern), own);
+      }
+      return (line: string) =>
+        (taken.get(program(line)) ?? []).some((rule) => rule.test(line));
+    };
+    const wide = matcher(
+      workspaceRules(base.cwd, { auto: false }).ask.filter((rule) =>
+        rule.includes(".env*"),
+      ),
+    );
+    const { ask, deny } = workspaceRules(base.cwd, { auto: true });
+    const kept = matcher([...ask, ...deny]);
+
+    const { ends, expansions, joiners, samples, starts } =
+      WORKSPACE_POLICY.autoEnvFiles;
+    const words = heldEnvWords();
+    const held = [
+      WORKSPACE_POLICY.refused.envFile,
+      ".env.acme.local",
+      ...words.flatMap((word) => [
+        `.env.${word}`,
+        `.env.acme.${word.toUpperCase()}`,
+        ...joiners.map((joiner) => `.env.acme${joiner}${word}`),
+      ]),
+      ...starts.map((start) => `${start}x`),
+      ...ends.flatMap((end) => [
+        `.env${end}`,
+        ...samples.map((s) => `${s}${end}`),
+      ]),
+    ];
+    const givenUp = [
+      ...samples,
+      ...words.map((word) => `.env.${word}.example`),
+    ];
+    const commands = [
+      ...WORKSPACE_POLICY.secretRead.readers.map((reader) => `${reader} -x `),
+      ...WORKSPACE_POLICY.secretRead.gitReaders.map((verb) => `git ${verb} `),
+      ...["git show HEAD:", "git -C sub show HEAD:", "cp ", "mv x "],
+      ...["git add ", "git -C sub add ", "git commit -m x -- "],
+    ];
+    const written = [
+      (name: string) => name,
+      (name: string) => `app/${name}`,
+      (name: string) => `${name} README.md`,
+    ];
+    const marks = expansions.map((mark) => mark.replace("\\", ""));
+    const completed = marks.flatMap((mark) => [
+      (name: string) => `a${mark}b/${name}`,
+      (name: string) => `a${mark}b ${name}`,
+      (name: string) => `${name}${mark}`,
+      (name: string) => `${name}.x${mark}b`,
+      (name: string) => `${name} a${mark}b`,
+    ]);
+    const weaker = (names: string[], shapes: ((name: string) => string)[]) =>
+      commands.flatMap((command) =>
+        names.flatMap((name) =>
+          shapes
+            .map((shape) => `${command}${shape(name)}`)
+            .filter((line) => wide(line) && !kept(line)),
+        ),
+      );
+    expect(weaker(held, [...written, ...completed])).toEqual([]);
+    expect(weaker(givenUp, completed)).toEqual([]);
+    // On an option a reader takes, no name is given up.
+    const onOption = WORKSPACE_POLICY.secretRead.readers.flatMap((reader) =>
+      givenUp.map((name) => `${reader} x -nf${name}`),
+    );
+    expect(onOption.filter((line) => !wide(line) || !kept(line))).toEqual([]);
+    expect(weaker(givenUp, written)).toHaveLength(
+      commands.length * givenUp.length * written.length,
+    );
+  });
+
+  test("the Read tool asks for the ends a shell line asks for, and for no sample", () => {
+    const ends = (rules: string[], before: string) =>
+      rules
+        .filter((rule) => rule.startsWith(`${before}.env*`))
+        .map((rule) => rule.slice(before.length, -1).toLowerCase())
+        .filter((name) => !name.endsWith("*"));
+    const shell = new Set(
+      ends(workspaceRules(base.cwd, { auto: true }).ask, "Bash(cat *"),
+    );
+    const { ends: others, samples } = WORKSPACE_POLICY.autoEnvFiles;
+    expect(shell.size).toBeGreaterThan(others.length);
+    for (const auto of [false, true]) {
+      const read = ends(workspaceRules(base.cwd, { auto }).ask, "Read(**/");
+      expect(read.sort()).toEqual([...shell].sort());
+      for (const sample of samples.flatMap((name) => [
+        name,
+        ...others.map((end) => `.env${end}${name.slice(".env".length)}`),
+      ])) {
+        expect(read.filter((name) => covers(name, sample))).toEqual([]);
+      }
+    }
+  });
+
+  // A write under .claude/ or to .mcp.json is left to the engine: it asks a
+  // person outside auto and hands the call to its classifier in auto. Every
+  // other kept path stays a rule of ours in both modes; the examples that
+  // need a card in auto (quickstart, e2e, kind, conformance) write under
+  // .kube/.
+  test("no file rule names .claude/ or .mcp.json in any mode; every other kept edit path is still one", () => {
     expect(WORKSPACE_POLICY.sensitiveEditPaths).toEqual([
       ".git/**",
-      ".mcp.json",
       ".aws/**",
       ".ssh/**",
       ".docker/**",
@@ -203,11 +340,12 @@ describe("settings files", () => {
       // The shell's file commands that name .claude (group 16) are unchanged.
       expect(
         [...allow, ...ask, ...deny].filter(
-          (rule) => !rule.startsWith("Bash(") && rule.includes(".claude"),
+          (rule) =>
+            !rule.startsWith("Bash(") && /\.claude|\.mcp\.json/.test(rule),
         ),
       ).toEqual([]);
       for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
-        const rule = `Edit(//tenant/workspace/${path})`;
+        const rule = editRule(path, auto);
         const refused = WORKSPACE_POLICY.refused.editPaths.includes(path);
         expect([path, deny.includes(rule), ask.includes(rule)]).toEqual([
           path,
@@ -245,9 +383,9 @@ describe("settings files", () => {
   });
 
   test("the platform's tools are exact allow rules after the workspace's, in every mode but plan; ask and deny stay as they were", () => {
-    const PUSH = "mcp__github__request_push";
+    const OPEN = "mcp__github__open_pull_request";
     const READ = "mcp__conversation__read_thread";
-    const allowedTools = [PUSH, READ, "mcp__github__*", PUSH];
+    const allowedTools = [OPEN, READ, "mcp__github__*", OPEN];
     expect(
       modeSettings({ ...base, permissionMode: "plan", allowedTools }),
     ).toEqual({});
@@ -268,7 +406,7 @@ describe("settings files", () => {
       }) as { permissions: typeof workspace };
       expect(permissions).toEqual({
         ...workspace,
-        allow: [...workspace.allow, PUSH, READ],
+        allow: [...workspace.allow, OPEN, READ],
       });
       // No rule of the engine's syntax that reaches past a name.
       for (const rule of permissions.allow.filter((r) =>

@@ -346,6 +346,7 @@ describe("who each settings screen opens for", () => {
       ...self.permissions,
       "session.admin_list",
       "session.cleanup_restore",
+      "conversation.hide",
     ],
   });
   const people = {
@@ -375,6 +376,7 @@ describe("who each settings screen opens for", () => {
     missing("/audit-log"),
     missing("/agents/ownerless"),
     missing("/sessions/cleanups"),
+    missing("/sessions/hidden"),
     everyone("/achievements/rules"),
     everyone("/account"),
   ];

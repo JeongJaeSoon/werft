@@ -71,6 +71,7 @@ function wired() {
     db,
     authorization,
     channelMembers,
+    startChannels: { named: async () => null, botName: async () => null },
     logger,
     consoleOrigin: "https://console.example",
     followUps: "on" as const,

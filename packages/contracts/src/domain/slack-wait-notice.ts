@@ -12,10 +12,12 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 export type WaitNoticeSubject = {
   kind: WaitTargetKind;
   /**
-   * Null while the session's own pull request is still to be opened, and for
-   * a reply.
+   * Null where the commit has none, or it is still to be opened, and for a
+   * reply.
    */
   pullRequestNumber: number | null;
+  /** The commit whose checks it waits for. */
+  commitSha?: string | null | undefined;
   expiresAt: Date;
 };
 
@@ -472,7 +474,7 @@ function messageOf(
 /** `text` with what the wait is on in the place of `{pr}`. */
 export function namingTarget(
   locale: UserLocale,
-  { kind, pullRequestNumber }: Omit<WaitNoticeSubject, "expiresAt">,
+  { kind, pullRequestNumber, commitSha }: Omit<WaitNoticeSubject, "expiresAt">,
   text: string,
 ): string {
   const { reply, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
@@ -480,10 +482,13 @@ export function namingTarget(
     // Japanese spaces off a Latin name alone.
     return text.replaceAll(locale === "ja" ? "{pr} " : "{pr}", reply);
   }
-  return text.replaceAll(
-    "{pr}",
-    pullRequestNumber === null ? newPullRequest : `PR #${pullRequestNumber}`,
-  );
+  const named =
+    pullRequestNumber !== null
+      ? `PR #${pullRequestNumber}`
+      : commitSha
+        ? `commit ${commitSha.slice(0, 7)}`
+        : newPullRequest;
+  return text.replaceAll("{pr}", named);
 }
 
 /**

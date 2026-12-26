@@ -1,8 +1,10 @@
+import type { CheckpointRef } from "@werft-ai/contracts";
 import type { CheckpointPointer } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { checkpoints, turns } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
 
 /**
  * The pointer as the session row states it, read inside the caller's
@@ -52,5 +54,28 @@ export async function readCheckpointPointer(
     versionsHeld: checkpoint.versionsHeld,
     turnId:
       checkpoint.turnSequence === null ? null : String(checkpoint.turnSequence),
+  };
+}
+
+/**
+ * What the claim tells the worker to restore: the trusted pointer, the same
+ * checkpoint the context verdict was judged against — not the newest row,
+ * which a blocker or a start_fresh decision may have left untrusted.
+ */
+export async function restoreRef(
+  tx: Database,
+  session: Parameters<typeof hasRestorePoint>[0] &
+    Parameters<typeof readCheckpointPointer>[1],
+): Promise<CheckpointRef | null> {
+  if (!hasRestorePoint(session)) return null;
+  const pointer = await readCheckpointPointer(tx, session);
+  if (pointer === null) return null;
+  return {
+    revision: pointer.revision,
+    manifest_ref: pointer.manifestRef,
+    manifest_sha256: pointer.manifestSha256,
+    ...(pointer.manifestVersion === null
+      ? {}
+      : { manifest_version: pointer.manifestVersion }),
   };
 }

@@ -10,6 +10,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { HIDING_WORDS } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
@@ -22,11 +23,16 @@ import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 const LOGIN_METHODS_PATH = "/account#login-methods";
 
-type Words = { title: string; body: string; link: string; path: string };
+export type NoticeWords = {
+  title: string;
+  body: string;
+  link: string;
+  path: string;
+};
 
 type Copy = {
   about: string;
-  words: (notice: MemberNotice, workspace: string) => Words;
+  words: (notice: MemberNotice, workspace: string) => NoticeWords;
 };
 
 const quoted = (
@@ -111,6 +117,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
+        default:
+          return HIDING_WORDS.ko(notice);
       }
     },
   },
@@ -177,6 +185,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
+        default:
+          return HIDING_WORDS.en(notice);
       }
     },
   },
@@ -243,6 +253,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
           };
+        default:
+          return HIDING_WORDS.ja(notice);
       }
     },
   },

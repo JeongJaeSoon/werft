@@ -10,6 +10,7 @@ import {
   asksAnything,
   type BoundReplyStore,
   type ConversationTurnSurfaceSubject,
+  type NoOpenQuestion,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -17,7 +18,11 @@ import type { SlackThreadApi, SlackThreadMessage } from "./slack-config-api.ts";
 import { type SlackReacted, slackReactedMessage } from "./slack-emoji-ask.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { withoutBotMention } from "./slack-mention.ts";
-import { agentWords, slackThreadUpTo } from "./slack-post-facts.ts";
+import {
+  agentWords,
+  type SlackThreadAgent,
+  slackThreadUpTo,
+} from "./slack-post-facts.ts";
 import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 import { slackTsBefore } from "./slack-stopped-work.ts";
 
@@ -63,8 +68,8 @@ const EXCHANGE_TURNS = 5;
  * What the reply `ts` would answer: the agent's last post before it in the
  * thread, whoever wrote in between, when it asks something of a turn that the
  * same person asked for (`turns`, theirs in this thread). Followed back to
- * their request, over the questions the agent asked about it before. Null when
- * that post asks nothing or was for someone else, and when any of it cannot be
+ * their request, over the questions the agent asked about it before. Else why
+ * not: that post asks nothing or was for someone else, or any of it cannot be
  * told. A post among `deleted`, which Slack may still give, is as gone: a
  * question about a deleted request stands without it.
  */
@@ -72,18 +77,21 @@ export async function slackQuestionTo(
   slack: Pick<SlackThreadApi, "threadReplies">,
   botToken: string,
   place: Record<"channelId" | "threadTs" | "ts", string>,
-  who: { botUserId: string; slackUserId: string },
+  who: SlackThreadAgent & { slackUserId: string },
   turns: readonly AskedTurn[],
   deleted: readonly string[],
-): Promise<SlackExchange | null> {
-  const thread = await slackThreadUpTo(slack, botToken, place);
-  if (thread === null) return null;
+): Promise<SlackExchange | NoOpenQuestion> {
+  const thread = await slackThreadUpTo(slack, botToken, place, who);
+  if (thread === null) return "thread_not_read_whole";
   const there = thread.posts.filter(({ ts }) => !deleted.includes(ts));
   const postAt = (ts: string) => there.find((post) => post.ts === ts);
   const reply = postAt(place.ts);
-  if (reply?.user !== who.slackUserId || reply.botId !== undefined) return null;
+  if (reply?.user !== who.slackUserId || reply.botId !== undefined) {
+    return "reply_not_in_thread";
+  }
   const posts: AnsweredPost[] = [];
   let question: string | null = null;
+  let none: NoOpenQuestion = "no_post_of_the_agent";
   for (let before = place.ts, i = 0; i < EXCHANGE_TURNS; i += 1) {
     const last = there
       .filter(
@@ -93,17 +101,18 @@ export async function slackQuestionTo(
           !slackTsBefore(post.ts, thread.oldest),
       )
       .at(-1);
-    const text = last === undefined ? "" : agentWords(last.text);
-    const turn = turns.find(({ answeredTs }) => answeredTs === last?.ts);
-    const asked = turn === undefined ? undefined : postAt(turn.askedTs);
-    if (
-      last === undefined ||
-      turn === undefined ||
-      (asked?.user !== who.slackUserId && !deleted.includes(turn.askedTs)) ||
-      !asksAnything(text)
-    ) {
+    if (last === undefined) break;
+    none = "last_post_not_to_them";
+    const turn = turns.find(({ answeredTs }) => answeredTs === last.ts);
+    if (turn === undefined) break;
+    none = "request_not_in_thread";
+    const asked = postAt(turn.askedTs);
+    if (asked?.user !== who.slackUserId && !deleted.includes(turn.askedTs)) {
       break;
     }
+    none = "last_post_asks_nothing";
+    const text = agentWords(last.text);
+    if (!asksAnything(text)) break;
     question ??= text;
     posts.unshift({ ts: last.ts, own: true, text: last.text });
     if (asked !== undefined) {
@@ -116,7 +125,7 @@ export async function slackQuestionTo(
     }
     before = turn.askedTs;
   }
-  return question === null ? null : { posts, question, reply };
+  return question === null ? none : { posts, question, reply };
 }
 
 /** The inbox's key of a person's one answer to a question of an agent's. */

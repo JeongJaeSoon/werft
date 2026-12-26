@@ -24,17 +24,20 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import { hideAskSchema } from "./claim-session.ts";
 import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
+import { claimTelemetrySchema } from "./telemetry.ts";
 
 export {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTurnId,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
+export { FOLLOW_UP_WAKING } from "./follow-up-waking.ts";
 
 /**
  * The conversation runtime's protocol: one shared process that runs the
@@ -548,6 +551,17 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
       .optional(),
+    /**
+     * Where and how the turn's spans go, as a session claim says it; absent
+     * while tracing is off. Never stored with the turn. Only in a turn handed
+     * to a runtime that said it takes the field (`takes`).
+     */
+    telemetry: claimTelemetrySchema.optional(),
+    /**
+     * For a new session of the topic, which keeps it. Only in a turn handed to
+     * a runtime that said it takes the field (`takes`).
+     */
+    hide_ask: hideAskSchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -569,9 +583,18 @@ export const CONVERSATION_TURN_TAKES = [
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
+  "hide_ask",
   "beats_at_once",
+  "telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
+
+/** The headers that name one turn's lease on the ingest listener, beside the runtime's bearer. */
+export const CONVERSATION_LEASE_HEADERS = {
+  turnId: "x-werft-conversation-turn-id",
+  runtimeId: "x-werft-conversation-runtime-id",
+  leaseId: "x-werft-conversation-lease-id",
+} as const;
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.
@@ -710,6 +733,7 @@ export type ConversationHeartbeatResponse = z.infer<
  * that calls them.
  */
 export const CONVERSATION_TOOL_SERVER = "conversation";
+
 /**
  * The read tools of a conversation turn, a fixed list. None takes an
  * argument: what each reads is the turn's own conversation and topic, as the

@@ -15,6 +15,10 @@ type CiReads = Pick<
   GitHubApi,
   | "getWorkflowRun"
   | "getCommitCi"
+  | "hasActiveWorkflow"
+  | "listWorkflowRuns"
+  | "checkedByActionsAlone"
+  | "listOpenPullRequestHeads"
   | "listPullRequestFiles"
   | "listPullRequestReviews"
   | "getRepositoryPermission"
@@ -120,6 +124,63 @@ export function ciReadsOf(deps: {
           checks.data.total_count > checks.data.check_runs.length ||
           runs.data.total_count > runs.data.workflow_runs.length,
       };
+    },
+    async hasActiveWorkflow() {
+      const { data } = await quiet("workflow lookup", () =>
+        client.request("GET /repos/{owner}/{repo}/actions/workflows", {
+          ...target,
+          per_page: 100,
+          headers,
+        }),
+      );
+      return data.workflows.some(({ state }) => state === "active");
+    },
+    async listWorkflowRuns() {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/actions/runs",
+          { ...target, per_page: GITHUB_PAGE_ITEMS, headers },
+        );
+        return {
+          runs: data.workflow_runs.map((run) => ({
+            id: Number(run.id),
+            attempt: run.run_attempt ?? 1,
+            status: run.status ?? null,
+            conclusion: run.conclusion ?? null,
+            createdAt: new Date(run.created_at),
+          })),
+          total: data.total_count,
+        };
+      } catch (error) {
+        throw failed("workflow runs read", error);
+      }
+    },
+    async checkedByActionsAlone(ref) {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+          { ...target, ref, per_page: GITHUB_PAGE_ITEMS, headers },
+        );
+        return (
+          data.total_count === data.check_runs.length &&
+          data.check_runs.every(({ app }) => app?.slug === "github-actions")
+        );
+      } catch (error) {
+        throw failed("check runs read", error);
+      }
+    },
+    async listOpenPullRequestHeads(atMost) {
+      try {
+        const { data } = await once.request("GET /repos/{owner}/{repo}/pulls", {
+          ...target,
+          state: "open",
+          per_page: atMost,
+          headers,
+        });
+        return data.map(({ head }) => head.sha);
+      } catch (error) {
+        throw failed("open pull requests read", error);
+      }
     },
     async listPullRequestFiles(number, page) {
       try {

@@ -7,6 +7,8 @@ import {
   createPostgresGitHubOAuthStore,
   createPostgresLinkedAccountStore,
   createPostgresPendingRequests,
+  createPostgresSecretStore,
+  createPostgresSlackAppStore,
   createPostgresSlackHomePlaces,
   createPostgresSlackOutboxStore,
   departedMembers,
@@ -25,6 +27,7 @@ import {
 } from "@werft-ai/platform";
 import {
   consoleCallerOf,
+  createSlackBotApi,
   type HomeAt,
   type HomePlace,
   type HomeRunning,
@@ -40,6 +43,7 @@ import {
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import { slackHomeTabs } from "./slack-home-tabs.ts";
+import { slackStartChannels } from "./slack-start-channels.ts";
 
 type HomeDeps = Parameters<typeof slackHome>[0];
 type StartedSession = ListSessionsResponse["items"][number];
@@ -347,12 +351,24 @@ export function slackHome(
 }
 
 /** The Home tab of the slack role, which draws it, over its own stores. */
-export const slackRoleHome = (
-  deps: Omit<HomeDeps, "githubOAuth"> & {
-    secretKey: SecretKey | null;
-  },
-) =>
+export const slackRoleHome = ({
+  secretKey,
+  slackCalls,
+  ...deps
+}: Omit<HomeDeps, "githubOAuth" | "startChannels" | "logger"> & {
+  secretKey: SecretKey;
+  /** Where the Slack Web API is, and what sends to it when the role gives one. */
+  slackCalls: Parameters<typeof createSlackBotApi>[0];
+  logger: StructuredLogger;
+}) =>
   slackHome({
     ...deps,
-    githubOAuth: createPostgresGitHubOAuthStore(deps.db, deps.secretKey),
+    githubOAuth: createPostgresGitHubOAuthStore(deps.db, secretKey),
+    startChannels: slackStartChannels({
+      api: createSlackBotApi(slackCalls),
+      appStore: createPostgresSlackAppStore(deps.db, secretKey),
+      secrets: () => createPostgresSecretStore(deps.db, secretKey),
+      members: deps.channelMembers,
+      logger: deps.logger,
+    }),
   });

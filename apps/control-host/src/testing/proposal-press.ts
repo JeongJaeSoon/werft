@@ -471,6 +471,7 @@ export function wiredProposalPresses(
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];
   const deps: SlackInteractionsStageDeps = {
     db,
+    startChannels: { named: async () => null, botName: async () => null },
     secrets: () =>
       ({ get: async () => "bot-token-for-tests" }) as unknown as SecretStore,
     signingSecrets: {

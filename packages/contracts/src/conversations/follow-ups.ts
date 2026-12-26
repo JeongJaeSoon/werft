@@ -10,7 +10,6 @@ export {
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_HOLD_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
-  FOLLOW_UP_WAKING,
   type FollowUpEndReason,
   type FollowUpHoldReason,
   type FollowUpState,

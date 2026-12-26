@@ -2,6 +2,8 @@
 // from follow-ups.ts so a schema that names them does not carry that file's
 // tool arguments and time rules into every bundle of the core's schemas.
 
+export { FOLLOW_UP_WAKING } from "../worker-protocol/follow-up-waking.ts";
+
 /**
  * Where a follow-up is. `pending` and `held` are open, one per thread: a
  * held one waits for a person with its note kept, and wakes no turn. It
@@ -59,10 +61,3 @@ export const FOLLOW_UP_HOLD_REASON_VALUES = [
   "thread_quiet",
 ] as const;
 export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];
-
-/**
- * Whether the pass wakes turns. `record`: it reads and judges each due
- * follow-up as it would and writes nothing, the judgment in its log alone, and
- * no screen names one: a promise nobody keeps is not shown.
- */
-export const FOLLOW_UP_WAKING: "record" | "on" = "record";

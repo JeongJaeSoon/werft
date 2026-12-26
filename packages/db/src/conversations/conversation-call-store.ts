@@ -72,6 +72,7 @@ import {
 import { TxSignal } from "../tx-abort.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { topicHiddenNow } from "./hidden-conversations.ts";
 
 const CALL_LIMITS = {
   values: CONVERSATION_CALL_LIMIT_VALUES,
@@ -256,8 +257,8 @@ const dmOffIn = (conversationId: string) =>
 
 /**
  * Why a turn cannot be written in its scope, or null when it can: the agent,
- * its conversation, and the topic, held so the buffer does not drop it
- * before the turn holds it.
+ * its conversation, and the topic, held so that the buffer does not drop it,
+ * nor a hide miss the turn, before the turn holds it.
  */
 export async function turnScopeIn(
   tx: Database,
@@ -322,7 +323,10 @@ export async function turnScopeIn(
     )
     .for("key share");
   if (!topic) return { outcome: "unknown_conversation" };
-  return null;
+  // Nothing starts in one an admin hid, nor says why.
+  return (await topicHiddenNow(tx, input.topicId))
+    ? { outcome: "channel_stopped" }
+    : null;
 }
 
 /** Raises what each request of a turn may carry, and so what each reserves. */
@@ -835,13 +839,23 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx): Promise<ConversationUnsolicitedTurnIssue> => {
-          // Before the scope: a record of `shadow` kept no topic for a turn.
+          // Before the scope: a record of `shadow`, or of a post overheard on
+          // the agent's first day, kept no topic for a turn.
           const { stopped } = await shareAgentRow(tx, input.agentId);
           const [before] = await tx
-            .select({ rollout: agents.conversationRollout })
+            .select({
+              rollout: agents.conversationRollout,
+              onlyListened: sql<boolean>`${agents.conversationShadowSince} IS NOT NULL
+                AND EXISTS (SELECT 1 FROM conversation_judgments j
+                  WHERE j.id = ${input.judgmentId}::uuid
+                    AND j.grade = 'buffer_m1')`,
+            })
             .from(agents)
             .where(eq(agents.id, input.agentId));
-          if (before !== undefined && before.rollout !== "on") {
+          if (
+            before !== undefined &&
+            (before.rollout !== "on" || before.onlyListened)
+          ) {
             return { outcome: "rollout_off" };
           }
           const refused = await turnScopeIn(tx, input);

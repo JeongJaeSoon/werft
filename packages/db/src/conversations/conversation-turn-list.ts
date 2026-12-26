@@ -19,15 +19,20 @@ import {
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { lateReportJoin } from "../limits/index.ts";
+import { closedCallCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { auditSlackTextHidden, sessionCleanedUp } from "../sessions/index.ts";
+import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cameInLate,
   mentionOf,
   retryLineWritten,
 } from "../surface/ports/mentions-waiting.ts";
+import {
+  sessionHiddenAt,
+  topicHiddenAt,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
 import { turnChannelReads } from "./turn-channel-reads.ts";
@@ -55,10 +60,18 @@ export const listedTurns = (workspaceId: string) => sql`
     AND ct.decision IS DISTINCT FROM 'reply'
     AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
 
+/**
+ * When an admin hid what row `t` of the audit list names, its session or its
+ * thread or topic; null while it is not hidden, and for what is in none.
+ */
+export const auditRowHiddenAt = sql`CASE WHEN t.conversation_kind IS NULL
+  THEN ${sessionHiddenAt(sql`t.id`)} ELSE ${topicHiddenAt(sql`t.topic_id`)} END`;
+
 const agentTurns = (workspaceId: string, agentId: string) => sql`
   ${listedTurns(workspaceId)}
   AND ct.agent_id = ${agentId}::uuid
-  AND c.agent_id = ${agentId}::uuid`;
+  AND c.agent_id = ${agentId}::uuid
+  AND NOT ${topicIdHidden(sql`ct.topic_id`)}`;
 
 const olderThan = (cursor: string | undefined) => {
   if (cursor === undefined) return sql``;
@@ -106,9 +119,9 @@ function requesterOf(row: PageRow): ConversationTurnRequester {
     : { kind: row.requester_kind };
 }
 
-// A call an operator resolved costs what its late report said, as the usage
-// reads count it; that report's tokens are not split, so none are added.
-const lateReport = lateReportJoin(sql`cc.id`);
+// A call whose unknown end was closed costs what the usage reads count for it;
+// its tokens are not split into input and output, so none are added.
+const closedCall = closedCallCost({ id: sql`cc.id`, state: sql`cc.state` });
 
 const turnRows = (where: SQL, tail: SQL) => sql`
   SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
@@ -167,14 +180,14 @@ const turnRows = (where: SQL, tail: SQL) => sql`
         FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
       COALESCE(sum((cc.usage->>'outputTokens')::bigint)
         FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-      COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
-        FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
+      COALESCE(sum(COALESCE(cc.cost_usd, ${closedCall.costUsd}))
+        FILTER (WHERE cc.state = 'settled' OR ${closedCall.known}),
         0)::text AS cost_usd,
       count(*) FILTER (
         WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
-          AND NOT ${lateReport.reported}
+          AND NOT ${closedCall.known}
       ) AS unpriced_calls
-    FROM conversation_calls cc ${lateReport.join}
+    FROM conversation_calls cc ${closedCall.join}
     WHERE cc.conversation_turn_id = ct.id
   ) calls
   LEFT JOIN LATERAL (
@@ -306,7 +319,8 @@ export function createPostgresConversationTurnListStore(
           WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
             AND ct.routed_session_id IS NOT NULL
         ) found
-        WHERE NOT ${sessionCleanedUp(sql`found.session_id`)}
+        -- The audit view alone reads this, one an admin hid as well.
+        WHERE NOT ${sessionCleanupHid(sql`found.session_id`)}
         ORDER BY found.turn_id, found.session_id`),
     );
     for (const row of rows) {
@@ -467,6 +481,7 @@ export function createPostgresConversationTurnListStore(
         sql`${listedTurns(input.workspaceId)}
           AND ct.conversation_id = ${conversation.id}::uuid
           AND ct.agent_id = c.agent_id
+          AND ct.topic_id IS NOT DISTINCT FROM ${input.topicId}::uuid
           ${olderThan(input.cursor)}`,
         input.limit,
       );

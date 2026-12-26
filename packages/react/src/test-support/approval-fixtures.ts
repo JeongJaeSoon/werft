@@ -18,7 +18,6 @@ export const MESSAGES: ApprovalRowMessages = {
   inputNames: {
     tool: "Tool",
     change: "Change",
-    branch: "Branch",
     reason: "Why",
   },
   expires: (at) => `expires ${at}`,

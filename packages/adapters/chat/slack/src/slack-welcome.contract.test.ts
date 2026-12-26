@@ -57,7 +57,7 @@ async function subject(): Promise<WelcomeSubject> {
       get: async () => {
         if (failing) throw new Error("the database is down");
         return {
-          agent: { name: "Analyst", active_release_id: release },
+          agent: { name: "Analyst", active_settings_id: release },
         } as AgentDetail;
       },
       releaseSuperseded: async () => superseded,

@@ -253,9 +253,9 @@ function withSlack(home: boolean): DemoFixtures {
 }
 
 test(
-  "an agent with no Slack home channel shows neither the channel table nor an emergency stop",
+  "an agent with no Slack home channel shows neither the channel list nor an emergency stop",
   async () => {
-    const counts: Record<string, { tables: number; menus: number }> = {};
+    const counts: Record<string, { lists: number; menus: number }> = {};
     for (const home of [true, false]) {
       const own = await startConsole({
         fixtures: withSlack(home),
@@ -273,12 +273,18 @@ test(
           .waitFor();
         if (home) {
           await page
-            .getByRole("table", { name: en["slack.channels"], exact: true })
+            .getByRole("list", {
+              name: en["slack.connectedChannels"],
+              exact: true,
+            })
             .waitFor();
         }
         counts[home ? "home" : "no home"] = {
-          tables: await page
-            .getByRole("table", { name: en["slack.channels"], exact: true })
+          lists: await page
+            .getByRole("list", {
+              name: en["slack.connectedChannels"],
+              exact: true,
+            })
             .count(),
           // Each row's menu holds its emergency stop.
           menus: await page
@@ -298,8 +304,8 @@ test(
     // With a home the same screen has both, so their absence below is the
     // missing home's doing and not a selector that finds nothing.
     expect(counts).toEqual({
-      home: { tables: 1, menus: 1 },
-      "no home": { tables: 0, menus: 0 },
+      home: { lists: 1, menus: 1 },
+      "no home": { lists: 0, menus: 0 },
     });
   },
   TIMEOUT,

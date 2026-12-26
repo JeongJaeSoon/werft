@@ -13,6 +13,7 @@ import {
   type RegisterPendingRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -41,6 +42,8 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
+/** The same for an admin hiding its conversation. */
+export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
 /**
  * The same for a change of its agent's managing team, whose sessions go on:
  * a live one's worker is told and settles it, a parked one settles `expired`
@@ -53,6 +56,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
+  REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
@@ -156,10 +160,9 @@ export type PendingRequestOutcome =
 
 /**
  * What a tool's input points at, read from the platform's own rows: the
- * repository's catalog name and the branch. A GitHub tool's input carries
- * only ids, so a card has nothing readable to show without it.
+ * repository's catalog name. A GitHub tool's input carries its id at most.
  */
-export type ToolSummaryContext = { repository?: string; branch?: string };
+export type ToolSummaryContext = { repository?: string };
 
 /** A request a person can still settle, as a card asks it. */
 export type AskedRequest =
@@ -352,6 +355,7 @@ export type ApprovalCheckpointCommit = {
   versionsHeld: boolean;
   transcriptBytes?: number;
   runtime?: RuntimeFingerprint;
+  remoteBaseCommit?: string;
   answersThrough: number;
 };
 

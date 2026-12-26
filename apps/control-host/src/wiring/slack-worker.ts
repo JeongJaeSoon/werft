@@ -89,6 +89,7 @@ export interface SlackInboundDeps {
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
+  hides: Param<typeof createSlackSessionHandler>["hides"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
   restarts: Param<typeof createSlackSessionHandler>["restarts"];
   pending: Param<typeof createSlackSessionHandler>["pending"];
@@ -116,9 +117,6 @@ export interface SlackInboundDeps {
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
-  trialConfig: NonNullable<
-    Param<typeof createSlackSessionHandler>["trialConfig"]
-  >;
   logger: StructuredLogger;
 }
 
@@ -158,6 +156,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
     threadConversations: deps.threadConversations,
+    hides: deps.hides,
     threadSessions,
     buffer: deps.buffer,
     boundReplies: deps.boundReplies,
@@ -182,7 +181,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     consoleOrigin: deps.consoleOrigin,
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
     githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
-    trialConfig: deps.trialConfig,
   });
   const memberJoined = createSlackMemberJoinedHandler({
     agents: deps.identities,

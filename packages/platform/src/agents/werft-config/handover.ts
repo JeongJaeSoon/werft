@@ -68,9 +68,13 @@ export function repositoryHandover(
     reportsResults: boolean;
     /** Whether the worker keeps a file's values out of its engine. */
     workerTakesValues: boolean;
+    /** Whether the worker sets an attached repository's values itself. */
+    workerSetsAttached: boolean;
   },
 ) {
   const { destination, shell, connectionNames, workerTakesValues } = options;
+  const setByWorker =
+    destination.kind === "attachment" && options.workerSetsAttached;
   const merged = mergeWerftConfigs(sources, { connectionNames });
   const commands: RepositoryCommands[] = [];
   const deliveries: Delivery[] = [];
@@ -103,16 +107,18 @@ export function repositoryHandover(
           });
     if (!moment || !shell) continue;
 
-    // A running engine cannot receive new variables. It gets the values that
-    // passed the same filter as text, scoped to this repository.
+    // Values a running worker cannot set reach the model as text, scoped to
+    // this repository, once they passed the same filter.
     const env = toEngine
       ? merged.envOverrides[repositoryId]
       : usableEnv(config.env, { connectionNames }).env;
     if (env && Object.keys(env).length) {
       instructions.push(
-        workerTakesValues
-          ? `Use these environment values only for commands in ${quoted(repositoryId)}: ${quoted(env)}`
-          : `The environment values for ${quoted(repositoryId)} are not set on this worker. They can be used after the session has moved to a new worker.`,
+        setByWorker
+          ? `Werft sets these environment variables for your Bash commands while the branch checked out in the workspace follows ${quoted(repositoryId)}: ${quoted(Object.keys(env))}. A name your session's own environment already has, such as PATH, keeps its value. Switch first, in a Bash call of its own: \`git switch -c <branch> ${repositoryId}/<branch>\` makes a branch that follows it. A branch made in another way may follow no remote, and it gets the values the session started with, as a git worktree does. Then run each command as it is written, without setting the variables yourself.`
+          : workerTakesValues
+            ? `Use these environment values only for commands in ${quoted(repositoryId)}: ${quoted(env)}`
+            : `The environment values for ${quoted(repositoryId)} are not set on this worker. They can be used after the session has moved to a new worker.`,
       );
     }
 

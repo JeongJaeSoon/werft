@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Sourced by smoke.sh, upgrade.sh and replicas.sh once their api forward
-# answers: `kind_release_key <api url> <auth header file>` releases the
+# answers: `kind_release_key <api url> <auth header file>` publishes the
 # checks' agent as the first owner (deploy/kind/release.ts), writes the
 # owner's key to the 0600 header file, the owner's session cookie (which
 # answers requests: no key answers them) to <file>.approve, and
-# sets KIND_RELEASE_ID. The
+# sets KIND_AGENT_ID. The
 # owner's password seed is read from the Secret up.sh made, a setup link
 # from the api while no owner exists, and the key from the script's stdout:
 # none reaches an argument or the log.
@@ -18,13 +18,13 @@ kind_release_key() {
   unset secret setup
   key="$(printf '%s\n' "$vars" | sed -n 's/^KIND_API_KEY=//p')"
   approve="$(printf '%s\n' "$vars" | sed -n 's/^KIND_APPROVE_COOKIE=//p')"
-  KIND_RELEASE_ID="$(printf '%s\n' "$vars" | sed -n 's/^KIND_RELEASE_ID=//p')"
+  KIND_AGENT_ID="$(printf '%s\n' "$vars" | sed -n 's/^KIND_AGENT_ID=//p')"
   unset vars
-  [ -n "$key" ] && [ -n "$approve" ] && [ -n "$KIND_RELEASE_ID" ] || { echo "the checks' agent was not released" >&2; return 1; }
+  [ -n "$key" ] && [ -n "$approve" ] && [ -n "$KIND_AGENT_ID" ] || { echo "the checks' agent was not published" >&2; return 1; }
   (umask 077 && printf 'Authorization: Bearer %s\n' "$key" >"$auth_file" &&
     printf 'Cookie: %s\nX-Requested-With: werft-web\n' "$approve" >"${auth_file}.approve")
   unset key approve
-  export KIND_RELEASE_ID
+  export KIND_AGENT_ID
 }
 
 # shellcheck source=../../scripts/lib/setup-link-token.sh

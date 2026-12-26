@@ -72,12 +72,18 @@ const homeWith = (
   followUps?: "record" | "on",
   github = false,
   services: Services = servicesOver(),
+  /** What Slack says a channel is called; null for one it does not tell of. */
+  channelName: string | null = null,
 ) =>
   slackHome({
     db,
     authorization: services.authorization,
     sessions: services.sessions,
     channelMembers: services.channelMembers,
+    startChannels: {
+      named: async () => ({ name: channelName, is_private: false }),
+      botName: async () => null,
+    },
     githubOAuth: { client: async () => (github ? ({} as never) : null) },
     consoleOrigin: CONSOLE,
     logger,
@@ -662,6 +668,7 @@ function pressesOver(services: Services) {
     },
     bindings: schema.createPostgresSurfaceBindingStore(db),
     channelMembers: services.channelMembers,
+    startChannels: { named: async () => null, botName: async () => null },
     githubOAuth: { client: async () => null },
     sharing: { sharingOf: async () => "internal" },
     pending: inbox,
@@ -959,6 +966,83 @@ describe("the Home tab and the channels its work stands in", () => {
     await lookBack(admin, "Look in private");
     expect((await workOf(admin)).unread).toBe(false);
     expect((await workOf(admin, homeWith("on"))).unread).toBe(true);
+    // Nor is one who opens another agent's tab told of this one's.
+    const elsewhere = { agentId: randomUUID() };
+    for (const person of [asker, admin]) {
+      const theirs = await homeWith("on").work(confirmed(person), {
+        ...at(person),
+        ...elsewhere,
+      });
+      expect(theirs.unread).toBe(false);
+    }
+  }, 60_000);
+
+  test("a routine is turned back on from the tab as the console lets it be, where only Slack tells the channel is public", async () => {
+    const id = await routine(admin, "In a channel of no known kind", "paused");
+    // The agent has no live binding there to say what kind it is.
+    await client.query(
+      "UPDATE routines SET channel_id = 'C0UNBOUND' WHERE id = $1",
+      [id],
+    );
+    for (const [name, resume, moved] of [
+      [null, false, "refused"],
+      ["general", true, "moved"],
+    ] as const) {
+      const home = homeWith("record", false, servicesOver(), name);
+      const { scheduled } = await workOf(admin, home);
+      expect(scheduled.find((one) => one.id === id)).toMatchObject({
+        may: { resume },
+      });
+      expect(
+        await home
+          .move(confirmed(admin), at(admin), { act: "routine_resume", id })
+          .catch(() => "refused"),
+      ).toBe(moved);
+    }
+  }, 60_000);
+
+  test("nothing of a conversation an admin hid is on the tab", async () => {
+    await setBinding("public_channel");
+    const doing = await work(me, "Mine, hidden while it runs");
+    const asking = await work(me, "Mine, hidden while it asks", permission);
+    const kept = await work(me, "Mine, not hidden");
+    const home = homeWith("on");
+    const shown = async () => {
+      const { running, waiting } = await workOf(me, home);
+      return [...running, ...waiting].map(({ sessionId }) => String(sessionId));
+    };
+    expect(await shown()).toEqual(
+      expect.arrayContaining([doing.id, asking.id, kept.id]),
+    );
+    for (const { id } of [doing, asking]) {
+      const done = await schema
+        .createPostgresConversationHiding(db, "disabled")
+        .hide({
+          workspaceId: stage.workspaceId,
+          userId: admin.userId,
+          viewer: {
+            userId: admin.userId,
+            apiKeyId: null,
+            keyAgentId: null,
+            agentIds: [stage.agentId],
+            privateChannels: [],
+          } as never,
+          all: false,
+          principal: consoleOf(admin),
+          receiptId: randomUUID(),
+          ref: { by: "id", id },
+          reason: "sensitive",
+          keep: [],
+        });
+      expect(done.outcome).toBe("hidden");
+    }
+    const left = await shown();
+    expect(left).toContain(kept.id);
+    expect(left).not.toContain(doing.id);
+    expect(left).not.toContain(asking.id);
+    expect(
+      await home.cardOf(stage.agentId, { s: asking.id, r: asking.requestId }),
+    ).toBeNull();
   }, 60_000);
 
   test("a request whose asker is out of its private channel is answered in its thread and in the console's inbox by another who may", async () => {

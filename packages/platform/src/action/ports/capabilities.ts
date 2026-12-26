@@ -16,16 +16,12 @@ export type PullRequestReadable = Pick<
   | "listPullRequestFileStatuses"
   | "listPullRequestFiles"
   | "findPullRequestForBranch"
-  | "findPullRequestsForBranch"
   | "isAncestor"
 >;
 
 export type PullRequestWritable = Pick<
   GitHubApi,
-  | "maxBodyLength"
-  | "createPullRequest"
-  | "updatePullRequestBody"
-  | "setPullRequestState"
+  "maxBodyLength" | "createPullRequest" | "updatePullRequest"
 >;
 
 export type PullRequestMergeable = Pick<GitHubApi, "mergePullRequest">;
@@ -36,13 +32,28 @@ export type Reviewable = Pick<GitHubApi, "maxBodyLength" | "submitReview">;
 
 export type WorkflowRunnable = Pick<
   GitHubApi,
-  "dispatchWorkflow" | "getWorkflowRun" | "getCommitCi" | "rerunWorkflow"
+  | "dispatchWorkflow"
+  | "getWorkflowRun"
+  | "getCommitCi"
+  | "hasActiveWorkflow"
+  | "rerunWorkflow"
 >;
 
 /** The reviews a pull request has, and what their authors may do in its repository. */
 export type ReviewReadable = Pick<
   GitHubApi,
   "listPullRequestReviews" | "getRepositoryPermission"
+>;
+
+/** What changed in a repository since someone last looked. */
+export type ChangeReadable = Pick<
+  GitHubApi,
+  | "lastChangedItem"
+  | "listItemTimeline"
+  | "listItemEdits"
+  | "listWorkflowRuns"
+  | "checkedByActionsAlone"
+  | "listOpenPullRequestHeads"
 >;
 
 /** A run's jobs and a job's log. */

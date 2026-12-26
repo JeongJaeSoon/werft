@@ -26,6 +26,7 @@ import {
   type WorkspacePlan,
 } from "@werft-ai/runtime-core";
 import {
+  diskFree,
   type GitResourceLimits,
   gitCommand,
   gitConfigEnv,
@@ -43,7 +44,14 @@ import {
   SCOPED_HELPER,
   type Secret,
 } from "./git-environment.ts";
+import { type Collected, collect, collectTail } from "./git-output.ts";
 import { messageOf } from "./message-of.ts";
+import {
+  childOf,
+  entriesIn,
+  isDiskFull,
+  removeTree,
+} from "./workspace-tree.ts";
 
 /** What the host needs from a workspace before it starts an engine in it. */
 export interface WorkspacePreparer {
@@ -83,8 +91,7 @@ export interface WorkspacePreparer {
   /**
    * One repository the agent attached mid-session, as `attachRepositories`
    * adds each; the commit it was fetched at: its `commit` when it has one,
-   * else its branch's tip. Throws `AttachLimitError` past the fetch's time
-   * or size limit.
+   * else its branch's tip. Throws `AttachLimitError` for a fetch given up.
    */
   attachRepository?(
     repository: AdditionalWorkspaceRepository,
@@ -100,14 +107,15 @@ export type AttachedRepositories = {
 };
 
 /**
- * How long, and how large, one attachment's fetch may get. The size is the
- * scratch mirror's on disk; the checkout then takes its objects from that
- * mirror, so it gains no more than the mirror holds.
+ * When an attachment's fetch is given up: git has printed nothing of how far
+ * it is for `silentMs`, or the workspace, `workspaceBytes` at the most, has no
+ * room for the repository twice, in its scratch mirror and in the checkout
+ * that takes the objects from there.
  */
-export type AttachLimits = { timeoutMs: number; maxBytes: number };
+export type AttachLimits = { silentMs: number; workspaceBytes: number };
 export const DEFAULT_ATTACH_LIMITS: AttachLimits = {
-  timeoutMs: 300_000,
-  maxBytes: 2 * 1024 ** 3,
+  silentMs: 300_000,
+  workspaceBytes: Number.POSITIVE_INFINITY,
 };
 const ATTACH_SIZE_CHECK_MS = 1_000;
 // Where a scratch mirror holds a pinned commit until the checkout takes it.
@@ -117,8 +125,8 @@ export class AttachLimitError extends Error {
   constructor(readonly failure: "fetch_timeout" | "fetch_too_large") {
     super(
       failure === "fetch_timeout"
-        ? "The repository's fetch ran past its time limit"
-        : "The repository's fetch grew past its size limit",
+        ? "The repository's fetch got no further"
+        : "The repository does not fit in the workspace",
     );
   }
 }
@@ -213,8 +221,8 @@ export class GitWorkspace implements WorkspacePreparer {
       | ((token: string) => string)
       | null = null,
     private readonly attachLimits: AttachLimits = DEFAULT_ATTACH_LIMITS,
-    /** The claim's `egress_report` token, which a claim keeps once bound. */
-    private readonly egressReportToken = (): string | undefined => undefined,
+    /** The claim's egress trace ID, which a claim keeps once bound. */
+    private readonly egressTraceId = (): string | undefined => undefined,
   ) {}
 
   committedInstructions(): string | null {
@@ -225,30 +233,76 @@ export class GitWorkspace implements WorkspacePreparer {
     return this.instructions.commit;
   }
 
-  async prepare(input: {
+  /**
+   * A fresh clone in place of whatever the root holds, which stays as it is
+   * until the clone has arrived.
+   */
+  async replace(input: {
     descriptor: WorkspaceDescriptor;
-    restore: CheckpointRef | null;
     signal: AbortSignal;
-  }): Promise<WorkspacePlan["action"]> {
-    if (input.descriptor.repository === null) return this.prepareLocal(input);
-    const { access, url } = input.descriptor.repository;
+  }): Promise<void> {
+    const { repository } = input.descriptor;
+    if (repository === null) throw new Error("The session has no repository");
+    const { git, remote } = this.repositoryGit(repository, [], input.signal);
+    this.instructions = NOTHING_PINNED;
+    await this.clone(git, remote, repository.branch, input.signal, true);
+    // Not the session's branch when the remote no longer has that one.
+    const head = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    await this.pinCloned(git, head.stdout.trim(), input.signal);
+  }
+
+  private repositoryGit(
+    repository: NonNullable<WorkspaceDescriptor["repository"]>,
+    overrides: Array<[string, string]>,
+    signal: AbortSignal,
+  ): { git: Git; remote: Remote } {
+    const { access, url } = repository;
     const remote = routed(splitSecret(url), access, this.repositoryTransport);
     const redact = redactor(
       url,
       remote.secret,
       access === undefined ? [] : [access.token],
     );
-    // Filled in once the checkout's filter drivers are known.
-    const neutralized: Array<[string, string]> = [];
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
-        egressReportToken: this.egressReportToken(),
+        egressTraceId: this.egressTraceId(),
         network: options.network === true ? remote : null,
-        overrides: neutralized,
+        overrides,
         redact,
-        signal: input.signal,
+        signal,
       });
+    return { git, remote };
+  }
+
+  /** A fresh clone nothing has run in yet. */
+  private async pinCloned(
+    git: Git,
+    branch: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    this.instructions = await pinInstructions(
+      git,
+      this.root,
+      `refs/remotes/origin/${branch}`,
+      this.instructionFiles,
+      signal,
+    );
+  }
+
+  async prepare(input: {
+    descriptor: WorkspaceDescriptor;
+    restore: CheckpointRef | null;
+    signal: AbortSignal;
+  }): Promise<WorkspacePlan["action"]> {
+    if (input.descriptor.repository === null) return this.prepareLocal(input);
+    // Filled in once the checkout's filter drivers are known.
+    const neutralized: Array<[string, string]> = [];
+    const { git, remote } = this.repositoryGit(
+      input.descriptor.repository,
+      neutralized,
+      input.signal,
+    );
     this.instructions = NOTHING_PINNED;
     if (input.restore !== null) {
       // Decided before anything reads the checkout: the restorer replaces it
@@ -276,14 +330,7 @@ export class GitWorkspace implements WorkspacePreparer {
       case "recreate":
       case "clone":
         await this.clone(git, remote, plan.branch, input.signal);
-        // A fresh clone nothing has run in yet.
-        this.instructions = await pinInstructions(
-          git,
-          this.root,
-          `refs/remotes/origin/${plan.branch}`,
-          this.instructionFiles,
-          input.signal,
-        );
+        await this.pinCloned(git, plan.branch, input.signal);
         return plan.action;
       case "reuse": {
         // Before the first write: a killed worker's scratch may hold the
@@ -366,12 +413,29 @@ export class GitWorkspace implements WorkspacePreparer {
       limited.abort(error);
     };
     const signal = AbortSignal.any([outer, limited.signal]);
+    const scratch = await workerScratch(this.root, "attach");
+    if (scratch === undefined) {
+      throw new Error(`Workspace ${this.root} has no .git directory`);
+    }
+    const mirror = join(scratch, "remote.git");
+    const room = Math.min(
+      await diskFree(this.root),
+      this.attachLimits.workspaceBytes - (await bytesUnder(this.root)),
+    );
+    const fits = async () => 2 * (await bytesUnder(mirror)) <= room;
+    const silence = setTimeout(
+      () => stop(new AttachLimitError("fetch_timeout")),
+      this.attachLimits.silentMs,
+    );
+    // git shows how far a fetch is where it is asked to, a terminal or not.
+    const progress = { heard: () => void silence.refresh() };
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
-        egressReportToken: this.egressReportToken(),
+        egressTraceId: this.egressTraceId(),
         network: options.network === true ? remote : null,
         overrides: [],
+        ...(args.includes("--progress") ? progress : {}),
         redact: redactor(
           url,
           remote.secret,
@@ -379,24 +443,13 @@ export class GitWorkspace implements WorkspacePreparer {
         ),
         signal,
       });
-    const scratch = await workerScratch(this.root, "attach");
-    if (scratch === undefined) {
-      throw new Error(`Workspace ${this.root} has no .git directory`);
-    }
-    const mirror = join(scratch, "remote.git");
-    const timer = setTimeout(
-      () => stop(new AttachLimitError("fetch_timeout")),
-      this.attachLimits.timeoutMs,
-    );
     let measuring = false;
     const sizer = setInterval(() => {
       if (measuring) return;
       measuring = true;
-      void bytesUnder(mirror)
-        .then((bytes) => {
-          if (bytes > this.attachLimits.maxBytes) {
-            stop(new AttachLimitError("fetch_too_large"));
-          }
+      void fits()
+        .then((fit) => {
+          if (!fit) stop(new AttachLimitError("fetch_too_large"));
         })
         .finally(() => {
           measuring = false;
@@ -413,7 +466,7 @@ export class GitWorkspace implements WorkspacePreparer {
           git(
             [
               "clone",
-              "--quiet",
+              "--progress",
               "--bare",
               "--single-branch",
               "--branch",
@@ -435,7 +488,7 @@ export class GitWorkspace implements WorkspacePreparer {
           git(
             [
               "fetch",
-              "--quiet",
+              "--progress",
               "--no-tags",
               "--",
               source,
@@ -455,13 +508,11 @@ export class GitWorkspace implements WorkspacePreparer {
         }
       }
       // A clone quicker than the sampler is measured once more here.
-      if ((await bytesUnder(mirror)) > this.attachLimits.maxBytes) {
-        throw new AttachLimitError("fetch_too_large");
-      }
+      if (!(await fits())) throw new AttachLimitError("fetch_too_large");
       await check(
         git([
           "fetch",
-          "--quiet",
+          "--progress",
           "--no-tags",
           mirror,
           `+${fetched}:refs/remotes/${id}/${branch}`,
@@ -472,7 +523,7 @@ export class GitWorkspace implements WorkspacePreparer {
       if (exceeded !== undefined && !outer.aborted) throw exceeded;
       throw error;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(silence);
       clearInterval(sizer);
       await rm(scratch, { force: true, recursive: true });
     }
@@ -677,59 +728,91 @@ export class GitWorkspace implements WorkspacePreparer {
    * tree to the root, the clone's git directory into the root's `.git`, the
    * staging directory last. It is made before anything at the root is
    * deleted, so an attempt stopped at any point leaves `interrupted`.
+   *
+   * With `keepUntilCloned` nothing is deleted before the clone has arrived,
+   * unless the volume cannot hold both.
    */
   private async clone(
     git: Git,
     remote: Remote,
     branch: string,
     signal: AbortSignal,
+    keepUntilCloned = false,
   ): Promise<void> {
     signal.throwIfAborted();
     const gitDirectory = join(this.root, ".git");
     const staging = join(gitDirectory, CLONE_STAGING);
     await mkdir(this.root, { recursive: true });
-    // As for a reuse: the staging could not go in it, and what it points at
-    // is not the root's to empty.
     const found = await lstat(gitDirectory).catch(() => null);
     if (found !== null && !found.isDirectory()) {
-      throw new Error(
-        `Workspace ${this.root} refused: its .git is not a directory`,
-      );
+      // As for a reuse: the staging could not go in it, and what it points at
+      // is not the root's to empty.
+      if (!keepUntilCloned) {
+        throw new Error(
+          `Workspace ${this.root} refused: its .git is not a directory`,
+        );
+      }
+      await rm(gitDirectory, { force: true });
     }
-    await mkdir(staging, { recursive: true });
-    if (!(await lstat(staging)).isDirectory()) {
-      throw new Error(`Workspace ${this.root} refused: ${staging} is a link`);
+    const download = async () => {
+      await mkdir(staging, { recursive: true });
+      if (!(await lstat(staging)).isDirectory()) {
+        throw new Error(`Workspace ${this.root} refused: ${staging} is a link`);
+      }
+      for (const entry of await readdir(staging)) {
+        await rm(join(staging, entry), { force: true, recursive: true });
+      }
+      const cloneOf = (wanted: string[]) =>
+        git(
+          [
+            "clone",
+            "--quiet",
+            ...wanted,
+            "--",
+            remote.route ?? remote.url,
+            staging,
+          ],
+          // `/`, read-only: the mount above the root is the engine's to write
+          // (the Kubernetes backend), so a git looking for a repository from
+          // there could find a config the last engine planted.
+          { network: true, cwd: "/" },
+        );
+      let cloned = await cloneOf(["--branch", branch]);
+      // A restore onto a moved remote goes on from its default branch.
+      if (keepUntilCloned && /Remote branch .* not found/.test(cloned.stderr)) {
+        cloned = await cloneOf([]);
+      }
+      await check(Promise.resolve(cloned), "clone");
+    };
+    let downloaded = false;
+    if (keepUntilCloned) {
+      try {
+        await download();
+        downloaded = true;
+      } catch (error) {
+        if (!isDiskFull(error)) {
+          await rm(found?.isDirectory() ? staging : gitDirectory, {
+            force: true,
+            recursive: true,
+          });
+          throw error;
+        }
+      }
     }
+    await mkdir(staging, { recursive: true }).catch((error: unknown) => {
+      // A full volume takes no new directory until the root is emptied.
+      if (!keepUntilCloned || !isDiskFull(error)) throw error;
+    });
     // The root is the backend's mount point: empty it, keep it.
-    for (const entry of await readdir(this.root)) {
-      if (entry === ".git") continue;
-      await rm(join(this.root, entry), { force: true, recursive: true });
+    for (const { name, path } of await entriesIn(this.root)) {
+      if (name === ".git") continue;
+      await removeTree(path);
     }
-    for (const entry of await readdir(gitDirectory)) {
-      if (entry === CLONE_STAGING) continue;
-      await rm(join(gitDirectory, entry), { force: true, recursive: true });
+    for (const { name, path } of await entriesIn(gitDirectory)) {
+      if (name === CLONE_STAGING) continue;
+      await removeTree(path);
     }
-    for (const entry of await readdir(staging)) {
-      await rm(join(staging, entry), { force: true, recursive: true });
-    }
-    await check(
-      git(
-        [
-          "clone",
-          "--quiet",
-          "--branch",
-          branch,
-          "--",
-          remote.route ?? remote.url,
-          staging,
-        ],
-        // `/`, read-only: the mount above the root is the engine's to write
-        // (the Kubernetes backend), so a git looking for a repository from
-        // there could find a config the last engine planted.
-        { network: true, cwd: "/" },
-      ),
-      "clone",
-    );
+    if (!downloaded) await download();
     // Cloned through the proxy's route, origin names the route; the
     // repository's own URL is what a reuse compares and what the engine
     // should see.
@@ -740,9 +823,9 @@ export class GitWorkspace implements WorkspacePreparer {
       );
     }
     const stagedGit = join(staging, ".git");
-    for (const entry of await readdir(staging)) {
-      if (entry === ".git") continue;
-      await rename(join(staging, entry), join(this.root, entry));
+    for (const { name, raw, path } of await entriesIn(staging)) {
+      if (name === ".git") continue;
+      await rename(path, childOf(this.root, raw));
     }
     for (const entry of await readdir(stagedGit)) {
       await rename(join(stagedGit, entry), join(gitDirectory, entry));
@@ -1113,14 +1196,14 @@ function gitEnvironment(
   network: Remote | null,
   overrides: Array<[string, string]>,
   extra: GitExtras = {},
-  egressReportToken?: string,
+  egressTraceId?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {
     // A credential prompt would hang the claim; fail instead.
     ...UNTRUSTED_GIT_ENV,
     GIT_ALLOW_PROTOCOL: network?.protocol ?? "file",
     // Only a call that leaves this machine names the attempt to the proxy.
-    ...hostVariables(network === null ? undefined : egressReportToken),
+    ...hostVariables(network === null ? undefined : egressTraceId),
   };
   // Config through the environment outranks the repository's own, which
   // the last attempt's engine could write.
@@ -1160,8 +1243,13 @@ export type GitRunOptions = {
   input?: string;
   /** For tests; otherwise set by whether git may reach the network. */
   deadlineMs?: number;
+  /**
+   * Called as git prints on stderr. A caller that listens ends the run itself,
+   * through `signal`: no deadline does.
+   */
+  heard?: () => void;
   /** The userinfo of a network call's proxy variables (`hostVariables`). */
-  egressReportToken?: string | undefined;
+  egressTraceId?: string | undefined;
   extra?: GitExtras;
   /**
    * Caps git and every helper it forks (Linux only, see `gitCommand`); one
@@ -1250,7 +1338,7 @@ export async function runGitBytes(
   args: string[],
   options: GitRunOptions & { maxStdoutBytes?: number },
 ): Promise<{ code: number; stderr: string; stdout: Uint8Array }> {
-  const { egressReportToken, network, redact, signal } = options;
+  const { egressTraceId, network, redact, signal } = options;
   signal.throwIfAborted();
   const child = Bun.spawn(gitCommand(args, options.limits), {
     cwd: options.cwd,
@@ -1259,7 +1347,7 @@ export async function runGitBytes(
       network,
       options.overrides,
       options.extra,
-      egressReportToken,
+      egressTraceId,
     ),
     stderr: "pipe",
     stdin:
@@ -1279,10 +1367,13 @@ export async function runGitBytes(
     options.deadlineMs ??
     (network === null ? LOCAL_DEADLINE_MS : NETWORK_DEADLINE_MS);
   let timedOut = false;
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    stop();
-  }, deadlineMs);
+  const deadline =
+    options.heard === undefined
+      ? setTimeout(() => {
+          timedOut = true;
+          stop();
+        }, deadlineMs)
+      : undefined;
   signal.addEventListener("abort", stop);
   const limit = options.maxStdoutBytes ?? Number.POSITIVE_INFINITY;
   const abandon = child.exited.then(() => Bun.sleep(PIPE_GRACE_MS));
@@ -1290,7 +1381,7 @@ export async function runGitBytes(
   try {
     collected = await Promise.all([
       collect(child.stdout, limit, abandon, stop),
-      collectTail(child.stderr, STDERR_LIMIT_BYTES, abandon),
+      collectTail(child.stderr, STDERR_LIMIT_BYTES, abandon, options.heard),
       child.exited,
     ]);
   } finally {
@@ -1300,7 +1391,7 @@ export async function runGitBytes(
   const [stdout, stderr, code] = collected;
   signal.throwIfAborted();
   if (stdout.overflowed) throw new GitOutputLimitError(limit);
-  const said = new SecretScrubber([egressReportToken]).scrub(redact(stderr));
+  const said = new SecretScrubber([egressTraceId]).scrub(redact(stderr));
   const late = `git ran past its ${deadlineMs}ms deadline`;
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);
@@ -1324,121 +1415,15 @@ export async function runGitBytes(
   };
 }
 
-/**
- * Reads a pipe up to `limit` bytes. Without `onOverflow` the rest is drained
- * and dropped, so the writer never blocks on a full pipe; with it, reading
- * stops and the writer is expected to be killed. Reading also stops once
- * `abandon` settles, whoever still holds the pipe.
- */
-const ABANDONED = Symbol("abandoned");
-
-type Collected = { bytes: Uint8Array; overflowed: boolean };
-
-async function collect(
-  stream: ReadableStream<Uint8Array>,
-  limit: number,
-  abandon: Promise<void>,
-  onOverflow?: () => void,
-): Promise<Collected> {
-  const chunks: Uint8Array[] = [];
-  let held = 0;
-  let overflowed = false;
-  const reader = stream.getReader();
-  const abandoned = abandon.then(() => ABANDONED);
-  for (;;) {
-    const next = await Promise.race([reader.read(), abandoned]);
-    if (typeof next === "symbol") {
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-    const { done, value } = next;
-    if (done) break;
-    if (overflowed) continue;
-    if (held + value.byteLength > limit) {
-      overflowed = true;
-      const room = limit - held;
-      if (room > 0) chunks.push(value.subarray(0, room));
-      held = limit;
-      if (onOverflow !== undefined) {
-        onOverflow();
-        await reader.cancel().catch(() => undefined);
-        break;
-      }
-      continue;
-    }
-    chunks.push(value);
-    held += value.byteLength;
-  }
-  const bytes = new Uint8Array(held);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { bytes, overflowed };
-}
-
-/**
- * The last `limit` bytes of a pipe, as whole lines: once anything has been
- * dropped the first, partial line goes too, so no cut lands inside a URL or
- * credential the redaction would then no longer recognise.
- */
-async function collectTail(
-  stream: ReadableStream<Uint8Array>,
-  limit: number,
-  abandon: Promise<void>,
-): Promise<string> {
-  const chunks: Uint8Array[] = [];
-  let held = 0;
-  // The byte just before what is kept, once anything has been dropped.
-  let before: number | undefined;
-  const reader = stream.getReader();
-  const abandoned = abandon.then(() => ABANDONED);
-  for (;;) {
-    const next = await Promise.race([reader.read(), abandoned]);
-    if (typeof next === "symbol") {
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-    const { done, value } = next;
-    if (done) break;
-    chunks.push(value);
-    held += value.byteLength;
-    while (
-      chunks.length > 1 &&
-      held - (chunks[0] as Uint8Array).byteLength >= limit
-    ) {
-      const gone = chunks.shift() as Uint8Array;
-      held -= gone.byteLength;
-      before = gone.at(-1);
-    }
-  }
-  const bytes = new Uint8Array(held);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  let kept = bytes;
-  if (held > limit) {
-    kept = bytes.subarray(held - limit);
-    before = bytes[held - limit - 1];
-  }
-  if (before !== undefined && before !== 0x0a) {
-    const newline = kept.indexOf(0x0a);
-    kept =
-      newline < 0 ? kept.subarray(kept.byteLength) : kept.subarray(newline + 1);
-  }
-  return new TextDecoder().decode(kept);
-}
-
 export async function check(
   result: Promise<GitResult>,
   step: string,
 ): Promise<void> {
   const { code, stderr } = await result;
   if (code !== 0) {
-    throw gitFailed(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
+    // What a progress line showed before it was written over says nothing.
+    const said = stderr.replace(/^.*\r/gm, "").trim();
+    throw gitFailed(`git ${step} failed (exit ${code}): ${said}`);
   }
 }
 

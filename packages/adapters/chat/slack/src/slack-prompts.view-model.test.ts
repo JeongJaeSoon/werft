@@ -100,12 +100,6 @@ describe("the Slack permission card and its view model", () => {
       context: {},
       lines: ["Write a file", "Change · src/a.ts"],
     },
-    {
-      tool: "mcp__github__request_push",
-      input: {},
-      context: { repository: "acme/app", branch: "agent/s1" },
-      lines: ["Request a push: acme/app ← agent/s1", "Branch · agent/s1"],
-    },
   ])(
     "the $tool card lists the named values under its line, each value once",
     ({ lines, ...request }) => {

@@ -45,9 +45,9 @@ import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
-  releaseIn,
   sessionReleases,
   startingInWorkspace,
 } from "../testing/releases.ts";
@@ -182,7 +182,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   const owner = crypto.randomUUID();
   const stranger = crypto.randomUUID();
   const KEEPALIVE_MS = 300;
-  const releaseOf = new Map<string, string>();
+  const agentOf = new Map<string, string>();
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: databaseUrl, max: 8 });
@@ -234,7 +234,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       }),
     );
     for (const ownerId of [owner, stranger]) {
-      releaseOf.set(ownerId, await releaseIn(db, ownerId));
+      agentOf.set(ownerId, await agentIn(db, ownerId));
       await allowRepositories(db, ownerId, ["sample-app"]);
     }
     notifier = new PostgresSessionNotifier(
@@ -327,7 +327,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: JSON.stringify({
-        agent_release_id: releaseOf.get(ownerId),
+        agent_id: agentOf.get(ownerId),
         repository_id: "sample-app",
         message: "Inspect the failing unit test and propose a fix.",
       }),

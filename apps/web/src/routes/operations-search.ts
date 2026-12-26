@@ -17,6 +17,8 @@ export interface OperationsSearch {
 // `| undefined` lets a pick be unset by spreading; the router leaves it out.
 export interface OperationsToolsSearch extends OperationsSearch {
   readonly agent_id?: string | undefined;
+  /** The tool whose calls are open. */
+  readonly tool?: string | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,6 +70,9 @@ export function operationsToolsSearch(
     ...lastDay(search),
     ...(typeof search.agent_id === "string" && UUID.test(search.agent_id)
       ? { agent_id: search.agent_id }
+      : {}),
+    ...(typeof search.tool === "string" && search.tool !== ""
+      ? { tool: search.tool }
       : {}),
   };
 }

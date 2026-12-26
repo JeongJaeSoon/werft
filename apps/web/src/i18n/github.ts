@@ -262,7 +262,7 @@ export const githubKo = {
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
   "github.feature.merge": "자기 PR 머지",
   "github.feature.mergeHint":
-    "사용자가 머지하라고 지시하면 에이전트가 자기 세션이 연 PR을 squash로 머지합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 머지합니다.",
+    "사용자가 머지하라고 지시하면 에이전트가 자기 세션이 연 PR을 저장소가 허용한 방식으로 머지합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 머지합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
     "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
@@ -603,7 +603,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Leave comments, change requests and approvals on pull requests. Needs a reviewer App.",
   "github.feature.merge": "Merge its own pull requests",
   "github.feature.mergeHint":
-    "When a person tells it to, an agent squash-merges a pull request its own session opened. GitHub still decides on required checks and reviews, and branch protection is never bypassed. Off by default, and the agent's GitHub tab must have it on as well.",
+    "When a person tells it to, an agent merges a pull request its own session opened, by a method the repository allows. GitHub still decides on required checks and reviews, and branch protection is never bypassed. Off by default, and the agent's GitHub tab must have it on as well.",
   "github.ceiling.title": "Features agents may use",
   "github.ceiling.hint":
     "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
@@ -946,7 +946,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "PR にコメント・変更依頼・承認のレビューを残します。レビュー承認用 App があると有効にできます。",
   "github.feature.merge": "自分の PR のマージ",
   "github.feature.mergeHint":
-    "人が指示したとき、エージェントは自分のセッションが開いた PR を squash でマージします。必須チェックとレビューは GitHub が判断し、ブランチ保護は回避しません。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
+    "人が指示したとき、エージェントは自分のセッションが開いた PR をリポジトリが許可する方式でマージします。必須チェックとレビューは GitHub が判断し、ブランチ保護は回避しません。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
   "github.ceiling.title": "エージェントが使える機能",
   "github.ceiling.hint":
     "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",

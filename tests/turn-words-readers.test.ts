@@ -35,6 +35,8 @@ type GoesTo =
   | "work";
 
 const READERS: Record<string, GoesTo> = {
+  // A push request's reason, not a turn's, and only compared.
+  "packages/db/src/action/push-request-reads.ts#pushCardOf": "nobody",
   "packages/db/src/conversations/context-fragments.ts#read": "another turn",
   "packages/db/src/conversations/conversation-read-tools.ts#endedTurns":
     "another turn",

@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type { AgentUsage, PutAgentUsageResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -18,7 +23,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
-import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
+import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -36,6 +41,17 @@ interface Draft {
   readonly revision: number;
 }
 
+/** Who may use the agent; the server answers only those who manage it. */
+export const agentUsageQuery = (client: ApiClient, agentId: string) => ({
+  queryKey: [...queryKeysOf(client).agent(agentId), "usage"] as const,
+  queryFn: () =>
+    unwrap(
+      client.GET("/v1/agents/{id}/usage", {
+        params: { path: { id: agentId } },
+      }),
+    ),
+});
+
 /**
  * Who may use the agent. Only those who manage it may read or change this, so
  * nobody else gets the section, and a refused read leaves it out too.
@@ -51,17 +67,8 @@ export function UsableBy({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const key = [...queryKeysOf(client).agent(agentId), "usage"] as const;
-  const usage = useQuery({
-    queryKey: key,
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/usage", {
-          params: { path: { id: agentId } },
-        }),
-      ),
-    enabled: manages,
-  });
+  const query = agentUsageQuery(client, agentId);
+  const usage = useQuery({ ...query, enabled: manages });
   if (!manages) return null;
   if (!usage.data) {
     // Refused, or an API from before the setting.
@@ -82,7 +89,7 @@ export function UsableBy({
       <UsageForm
         agentId={agentId}
         usage={usage.data}
-        usageKey={key}
+        usageKey={query.queryKey}
         notify={notify}
       />
     </SettingsSection>
@@ -165,13 +172,9 @@ function UsageForm({
       queryClient.setQueryData(usageKey, answer.usage);
       setDraft(null);
       notify(t("agentUsage.saved"));
-      // The agent and the lists say whether its audience is limited.
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).agent(agentId),
-        }),
-        queryClient.invalidateQueries(agentListsFilter(client)),
-      ]);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeysOf(client).agent(agentId),
+      });
     },
     onError: async (problem, sent) => {
       if (isApiError(problem, "VERSION_MISMATCH")) {

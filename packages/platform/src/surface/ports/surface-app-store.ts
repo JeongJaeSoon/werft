@@ -1,6 +1,5 @@
 import type {
   GetSlackAppResponse,
-  SlackAppCleanup,
   SlackAppKind,
   SlackAppSecretPurpose,
   SlackAppSettings,
@@ -12,6 +11,10 @@ import type {
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
 import type { MemberNoticeClaim } from "./member-notice-store.ts";
+import type {
+  SurfaceAppCleanupStore,
+  SurfaceAppCleanupTry,
+} from "./surface-app-cleanup.ts";
 
 /** What Slack answers to `apps.manifest.create`; the secrets are stored, never shown. */
 export type CreatedSurfaceApp = {
@@ -118,30 +121,26 @@ export type SurfaceAppClosed = {
   buffered: number;
 };
 
-/** `settled`: another delete finished first; nothing was closed now. */
-export type FinishDeleteResult =
-  | { outcome: "settled"; app: SurfaceAppRecord }
-  | {
+/**
+ * `settled`: no Slack app to delete (it failed, was abandoned or is deleted
+ * already). `deleted`: closed now, with the Slack side's first try, which is
+ * the caller's to make.
+ */
+export type DeleteAppResult =
+  | (SurfaceAppCleanupTry & {
       outcome: "deleted";
       app: SurfaceAppRecord;
       closed: SurfaceAppClosed;
-      /**
-       * The bot token the app held; null when it was never installed, or
-       * when it did not open under this key (`botTokenUnreadable`).
-       */
-      botToken: string | null;
-      botTokenUnreadable: boolean;
       /** Of a workspace's own app that was sending notices: its last one. */
       lastNotice: MemberNoticeClaim | null;
-      receiptId: string;
-    };
+    })
+  | { outcome: "settled" | "creating"; app: SurfaceAppRecord }
+  | { outcome: "not_found" | "actor_inactive" | "outranked" };
 
-/**
- * `begun`: the app is now `deleting` and Slack must be asked. `settled`:
- * no Slack app to delete (it failed, was abandoned or is gone already).
- */
-export type BeginDeleteResult =
-  | { outcome: "begun" | "settled" | "creating"; app: SurfaceAppRecord }
+/** `settled`: no cleanup of the app waits for an admin. */
+export type RecheckCleanupResult =
+  | { outcome: "begun"; app: SurfaceAppRecord; tried: SurfaceAppCleanupTry }
+  | { outcome: "settled"; app: SurfaceAppRecord }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };
 
 export type SurfaceEventsCheck = Omit<
@@ -154,7 +153,7 @@ export type SurfaceEventsCheck = Omit<
  * call: `beginAgentApp` records `creating`, `finishCreate` records what
  * Slack answered and seals the app's secrets in the same transaction.
  */
-export interface SurfaceAppStore {
+export interface SurfaceAppStore extends SurfaceAppCleanupStore {
   setEvents(
     workspaceId: string,
     slackAppId: string,
@@ -336,31 +335,41 @@ export interface SurfaceAppStore {
    * agent name; `installed` is whether the agent's bot identity is active.
    */
   listMade(workspaceId: string): Promise<MadeSurfaceApp[]>;
+  /** Apps Werft closed that wait for an admin to take them out of Slack. */
+  listLeftInSlack(workspaceId: string): Promise<MadeSurfaceApp[]>;
   /** The Slack user whose token made the workspace's newest app. */
   lastTokenUser(workspaceId: string): Promise<string | null>;
-  beginDelete(input: {
-    workspaceId: string;
-    slackAppId: string;
-    actor: SurfaceAppActor;
-  }): Promise<BeginDeleteResult>;
   /**
-   * In one transaction: marks the app deleted, drops its secrets, closes
-   * what it holds (installs, identities, bindings, unsent outbox rows, the
-   * judgment buffer) and writes its `delete_slack_app` receipt. The bot
-   * token is read before it goes, for the revoke after commit; one that
-   * does not open is dropped all the same, and the receipt says so.
+   * In one transaction: marks the app deleted, drops its secrets but the bot
+   * token, closes what it holds (installs, identities, bindings, unsent
+   * outbox rows, the judgment buffer), writes its `delete_slack_app` receipt
+   * and stores what is left to do in Slack with the first try begun. A bot
+   * token that does not open is dropped, and the receipt says so.
    */
-  finishDelete(input: {
+  deleteApp(input: {
     workspaceId: string;
     slackAppId: string;
     actor: SurfaceAppActor;
-  }): Promise<FinishDeleteResult>;
-  /** Adds what the Slack side's cleanup came to to the delete's receipt. */
-  recordDeleteCleanup(
+  }): Promise<DeleteAppResult>;
+  /**
+   * An admin's own try at a cleanup that waits for one, with a
+   * `recheck_slack_app_delete` receipt its outcome is written to.
+   */
+  recheckCleanup(input: {
+    workspaceId: string;
+    slackAppId: string;
+    actor: SurfaceAppActor;
+  }): Promise<RecheckCleanupResult>;
+  /**
+   * Keeps an app Slack made that could not be recorded as created (its row
+   * was replaced meanwhile, or its agent deleted) as one to take out of
+   * Slack, with the first try begun. Null when it was recorded after all.
+   */
+  bookUnkeptApp(
     workspaceId: string,
-    receiptId: string,
-    cleanup: SlackAppCleanup,
-  ): Promise<void>;
+    slackAppId: string,
+    made: { appId: string; maker: string },
+  ): Promise<SurfaceAppCleanupTry | null>;
 }
 
 // The app store as each of its users sees it. A user depends on the narrow
@@ -377,6 +386,7 @@ export type SurfaceAppLookup = Pick<
   | "getSettings"
   | "lastTokenUser"
   | "listMade"
+  | "listLeftInSlack"
   | "linkAppClient"
 >;
 
@@ -404,7 +414,7 @@ export type SurfaceAppLifecycle = Pick<
   | "storeBotToken"
   | "setBotScopes"
   | "failCreate"
-  | "beginDelete"
-  | "finishDelete"
-  | "recordDeleteCleanup"
+  | "deleteApp"
+  | "recheckCleanup"
+  | "bookUnkeptApp"
 >;

@@ -39,7 +39,7 @@
 | `unknown_turn` | 결과를 모르고 아무도 결정하지 않은 턴이 있음 |
 | `unknown_covered` | 저장본이 그 턴이나 그 뒤에 만들어짐 |
 | `restore_point` | 복원할 수 있는 저장본이 있음 |
-| `uncovered` | 저장본에 담기지 않은 턴이 돌았음 |
+| `uncovered` | 저장본에 담기지 않은 턴이 돌았고, worker가 끝내 저장하지 못한 채 두고 간 턴도 아님 |
 | `gap` | 위와 같고, `start_fresh`로 포기한 턴도 아님 |
 | `restart_asked` | 사람이 다시 시작을 부탁해, 다음 worker가 쥘 때 지난 context를 포기함 |
 | `work_to_lose` | `start_fresh`가 결과를 모르는 턴 말고도 잃게 할 것이 있음 |
@@ -285,7 +285,7 @@
 | --- | --- |
 | 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts` |
 | token을 많이 쓴 세션을 멈춰 둠 | `sessions/token-pause.ts` |
-| 비상 정지와 그 해제 | `sessions/emergency-stop.ts` |
+| 비상 정지와 그 해제, 어드민의 대화 숨기기 | `sessions/emergency-stop.ts` |
 | 실행 권한 회수, 출처 삭제 | `sessions/execution-revocation.ts`, `sessions/source-deletion.ts` |
 | 저장본을 잃었거나 지금 worker가 열 수 없음 | `sessions/lost-checkpoints.ts`, `sessions/restore-failures.ts` |
 | worker를 띄우기 전에 저장본에 빠진 턴이 있는 것을 앎 | `sessions/context-gap.ts` |

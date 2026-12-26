@@ -10,7 +10,6 @@ type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 export interface InputViewNames {
   readonly tool: string;
   readonly change: string;
-  readonly branch: string;
   readonly reason: string;
 }
 

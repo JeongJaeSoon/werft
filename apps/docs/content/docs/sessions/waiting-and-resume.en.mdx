@@ -164,11 +164,11 @@ A session can wait for these three things only.
 
 | Waits for | Carries on when |
 |---|---|
-| CI | Every check on the pull request's newest commit has finished, passed or failed |
+| CI | Every check on the named commit has finished, passed or failed. After a new commit is pushed, the results of the one before it do not end the wait |
 | Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
 | Merge | The pull request is merged or closed |
 
-An agent can also wait for a pull request it opens in the same turn. The push goes out and the pull request opens after the turn ends, so the console shows **Opening a PR** until it has a number. When the agent pushes a new commit to an open pull request, it waits for that commit's CI. If the push fails or the pull request cannot be opened, the agent gets the reason and carries on from there.
+An agent can also wait for a commit it pushed, or a pull request it opened, in the same turn. A wait for CI names the repository and the commit, so it needs no pull request. Right after a push, when the CI does not exist yet, it waits until it does. When the repository has no active workflow, the agent is told that no CI shows for it, and no wait is set.
 
 To set a wait:
 
@@ -202,7 +202,6 @@ Each time it carries on, the server checks again whether another organization sh
 | The end date passed. It is seven days unless you name another | Ask again |
 | The person who asked can no longer give this agent work | Someone who can asks again |
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
-| The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
 | Someone stopped the work | Ask again |
 | The session was started over | Press **Wait again** on the line where it started over |

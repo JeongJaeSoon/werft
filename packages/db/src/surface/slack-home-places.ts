@@ -11,7 +11,11 @@ import {
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { conversations, pendingRequests, sessions } from "../schema.ts";
-import { sessionNeedsInput, surfacePromptOf } from "../sessions/index.ts";
+import {
+  sessionCleanedUp,
+  sessionNeedsInput,
+  surfacePromptOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** Where a request's card stands in Slack, for a press made elsewhere. */
@@ -148,7 +152,8 @@ export function createPostgresSlackHomePlaces(db: Database) {
           JOIN slack_outbox o ON o.session_id = asked.session_id
             AND o.session_link_id = l.id AND o.kind = 'input_notice'
             AND o.dedupe_key = 'prompt:' || l.id::text || ':' || asked.request_id
-            AND o.channel_id = l.channel_id AND o.slack_ts IS NOT NULL`),
+            AND o.channel_id = l.channel_id AND o.slack_ts IS NOT NULL
+          WHERE NOT ${sessionCleanedUp(sql`asked.session_id`)}`),
       );
       return rows.map((row) => ({
         requestId: row.request_id,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  type ClaimTelemetry,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
@@ -42,7 +43,10 @@ const CURRENT_TOKEN = {
   origin: "enrolled",
 };
 
-function harness(options: { settingTools?: false } = {}) {
+function harness(
+  options: { settingTools?: false; telemetry?: ClaimTelemetry } = {},
+) {
+  const { telemetry } = options;
   const waitCalls: unknown[] = [];
   let waitAnswer: Awaited<ReturnType<ConversationWaitTool["call"]>> = {
     outcome: "none_set",
@@ -129,6 +133,9 @@ function harness(options: { settingTools?: false } = {}) {
               waitTool: waits,
               scheduledWorkTool: scheduledWork,
             }),
+        ...(telemetry === undefined
+          ? {}
+          : { telemetry: { claim: async () => telemetry } }),
         runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
@@ -398,6 +405,48 @@ describe("the conversation runtime's routes", () => {
           }),
         ),
       ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    }
+  });
+
+  test("a turn says where its spans go only while tracing is on and to a runtime that takes it, and never asks for content", async () => {
+    const tracing: ClaimTelemetry = {
+      enabled: true,
+      ingest_url: "http://api:4319",
+      content_mode: "full",
+      content_max_bytes: 4_096,
+      sampler: "traceidratio",
+      sampler_arg: 0.5,
+    };
+    const take = async (
+      telemetry: ClaimTelemetry | undefined,
+      takes?: string[],
+    ) => {
+      const { post, enqueue } = harness(
+        telemetry === undefined ? {} : { telemetry },
+      );
+      await enqueue(["reply"]);
+      const response = await post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: runtimeId,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      expect(response.status).toBe(200);
+      const { turn } = conversationNextTurnResponseSchema.parse(
+        await response.json(),
+      );
+      expect(turn?.decision_tools).toEqual(["reply"]);
+      return turn;
+    };
+    expect((await take(tracing, ["telemetry"]))?.telemetry).toEqual({
+      ...tracing,
+      content_mode: "metadata",
+    });
+    for (const turn of [
+      await take(tracing),
+      await take(tracing, ["reads_first"]),
+      await take({ enabled: false }, ["telemetry"]),
+      await take(undefined, ["telemetry"]),
+    ]) {
+      expect(turn).not.toHaveProperty("telemetry");
     }
   });
 

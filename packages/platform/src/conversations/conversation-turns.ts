@@ -16,6 +16,7 @@ import {
   type ConversationTurnResult,
   type ConversationTurnState,
   type ConversationTurnTake,
+  type HideAsk,
   type JudgmentAnswer,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
@@ -272,7 +273,9 @@ export function createUnsolicitedTurnSpeaker(deps: {
         judgment_id: spoken.judgmentId,
         agent_id: spoken.agentId,
         start_outcome: started.outcome,
-        ...(started.outcome === "queued" ? { turn_id: started.turnId } : {}),
+        ...(started.outcome === "queued"
+          ? { conversation_turn_id: started.turnId }
+          : {}),
       });
       switch (started.outcome) {
         case "queued":
@@ -759,13 +762,13 @@ export async function endMentionTurns(deps: {
         await deps.retries.tell(turnId, "retrying");
       } catch (error) {
         deps.logger.warn("Mention turn retry line not written", {
-          turn_id: turnId,
+          conversation_turn_id: turnId,
           error: error instanceof Error ? error.message : String(error),
         });
       }
     });
     deps.logger.info("Mention turn tried again", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
       retry_outcome: started.outcome,
     });
@@ -843,7 +846,7 @@ export async function endMentionTurns(deps: {
     const started = await deps.retryUnasked(turnId);
     if (started.outcome !== "queued") return "none";
     deps.logger.info("Unasked turn placed again", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
     });
     result.placedAgain += 1;
@@ -855,7 +858,7 @@ export async function endMentionTurns(deps: {
     // The pass's own time, whatever clock the turns are judged by.
     if (Date.now() >= deps.deadline) break;
     const at = now();
-    const ids = { turn_id: turn.turnId, agent_id: turn.agentId };
+    const ids = { conversation_turn_id: turn.turnId, agent_id: turn.agentId };
     try {
       const age = at.getTime() - turn.createdAt.getTime();
       const queued = await deps.queue.outcome(turn.turnId, at);
@@ -1040,7 +1043,7 @@ export async function endMentionTurns(deps: {
       } catch (error) {
         result.failed += 1;
         deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
-          turn_id: turnId,
+          conversation_turn_id: turnId,
           error_name: error instanceof Error ? error.name : "UnknownError",
         });
       }
@@ -1132,6 +1135,8 @@ export function createConversationRuntimeTurns(deps: {
    * runtime that takes them to read again first. Absent, no turn carries any.
    */
   earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
+  /** Absent, or null for a turn, the engine's own words on hiding stand. */
+  hideAsk?: (turnId: ConversationTurnId) => Promise<HideAsk | null>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1295,8 +1300,14 @@ export function createConversationRuntimeTurns(deps: {
       ? ((await deps.earlierReads?.(handed.turn_id).catch(() => undefined)) ??
         [])
       : [];
+    const hideAsk = input.takes?.includes(
+      "hide_ask" satisfies ConversationTurnTake,
+    )
+      ? await deps.hideAsk?.(handed.turn_id).catch(() => null)
+      : null;
     const carried: ConversationRuntimeTurn = {
       ...handed,
+      ...(hideAsk == null ? {} : { hide_ask: hideAsk }),
       ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
     };
     await deps.leased?.(carried);

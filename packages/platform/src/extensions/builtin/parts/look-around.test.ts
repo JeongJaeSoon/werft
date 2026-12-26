@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { LookAroundTargetKey, TaskProposalId } from "@werft-ai/contracts";
-import type { LookAroundTargetReading } from "../../../routines/index.ts";
+import {
+  type LookAroundTargetKey,
+  PROPOSAL_BODY_MAX,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
+import {
+  LOOK_AROUND_CHANGE_UNREAD,
+  type LookAroundTargetChange,
+  type LookAroundTargetReading,
+} from "../../../routines/index.ts";
 import type { WerftMcpCall } from "../part.ts";
 import {
   LOOK_AROUND_TARGETS_PER_CALL,
@@ -35,8 +43,10 @@ function partWith(
   options: {
     readings?: Record<string, LookAroundTargetReading>;
     due?: LookAroundTargetDue[] | Error;
+    change?: LookAroundTargetChange;
   } = {},
 ) {
+  const changeRead: string[] = [];
   const asked: { call: WerftMcpCall; input: LookAroundProposalInput }[] = [];
   const checked: WerftMcpCall[] = [];
   const read: string[] = [];
@@ -70,10 +80,24 @@ function partWith(
         read.push(target);
         return options.readings?.[target] ?? "open";
       },
+      readChange: async (scope, target) => {
+        expect(scope).toBe(RUN);
+        changeRead.push(target);
+        return options.change ?? LOOK_AROUND_CHANGE_UNREAD;
+      },
       logger: { warn: (message) => warned.push(message) },
     }).tools ?? [];
   if (tool === undefined) throw new Error("no tool");
-  return { tool, asked, checked, read, dueAsked, withdrawn, warned };
+  return {
+    tool,
+    asked,
+    checked,
+    read,
+    changeRead,
+    dueAsked,
+    withdrawn,
+    warned,
+  };
 }
 
 const ARGS = {
@@ -121,7 +145,7 @@ describe("propose_task", () => {
     expect(asked[0]?.input).toMatchObject({
       sourceId: "src-issues",
       item: { kind: "task", taskId: "t-1" },
-      changedAt: Date.parse("2026-12-20T00:00:00Z"),
+      change: { at: Date.parse("2026-12-20T00:00:00Z"), undated: "" },
       draft: {
         goal: "Fix the flaky test",
         doneWhen: "CI is green on main",
@@ -141,13 +165,35 @@ describe("propose_task", () => {
     const post = (ts: string) =>
       tool.call({ ...ARGS, item: { kind: "message", ts } }, CALL);
     expect((await post("100.000001")).isError).toBeUndefined();
-    expect(asked.map(({ input }) => [input.item, input.changedAt])).toEqual([
-      [{ kind: "message", ts: "100.000001" }, 100_000.001],
+    expect(asked.map(({ input }) => [input.item, input.change])).toEqual([
+      [
+        { kind: "message", ts: "100.000001" },
+        { at: 100_000.001, undated: "" },
+      ],
     ]);
     for (const ts of ["100", "100.1", "the first post", ""]) {
       expect((await post(ts)).isError).toBe(true);
     }
     expect(asked).toHaveLength(1);
+  });
+
+  test("an issue or pull request changed as the server read it did, whatever the call says", async () => {
+    for (const kind of ["issue", "pull_request"]) {
+      for (const change of [
+        { at: 0, undated: "" },
+        { at: 1_000, undated: "a commit" },
+        LOOK_AROUND_CHANGE_UNREAD,
+      ]) {
+        const { tool, asked, changeRead } = partWith(
+          { outcome: "opened", expiresAt: new Date() },
+          true,
+          { change },
+        );
+        await tool.call({ ...ARGS, item: { kind, number: 7 } }, CALL);
+        expect(asked[0]?.input.change).toEqual(change);
+        expect(changeRead).toEqual([key(7)]);
+      }
+    }
   });
 
   test("a call that says nothing of how much it matters is medium, and a word outside the three is refused", async () => {
@@ -161,6 +207,30 @@ describe("propose_task", () => {
     expect(refused.isError).toBe(true);
     expect(asked).toHaveLength(1);
   });
+
+  const two =
+    "배포 시험이 이번 주에 두 번 실패해서, 원인을 찾아보면 어떨까 합니다. v1.4.2 이후의 기록부터 보겠습니다.";
+  test.each([
+    ["a third sentence", `${two} 끝나면 알려 드리겠습니다.`],
+    ["a second line", "원인을 찾아보겠습니다\n기록부터 봅니다"],
+    ["more than the card takes", "가".repeat(PROPOSAL_BODY_MAX + 1)],
+  ])(
+    "an offer with %s is not proposed, and the model can say it again",
+    async (_, offer) => {
+      const { tool, asked } = partWith({
+        outcome: "opened",
+        expiresAt: new Date(),
+      });
+      const refused = await tool.call({ ...ARGS, offer }, CALL);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toContain("Not proposed: `offer`");
+      expect(refused.content[0]?.text).not.toContain(offer);
+      expect(asked).toEqual([]);
+      const said = await tool.call({ ...ARGS, offer: ` ${two}\n` }, CALL);
+      expect(said.isError).toBeUndefined();
+      expect(asked.map(({ input }) => input.draft.offer)).toEqual([two]);
+    },
+  );
 
   for (const [what, extra] of [
     ["another agent's id", { agent_id: "agent-2" }],
@@ -181,12 +251,14 @@ describe("propose_task", () => {
   }
 
   test("a skip is told as not proposed, and a refusal as a tool error", async () => {
-    const skipped = await partWith({
-      outcome: "skipped",
-      reason: "expired_without_change",
-    }).tool.call(ARGS, CALL);
-    expect(skipped.isError).toBeUndefined();
-    expect(skipped.content[0]?.text).toStartWith("Not proposed");
+    for (const reason of ["expired_without_change", "change_unread"] as const) {
+      const skipped = await partWith({
+        outcome: "skipped",
+        reason,
+      }).tool.call(ARGS, CALL);
+      expect(skipped.isError).toBeUndefined();
+      expect(skipped.content[0]?.text).toStartWith("Not proposed");
+    }
     const refused = await partWith({
       outcome: "refused",
       reason: "not_look_around",
@@ -217,9 +289,9 @@ describe("propose_task: the target as the server reads it", () => {
   });
 
   test("with no run, it reads nothing and looks at no other proposal", async () => {
-    const { tool, read, dueAsked } = partWith(opened, false);
+    const { tool, read, changeRead, dueAsked } = partWith(opened, false);
     await tool.call(ARGS, CALL);
-    expect([read, dueAsked]).toEqual([[], []]);
+    expect([read, changeRead, dueAsked]).toEqual([[], [], []]);
   });
 
   const due = (n: number, proposedState: "open" | "closed" | null) => ({

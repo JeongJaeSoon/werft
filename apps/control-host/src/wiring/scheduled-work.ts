@@ -16,10 +16,12 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type ChannelMemberCheckable,
+  channelNameGate,
   createConversationFollowUpService,
   createRoutineService,
   FOLLOW_UP_WAKING,
   SessionServiceError,
+  type SessionStartChannels,
   type SurfaceBindingStore,
   wouldAllow,
 } from "@werft-ai/platform";
@@ -33,6 +35,8 @@ export type ScheduledWorkDeps = {
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
   >;
+  /** Tells a public channel from one only its members turn a routine on in. */
+  startChannels: SessionStartChannels;
   bindings?: SurfaceBindingStore;
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
@@ -65,10 +69,16 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     members: deps.channelMembers,
-    // Only a new routine asks these, and none is made here.
+    channelNames: channelNameGate(deps.startChannels),
+    // Only making a routine and running one now ask these, and neither is
+    // done here.
     threads: { find: async () => "unavailable" },
     sharingOf: async () => null,
     watchChannel: async () => "not_in_channel",
+    runs: {
+      placeOf: async () => ({ block: "place_unreachable" }),
+      watched: async () => "unreadable",
+    },
   });
   const followUps = createConversationFollowUpService({
     authorization,

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type {
+  ChangeReadable,
   Commentable,
   PullRequestMergeable,
   PullRequestReadable,
@@ -12,7 +13,7 @@ import type {
 } from "./capabilities.ts";
 import type { GitHubApi } from "./github-api.ts";
 
-// Compile-time proof (checked by the typecheck, not at run time): the nine
+// Compile-time proof (checked by the typecheck, not at run time): the
 // capabilities together name every member of GitHubApi, and GitHubApi can
 // stand in for their sum. A member added to GitHubApi that no capability
 // carries makes `Covers` false and this file stop compiling.
@@ -24,6 +25,7 @@ type Sum = RepositoryReadable &
   Reviewable &
   ReviewReadable &
   WorkflowRunnable &
+  ChangeReadable &
   WorkflowLogReadable;
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B
@@ -35,6 +37,6 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B
 const sameMembers: Equal<keyof Sum, keyof GitHubApi> = true;
 const apiIsTheSum: GitHubApi extends Sum ? true : false = true;
 
-test("the nine action capabilities add up to GitHubApi", () => {
+test("the action capabilities add up to GitHubApi", () => {
   expect([sameMembers, apiIsTheSum]).toEqual([true, true]);
 });

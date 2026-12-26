@@ -274,14 +274,28 @@ pass "source ${project} removed: no container, volume or network left"
 
 # --- 3. restore into a new project, verify, start the apps -------------------
 note "== restored project ${restored} (ports ${port_base}..$((port_base + 3)))"
+# The original bucket went with the source, and nothing was deleted since the
+# backup.
 bash scripts/restore.sh "$backup_dir" --into "$restored" --port-base "$port_base" \
-  >"$out/restore.log" 2>&1 || { tail -40 "$out/restore.log" >&2; fail "restore"; }
+  --allow-missing-deletions >"$out/restore.log" 2>&1 || { tail -40 "$out/restore.log" >&2; fail "restore"; }
 bash scripts/verify-restore.sh --project "$restored" >"$out/verify.log" 2>&1 \
   || { tail -40 "$out/verify.log" >&2; fail "verify-restore"; }
 grep -E '^(PASS|FAIL|SKIP|checkpoints=)' "$out/verify.log" | tee -a "$record" >&2 || true
 session_row "$restored" "$session" >"$out/session-restored.txt"
 checkpoint_rows "$restored" "$session" >"$out/checkpoints-restored.txt"
 manifest "$restored" "$session" "$revision" >"$out/manifest-restored.json"
+
+# The backup names the source's container addresses, and the API refuses a
+# connection to one for five minutes after its report (COMPONENT_ADDRESS_TIMES).
+# Docker may have given one to a fake by now.
+held=1
+for _ in $(seq 35); do
+  held="$(psql_in "$restored" -Atc "select count(*) from installation_component_addresses
+    where reported_at > now() - interval '5 minutes'" </dev/null)"
+  [ "$held" != 0 ] || break
+  sleep 10
+done
+[ "$held" = 0 ] || fail "the source's container addresses are still held"
 
 echo restored >"$out/phase"
 store_before="$(dst ps -q localstack)"

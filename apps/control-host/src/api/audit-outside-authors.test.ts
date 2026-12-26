@@ -59,6 +59,10 @@ const REASON = {
 const owner = randomUUID();
 const otherAdmin = randomUUID();
 const conversations = { [INSIDE]: randomUUID(), [SHARED]: randomUUID() };
+const topicIds: Record<string, string> = {
+  [INSIDE]: randomUUID(),
+  [SHARED]: randomUUID(),
+};
 const turnIds: Record<string, string[]> = { [INSIDE]: [], [SHARED]: [] };
 
 let client: PGlite;
@@ -84,7 +88,7 @@ const auditRead = (
         [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
         Cookie: cookie,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ topic_id: topicIds[channelId], ...body }),
     },
   );
 
@@ -171,7 +175,7 @@ beforeAll(async () => {
       teamId: TEAM,
       channelId,
     });
-    const topicId = randomUUID();
+    const topicId = topicIds[channelId];
     await client.query(
       `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
          conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
@@ -294,9 +298,12 @@ beforeAll(async () => {
         auditThreads: createSlackAuditThreadReader(readerDeps),
         logger,
       }),
+      startChannels: { named: async () => null, botName: async () => null },
       stoppedWaits: {} as never,
       endingNotices: {} as never,
-    }),
+      deletionRecords: {} as never,
+      channels: {} as never,
+    }).register,
   });
 }, 60_000);
 

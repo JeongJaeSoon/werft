@@ -432,7 +432,7 @@ describe("a version of a registered repository's skill", () => {
       blocks: [
         {
           rule: "secret",
-          paths: ["skills/research/SKILL.md"],
+          paths: ["skills/research/SKILL.md:5"],
           samples: ["generic-api-key"],
         },
       ],

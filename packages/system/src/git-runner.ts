@@ -40,6 +40,11 @@ export type GitCommandOptions = {
    * have passed. Unset means the caller accepts waiting as long as git takes.
    */
   readonly timeoutMs?: number;
+  /**
+   * The same once git has printed nothing for this long, for one whose length
+   * no one can tell ahead: `--progress` keeps it talking while it gets on.
+   */
+  readonly silentMs?: number;
   /** Most of stdout kept; unset is `GIT_OUTPUT_LIMIT_BYTES`. */
   readonly outputLimitBytes?: number;
 };
@@ -97,18 +102,25 @@ export function defaultGitRunner(
     child.stdout.on("data", stdout.push);
     child.stderr.on("data", stderr.push);
     let settled = false;
-    let timedOut = false;
-    const timer =
-      options.timeoutMs === undefined
+    let timedOut: string | undefined;
+    const killAfter = (ms: number | undefined, why: string) =>
+      ms === undefined
         ? undefined
         : setTimeout(() => {
-            timedOut = true;
+            timedOut = `git ${why} ${ms}ms`;
             killProcessGroup(child.pid);
-          }, options.timeoutMs);
+          }, ms);
+    const timer = killAfter(options.timeoutMs, "exceeded");
+    const silence = killAfter(options.silentMs, "printed nothing for");
+    if (silence !== undefined) {
+      child.stdout.on("data", () => silence.refresh());
+      child.stderr.on("data", () => silence.refresh());
+    }
     const settle = (result: () => GitCommandResult | Error) => {
       if (settled) return;
       settled = true;
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
+      clearTimeout(silence);
       const outcome = result();
       if (outcome instanceof Error) reject(outcome);
       else resolve(outcome);
@@ -123,10 +135,11 @@ export function defaultGitRunner(
     // since index-pack ends when fetch's side of its stdin closes — is left
     // to the timeout, which fires while the group is still ours.
     child.on("exit", () => {
-      if (timedOut) {
+      if (timedOut !== undefined) {
+        const stderr = timedOut;
         settle(() => ({
           exitCode: GIT_TIMEOUT_EXIT_CODE,
-          stderr: `git exceeded ${options.timeoutMs}ms`,
+          stderr,
           stdout: "",
           timedOut: true,
         }));

@@ -81,5 +81,6 @@ export function scrubbingLogger(
     info: scrubbed((event, fields) => logger.info(event, fields)),
     warn: scrubbed((event, fields) => logger.warn(event, fields)),
     error: scrubbed((event, fields) => logger.error(event, fields)),
+    identify: (ids) => logger.identify?.(ids),
   };
 }

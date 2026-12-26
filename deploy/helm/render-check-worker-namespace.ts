@@ -185,6 +185,18 @@ function workerSideOf(manifests: Rendered[]) {
             .map(([key, level]) => [key.slice(POD_SECURITY.length), level]),
         ),
       ),
+    // Where the scheduler may patch a Pod: a warm worker's, given a session.
+    patchesPods: manifests
+      .filter(
+        (m) =>
+          m.kind === "Role" &&
+          m.metadata.name === SCHEDULER &&
+          m.rules.some(
+            (rule: { resources: string[]; verbs: string[] }) =>
+              rule.resources.includes("pods") && rule.verbs.includes("patch"),
+          ),
+      )
+      .map((m) => m.metadata.namespace ?? RELEASE),
     policies: where("NetworkPolicy", "ap-werft-worker"),
     previous: value("EXECUTION_K8S_PREVIOUS_NAMESPACE"),
     roles: where("Role", SCHEDULER),
@@ -1034,7 +1046,12 @@ export async function checkWorkerNamespace(
     "after a move, a workspace still in the old namespace",
     [defaultAccount, moved, ownWorkspace(RELEASE)],
     upgrade,
-    { current: SEPARATE, previous: RELEASE, roles: [RELEASE, SEPARATE] },
+    {
+      current: SEPARATE,
+      patchesPods: [SEPARATE],
+      previous: RELEASE,
+      roles: [RELEASE, SEPARATE],
+    },
   );
   await scene(
     "after a move, the old namespace empty but for another installation's",

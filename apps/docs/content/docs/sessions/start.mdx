@@ -55,7 +55,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | `title` | 아니요 | 세션 제목 (생략 시 첫 `message`에서 자동 생성) |
 | `preview` | 아니요 | `true`면 게시 전 미리보기 세션 생성 (웹 로그인 전용) |
 
-일반 세션은 항상 에이전트의 지금 설정으로 시작한다([세션에 묶기](/agents/create#세션에-묶기)). 지금 설정으로 돌고 있는지는 세션 상세의 `agent.release_is_active`에서 확인한다. 연결이 꺼졌거나 모델이 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
+일반 세션은 항상 에이전트의 지금 설정으로 시작한다([세션에 묶기](/agents/create#세션에-묶기)). 지금 설정으로 돌고 있는지는 세션 상세의 `agent.settings_is_active`에서 확인한다. 연결이 꺼졌거나 모델이 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
 
 ## 저장소 없이 시작하기 [#without-repository]
 
@@ -75,11 +75,11 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 {"repository_id":null,"repository":null}
 ```
 
-시작 저장소가 없으면 저장소의 `CLAUDE.md`를 읽지 않고, 저장소를 붙이지 않은 상태에서 [push 요청](/approvals/request)을 보내면 `409 PUSH_SOURCE_MISSING`이다. 저장소 없는 세션에서 남길 결과물은 작업 공간 루트의 `out/` 아래에 두면 checkpoint가 산출물로 수집한다. 저장소 없는 세션의 checkpoint는 의존성·캐시 폴더(`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`)를 어느 깊이에 있든 담지 않고, 빌드 출력 폴더(`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`)는 작업 공간 맨 위에 있을 때만 담지 않는다. 그래서 다른 worker에서 복원하면 이 폴더가 없으므로 의존성을 다시 설치하고 다시 빌드해야 한다. `src/build/`처럼 더 깊은 곳의 같은 이름 폴더는 그대로 담는다. GitHub 설정이 없는 에이전트가 설정에 저장소를 고정해 둔 경우에만 생략 시 그 저장소로 시작한다.
+시작 저장소가 없으면 저장소의 `CLAUDE.md`를 읽지 않고, push하려면 먼저 저장소를 붙여야 한다([저장소 붙이기](/integrations/github#세션-도중-저장소-붙이기)). 저장소 없는 세션에서 남길 결과물은 작업 공간 루트의 `out/` 아래에 두면 checkpoint가 산출물로 수집한다. 저장소 없는 세션의 checkpoint는 의존성·캐시 폴더(`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`)를 어느 깊이에 있든 담지 않고, 빌드 출력 폴더(`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`)는 작업 공간 맨 위에 있을 때만 담지 않는다. 그래서 다른 worker에서 복원하면 이 폴더가 없으므로 의존성을 다시 설치하고 다시 빌드해야 한다. `src/build/`처럼 더 깊은 곳의 같은 이름 폴더는 그대로 담는다. GitHub 설정이 없는 에이전트가 설정에 저장소를 고정해 둔 경우에만 생략 시 그 저장소로 시작한다.
 
 ## 미리보기
 
-에이전트 관리자는 에이전트를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)). 시험할 설정은 `agent_id` 대신 `agent_release_id`에 저장한 설정의 ID를 넣어 정한다.
+에이전트 관리자는 에이전트를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)). 시험할 설정은 `agent_id` 대신 `settings_id`에 저장한 설정의 ID를 넣어 정한다.
 
 - **게시 전에만**: 게시한 에이전트는 저장한 설정을 바로 쓰므로 `400 BAD_REQUEST`(`reason_code: agent_published`)로 거절된다. `preview`를 빼고 일반 세션을 시작한다.
 - **보낸 설정에 고정**: 게시 전에 저장한 설정으로 시작하며, 일반 세션과 달리 지금 설정이 바뀌어도 턴 경계에서 따라가지 않는다.
