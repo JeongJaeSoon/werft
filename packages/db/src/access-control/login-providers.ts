@@ -7,7 +7,7 @@ import {
   type LoginProviderSecretSlot,
   type LoginProviderSecretSummary,
   type LoginProviderStore,
-  type SecretKey,
+  type SecretBox,
   type SecretSlot,
   secretOwnerRef,
 } from "@werft-ai/platform";
@@ -28,6 +28,7 @@ import {
   openSecretStamped,
   openSecretsOf,
   readSecretInTx,
+  secretTransaction,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
@@ -242,7 +243,7 @@ async function turnOff(
  */
 export function createPostgresLoginProviderStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): LoginProviderStore {
   return {
     listEnabled() {
@@ -269,12 +270,14 @@ export function createPostgresLoginProviderStore(
       const opened =
         workspaceId === null
           ? null
-          : await openSecretsOf(
-              db,
-              key,
-              workspaceId,
-              LOGIN_CLIENT_SECRET_PURPOSE,
-              [ownerRef],
+          : await box.withKeysAtHand((keys) =>
+              openSecretsOf(
+                db,
+                keys,
+                workspaceId,
+                LOGIN_CLIENT_SECRET_PURPOSE,
+                [ownerRef],
+              ),
             );
       return {
         provider: providerOf(row),
@@ -297,7 +300,7 @@ export async function disableLoginProvider(
 
 export function createPostgresLoginProviderAdminStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): LoginProviderAdminStore {
   return {
     async list() {
@@ -544,7 +547,7 @@ export function createPostgresLoginProviderAdminStore(
     },
 
     setClientSecret(input) {
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
@@ -556,14 +559,14 @@ export function createPostgresLoginProviderAdminStore(
         const inUse = (
           await openSecretStamped(
             tx,
-            key,
+            keys,
             slotOf(workspaceId, row.id, "current"),
           )
         )?.value;
         const waiting = row.enabled
           ? await openSecretStamped(
               tx,
-              key,
+              keys,
               slotOf(workspaceId, row.id, "next"),
             )
           : null;
@@ -583,7 +586,7 @@ export function createPostgresLoginProviderAdminStore(
         } else {
           await writeSecretInTx(
             tx,
-            key,
+            keys,
             slotOf(workspaceId, row.id, slot),
             input.value,
             input.audit.userId,
@@ -635,16 +638,12 @@ export function createPostgresLoginProviderAdminStore(
           secretVersion: null,
         };
       }
-      const pending = row.enabled
-        ? await openSecretStamped(db, key, slotOf(workspaceId, row.id, "next"))
-        : null;
-      const stored =
-        pending ??
-        (await openSecretStamped(
-          db,
-          key,
-          slotOf(workspaceId, row.id, "current"),
-        ));
+      const open = (slot: LoginProviderSecretSlot) =>
+        box.withKeysAtHand((keys) =>
+          openSecretStamped(db, keys, slotOf(workspaceId, row.id, slot)),
+        );
+      const pending = row.enabled ? await open("next") : null;
+      const stored = pending ?? (await open("current"));
       return {
         provider,
         slot: pending ? "next" : "current",
@@ -655,7 +654,7 @@ export function createPostgresLoginProviderAdminStore(
     },
 
     recordTest(input) {
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         // Asked again under the locks a demotion, an offboarding or a
@@ -717,7 +716,7 @@ export function createPostgresLoginProviderAdminStore(
         // for exactly what the provider accepted.
         const stored = await readSecretInTx(
           tx,
-          key,
+          keys,
           slotOf(workspaceId, row.id, input.slot),
         );
         if (stored === null || stored !== input.clientSecret) {
@@ -726,7 +725,7 @@ export function createPostgresLoginProviderAdminStore(
         if (input.slot === "next") {
           await writeSecretInTx(
             tx,
-            key,
+            keys,
             slotOf(workspaceId, row.id, "current"),
             stored,
             input.audit.userId,

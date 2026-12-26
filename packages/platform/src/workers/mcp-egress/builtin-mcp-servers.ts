@@ -62,10 +62,10 @@ export type BuiltinMcpServer = {
 export function builtinMcpServers(deps: {
   github?: {
     store: Pick<GitHubMcpStore, "sessionState">;
-    grantKey: Uint8Array;
+    grantKey: () => Promise<Uint8Array>;
   };
   // Absent: its route is not served, and a claim names it with no tools.
-  werft?: { grantKey: Uint8Array; tools: readonly string[] };
+  werft?: { grantKey: () => Promise<Uint8Array>; tools: readonly string[] };
 }): BuiltinMcpServer[] {
   const { github, werft } = deps;
   return [

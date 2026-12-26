@@ -502,15 +502,18 @@ export function createWorkerGateway(
       archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
     };
     // Absent, the built-in `github` MCP route is refused.
-    githubMcp?: { store: GitHubMcpStore; grantKey: Uint8Array };
+    githubMcp?: { store: GitHubMcpStore; grantKey: () => Promise<Uint8Array> };
     // The built-in `werft` server: the key its grants are signed with, and
     // the tools it serves, by its own names. Absent, its route is refused and
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
-    werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    werftMcp?: {
+      grantKey: () => Promise<Uint8Array>;
+      tools: readonly string[];
+    };
     // What the grants of a session's own `git push` are signed with. Absent,
     // a push is refused.
-    gitPushGrantKey?: Uint8Array;
+    gitPushGrantKey?: () => Promise<Uint8Array>;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -2257,7 +2260,7 @@ export function createWorkerGateway(
         const { sessionId, attemptId } = result;
         return grant(
           pushUpstream(
-            deps.gitPushGrantKey,
+            await deps.gitPushGrantKey(),
             { sessionId, attemptId },
             pushed,
             now(),

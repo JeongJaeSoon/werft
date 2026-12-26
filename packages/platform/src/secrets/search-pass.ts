@@ -1,7 +1,7 @@
 import {
-  derivedSecretKey,
   openWithKey,
-  type SecretKey,
+  type SecretBox,
+  SecretDecryptError,
   sealWithKey,
 } from "./secret-cipher.ts";
 
@@ -16,22 +16,27 @@ const aadOf = (agentId: string) =>
  * message becomes. It opens for that agent alone, and is of no use to
  * another key: one that does not open is no pass.
  */
-export function searchPasses(secretKey: SecretKey) {
-  const key = derivedSecretKey(secretKey, "channel-search-pass");
+export function searchPasses(box: SecretBox) {
+  const key = () => box.useKey("channel-search-pass");
   return {
-    seal(agentId: string, value: string): string {
-      const { nonce, ciphertext } = sealWithKey(key, aadOf(agentId), value);
+    async seal(agentId: string, value: string): Promise<string> {
+      const { nonce, ciphertext } = sealWithKey(
+        await key(),
+        aadOf(agentId),
+        value,
+      );
       return Buffer.concat([nonce, ciphertext]).toString("base64");
     },
-    open(agentId: string, sealed: string): string | null {
+    async open(agentId: string, sealed: string): Promise<string | null> {
       const bytes = Buffer.from(sealed, "base64");
       try {
-        return openWithKey(key, aadOf(agentId), {
+        return openWithKey(await key(), aadOf(agentId), {
           nonce: bytes.subarray(0, NONCE_BYTES),
           ciphertext: bytes.subarray(NONCE_BYTES),
         });
-      } catch {
-        return null;
+      } catch (error) {
+        if (error instanceof SecretDecryptError) return null;
+        throw error;
       }
     },
   };

@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
-import { apiConnectionStandIn } from "./stand-in.ts";
+import { apiConnectionStandIn, apiConnectionStandInKey } from "./stand-in.ts";
 
-const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+const newKey = () =>
+  apiConnectionStandInKey(
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
+  );
+const key = await newKey();
 const of = { sessionId: randomUUID(), connectionId: randomUUID(), fieldNo: 1 };
 const plain = { fakePrefix: "", fakeLength: null };
 
-test("a stand-in is the same for the same session, connection and field alone", () => {
+test("a stand-in is the same for the same session, connection and field alone", async () => {
   const value = apiConnectionStandIn(key, of, plain);
   expect(value).toMatch(/^werft_fake_[0-9A-Za-z]{32}$/);
   expect(apiConnectionStandIn(key, { ...of }, plain)).toBe(value);
@@ -18,13 +22,7 @@ test("a stand-in is the same for the same session, connection and field alone", 
   ]) {
     expect(apiConnectionStandIn(key, other, plain)).not.toBe(value);
   }
-  expect(
-    apiConnectionStandIn(
-      SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
-      of,
-      plain,
-    ),
-  ).not.toBe(value);
+  expect(apiConnectionStandIn(await newKey(), of, plain)).not.toBe(value);
 });
 
 test("a stand-in takes the field's prefix and whole length", () => {

@@ -6,8 +6,8 @@ import type {
 } from "@werft-ai/contracts";
 import {
   receiptActorOf,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
   type SurfaceAppActor,
   type SurfaceSystemAppStore,
 } from "@werft-ai/platform";
@@ -24,6 +24,7 @@ import {
 import {
   deleteSecretInTx,
   readSecretInTx,
+  secretTransaction,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
@@ -92,7 +93,7 @@ async function writeReceipt(
 
 export function createPostgresSlackSystemAppStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): SurfaceSystemAppStore {
   return {
     async describe(workspaceId, userId) {
@@ -223,7 +224,7 @@ export function createPostgresSlackSystemAppStore(
 
     install(input) {
       const { workspaceId, actor } = input;
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const refused = await actorRefusal(tx, workspaceId, null, actor);
         if (refused) return { outcome: refused };
         const app = await lockedSystemApp(tx, workspaceId);
@@ -253,7 +254,7 @@ export function createPostgresSlackSystemAppStore(
           .where(eq(slackInstallations.id, verified.installation.id));
         await writeSecretInTx(
           tx,
-          key,
+          keys,
           secretSlot(app, "slack_bot_token"),
           input.botToken,
           null,
@@ -285,7 +286,7 @@ export function createPostgresSlackSystemAppStore(
     },
 
     disconnect({ workspaceId, actor }) {
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const refused = await actorRefusal(tx, workspaceId, null, actor);
         if (refused) return { outcome: refused };
         const app = await lockedSystemApp(tx, workspaceId);
@@ -295,7 +296,7 @@ export function createPostgresSlackSystemAppStore(
         const slot = secretSlot(app, "slack_bot_token");
         let botToken: string | null = null;
         try {
-          botToken = await readSecretInTx(tx, key, slot);
+          botToken = await readSecretInTx(tx, keys, slot);
         } catch (error) {
           // Sealed under another key: dropped all the same.
           if (!(error instanceof SecretDecryptError)) throw error;

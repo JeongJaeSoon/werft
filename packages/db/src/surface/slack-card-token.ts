@@ -1,4 +1,4 @@
-import type { SecretKey, SecretSlot } from "@werft-ai/platform";
+import type { SecretBox, SecretSlot } from "@werft-ai/platform";
 import { gt, inArray, lte, not, or, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -80,14 +80,16 @@ export const dropSlackCardToken = (tx: Database, app: AppRef) =>
 /** The token kept for the app's routine cards; null once its time is over. */
 export async function slackCardToken(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
   app: AppRef,
 ): Promise<string | null> {
-  const kept = await openSecretStamped(
-    db,
-    key,
-    slotOf(app, PURPOSE),
-    gt(secretValues.updatedAt, fromDbNow(-KEPT_MS)),
+  const kept = await box.withKeysAtHand((keys) =>
+    openSecretStamped(
+      db,
+      keys,
+      slotOf(app, PURPOSE),
+      gt(secretValues.updatedAt, fromDbNow(-KEPT_MS)),
+    ),
   );
   return kept?.value ?? null;
 }

@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   createWerftMcpServer,
   environmentStopped,
   repositoryCommandsPart,
@@ -339,7 +340,9 @@ test("old workers receive no values, only a note, and a stale fence gets neither
 });
 
 test("a workspace connection reaches the session as its stand-in once it has a key", async () => {
-  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  const standInKey = await apiConnectionStandInKey(
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
+  );
   await db.delete(schema.repositoryConfigs);
   // With GitHub on, the session has GitHub's own stand-ins too.
   await db.update(schema.agents).set({ githubEnabled: false });
@@ -347,13 +350,13 @@ test("a workspace connection reaches the session as its stand-in once it has a k
   if (!connection) throw new Error("missing seed");
   const { id: connectionId, workspaceId } = connection;
   const claim = () =>
-    claimRepositoryEnvironment(db, scope, true, true, secretKey);
+    claimRepositoryEnvironment(db, scope, true, true, standInKey);
   const standIn = {
     session_environment: [
       {
         name: "ACCESS_TOKEN",
         value: apiConnectionStandIn(
-          secretKey,
+          standInKey,
           { sessionId: id, connectionId, fieldNo: 1 },
           { fakePrefix: "", fakeLength: null },
         ),

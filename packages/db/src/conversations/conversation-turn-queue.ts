@@ -14,7 +14,6 @@ import {
   type ConversationRuntimeReport,
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
-  derivedSecretKey,
   ENDED_TURN_KEPT_MS,
   holdsLease,
   JUDGMENT_BATCH_DEADLINE_MS,
@@ -26,7 +25,7 @@ import {
   openWithKey,
   PERSON_TURN_TAKE_MS,
   PERSON_TURN_WAIT_RENEW_MS,
-  type SecretKey,
+  type SecretBox,
   sameResult,
   sealWithKey,
 } from "@werft-ai/platform";
@@ -119,8 +118,12 @@ const untakenAt = (w: SQL) => sql`CASE
     ) + ${w}.take_ms * interval '1 millisecond')
 END`;
 
-/** What the master key is derived under for a queued turn. */
+/** The use a queued turn is sealed for. */
 export const CONVERSATION_TURN_QUEUE_KEY_USE = "conversation-turn-queue";
+
+/** The key a queued turn is sealed under: had before the transaction it is for. */
+export const conversationTurnQueueKey = (box: SecretBox): Promise<Buffer> =>
+  box.useKey(CONVERSATION_TURN_QUEUE_KEY_USE);
 
 // The sealed turn opens under its own row alone.
 export const conversationTurnQueueAad = (turnId: string) =>
@@ -304,7 +307,7 @@ function outcomeOf(stored: unknown): ConversationTurnOutcome {
  */
 export async function keptTurnRequest(
   db: Database,
-  secretKey: SecretKey,
+  box: SecretBox,
   turnId: ConversationTurnId,
 ): Promise<string | null> {
   const [row] = await db
@@ -319,16 +322,13 @@ export async function keptTurnRequest(
       ),
     );
   if (row?.nonce == null || row.ciphertext == null) return null;
+  const key = await conversationTurnQueueKey(box);
   try {
     const opened = JSON.parse(
-      openWithKey(
-        derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE),
-        aadOf(turnId),
-        {
-          nonce: Buffer.from(row.nonce),
-          ciphertext: Buffer.from(row.ciphertext),
-        },
-      ),
+      openWithKey(key, aadOf(turnId), {
+        nonce: Buffer.from(row.nonce),
+        ciphertext: Buffer.from(row.ciphertext),
+      }),
     ) as { input?: { text?: unknown } };
     return typeof opened.input?.text === "string" ? opened.input.text : null;
   } catch {
@@ -607,10 +607,8 @@ export async function conversationRuntimeReport(
  */
 export function createPostgresConversationTurnQueue(
   db: Database,
-  secretKey: SecretKey,
+  box: SecretBox,
 ): PostgresConversationTurnQueue {
-  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
-
   const inQueue = <T>(work: (tx: Database) => Promise<T>) =>
     db.transaction(async (tx) => {
       await tx.execute(
@@ -694,7 +692,11 @@ export function createPostgresConversationTurnQueue(
   // or not a turn this key opens) keeps, for a try again, its input alone,
   // or nothing when it cannot be opened. Run after its end: a queued row
   // always holds its turn sealed.
-  async function keepInputAlone(tx: Database, turnId: ConversationTurnId) {
+  async function keepInputAlone(
+    tx: Database,
+    turnId: ConversationTurnId,
+    key: Buffer,
+  ) {
     const [sealed] = await tx
       .select({ nonce: queue.turnNonce, ciphertext: queue.turnCiphertext })
       .from(queue)
@@ -787,6 +789,7 @@ export function createPostgresConversationTurnQueue(
     tx: Database,
     topicId: ConversationTopicId,
     now: Date,
+    key: Buffer,
   ) {
     await expireLeased(
       tx,
@@ -861,7 +864,7 @@ export function createPostgresConversationTurnQueue(
           : await frontWaitOver(row))
       ) {
         await end(tx, row.turnId, late ? stale : notTaken, now);
-        await keepInputAlone(tx, row.turnId);
+        await keepInputAlone(tx, row.turnId, key);
         ended.add(row.turnId);
       }
     }
@@ -944,14 +947,17 @@ export function createPostgresConversationTurnQueue(
             q.usable_until < ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond'
             OR ${at} >= ${untakenAt(sql.raw("q"))}))`),
     ).map((row) => row.topic_id);
-    await firstOnTopics(
-      due,
-      (topicId) => topicId,
-      async (tx, topicId) => {
-        await settleTopic(tx, topicId, now);
-        return null;
-      },
-    );
+    if (due.length > 0) {
+      const key = await conversationTurnQueueKey(box);
+      await firstOnTopics(
+        due,
+        (topicId) => topicId,
+        async (tx, topicId) => {
+          await settleTopic(tx, topicId, now, key);
+          return null;
+        },
+      );
+    }
     await housekeep((tx) =>
       tx
         .update(queue)
@@ -982,9 +988,10 @@ export function createPostgresConversationTurnQueue(
       .from(queue)
       .where(eq(queue.turnId, turnId));
     if (found === undefined) return work(db, undefined);
+    const key = await conversationTurnQueueKey(box);
     return inQueue(async (tx) => {
       await lockTopic(tx, found.topicId);
-      await settleTopic(tx, found.topicId, now);
+      await settleTopic(tx, found.topicId, now, key);
       const [row] = await tx
         .select()
         .from(queue)
@@ -1023,7 +1030,7 @@ export function createPostgresConversationTurnQueue(
     ) {
       assertAttempt(attempt);
       const sealed = sealWithKey(
-        key,
+        await conversationTurnQueueKey(box),
         aadOf(turn.turn_id),
         JSON.stringify(turn),
       );
@@ -1213,8 +1220,9 @@ export function createPostgresConversationTurnQueue(
         // the order is read again.
         return stopped ? "denied" : null;
       }
+      const key = await conversationTurnQueueKey(box);
       return pickTopic(async (tx, topicId) => {
-        const open = await settleTopic(tx, topicId, now);
+        const open = await settleTopic(tx, topicId, now, key);
         if (open.some((row) => row.state === "leased")) return null;
         // A topic takes one call at a time. While another holds that place
         // (a call still in progress, M1 judging the thread's replies) its
@@ -1276,7 +1284,7 @@ export function createPostgresConversationTurnQueue(
           } catch {
             // Sealed under another key, or not a turn: no runtime can take it.
             await end(tx, row.turnId, notTaken, now);
-            await keepInputAlone(tx, row.turnId);
+            await keepInputAlone(tx, row.turnId, key);
             continue;
           }
           const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());

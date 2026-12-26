@@ -6,6 +6,40 @@ import {
 } from "node:crypto";
 import type { SecretOwnerRef } from "./ports/secret-store.ts";
 
+/** What a sealed value is bound to: it opens under the same binding alone. */
+export type SealBinding = {
+  /** The use the value is sealed for; null for a stored secret. */
+  use: string | null;
+  aad: Buffer;
+};
+
+export type SealedSecret = { nonce: Buffer; ciphertext: Buffer };
+
+/**
+ * Seals and opens at once, so it can be called while a transaction holds
+ * locks. One is only had through `SecretBox.withKeysAtHand`.
+ */
+export interface KeysAtHand {
+  /** The version of the key rows are sealed under, which their AAD names. */
+  readonly version: number;
+  seal(binding: SealBinding, value: string): SealedSecret;
+  /** Throws SecretDecryptError for a value this installation cannot open. */
+  open(binding: SealBinding, sealed: SealedSecret): string;
+}
+
+/**
+ * The installation's way of keeping secret values. What seals or opens one
+ * takes this; only the start of a process knows which way it is.
+ */
+export interface SecretBox {
+  withKeysAtHand<T>(work: (keys: KeysAtHand) => Promise<T>): Promise<T>;
+  /**
+   * A 32-byte key for one use other than stored secrets (a grant's or a
+   * cookie's signature, a queued turn), the same in every process.
+   */
+  useKey(use: string): Promise<Buffer>;
+}
+
 const ALGORITHM = "aes-256-gcm";
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -26,10 +60,11 @@ export class SecretDecryptError extends Error {
 }
 
 /**
- * The master key. Its bytes are not an enumerable property, so a logger or
- * JSON.stringify that reaches it prints nothing of the key.
+ * The master key, sealing everything itself. Its bytes are not an enumerable
+ * property, so a logger or JSON.stringify that reaches it prints nothing of
+ * the key.
  */
-export class SecretKey {
+export class SecretKey implements SecretBox, KeysAtHand {
   readonly #bytes: Buffer;
   readonly version: number;
 
@@ -48,9 +83,30 @@ export class SecretKey {
     return new SecretKey(Buffer.from(value, "hex"), SECRET_KEY_VERSION);
   }
 
-  /** @internal for sealSecret and openSecret */
+  /** @internal for the key's own derivations */
   bytes(): Buffer {
     return this.#bytes;
+  }
+
+  #keyOf(use: string | null): Buffer {
+    return use === null ? this.#bytes : derivedSecretKey(this, use);
+  }
+
+  /** Always at hand: `work` runs once. */
+  withKeysAtHand<T>(work: (keys: KeysAtHand) => Promise<T>): Promise<T> {
+    return work(this);
+  }
+
+  async useKey(use: string): Promise<Buffer> {
+    return derivedSecretKey(this, use);
+  }
+
+  seal(binding: SealBinding, value: string): SealedSecret {
+    return sealWithKey(this.#keyOf(binding.use), binding.aad, value);
+  }
+
+  open(binding: SealBinding, sealed: SealedSecret): string {
+    return openWithKey(this.#keyOf(binding.use), binding.aad, sealed);
   }
 
   toJSON(): string {
@@ -66,8 +122,6 @@ export type SecretAadFields = {
   secretVersion: number;
   keyVersion: number;
 };
-
-export type SealedSecret = { nonce: Buffer; ciphertext: Buffer };
 
 /** `id|workspace_id|owner_ref|purpose|secret_version|key_version` */
 export function secretAad(fields: SecretAadFields): Buffer {
@@ -85,24 +139,29 @@ export function secretAad(fields: SecretAadFields): Buffer {
   return Buffer.from(parts.join("|"), "utf8");
 }
 
+const secretBinding = (fields: SecretAadFields): SealBinding => ({
+  use: null,
+  aad: secretAad(fields),
+});
+
 export function sealSecret(
-  key: SecretKey,
+  keys: KeysAtHand,
   fields: SecretAadFields,
   value: string,
 ): SealedSecret {
-  if (fields.keyVersion !== key.version) {
+  if (fields.keyVersion !== keys.version) {
     throw new Error("Secret key version does not match the AAD");
   }
-  return sealWithKey(key.bytes(), secretAad(fields), value);
+  return keys.seal(secretBinding(fields), value);
 }
 
 export function openSecret(
-  key: SecretKey,
+  keys: KeysAtHand,
   fields: SecretAadFields,
   sealed: SealedSecret,
 ): string {
-  if (fields.keyVersion !== key.version) throw new SecretDecryptError();
-  return openWithKey(key.bytes(), secretAad(fields), sealed);
+  if (fields.keyVersion !== keys.version) throw new SecretDecryptError();
+  return keys.open(secretBinding(fields), sealed);
 }
 
 /** Seals under a 32-byte key of one use (`derivedSecretKey`), bound to `aad`. */

@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   createApiConnectionRequestService,
   SecretKey,
   type SessionCatalog,
@@ -533,7 +534,7 @@ describe("a workspace's and an agent's API connections", () => {
     });
     if (bearer === undefined) throw new Error("no field");
     const standIn = apiConnectionStandIn(
-      secret,
+      await apiConnectionStandInKey(secret),
       { sessionId, ...bearer },
       bearer,
     );
@@ -907,7 +908,7 @@ describe("a workspace's and an agent's API connections", () => {
     const field = (await store.fields(of)).find((f) => f.connectionId === id);
     if (field === undefined) return [];
     const standIn = apiConnectionStandIn(
-      secret,
+      await apiConnectionStandInKey(secret),
       { sessionId, ...field },
       field,
     );

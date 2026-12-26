@@ -12,7 +12,6 @@ import {
   type WorkerCapabilities,
   type WorkerScope,
 } from "@werft-ai/contracts";
-import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -407,13 +406,12 @@ test("a session a person starts from a suggestion has the commands and values", 
   const { worker, claimed, input } = await firstTurn(sessionId);
   expect(claimed.session_environment).toHaveLength(1);
   expect(input.message).toContain("prepare-the-app");
-  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   const again = await claimRepositoryEnvironment(
     db,
     worker.scope,
     true,
     true,
-    secretKey,
+    randomBytes(32),
   );
   expect(again.session_environment?.map((entry) => entry.name)).toEqual([
     "STAGE",
@@ -503,16 +501,12 @@ test.each(["stays", "goes"] as const)(
     expect(input.message).toBe("first input");
     // Nor an API connection's stand-in, with a key to make one from; only
     // GitHub's, which read.
-    const secretKey = SecretKey.fromHex(
-      randomBytes(32).toString("hex"),
-      "test",
-    );
     const keyed = await claimRepositoryEnvironment(
       db,
       worker.scope,
       true,
       true,
-      secretKey,
+      randomBytes(32),
     );
     expect(keyed.session_environment?.map(({ name }) => name)).toEqual([
       ...GITHUB_STAND_IN_NAMES,

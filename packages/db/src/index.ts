@@ -3,6 +3,7 @@ import type {
   ApiConnectionRequestStore,
   DeletionRecords,
   ReadBy,
+  SecretBox,
   SecretKey,
   SessionReader,
   TurnRecord,
@@ -848,7 +849,7 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 /** An API connection's requests, placed as the workspace MCP egress is. */
 export const createPostgresApiConnectionRequests = (
   db: Database,
-  secretKey: () => SecretKey,
+  secretKey: () => SecretBox,
 ): ApiConnectionRequestStore => ({
   ...createPostgresApiConnectionRequestStore(db, {
     secretKey,

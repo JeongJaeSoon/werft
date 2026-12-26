@@ -1,6 +1,7 @@
 import type { SecretPurpose, UserId } from "@werft-ai/contracts";
 import {
-  type SecretKey,
+  type KeysAtHand,
+  type SecretBox,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
   WORKSPACE_MCP_WORKSPACE,
@@ -26,6 +27,7 @@ import {
 import {
   deleteSecretInTx,
   readSecretInTx,
+  secretTransaction,
   writeSecretInTx,
 } from "../../secrets/index.ts";
 import { writeSystemReceipt } from "../../sessions/index.ts";
@@ -83,7 +85,7 @@ const ALL_PURPOSES = [
  */
 async function revocationOf(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   workspaceId: string,
   serverId: string,
   oauth: WorkspaceMcpOAuthPin | null,
@@ -94,14 +96,14 @@ async function revocationOf(
     slotOf(ws, id, purpose, subject);
   const refresh = await readSecretInTx(
     tx,
-    key,
+    keys,
     own(workspaceId, serverId, "mcp_refresh_token"),
   );
   const token =
     refresh ??
     (await readSecretInTx(
       tx,
-      key,
+      keys,
       own(workspaceId, serverId, "mcp_access_token"),
     ));
   if (token === null) return null;
@@ -111,7 +113,7 @@ async function revocationOf(
     hint: refresh === null ? "access_token" : "refresh_token",
     clientSecret: await readSecretInTx(
       tx,
-      key,
+      keys,
       slotOf(workspaceId, serverId, "mcp_client_secret", SUBJECT),
     ),
   };
@@ -272,11 +274,11 @@ export async function disconnectWorkspaceMcpOf(
 export function createPostgresWorkspaceMcpStore(
   db: Database,
   /** Null when the secret store is off: only reads work. */
-  key: SecretKey | null,
+  secrets: SecretBox | null,
 ): WorkspaceMcpStore {
-  const sealed = (): SecretKey => {
-    if (key === null) throw new Error("the secret store is off");
-    return key;
+  const sealed = (): SecretBox => {
+    if (secrets === null) throw new Error("the secret store is off");
+    return secrets;
   };
 
   return {
@@ -290,7 +292,7 @@ export function createPostgresWorkspaceMcpStore(
       readRecord(db, workspaceId, serverId, workspaceMcpSubjectRef(subject)),
 
     create(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       const id = input.id.toLowerCase();
       const accepted = input.acceptedAuthKinds
@@ -299,7 +301,7 @@ export function createPostgresWorkspaceMcpStore(
       const layers = input.connectionLayers
         ? inLayerOrder(input.connectionLayers)
         : null;
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -354,7 +356,7 @@ export function createPostgresWorkspaceMcpStore(
         if (bearer !== null) {
           await writeSecretInTx(
             tx,
-            secretKey,
+            keys,
             slotOf(workspaceId, id, "mcp_bearer_token", SUBJECT),
             bearer,
             input.actorUserId,
@@ -386,9 +388,9 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     delete(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -397,7 +399,7 @@ export function createPostgresWorkspaceMcpStore(
         await heldConnection(tx, server.id);
         const revocation = await revocationOf(
           tx,
-          secretKey,
+          keys,
           workspaceId,
           server.id,
           server.oauth,
@@ -447,13 +449,13 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     setBearerToken(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
       const own = (ws: string, id: string, purpose: SecretPurpose) =>
         slotOf(ws, id, purpose, ref);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -474,7 +476,7 @@ export function createPostgresWorkspaceMcpStore(
         if ((connection.authKind ?? server.authKind) !== "bearer") {
           revocation = await revocationOf(
             tx,
-            secretKey,
+            keys,
             workspaceId,
             server.id,
             server.oauth,
@@ -485,7 +487,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         await writeSecretInTx(
           tx,
-          secretKey,
+          keys,
           own(workspaceId, server.id, "mcp_bearer_token"),
           input.token,
           input.actorUserId,
@@ -519,9 +521,9 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     setOAuthClient(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -544,7 +546,7 @@ export function createPostgresWorkspaceMcpStore(
         } else {
           await writeSecretInTx(
             tx,
-            secretKey,
+            keys,
             secretSlot,
             input.clientSecret,
             input.actorUserId,
@@ -592,11 +594,11 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     beginFlow(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -636,7 +638,7 @@ export function createPostgresWorkspaceMcpStore(
           } else {
             await writeSecretInTx(
               tx,
-              secretKey,
+              keys,
               secretSlot,
               registered.clientSecret,
               null,
@@ -645,7 +647,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         await writeSecretInTx(
           tx,
-          secretKey,
+          keys,
           slotOf(workspaceId, server.id, "mcp_pkce_verifier", ref),
           input.verifier,
           input.actorUserId,
@@ -664,10 +666,10 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     readFlow(workspaceId, serverId, subject = WORKSPACE_MCP_WORKSPACE) {
-      const secretKey = sealed();
+      const box = sealed();
       const ws = workspaceId.toLowerCase();
       const ref = workspaceMcpSubjectRef(subject);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const [row] = await tx
           .select({
             server: workspaceMcpServers,
@@ -702,7 +704,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         const verifier = await readSecretInTx(
           tx,
-          secretKey,
+          keys,
           slotOf(ws, server.id, "mcp_pkce_verifier", ref),
         );
         if (verifier === null) return null;
@@ -715,7 +717,7 @@ export function createPostgresWorkspaceMcpStore(
           oauth: server.oauth,
           clientSecret: await readSecretInTx(
             tx,
-            secretKey,
+            keys,
             slotOf(ws, server.id, "mcp_client_secret", SUBJECT),
           ),
         };
@@ -723,11 +725,11 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     completeFlow(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         // The person before the server and connection, the order every
         // writer here and the offboarding in members.ts take.
         if (!(await stillWriter(tx, workspaceId, input, subject))) {
@@ -774,7 +776,7 @@ export function createPostgresWorkspaceMcpStore(
         const { tokens } = input;
         await writeSecretInTx(
           tx,
-          secretKey,
+          keys,
           slotOf(workspaceId, server.id, "mcp_access_token", ref),
           tokens.accessToken,
           input.actorUserId,
@@ -790,7 +792,7 @@ export function createPostgresWorkspaceMcpStore(
         } else {
           await writeSecretInTx(
             tx,
-            secretKey,
+            keys,
             refreshSlot,
             tokens.refreshToken,
             input.actorUserId,
@@ -853,11 +855,11 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     disconnect(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -884,7 +886,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         const revocation = await revocationOf(
           tx,
-          secretKey,
+          keys,
           workspaceId,
           server.id,
           server.oauth,
@@ -928,7 +930,7 @@ export function createPostgresWorkspaceMcpStore(
       serverId,
       subject,
     ): Promise<WorkspaceMcpCredential | null> {
-      const secretKey = sealed();
+      const box = sealed();
       const ref = workspaceMcpSubjectRef(subject);
       const record = await readRecord(db, workspaceId, serverId, ref);
       if (record === null || record.connection.state !== "active") return null;
@@ -945,18 +947,18 @@ export function createPostgresWorkspaceMcpStore(
         return null;
       }
       const ws = record.workspaceId;
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (kind === "bearer") {
           const token = await readSecretInTx(
             tx,
-            secretKey,
+            keys,
             slotOf(ws, record.id, "mcp_bearer_token", ref),
           );
           return token === null ? null : { kind: "bearer" as const, token };
         }
         const accessToken = await readSecretInTx(
           tx,
-          secretKey,
+          keys,
           slotOf(ws, record.id, "mcp_access_token", ref),
         );
         if (accessToken === null) return null;
@@ -983,10 +985,10 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     refresh(workspaceId, serverId, subject, decide) {
-      const secretKey = sealed();
+      const box = sealed();
       const ws = workspaceId.toLowerCase();
       const ref = workspaceMcpSubjectRef(subject);
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const server = await heldServer(tx, ws, serverId);
         if (server === null || server.oauth === null) return null;
         const connection = await lockedConnection(tx, server.id, ref);
@@ -1000,7 +1002,7 @@ export function createPostgresWorkspaceMcpStore(
         if (record === null) return null;
         // The client is the server's: its secret is under the workspace.
         const read = (purpose: SecretPurpose, owner = ref) =>
-          readSecretInTx(tx, secretKey, slotOf(ws, server.id, purpose, owner));
+          readSecretInTx(tx, keys, slotOf(ws, server.id, purpose, owner));
         const decision = await decide({
           server: record,
           oauth: server.oauth,
@@ -1022,14 +1024,14 @@ export function createPostgresWorkspaceMcpStore(
             const { tokens } = decision;
             await writeSecretInTx(
               tx,
-              secretKey,
+              keys,
               slotOf(ws, server.id, "mcp_access_token", ref),
               tokens.accessToken,
             );
             if (tokens.refreshToken !== null) {
               await writeSecretInTx(
                 tx,
-                secretKey,
+                keys,
                 slotOf(ws, server.id, "mcp_refresh_token", ref),
                 tokens.refreshToken,
               );
@@ -1100,9 +1102,9 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     finishCheck(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const ws = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -1144,7 +1146,7 @@ export function createPostgresWorkspaceMcpStore(
         if (bearerToken !== null) {
           await writeSecretInTx(
             tx,
-            secretKey,
+            keys,
             slotOf(ws, server.id, "mcp_bearer_token", SUBJECT),
             bearerToken,
             input.actorUserId,
@@ -1299,9 +1301,9 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     setAcceptedAuthKinds(input) {
-      const secretKey = sealed();
+      const box = sealed();
       const ws = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
@@ -1351,11 +1353,7 @@ export function createPostgresWorkspaceMcpStore(
           };
         }
         const secret = (purpose: SecretPurpose, subject: string) =>
-          readSecretInTx(
-            tx,
-            secretKey,
-            slotOf(ws, server.id, purpose, subject),
-          );
+          readSecretInTx(tx, keys, slotOf(ws, server.id, purpose, subject));
         const revocations: WorkspaceMcpRevocation[] = [];
         for (const row of cut) {
           const refresh = await secret("mcp_refresh_token", row.subject);

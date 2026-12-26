@@ -49,15 +49,15 @@ describe("where the egress CA's sealed key is read", () => {
       [...sources]
         .filter(
           ([, text]) =>
-            text.includes("derivedSecretKey") && text.includes(literal),
+            /\b(derivedSecretKey|useKey|SealBinding)\b/.test(text) &&
+            text.includes(literal),
         )
         .map(([path]) => path),
     ).toEqual([STORE]);
-    // Sealing and opening both derive under the constant, and nothing else does.
-    expect(store.split("derivedSecretKey(").length - 1).toBe(2);
-    expect(
-      store.match(/derivedSecretKey\(\s*key,\s*EGRESS_CA_KEY_USE\s*\)/g)
-        ?.length,
-    ).toBe(2);
+    // Sealing and opening both go under the one binding that names the
+    // constant, and nothing else does.
+    expect(store.match(/\buse: EGRESS_CA_KEY_USE\b/g)?.length).toBe(1);
+    expect(store.match(/\bkeys\.(seal|open)\(/g)?.length).toBe(2);
+    expect(store.match(/\bkeys\.(seal|open)\(\s*bindingOf\(/g)?.length).toBe(2);
   }, 30_000);
 });

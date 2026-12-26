@@ -12,7 +12,7 @@ import {
   SLACK_APP_SECRET_PURPOSE_VALUES,
   type SlackAppSecretPurpose,
 } from "@werft-ai/contracts";
-import { SecretKey } from "@werft-ai/platform";
+import { type SecretBox, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -798,12 +798,17 @@ describe("deleteApp", () => {
       };
       const before = await snapshot();
       const receipts = await rows("SELECT id FROM receipts ORDER BY id");
-      // Same version as `key`, so the read gets as far as opening the bytes.
-      const failing = Object.assign(Object.create(key) as SecretKey, {
-        bytes() {
-          throw failure;
-        },
-      });
+      const failing: SecretBox = {
+        useKey: (use) => key.useKey(use),
+        withKeysAtHand: (work) =>
+          work({
+            version: key.version,
+            seal: (binding, value) => key.seal(binding, value),
+            open() {
+              throw failure;
+            },
+          }),
+      };
       await expect(
         createPostgresSlackAppStore(db, failing).deleteApp(input),
       ).rejects.toBe(failure);

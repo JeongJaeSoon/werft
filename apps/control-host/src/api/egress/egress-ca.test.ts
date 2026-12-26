@@ -13,6 +13,7 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
+  createPostgresEgressCaStore,
   memberships,
   users,
   workspaces,
@@ -34,7 +35,6 @@ import { recordingLogger } from "../../testing/listener-refusal.ts";
 import { fakeWebSessions } from "../../testing/web-session.ts";
 import { createApiApp } from "../app.ts";
 import { MasterKeyError } from "../catalog-config.ts";
-import { egressCaStoreOf, keyReadOnce } from "./egress-ca.ts";
 import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 import { routeEgressReports } from "./egress-forward.ts";
 import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
@@ -51,6 +51,9 @@ let key: SecretKey;
 let authorization: AuthorizationPolicy;
 let ws: string;
 const people = { admin: "", member: "" };
+
+const egressCaStoreOf = (on: schema.Database, box: SecretKey) =>
+  createPostgresEgressCaStore(on, () => box);
 
 const noKey = (): SecretKey => {
   throw new MasterKeyError("master_key_missing", "the master key is required");
@@ -137,7 +140,7 @@ afterEach(async () => {
 
 describe("the master key behind the authority", () => {
   test("[보안] a key that cannot be loaded fails the first use closed: no authority, no leaf, no rotation, and the proxy reads 503", async () => {
-    const store = egressCaStoreOf(db, undefined, noKey);
+    const store = createPostgresEgressCaStore(db, noKey);
     for (const use of [
       () => store.trusted(),
       () =>
@@ -177,20 +180,19 @@ describe("the master key behind the authority", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("a key handed in is the one used: the process's own is never asked for", async () => {
-    const store = egressCaStoreOf(db, key, noKey);
+  test("the authority opens under the key it was made with, and under no other", async () => {
+    const store = egressCaStoreOf(db, key);
     expect((await store.trusted()).map((record) => record.state)).toEqual([
       "current",
     ]);
-    // Opens under the same key from another store, and under no other.
-    const leaf = await signEgressLeaf(egressCaStoreOf(db, key, noKey), {
+    const leaf = await signEgressLeaf(egressCaStoreOf(db, key), {
       host: "api.example.com",
       publicKey: Buffer.from(leafQuestion().public_key, "base64"),
     });
     expect(leaf).not.toBeNull();
     const other = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
     expect(
-      await egressCaStoreOf(db, other, noKey)
+      await egressCaStoreOf(db, other)
         .signLeaf({
           host: "api.example.com",
           subjectSpki: Buffer.from(leafQuestion().public_key, "base64"),
@@ -200,48 +202,6 @@ describe("the master key behind the authority", () => {
           () => "refused",
         ),
     ).toBe("refused");
-  });
-
-  test("the process's key is read once, whichever store asks first and however often", async () => {
-    let loads = 0;
-    const own = keyReadOnce(() => {
-      loads += 1;
-      return key;
-    });
-    const console_ = egressCaStoreOf(db, undefined, own);
-    const proxy = egressCaStoreOf(db, undefined, own);
-    expect(loads).toBe(0);
-    await console_.trusted();
-    for (const store of [proxy, console_, proxy]) {
-      await store.signLeaf({
-        host: "api.example.com",
-        subjectSpki: Buffer.from(leafQuestion().public_key, "base64"),
-      });
-    }
-    await createEgressCaService({ authorization, store: console_ }).rotate(
-      caller("admin"),
-      { mode: "now" },
-    );
-    await proxy.signLeaf({
-      host: "api.example.com",
-      subjectSpki: Buffer.from(leafQuestion().public_key, "base64"),
-    });
-    expect(loads).toBe(1);
-  });
-
-  test("a load that failed is tried again at the next use, and kept once it works", async () => {
-    let loads = 0;
-    const own = keyReadOnce(() => {
-      loads += 1;
-      if (loads === 1) return noKey();
-      return key;
-    });
-    const store = egressCaStoreOf(db, undefined, own);
-    expect(await store.trusted().catch(() => "refused")).toBe("refused");
-    expect(await rowCount()).toBe(0);
-    expect((await store.trusted()).length).toBe(1);
-    await store.trusted();
-    expect(loads).toBe(2);
   });
 });
 

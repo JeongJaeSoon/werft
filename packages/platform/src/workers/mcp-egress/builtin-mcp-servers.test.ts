@@ -18,7 +18,7 @@ import { GITHUB_MCP_UPSTREAM_PATH } from "./github-mcp-egress.ts";
 import type { McpEgressDecision } from "./mcp-egress.ts";
 import { WERFT_MCP_UPSTREAM_PATH } from "./werft-mcp-egress.ts";
 
-const KEY = new Uint8Array(32).fill(5);
+const KEY = async () => new Uint8Array(32).fill(5);
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
 const request = (server: string) => ({
   server,

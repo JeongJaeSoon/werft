@@ -66,7 +66,7 @@ export function createChannelReads(deps: {
     "record" | "historyOf" | "searchOf" | "teamOf" | "localeOf"
   >;
   /** Opens the sealed pass a turn may search with; null when it cannot. */
-  openPass(agentId: string, sealed: string): string | null;
+  openPass(agentId: string, sealed: string): Promise<string | null>;
   turns: Pick<ConversationReadToolStore, "addDirectSources" | "withheldAmong">;
   posts: ChannelPostReader;
   now?: () => Date;
@@ -141,7 +141,8 @@ export function createChannelReads(deps: {
     if (may.rateLimited) return no("search_rate_limited");
     const refusal = await deps.gate.searchRefusal(turn);
     if (refusal !== null) return no(refusal);
-    const pass = may.pass === null ? null : deps.openPass(agentId, may.pass);
+    const pass =
+      may.pass === null ? null : await deps.openPass(agentId, may.pass);
     const teamId = await deps.store.teamOf(turn);
     if (pass === null || teamId === null) return no("search_call_again");
     let only: string | null = null;

@@ -1,5 +1,6 @@
 import {
   attachedRepositoryEnvironment,
+  createPostgresEgressCaStore,
   createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresWorkerStartups,
@@ -13,11 +14,11 @@ import type {
   createConversationRuntimeTurns,
   createWorkerGateway,
   RepositorySkillGate,
+  SecretBox,
 } from "@werft-ai/platform";
 import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
-import { egressCaStoreOf } from "./egress/egress-ca.ts";
 
 type GatewayDeps = Parameters<typeof createWorkerGateway>[0];
 type TurnDeps = Parameters<typeof createConversationRuntimeTurns>[0];
@@ -25,10 +26,12 @@ type TurnDeps = Parameters<typeof createConversationRuntimeTurns>[0];
 /** What the worker gateway hands a worker to trust for inspected HTTPS. */
 export function egressTrustSource(
   db: Database,
+  secretKey: SecretBox,
   logger: StructuredLogger,
 ): NonNullable<GatewayDeps["egressTrust"]> {
+  const authorities = createPostgresEgressCaStore(db, () => secretKey);
   return {
-    trusted: () => egressCaStoreOf(db).trusted(),
+    trusted: () => authorities.trusted(),
     onUnread: (failure) =>
       logger.warn("Inspected-HTTPS authorities not handed at claim", {
         attempt_id: failure.attemptId,

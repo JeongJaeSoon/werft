@@ -15,9 +15,10 @@ import {
   isGitHubApi,
   type SessionGitHubIdentity,
 } from "./request-service.ts";
-import { apiConnectionStandIn } from "./stand-in.ts";
+import { apiConnectionStandIn, apiConnectionStandInKey } from "./stand-in.ts";
 
 const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+const standInKey = await apiConnectionStandInKey(secretKey);
 const realValue = () => `not-a-real-key-${randomUUID()}`;
 const address = egressClientAddressOf("192.0.2.7");
 if (address === null) throw new Error("not an address");
@@ -64,7 +65,7 @@ const READS = {
 } satisfies EntryRule;
 
 const standInOf = (of: ApiConnectionRequestField) =>
-  apiConnectionStandIn(secretKey, { sessionId: caller.sessionId, ...of }, of);
+  apiConnectionStandIn(standInKey, { sessionId: caller.sessionId, ...of }, of);
 
 function setUp(options: {
   fields: ApiConnectionRequestField[];
@@ -385,7 +386,7 @@ test.each([
 test("[보안] a connection that opens no address sends its key only where the address is allowed apart", async () => {
   const closed = field({ agentId: caller.agentId, opensAddress: false });
   const fake = apiConnectionStandIn(
-    secretKey,
+    standInKey,
     { sessionId: caller.sessionId, ...closed },
     closed,
   );
@@ -575,7 +576,7 @@ test("[보안] who asked is judged again after Slack is asked, and each session 
     ask(
       {
         authorization: `Bearer ${apiConnectionStandIn(
-          secretKey,
+          standInKey,
           { sessionId: from.sessionId as string, ...bearer },
           bearer,
         )}`,
@@ -607,7 +608,7 @@ test("no key is answered when its row cannot be written", async () => {
 
 describe("[보안] a session's own requests to GitHub's API", () => {
   const appToken = realValue();
-  const standIn = githubStandIn(secretKey, caller.sessionId);
+  const standIn = githubStandIn(standInKey, caller.sessionId);
   const ours = { authorization: `token ${standIn}` };
 
   /** The App's name lent, with every token asked for on `asked`. */
@@ -673,7 +674,7 @@ describe("[보안] a session's own requests to GitHub's API", () => {
 
   test("any other credential is left off and the request goes out with none, whatever its method", async () => {
     const { ask, rows, asked } = lending();
-    const otherSession = githubStandIn(secretKey, randomUUID());
+    const otherSession = githubStandIn(standInKey, randomUUID());
     for (const headers of [
       {},
       { authorization: `token ghp_${realValue()}` },

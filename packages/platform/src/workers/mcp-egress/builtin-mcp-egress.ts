@@ -39,7 +39,7 @@ export type BuiltinMcpEgress = {
     attemptId: string;
   }): Promise<BuiltinMcpJudgment>;
   /** The key the authorizer signs this server's grants with. */
-  grantKey: Uint8Array;
+  grantKey: () => Promise<Uint8Array>;
   now?: () => number;
 };
 
@@ -106,7 +106,7 @@ export function createBuiltinMcpEgress(
           : judged.toolRefused,
       );
     }
-    const bearer = signBuiltinMcpGrant(egress.grantKey, fenced, now());
+    const bearer = signBuiltinMcpGrant(await egress.grantKey(), fenced, now());
     return {
       kind: "granted",
       upstream: {

@@ -28,6 +28,7 @@ import {
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   type Caller,
   createApiConnectionService,
   createAuthorizationPolicy,
@@ -223,7 +224,7 @@ async function send(
         ? {}
         : {
             authorization: `Bearer ${apiConnectionStandIn(
-              secretKey,
+              await apiConnectionStandInKey(secretKey),
               { sessionId: world.sessionId, connectionId: key.id, fieldNo: 1 },
               { fakePrefix: "", fakeLength: null },
             )}`,

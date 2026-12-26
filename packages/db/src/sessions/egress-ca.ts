@@ -8,22 +8,22 @@ import {
 } from "node:crypto";
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import {
-  derivedSecretKey,
   type EgressCaRecord,
   type EgressCaStore,
   type EgressCaView,
   egressCaCertificate,
   egressLeafCertificate,
-  openWithKey,
+  type KeysAtHand,
+  type SealBinding,
   type SealedSecret,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
-  sealWithKey,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
+import { secretTransaction, transactionWithKeys } from "../secrets/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
@@ -33,7 +33,7 @@ import { insertSystemReceipt } from "./receipt-writes.ts";
 // one place their private keys are sealed, opened and signed with: no key
 // leaves this file, in a return value, a receipt or an error.
 
-/** What the master key is derived under for an authority's private key. */
+/** The use an authority's private key is sealed for. */
 export const EGRESS_CA_KEY_USE = "egress-ca";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,23 +85,23 @@ const recordsOf = (rows: readonly Row[]): EgressCaRecord[] =>
 
 // Bound to the row and its certificate: a sealed key moved to another row
 // does not open there.
-const aadOf = (row: Brief) => Buffer.from(`${row.id}|${row.fingerprint}`);
-
-const sealKey = (key: SecretKey, row: Brief, pkcs8: string) =>
-  sealWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), pkcs8);
+const bindingOf = (row: Brief): SealBinding => ({
+  use: EGRESS_CA_KEY_USE,
+  aad: Buffer.from(`${row.id}|${row.fingerprint}`),
+});
 
 const openSealedKey = (
-  key: SecretKey,
+  keys: KeysAtHand,
   row: Brief,
   nonce: Uint8Array,
   ciphertext: Uint8Array,
 ) =>
-  openWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), {
+  keys.open(bindingOf(row), {
     nonce: Buffer.from(nonce),
     ciphertext: Buffer.from(ciphertext),
   });
 
-function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
+function newAuthority(keys: KeysAtHand, state: "current" | "next", at: Date) {
   const id = randomUUID();
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const notAfter = endOf(at, CA_LIFETIME_MS);
@@ -113,9 +113,8 @@ function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
     notAfter,
   });
   const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const sealed = sealKey(
-    key,
-    { id, fingerprint },
+  const sealed = keys.seal(
+    bindingOf({ id, fingerprint }),
     pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
   );
   return {
@@ -124,26 +123,21 @@ function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
     certificate,
     fingerprint,
     notAfter,
-    keyVersion: key.version,
+    keyVersion: keys.version,
     keyNonce: sealed.nonce,
     keyCiphertext: sealed.ciphertext,
   };
 }
 
-function openKey(key: SecretKey, row: Row): KeyObject {
+function openKey(keys: KeysAtHand, row: Row): string {
   if (
     row.keyNonce === null ||
     row.keyCiphertext === null ||
-    row.keyVersion !== key.version
+    row.keyVersion !== keys.version
   ) {
     throw new SecretDecryptError();
   }
-  const pkcs8 = openSealedKey(key, row, row.keyNonce, row.keyCiphertext);
-  return createPrivateKey({
-    key: Buffer.from(pkcs8, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
+  return openSealedKey(keys, row, row.keyNonce, row.keyCiphertext);
 }
 
 /**
@@ -237,18 +231,19 @@ export const egressCaKeyRewrap = {
     const [row] = lock ? await query.for("update") : await query;
     if (row?.keyNonce == null || row.keyCiphertext == null) return null;
     const { keyNonce, keyCiphertext } = row;
-    const open = (key: SecretKey): string | null => {
+    const open = (keys: KeysAtHand): string | null => {
       try {
-        return openSealedKey(key, row, keyNonce, keyCiphertext);
-      } catch {
-        return null;
+        return openSealedKey(keys, row, keyNonce, keyCiphertext);
+      } catch (error) {
+        if (error instanceof SecretDecryptError) return null;
+        throw error;
       }
     };
     return {
-      opens: (key: SecretKey) => open(key) !== null,
-      reseal(from: SecretKey, to: SecretKey): SealedSecret | null {
+      opens: (keys: KeysAtHand) => open(keys) !== null,
+      reseal(from: KeysAtHand, to: KeysAtHand): SealedSecret | null {
         const pkcs8 = open(from);
-        return pkcs8 === null ? null : sealKey(to, row, pkcs8);
+        return pkcs8 === null ? null : to.seal(bindingOf(row), pkcs8);
       },
     };
   },
@@ -284,8 +279,8 @@ async function systemReceipt(
 
 export function createPostgresEgressCaStore(
   db: Database,
-  /** Asked at each sealing and opening; a throw leaves nothing written. */
-  key: () => SecretKey,
+  /** Asked before each sealing and opening; a throw leaves nothing written. */
+  box: () => SecretBox,
   options: { now?: () => Date } = {},
 ): EgressCaStore {
   const now = options.now ?? (() => new Date());
@@ -309,14 +304,14 @@ export function createPostgresEgressCaStore(
    * once.
    */
   function settle(make: boolean): Promise<Row[]> {
-    return db.transaction(async (tx) => {
+    return transactionWithKeys(db, make ? box() : null, async (tx, keys) => {
       const at = now();
       const rows = await sweep(tx, await lockedRows(tx), at);
       const current = rows.find((row) => row.state === "current");
       const next = rows.find((row) => row.state === "next");
       if (current === undefined) {
-        if (!make) return rows;
-        const made = newAuthority(key(), "current", at);
+        if (keys === null) return rows;
+        const made = newAuthority(keys, "current", at);
         // Whoever else made one first wins; the read below takes theirs.
         const inserted = await tx
           .insert(egressCas)
@@ -361,7 +356,7 @@ export function createPostgresEgressCaStore(
       await settled(true);
       // Signed with the lock shared: a rotation, which takes it alone, waits
       // for this leaf, and no leaf is signed by an authority already retired.
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box(), async (tx, keys) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock_shared(hashtext('egress_cas'))`,
         );
@@ -370,10 +365,17 @@ export function createPostgresEgressCaStore(
           .from(egressCas)
           .where(eq(egressCas.state, "current"));
         if (current === undefined) throw new Error("no current egress CA");
+        // Opened for every leaf, the parsed key kept or not: an installation
+        // that may no longer open it signs nothing more.
+        const pkcs8 = openKey(keys, current);
         if (signer?.id !== current.id) {
           signer = {
             id: current.id,
-            key: openKey(key(), current),
+            key: createPrivateKey({
+              key: Buffer.from(pkcs8, "base64"),
+              format: "der",
+              type: "pkcs8",
+            }),
             spki: new X509Certificate(current.certificate).publicKey.export({
               format: "der",
               type: "spki",
@@ -395,9 +397,9 @@ export function createPostgresEgressCaStore(
       });
     },
 
-    rotate(input) {
+    async rotate(input) {
       const workspaceId = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box(), async (tx, keys) => {
         const at = now();
         const rows = await sweep(tx, await lockedRows(tx), at);
         if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
@@ -409,7 +411,7 @@ export function createPostgresEgressCaStore(
           "rotate_egress_ca";
         let result: Record<string, Brief>;
         if (current === undefined) {
-          const made = newAuthority(key(), "current", at);
+          const made = newAuthority(keys, "current", at);
           await tx.insert(egressCas).values(made);
           operation = "create_egress_ca";
           result = { current: briefOf(made) };
@@ -417,12 +419,12 @@ export function createPostgresEgressCaStore(
           if (next !== undefined) {
             return { outcome: "rotation_pending" as const };
           }
-          const made = newAuthority(key(), "next", at);
+          const made = newAuthority(keys, "next", at);
           await tx.insert(egressCas).values(made);
           result = { current: briefOf(current), next: briefOf(made) };
         } else if (next === undefined) {
           // Sealed before the old key goes: no master key, no change.
-          const made = newAuthority(key(), "current", at);
+          const made = newAuthority(keys, "current", at);
           await retire(tx, current, at);
           await tx.insert(egressCas).values(made);
           result = { current: briefOf(made), retired: briefOf(current) };

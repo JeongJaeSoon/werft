@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   isSettingsSecretOwner,
+  type KeysAtHand,
   lastFour,
   openSecret,
   type PutSecretResult,
@@ -8,7 +9,8 @@ import {
   roleHolds,
   type SecretAadFields,
   type SecretAudit,
-  type SecretKey,
+  type SecretBox,
+  SecretDecryptError,
   type SecretOwner,
   type SecretOwnerRef,
   type SecretSlot,
@@ -157,16 +159,53 @@ function summaryFrom(row: {
   };
 }
 
-function openRow(key: SecretKey, row: Row): string {
-  return openSecret(key, aadOf(row), {
+/**
+ * A transaction that seals or opens secret values. `work` may run more than
+ * once, each time in a new transaction after the last one is rolled back, so
+ * what it does outside the database waits until every value it needs is read.
+ */
+export function secretTransaction<T>(
+  db: Database,
+  box: SecretBox,
+  work: (tx: Database, keys: KeysAtHand) => Promise<T>,
+  config?: Parameters<Database["transaction"]>[1],
+): Promise<T> {
+  return box.withKeysAtHand((keys) =>
+    db.transaction((tx) => work(tx, keys), config),
+  );
+}
+
+/** `secretTransaction` where there may be no box: `work` is told of none. */
+export const transactionWithKeys = <T>(
+  db: Database,
+  box: SecretBox | null,
+  work: (tx: Database, keys: KeysAtHand | null) => Promise<T>,
+  config?: Parameters<Database["transaction"]>[1],
+): Promise<T> =>
+  box === null
+    ? db.transaction((tx) => work(tx, null), config)
+    : secretTransaction(db, box, work, config);
+
+function openRow(keys: KeysAtHand, row: Row): string {
+  return openSecret(keys, aadOf(row), {
     nonce: Buffer.from(row.nonce),
     ciphertext: Buffer.from(row.ciphertext),
   });
 }
 
+/** Null for a value sealed under another key; any other failure is thrown. */
+function tryOpenRow(keys: KeysAtHand, row: Row): string | null {
+  try {
+    return openRow(keys, row);
+  } catch (error) {
+    if (error instanceof SecretDecryptError) return null;
+    throw error;
+  }
+}
+
 export async function openSecretsOf(
   db: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   workspaceId: string,
   purpose: SecretSlot["purpose"],
   ownerRefs: readonly SecretOwnerRef[],
@@ -186,9 +225,8 @@ export async function openSecretsOf(
   // its owner reads as unset, and the rest still open.
   const opened = new Map<string, string>();
   for (const row of rows) {
-    try {
-      opened.set(row.ownerRef, openRow(key, row));
-    } catch {}
+    const value = tryOpenRow(keys, row);
+    if (value !== null) opened.set(row.ownerRef, value);
   }
   return opened;
 }
@@ -197,11 +235,11 @@ export async function openSecretsOf(
  * Seals `value` into the slot inside the caller's transaction, so a store
  * that keeps more than the secret (a Slack app's row, the config token's
  * expiry) commits both together. False when the slot already held this
- * value, opened under `key` (it is sealed again all the same).
+ * value, opened by `keys` (it is sealed again all the same).
  */
 export async function writeSecretInTx(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   named: SecretSlot,
   value: string,
   /** Left out: whoever set the value before stays its setter. */
@@ -209,15 +247,10 @@ export async function writeSecretInTx(
 ): Promise<boolean> {
   const slot = canonical(named);
   const current = await lockedRow(tx, slot);
-  let changed = true;
-  if (current) {
-    try {
-      changed = openRow(key, current) !== value;
-    } catch {}
-  }
+  const changed = current === undefined || tryOpenRow(keys, current) !== value;
   await write(
     tx,
-    key,
+    keys,
     slot,
     current,
     value,
@@ -229,11 +262,11 @@ export async function writeSecretInTx(
 /** The value in the slot, read under the slot's lock; null when unset. */
 export async function readSecretInTx(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   named: SecretSlot,
 ): Promise<string | null> {
   const row = await lockedRow(tx, canonical(named));
-  return row ? openRow(key, row) : null;
+  return row ? openRow(keys, row) : null;
 }
 
 /**
@@ -244,7 +277,7 @@ export async function readSecretInTx(
  */
 export async function openSecretStamped(
   db: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   named: SecretSlot,
   /** Left out: whatever the slot holds. */
   only?: SQL,
@@ -254,11 +287,11 @@ export async function openSecretStamped(
     .from(secretValues)
     .where(and(bySlot(canonical(named)), only));
   if (!row) return null;
-  let value: string | null = null;
-  try {
-    value = openRow(key, row);
-  } catch {}
-  return { id: row.id, secretVersion: row.secretVersion, value };
+  return {
+    id: row.id,
+    secretVersion: row.secretVersion,
+    value: tryOpenRow(keys, row),
+  };
 }
 
 /**
@@ -365,7 +398,7 @@ export const secretSummaryKey = (ownerRef: string, purpose: string): string =>
 
 async function write(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   slot: SecretSlot,
   current: Row | undefined,
   value: string,
@@ -377,9 +410,9 @@ async function write(
     ownerRef: secretOwnerRef(slot.owner),
     purpose: slot.purpose,
     secretVersion: (current?.secretVersion ?? 0) + 1,
-    keyVersion: key.version,
+    keyVersion: keys.version,
   });
-  const sealed = sealSecret(key, fields, value);
+  const sealed = sealSecret(keys, fields, value);
   const columns = {
     secretVersion: fields.secretVersion,
     keyVersion: fields.keyVersion,
@@ -424,7 +457,7 @@ const workspaceSlot = (slot: SecretSlot): SecretSlot => {
 /** A workspace's own slots only: an installation settings owner is refused. */
 export function createPostgresSecretStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): SecretStore {
   return {
     describe: async (slot) => describeSecret(db, workspaceSlot(slot)),
@@ -434,41 +467,56 @@ export function createPostgresSecretStore(
         .select()
         .from(secretValues)
         .where(bySlot(workspaceSlot(slot)));
-      return row ? openRow(key, row) : null;
+      return row
+        ? box.withKeysAtHand(async (keys) => openRow(keys, row))
+        : null;
     },
 
     async put(named, value, options) {
       const slot = workspaceSlot(named);
-      return db.transaction(async (tx): Promise<PutSecretResult> => {
-        const audit = options?.audit;
-        if (audit) {
-          const refused = await secretAuditRefusal(tx, slot.workspaceId, audit);
-          if (refused) return { outcome: refused };
-        }
-        const [workspace] = await tx
-          .select({ id: workspaces.id })
-          .from(workspaces)
-          .where(eq(workspaces.id, slot.workspaceId));
-        if (!workspace) return { outcome: "workspace_not_found" };
-        const current = await lockedRow(tx, slot);
-        await write(
-          tx,
-          key,
-          slot,
-          current,
-          value,
-          audit?.principal.actor?.userId ?? null,
-        );
-        if (audit) {
-          await insertReceipt(
+      return secretTransaction(
+        db,
+        box,
+        async (tx, keys): Promise<PutSecretResult> => {
+          const audit = options?.audit;
+          if (audit) {
+            const refused = await secretAuditRefusal(
+              tx,
+              slot.workspaceId,
+              audit,
+            );
+            if (refused) return { outcome: refused };
+          }
+          const [workspace] = await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, slot.workspaceId));
+          if (!workspace) return { outcome: "workspace_not_found" };
+          const current = await lockedRow(tx, slot);
+          await write(
             tx,
-            secretReceiptRow(audit, slot, "set_slack_secret", lastFour(value)),
+            keys,
+            slot,
+            current,
+            value,
+            audit?.principal.actor?.userId ?? null,
           );
-        }
-        const summary = await summaryOf(tx, bySlot(slot));
-        if (!summary) throw new Error("secret write returned no row");
-        return { outcome: "stored", summary };
-      });
+          if (audit) {
+            await insertReceipt(
+              tx,
+              secretReceiptRow(
+                audit,
+                slot,
+                "set_slack_secret",
+                lastFour(value),
+              ),
+            );
+          }
+          const summary = await summaryOf(tx, bySlot(slot));
+          if (!summary) throw new Error("secret write returned no row");
+          return { outcome: "stored", summary };
+        },
+      );
     },
 
     async delete(named, options) {

@@ -530,7 +530,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
             rateLimited: false,
           }),
         },
-        openPass: () => "opened",
+        openPass: async () => "opened",
         turns: createPostgresConversationReadToolStore(db),
         posts: {
           channelIdOf: async () => "C0HOME",

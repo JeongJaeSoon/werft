@@ -20,7 +20,7 @@ import {
   type Caller,
   createRequestsWaitingOn,
   type GitHubOAuthStore,
-  type SecretKey,
+  type SecretBox,
   type SessionService,
   type SurfaceProgressLink,
   wouldAllow,
@@ -357,7 +357,7 @@ export const slackRoleHome = ({
   slackCalls,
   ...deps
 }: Omit<HomeDeps, "githubOAuth" | "startChannels" | "logger"> & {
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   /** Where the Slack Web API is, and what sends to it when the role gives one. */
   slackCalls: Parameters<typeof createSlackBotApi>[0];
   logger: StructuredLogger;

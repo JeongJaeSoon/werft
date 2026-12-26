@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
@@ -13,7 +14,7 @@ import {
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
-import { createWorkerGateway } from "@werft-ai/platform";
+import { createWorkerGateway, SecretKey } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
@@ -129,6 +130,7 @@ export async function startObjectRouteFixture(options: {
         objectStoreUrl: null,
         observePlace: { observe: async () => undefined },
         github: { sessionGrant: async () => null },
+        secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       },
       createEgressAuthorizer({
         gateway,

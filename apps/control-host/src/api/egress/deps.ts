@@ -129,7 +129,7 @@ export type EgressAuthorizerDeps = {
       message: unknown,
       requestId: string,
     ) => Promise<JsonRpcResponse | null>;
-    grantKey: Uint8Array;
+    grantKey: () => Promise<Uint8Array>;
     now?: () => number;
   };
   /**
@@ -142,7 +142,7 @@ export type EgressAuthorizerDeps = {
       message: unknown,
       requestId: string,
     ) => Promise<WerftMcpResponse | null>;
-    grantKey: Uint8Array;
+    grantKey: () => Promise<Uint8Array>;
     now?: () => number;
   };
   token: string;

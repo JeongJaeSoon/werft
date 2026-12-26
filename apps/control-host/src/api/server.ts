@@ -142,7 +142,6 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
-  derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
   SKILL_DAILY_CHECK_PASS_MS,
@@ -1764,7 +1763,7 @@ const workers = createWorkerGateway({
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
   telemetry,
-  egressTrust: egressTrustSource(db, logger),
+  egressTrust: egressTrustSource(db, secretKey, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1925,6 +1924,7 @@ const authorizerListener =
                   installationHosts: () => installationHosts(),
                   observePlace: sessionPlace,
                   github,
+                  secretKey,
                   objectStoreUrl,
                   token: egressAuthorizer.token,
                 },
@@ -1995,10 +1995,16 @@ if (authorizerListener === undefined) {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 const identity = new DatabaseIdentityStore(db);
+// Read once and held: signing in with a password asks for no key again.
+const [attemptKey, loginFlowKey, accountLinkKey] = await Promise.all([
+  secretKey.useKey("auth-attempt-keys"),
+  secretKey.useKey("login-flow-cookie"),
+  secretKey.useKey("account-link-cookie"),
+]);
 // Every replica counts in the same table under the same derived key.
 const passwords = new PasswordChecks({
   store: createPostgresAuthAttemptStore(db),
-  keys: new AuthAttemptKeys(derivedSecretKey(secretKey, "auth-attempt-keys")),
+  keys: new AuthAttemptKeys(attemptKey),
   rules: settings.signIn.rules,
   logger,
   ...(settings.signIn.clientIpHeader === undefined
@@ -2019,7 +2025,7 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
+  flowKey: loginFlowKey,
   ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
@@ -2202,9 +2208,7 @@ const app = createApiApp({
     registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
-      linkCookies: createAccountLinkCookies(
-        derivedSecretKey(secretKey, "account-link-cookie"),
-      ),
+      linkCookies: createAccountLinkCookies(accountLinkKey),
       github: { oauth: githubOAuth, redirectUri: githubCallback },
       slack:
         consoleOrigin === null
@@ -2259,6 +2263,7 @@ const app = createApiApp({
       authorization,
       network: connectionNetwork,
       objectStoreUrl,
+      secretKey,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

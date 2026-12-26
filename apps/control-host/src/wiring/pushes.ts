@@ -14,7 +14,7 @@ import {
   createSessionPush,
   createSessionPushPolicy,
   createWrittenTextCheck,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
@@ -37,7 +37,7 @@ export function wirePushes(
     Required<Pick<PolicyDeps, "catalog" | "installations">> & {
       db: Database;
       logger: StructuredLogger;
-      secretKey: SecretKey;
+      secretKey: SecretBox;
       sessions: Parameters<typeof createSessionPush>[0]["store"];
       git: Omit<Parameters<typeof wireGitPusher>[0], "roomOf" | "scanner">;
     },

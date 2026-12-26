@@ -14,7 +14,7 @@ import {
   markChannelKindChecked,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { ChannelSessionPlace, SecretKey } from "@werft-ai/platform";
+import type { ChannelSessionPlace, SecretBox } from "@werft-ai/platform";
 import {
   type ChannelKindAnswer,
   followChannelKind,
@@ -68,7 +68,7 @@ const shared = channelKindCheckState();
 
 export function slackChannelKindCheck(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   config: Pick<InstallationConfigSource, "read">;
   apiUrl: string;
   fetch?: typeof fetch;

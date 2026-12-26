@@ -20,10 +20,18 @@ export async function serveBuiltinMcp(
   const bearer = /^Bearer (.+)$/.exec(
     request.headers.get("authorization") ?? "",
   )?.[1];
-  const grant =
-    bearer === undefined
-      ? null
-      : verifyBuiltinMcpGrant(mcp.grantKey, bearer, (mcp.now ?? Date.now)());
+  let grant: ReturnType<typeof verifyBuiltinMcpGrant> = null;
+  if (bearer !== undefined) {
+    try {
+      const key = await mcp.grantKey();
+      grant = verifyBuiltinMcpGrant(key, bearer, (mcp.now ?? Date.now)());
+    } catch (error) {
+      logger.error(`${label} MCP grant not checked`, {
+        error: error instanceof Error ? error.name : "error",
+      });
+      return problem(503, "BACKEND_UNAVAILABLE", `${label} MCP unavailable`);
+    }
+  }
   if (grant === null) {
     return problem(401, "UNAUTHORIZED", `A ${label} MCP grant is required`);
   }

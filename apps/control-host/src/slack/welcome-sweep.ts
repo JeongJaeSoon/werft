@@ -9,7 +9,7 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SecretKey, SurfaceOutboxWriter } from "@werft-ai/platform";
+import type { SecretBox, SurfaceOutboxWriter } from "@werft-ai/platform";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -41,7 +41,7 @@ const shared: WelcomeSweepTurn = { retryAt: new Map(), after: null };
  */
 export function slackWelcomeSweep(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   members: Pick<SlackChannelMembers, "fill" | "idle">;
   apiUrl: string;

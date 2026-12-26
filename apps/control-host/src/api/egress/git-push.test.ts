@@ -419,7 +419,7 @@ async function session(
   const grantKey = randomBytes(32);
   const server = await startGitHttpServer({
     intercept: routeGitPush(
-      { push, grantKey, logger },
+      { push, grantKey: async () => grantKey, logger },
       async () => new Response("not a push", { status: 418 }),
     ),
   });

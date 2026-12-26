@@ -38,7 +38,7 @@ import {
   followUpTurnIssues,
   type MentionTurnStatusStore,
   runFollowUpPass,
-  type SecretKey,
+  type SecretBox,
   type SessionCatalog,
   storedRuntimeRuns,
 } from "@werft-ai/platform";
@@ -259,7 +259,7 @@ export const slackFollowUpPlaces = (
 
 export type SlackWakeDeps = {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Pick<SessionCatalog, "connections">;
   /** Asks Slack whether the one who asked is in a private channel now. */
   door: Parameters<typeof followUpPlaces>[0]["door"];

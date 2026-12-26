@@ -10,7 +10,7 @@ import {
   channelSharingNow,
   createChannelReadGate,
   createChannelReads,
-  type SecretKey,
+  type SecretBox,
   searchPasses,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -41,7 +41,7 @@ import {
  */
 export function wireChannelReads(
   deps: Parameters<typeof wireChannelReadGate>[0],
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ) {
   const { db, appStore, secrets, logger } = deps;
   const gate = wireChannelReadGate(deps);

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -31,6 +32,7 @@ import {
   createEgressDestinationService,
   type EgressDestinationService,
   type EgressDestinationServiceDeps,
+  SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -49,6 +51,8 @@ import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
+
+const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
 
 /** All seven methods: the API keeps them as null, every method. */
 const EVERY = {
@@ -717,6 +721,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const post = (host: string) =>
@@ -767,6 +772,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: "https://objects.example.com",
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     const register = async (host: string) => {
@@ -821,6 +827,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       }),
     });
     for (const host of ["0:0::0:0:0.0.0.1", "[0:0::0:0:0.0.0.1]"]) {
@@ -1058,6 +1065,7 @@ describe("what is never an allowed address", () => {
         network: deps.network,
         objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
+        secretKey,
       });
     } finally {
       for (const [name, value] of saved) {

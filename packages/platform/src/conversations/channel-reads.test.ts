@@ -100,7 +100,7 @@ function setup() {
       foundRefusal: async (_turn, channelId) =>
         channelId === null ? "not_found" : (state.shut[channelId] ?? null),
     },
-    openPass: (agentId, sealed) =>
+    openPass: async (agentId, sealed) =>
       state.opens && agentId === turn.agentId ? `opened ${sealed}` : null,
     store: {
       searchOf: async () => state.may,

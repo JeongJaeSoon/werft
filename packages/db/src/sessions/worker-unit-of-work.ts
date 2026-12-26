@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  apiConnectionStandInKey,
   bootGeneration,
   budgetExceeded,
   type CheckpointChanges,
@@ -66,7 +67,7 @@ import {
   type RestoreBaseResult,
   runnableOfEngine,
   runtimeShipped,
-  type SecretKey,
+  type SecretBox,
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
@@ -1526,7 +1527,7 @@ export function createPostgresWorkerUnitOfWork(
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
     /** Makes a claim's API connection stand-ins; none without it. */
-    secretKey?: SecretKey | null;
+    secretKey?: SecretBox | null;
     /** `LEAVES_UNSAVED` unless a test says otherwise. */
     leavesUnsaved?: boolean;
   } = {},
@@ -1537,8 +1538,13 @@ export function createPostgresWorkerUnitOfWork(
   const handoverAtPoll = seatHandoverPolls(options.logger);
   const { notices } = sources;
   return {
-    claimAtomic(input: ClaimInput): Promise<ClaimResult> {
+    async claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       let releasedAt: Date | null = null;
+      // Before the transaction, which holds rows while it runs.
+      const standInKey =
+        options.secretKey && input.sessionEnvironment === true
+          ? await apiConnectionStandInKey(options.secretKey)
+          : null;
       const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
@@ -1710,7 +1716,7 @@ export function createPostgresWorkerUnitOfWork(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
-                options.secretKey ?? null,
+                standInKey,
               ),
               launch,
             ),
@@ -1929,7 +1935,7 @@ export function createPostgresWorkerUnitOfWork(
                 claimedAt,
                 ...(workspaceReuse === undefined ? {} : { workspaceReuse }),
               },
-              options.secretKey ?? null,
+              standInKey,
             ),
             launch,
           ),

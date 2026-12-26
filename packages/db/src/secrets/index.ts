@@ -19,5 +19,7 @@ export {
   secretChangedAt,
   secretReceiptRow,
   secretSummaryKey,
+  secretTransaction,
+  transactionWithKeys,
   writeSecretInTx,
 } from "./secret-values.ts";

@@ -259,7 +259,8 @@ async function topology(
   });
   const repositoryUrl = `http://${REPOSITORY_HOST}:${repository.port}/app.git`;
 
-  const gitPushGrantKey = crypto.getRandomValues(new Uint8Array(32));
+  const grantKey = crypto.getRandomValues(new Uint8Array(32));
+  const gitPushGrantKey = async () => grantKey;
   const gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
     gitPushGrantKey,

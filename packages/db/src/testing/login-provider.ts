@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SecretKey } from "@werft-ai/platform";
+import type { KeysAtHand } from "@werft-ai/platform";
 import {
   LOGIN_CLIENT_SECRET_PURPOSE,
   loginProviderSecretOwner,
@@ -18,7 +18,7 @@ import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 export async function seedLoginProvider(
   db: Database,
   values: Partial<typeof loginProviders.$inferInsert> & { issuer: string },
-  secret?: { key: SecretKey; value: string },
+  secret?: { key: KeysAtHand; value: string },
 ): Promise<typeof loginProviders.$inferSelect> {
   return db.transaction(async (tx) => {
     const [row] = await tx

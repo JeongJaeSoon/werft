@@ -2,8 +2,8 @@ import {
   type GitHubOAuthClient,
   type GitHubOAuthStore,
   receiptActorOf,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -11,6 +11,7 @@ import { githubWorkspaceSettings, workspaces } from "../schema.ts";
 import {
   createPostgresSecretStore,
   secretAuditRefusal,
+  transactionWithKeys,
 } from "../secrets/index.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import {
@@ -29,12 +30,12 @@ function webBaseOf(htmlUrl: string): string | null {
   }
 }
 
-/** Null `key`: the API runs without a master key, so no secret is kept. */
+/** Null `box`: the API runs without a master key, so no secret is kept. */
 export function createPostgresGitHubOAuthStore(
   db: Database,
-  key: SecretKey | null,
+  box: SecretBox | null,
 ): GitHubOAuthStore {
-  const secrets = key === null ? null : createPostgresSecretStore(db, key);
+  const secrets = box === null ? null : createPostgresSecretStore(db, box);
   return {
     async status(named) {
       const workspaceId = named.toLowerCase();
@@ -80,8 +81,8 @@ export function createPostgresGitHubOAuthStore(
 
     putClientSecret(named, clientSecret, audit, clientId) {
       const workspaceId = named.toLowerCase();
-      return db.transaction(async (tx) => {
-        if (key === null) return { outcome: "no_author_app" as const };
+      return transactionWithKeys(db, box, async (tx, keys) => {
+        if (keys === null) return { outcome: "no_author_app" as const };
         const refused = await secretAuditRefusal(tx, workspaceId, audit);
         if (refused) return { outcome: refused };
         const [workspace] = await tx
@@ -96,7 +97,7 @@ export function createPostgresGitHubOAuthStore(
         if (row.clientId !== clientId) {
           return { outcome: "client_changed" as const };
         }
-        await writeOAuthSecret(tx, key, row, clientSecret, audit);
+        await writeOAuthSecret(tx, keys, row, clientSecret, audit);
         await insertPrincipalReceipt(tx, audit.principal, {
           id: audit.receiptId,
           ownerId: workspaceId,

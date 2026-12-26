@@ -12,9 +12,10 @@ import {
   type GitHubAppCredential,
   type GitHubAppRecord,
   type GitHubAppStore,
+  type KeysAtHand,
   type SecretAudit,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
   type SecretSlot,
   type WerftGitHubApp,
 } from "@werft-ai/platform";
@@ -47,6 +48,7 @@ import {
   deleteSecretInTx,
   describeSecret,
   secretAuditRefusal,
+  secretTransaction,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import { insertReceipt } from "../sessions/index.ts";
@@ -134,13 +136,19 @@ async function chooseUserLink(
 
 export async function writeOAuthSecret(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   row: Pick<Row, "id" | "workspaceId">,
   clientSecret: string,
   audit: SecretAudit,
 ) {
   const updatedBy = audit.principal.actor?.userId ?? null;
-  await writeSecretInTx(tx, key, oauthSecretSlot(row), clientSecret, updatedBy);
+  await writeSecretInTx(
+    tx,
+    keys,
+    oauthSecretSlot(row),
+    clientSecret,
+    updatedBy,
+  );
   // `revision` is the ceiling's compare-and-set, which this leaves be: a row
   // made here reads as the never-saved ceiling, revision 0.
   await tx
@@ -310,9 +318,9 @@ export type GitHubWebhookApp = {
  */
 export async function listGitHubWebhookApps(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): Promise<GitHubWebhookApp[]> {
-  const secrets = createPostgresSecretStore(db, key);
+  const secrets = createPostgresSecretStore(db, box);
   const rows = await db
     .select()
     .from(githubApps)
@@ -345,9 +353,9 @@ export async function listGitHubWebhookApps(
 
 export function createPostgresGitHubAppStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): GitHubAppStore {
-  const secrets = createPostgresSecretStore(db, key);
+  const secrets = createPostgresSecretStore(db, box);
   return {
     async ofRole(named, role) {
       const rows = await db
@@ -379,7 +387,7 @@ export function createPostgresGitHubAppStore(
 
     put(named, target, app, privateKey, audit, manifest) {
       const workspaceId = named.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const refused = await secretAuditRefusal(tx, workspaceId, audit);
         if (refused) return { outcome: refused };
         const [workspace] = await tx
@@ -467,7 +475,7 @@ export function createPostgresGitHubAppStore(
               })
               .returning();
         if (!row) throw new Error("GitHub App write returned no row");
-        await writeSecretInTx(tx, key, keySlot(row), privateKey, userId);
+        await writeSecretInTx(tx, keys, keySlot(row), privateKey, userId);
         const pinsRestored =
           current?.appId === app.appId
             ? 0
@@ -495,12 +503,12 @@ export function createPostgresGitHubAppStore(
           }
         }
         if (manifest !== undefined && linked) {
-          await writeOAuthSecret(tx, key, row, manifest.clientSecret, audit);
+          await writeOAuthSecret(tx, keys, row, manifest.clientSecret, audit);
         }
         if (manifest?.webhookSecret) {
           await writeSecretInTx(
             tx,
-            key,
+            keys,
             webhookSlot(row),
             manifest.webhookSecret,
             userId,
@@ -650,7 +658,7 @@ export function createPostgresGitHubAppStore(
 
     setWebhookSecret(named, connectionId, secret, audit) {
       const workspaceId = named.toLowerCase();
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const refused = await secretAuditRefusal(tx, workspaceId, audit);
         if (refused) return { outcome: refused };
         await lockGitHubApps(tx, workspaceId);
@@ -661,7 +669,7 @@ export function createPostgresGitHubAppStore(
         if (!row) return { outcome: "not_found" };
         await writeSecretInTx(
           tx,
-          key,
+          keys,
           webhookSlot(row),
           secret,
           audit.principal.actor?.userId ?? null,

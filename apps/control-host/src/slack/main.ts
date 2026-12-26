@@ -95,7 +95,7 @@ import {
   repositoryView,
   routeConversationTurn,
   runRoutinePass,
-  type SecretKey,
+  type SecretBox,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
   settingsView,
@@ -397,7 +397,7 @@ export function slackInbox(
 }
 
 export function slackRoleStartup(environment: Environment): {
-  secretKey: SecretKey;
+  secretKey: SecretBox;
 } {
   queueDatabaseUrl(environment);
   return { secretKey: loadSecretKey(environment) };
@@ -455,7 +455,7 @@ export function slackSessionHandler(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
@@ -664,7 +664,7 @@ export function slackConversationTasks(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   slack: Pick<SlackOutbound["api"], "postEphemeral"> & SlackAuthorApi;
   botToken: SlackOutbound["botToken"];
@@ -761,7 +761,7 @@ export function slackConversationTasks(deps: {
 /** Whether another organization shares an agent's channel now. */
 function slackSharingNow(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
 }) {
   const { db, secretKey, slack } = deps;
@@ -802,7 +802,7 @@ export function slackRoutineRuns(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   /** How long one pass may run, past which its claims are taken over. */
@@ -912,7 +912,7 @@ export const taskProposalOpenForMs =
  */
 export function slackMentionTurnEndings(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Parameters<typeof createConversationCalls>[0]["catalog"];
   slack: Parameters<typeof setMentionThreadStatus>[0]["slack"] &
     Parameters<typeof createMentionRequesterCheck>[0]["slack"];
