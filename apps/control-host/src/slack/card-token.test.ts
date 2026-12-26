@@ -330,6 +330,21 @@ test("with no routine turned on from a card, nothing is kept", async () => {
   expect(await purposesLeft()).toEqual([]);
 });
 
+test("the card of a routine a person deleted before keeps nothing for the others", async () => {
+  await routineCard();
+  const store = createPostgresRoutineStore(db);
+  const [fromCard] = await store.list(workspaceId, agentId);
+  if (!fromCard) throw new Error("the card turned no routine on");
+  await store.remove(fromCard.id);
+  await store.create({
+    ...fromCard,
+    id: randomUUID(),
+    nextRunAt: Date.now() + 3_600_000,
+  } as never);
+  await deleteAgent();
+  expect(await purposesLeft()).toEqual([]);
+});
+
 test("the card of an agent deleted before the upgrade is left as it is", async () => {
   const card = await routineCard();
   await db
