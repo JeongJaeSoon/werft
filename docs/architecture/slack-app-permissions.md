@@ -21,7 +21,7 @@
 | --- | --- | --- | --- |
 | `base` | Slack에서 글을 읽고 답한다 | `assistant:write`, `app_mentions:read`, `chat:write`, `chat:write.customize`, `im:history`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `users:read`, `channels:join`, `groups:write` | 빠진 권한이 드는 일만 하지 못한다 |
 | `reactions` | 부탁한 글에 일의 상태를 이모지로 단다 | `reactions:write` | 이모지 없이 답한다 |
-| `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남기고, 한 사람에게 보내는 알림을 앱의 대화로 보낸다 | `im:write` | 웹의 글은 이미 열린 DM에만 남긴다. 알림은 사람 ID로 보낸다 |
+| `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남기고, 한 사람에게 보내는 알림을 앱의 DM으로 보낸다 | `im:write` | 알림은 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남는다 |
 | `files` | 글에 붙인 파일을 읽는다 | `files:read` | 읽지 못한 파일의 이름과 까닭을 답에 적는다 |
 | `quick_asks` | 다른 사람의 글에 붙인 이모지와 메시지의 ⋯ 메뉴로 부탁을 받는다 | `reactions:read`, `commands` | 멘션과 스레드의 글로만 부탁을 받는다 |
 <!-- features:end -->
