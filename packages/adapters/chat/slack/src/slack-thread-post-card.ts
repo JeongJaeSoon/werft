@@ -34,8 +34,14 @@ const WHY: Readonly<Record<ThreadPostHold, SlackOwnAccountWord>> = {
   sensitive: "holdWhy",
 };
 
-/** The post as the thread would show it; null when the card cannot hold it whole. */
-function answerBlocks(input: unknown, guard: SlackTextGuard): unknown[] | null {
+/**
+ * The post as the thread would show it; "long" when the card cannot hold it
+ * whole, and null for an input that is no post to show.
+ */
+function answerBlocks(
+  input: unknown,
+  guard: SlackTextGuard,
+): unknown[] | "long" | null {
   // An allow is good for this very input: anything beside the text would go
   // unseen.
   if (!isRecord(input) || Object.keys(input).length !== 1) return null;
@@ -44,22 +50,20 @@ function answerBlocks(input: unknown, guard: SlackTextGuard): unknown[] | null {
   const body = { text: guard(input.text) };
   if (body.text.trim() === "") return null;
   if (slackOutboxText(body, guard).length > THREAD_POST_CARD_TEXT_MAX) {
-    return null;
+    return "long";
   }
   const blocks = slackAnswerBlocks(body, guard);
-  return blocks !== null &&
-    blocks.length > 0 &&
-    blocks.length <= ANSWER_BLOCKS_MAX
-    ? blocks
-    : null;
+  // No blocks: a piece of it that cannot be cut is over what one block holds.
+  if (blocks === null || blocks.length > ANSWER_BLOCKS_MAX) return "long";
+  return blocks.length === 0 ? null : blocks;
 }
 
 /**
  * The card for a call of the post tool, to the one person who may answer it:
  * the whole post, drawn as the thread would show it, since an allow posts
- * just that. One the card cannot hold whole has no button to post it: a line
- * in its place sends its person to the web, where all of it is shown and
- * answered. Null for any other request.
+ * just that. What the card cannot show whole has no button to post it and is
+ * answered on the web; a line says so where a post too long for it would
+ * stand. Null for any other request.
  */
 export function slackThreadPostCard(
   prompt: SlackPrompt,
@@ -77,8 +81,15 @@ export function slackThreadPostCard(
   const link = linkOf(options.linkUrl ?? null);
   const value = slackPromptValue(prompt);
   const answer = answerBlocks(prompt.input, options.guard);
+  const shown = Array.isArray(answer);
+  const divider = { type: "divider" };
+  const post = shown
+    ? [divider, ...answer, divider]
+    : answer === "long"
+      ? [{ type: "section", text: { type: "mrkdwn", text: say("holdLong") } }]
+      : [];
   const buttons = [
-    ...(answer === null
+    ...(!shown
       ? []
       : [
           button(
@@ -101,7 +112,6 @@ export function slackThreadPostCard(
         ]),
   ];
   const why = say(WHY[options.hold]);
-  const divider = { type: "divider" };
   return {
     text: `${say("holdQ")}\n${why}`,
     blocks: [
@@ -109,9 +119,7 @@ export function slackThreadPostCard(
         type: "section",
         text: { type: "mrkdwn", text: `*${say("holdQ")}*\n${why}` },
       },
-      ...(answer === null
-        ? [{ type: "section", text: { type: "mrkdwn", text: say("holdLong") } }]
-        : [divider, ...answer, divider]),
+      ...post,
       {
         type: "context",
         elements: [{ type: "mrkdwn", text: say("seen") }],

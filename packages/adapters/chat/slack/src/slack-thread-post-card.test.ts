@@ -76,6 +76,8 @@ const ANSWERED_HERE = [
   "thread_post.open",
 ];
 const ON_THE_WEB = ["thread_post.open"];
+const TOO_LONG =
+  "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.";
 
 describe("the card of a call of the post tool", () => {
   test("names the tool as a request names it", () => {
@@ -126,10 +128,7 @@ describe("the card of a call of the post tool", () => {
   });
 
   test.each([
-    [
-      "ko",
-      "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.",
-    ],
+    ["ko", TOO_LONG],
     [
       "en",
       "This answer is too long to show here. Read it all on the web, then choose whether to post it.",
@@ -158,6 +157,14 @@ describe("the card of a call of the post tool", () => {
     },
   );
 
+  test("says so too of a post under the limit with a link no block can hold", () => {
+    const text = `See https://example.com/${"a".repeat(3_100)}`;
+    expect(slackAnswerBlocks({ text }, guard)).toBeNull();
+    const { blocks, actions } = cardOf(asked({ text }));
+    expect(JSON.stringify(blocks)).toContain(TOO_LONG);
+    expect(actions).toEqual(ON_THE_WEB);
+  });
+
   test("with no safe link to the web, a post it cannot show has no button at all", () => {
     const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
     expect(
@@ -172,7 +179,7 @@ describe("the card of a call of the post tool", () => {
     expect(JSON.stringify(shown)).not.toContain("<!channel>");
   });
 
-  test("an input that is not one text gets no button to post it", () => {
+  test("an input that is not one text gets no button to post it, and is not called long", () => {
     for (const input of [
       {},
       { text: 7 },
@@ -181,7 +188,9 @@ describe("the card of a call of the post tool", () => {
       null,
       { text: "  \n " },
     ]) {
-      expect(cardOf(asked(input)).actions).toEqual(ON_THE_WEB);
+      const { blocks, actions } = cardOf(asked(input));
+      expect(actions).toEqual(ON_THE_WEB);
+      expect(JSON.stringify(blocks)).not.toContain(TOO_LONG);
     }
   });
 
