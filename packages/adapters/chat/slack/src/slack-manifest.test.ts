@@ -47,6 +47,7 @@ describe("agent app manifest", () => {
       "reactions:write",
       "im:write",
       "files:read",
+      "files:write",
       "reactions:read",
       "commands",
       "code_channels:manage",

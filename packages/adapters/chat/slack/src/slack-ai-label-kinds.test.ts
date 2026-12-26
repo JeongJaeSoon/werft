@@ -122,7 +122,7 @@ const row = (
 });
 
 type Sent = {
-  method: "post" | "ephemeral" | "edit" | "reaction";
+  method: "post" | "ephemeral" | "edit" | "reaction" | "files";
   text?: string;
   blocks?: unknown[];
 };
@@ -158,6 +158,7 @@ async function deliver(
       addReaction: send("reaction") as NonNullable<
         SlackBotSender["addReaction"]
       >,
+      postFiles: send("files") as NonNullable<SlackBotSender["postFiles"]>,
       userImage: async () => null,
     },
     botToken: async () => "bot",
