@@ -21,13 +21,13 @@ export const networkAccessKo = {
     '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
   "networkAccess.preset.sets": "묶음",
   "networkAccess.preset.submit": "표에 넣기",
-  "networkAccess.preset.npm": "npm 패키지 내려받기(읽기 전용).",
-  "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기 전용).",
-  "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기 전용).",
-  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기 전용).",
-  "networkAccess.preset.maven": "Maven Central 내려받기(읽기 전용).",
+  "networkAccess.preset.npm": "npm 패키지 내려받기(읽기만).",
+  "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기만).",
+  "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기만).",
+  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기만).",
+  "networkAccess.preset.maven": "Maven Central 내려받기(읽기만).",
   "networkAccess.preset.github_content":
-    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기 전용).",
+    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기만).",
   "networkAccess.pending.title": "저장 전 줄",
   "networkAccess.pending.body":
     "아직 아무것도 열리지 않았습니다. [저장]을 누르면 남은 줄이 보통 허용 주소로 저장되고, 저장할 수 없는 줄은 까닭과 함께 남습니다. 이 화면을 떠나면 저장 전 줄은 사라집니다.",
@@ -54,7 +54,7 @@ export const networkAccessKo = {
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
   "networkAccess.table.none": "모두 막음",
-  "networkAccess.table.all": "모두",
+  "networkAccess.table.all": "모든 요청",
   "networkAccess.table.readOnly": "읽기만",
   "networkAccess.table.readOnlyNote":
     "읽기만은 가져오기(GET, HEAD, OPTIONS)만 되고, 보내거나 바꾸는 요청(POST 등)은 막습니다.",
@@ -136,11 +136,11 @@ export const networkAccessKo = {
   "networkAccess.form.submit": "추가",
   "networkAccess.form.pending": "추가하는 중…",
   "networkAccess.rules.advanced": "고급: {choice}",
-  "networkAccess.rules.methods": "메서드",
-  "networkAccess.rules.read_only": "읽기 전용",
+  "networkAccess.rules.methods": "허용하는 요청",
+  "networkAccess.rules.read_only": "읽기만",
   "networkAccess.rules.read_onlyHint":
     "GET, HEAD, OPTIONS만 엽니다. git clone·fetch는 POST를 씁니다. 바꾸는 요청(POST 등)은 막지만, 주소와 헤더에 실어 내보내는 것까지 막지는 못합니다.",
-  "networkAccess.rules.all": "전체 메서드",
+  "networkAccess.rules.all": "모든 요청",
   "networkAccess.rules.allHint": "git clone과 MCP 서버에 필요합니다.",
   "networkAccess.rules.custom": "사용자 지정",
   "networkAccess.rules.customHint": "고른 메서드만 엽니다.",
@@ -152,13 +152,13 @@ export const networkAccessKo = {
   "networkAccess.rules.inspected":
     "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 이 주소에서 실패합니다. 그런 도구가 쓰는 주소는 메서드와 경로를 걸지 않은 항목으로 두세요.",
   "networkAccess.rules.ipNarrowed":
-    "IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드에 경로 없이 열어야 통과합니다.",
-  "networkAccess.rules.line.read_only": "읽기 전용(GET, HEAD, OPTIONS)",
+    'IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. "모든 요청"에 경로 없이 열어야 통과합니다.',
+  "networkAccess.rules.line.read_only": "읽기만(GET, HEAD, OPTIONS)",
   "networkAccess.rules.line.methods": "메서드 {methods}",
-  "networkAccess.rules.line.all": "전체 메서드",
+  "networkAccess.rules.line.all": "모든 요청",
   "networkAccess.rules.line.paths": "경로 {patterns}",
   "networkAccess.rules.line.unnarrowed":
-    "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.",
+    "같은 주소에 모든 요청을 경로 없이 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.",
   "networkAccess.error.pattern.syntax":
     "경로 패턴 {index}({pattern})의 {at}번째 글자를 읽을 수 없습니다. 앞뒤보기, 뒤참조, 게으른 반복, 이름 붙은 묶음은 받지 않습니다.",
   "networkAccess.error.pattern.too_long":
@@ -251,9 +251,46 @@ export const networkAccessKo = {
     "일을 시킨 사람이 이 세션을 더는 쓸 수 없음",
   "networkAccess.denied.reason.budget_spent":
     "에이전트의 월 예산이 0이거나 다 씀",
+  "networkAccess.denied.reason.key_rules": "비밀 값이 붙지 않는 요청",
+  "networkAccess.denied.reason.github_api_only":
+    "세션의 토큰을 쓴 GitHub API 요청이 아님",
+  "networkAccess.denied.fix.traversal":
+    '경로를 정해 둔 주소에서는 "..", "//"나 바꿔 적은 "/"(%2F)가 든 요청을 막습니다. 에이전트에게 경로를 풀어서 보내게 하세요.',
+  "networkAccess.denied.fix.websocket":
+    'Werft가 내용을 검사하는 주소라 websocket을 쓸 수 없습니다. 어드민이 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
+  "networkAccess.denied.fix.tls_handshake_failed":
+    '도구가 Werft 인증서를 믿게 설정하세요. 그럴 수 없으면 어드민이 허용 주소를 경로 없는 "모든 요청"으로 바꾸면 됩니다. 비밀 값이 붙는 주소는 바꿔도 안 됩니다.',
+  "networkAccess.denied.fix.web_search_off":
+    "주소가 아니라 웹 검색이 꺼져 있어 막혔습니다. 어드민이 웹 검색을 켜야 합니다.",
+  "networkAccess.denied.fix.look_around":
+    "둘러보기에서는 읽기만 하고 비밀 값을 쓰지 않습니다. 필요한 일이면 에이전트에게 직접 시키세요.",
+  "networkAccess.denied.fix.two_connections":
+    "한 요청에는 비밀 값을 하나만 쓸 수 있습니다. 에이전트에게 요청을 나누어 보내게 하세요.",
+  "networkAccess.denied.fix.place":
+    "게스트와 외부 조직이 없는 채널이나 웹에서 구성원이 새로 시켜야 합니다.",
+  "networkAccess.denied.fix.no_key":
+    "비밀 값의 [변경]에서 값을 다시 넣으세요. 워크스페이스 비밀 값은 어드민만 바꿀 수 있습니다.",
+  "networkAccess.denied.fix.foreign_key":
+    "에이전트에게 비밀 값의 환경 변수를 그대로 쓰게 하세요. 다른 키를 쓰려면 비밀 값으로 추가하세요.",
+  "networkAccess.denied.fix.github_read_only":
+    "GitHub에 쓰는 요청은 이 주소로 직접 보낼 수 없습니다. 에이전트에게 push는 git으로, PR과 리뷰는 GitHub 도구로 하게 하세요.",
+  "networkAccess.denied.fix.github_api_only":
+    "이 GitHub 서버에는 Werft가 세션에 준 토큰으로 API에 보내는 요청만 나갑니다. 에이전트에게 gh 명령을 쓰게 하세요.",
+  "networkAccess.denied.fix.github_unavailable":
+    "어드민이 설정 > 연결·도구 > 앱 연동 > GitHub에서 GitHub App의 설치와 저장소를 확인해야 합니다.",
+  "networkAccess.denied.fix.access_lost":
+    "이 세션을 쓸 수 있는 사람이 다시 시켜야 합니다.",
+  "networkAccess.denied.fix.budget_spent":
+    "어드민이 이 에이전트의 월 예산을 올려야 합니다.",
+  "networkAccess.denied.fix.key_rules.workspace":
+    '이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 어드민이 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
+  "networkAccess.denied.fix.key_rules.agent":
+    "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 이 에이전트의 비밀 값을 삭제하고 다시 추가하세요.",
+  "networkAccess.denied.fix.key_rules.unknown":
+    "이 요청에는 비밀 값이 붙지 않아, 주소를 허용해도 풀리지 않습니다. 비밀 값 화면에서 이 값이 붙는 요청을 확인하세요.",
   "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
-    "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.",
+    'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.',
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
   "networkAccess.docsNewTab": "(새 탭에서 열림)",
   "networkAccess.error.request_closed":
@@ -399,7 +436,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
   "networkAccess.table.none": "All blocked",
-  "networkAccess.table.all": "All",
+  "networkAccess.table.all": "All requests",
   "networkAccess.table.readOnly": "Read only",
   "networkAccess.table.readOnlyNote":
     "Read only allows GET, HEAD and OPTIONS. Requests that send or change something (POST and the like) are blocked.",
@@ -482,11 +519,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.submit": "Add",
   "networkAccess.form.pending": "Adding…",
   "networkAccess.rules.advanced": "Advanced: {choice}",
-  "networkAccess.rules.methods": "Methods",
-  "networkAccess.rules.read_only": "Read-only",
+  "networkAccess.rules.methods": "Allowed requests",
+  "networkAccess.rules.read_only": "Read only",
   "networkAccess.rules.read_onlyHint":
     "Opens GET, HEAD and OPTIONS only. git clone and fetch use POST. It stops requests that change things (POST and the like), but not what is sent out in the address and headers.",
-  "networkAccess.rules.all": "All methods",
+  "networkAccess.rules.all": "All requests",
   "networkAccess.rules.allHint": "Needed for git clone and MCP servers.",
   "networkAccess.rules.custom": "Custom",
   "networkAccess.rules.customHint": "Opens the methods picked only.",
@@ -498,13 +535,13 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.inspected":
     "Werft reads the content sent to this address. Java and JVM tools (Maven, Gradle) and tools that pin certificates fail here. Keep an address such tools use as an entry with no methods or paths.",
   "networkAccess.rules.ipNarrowed":
-    "An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Open it to All methods with no paths and it passes.",
-  "networkAccess.rules.line.read_only": "Read-only (GET, HEAD, OPTIONS)",
+    'An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address\'s name, and none can be made for an IP address. Open it to "All requests" with no paths and it passes.',
+  "networkAccess.rules.line.read_only": "Read only (GET, HEAD, OPTIONS)",
   "networkAccess.rules.line.methods": "Methods {methods}",
-  "networkAccess.rules.line.all": "All methods",
+  "networkAccess.rules.line.all": "All requests",
   "networkAccess.rules.line.paths": "Paths {patterns}",
   "networkAccess.rules.line.unnarrowed":
-    "Another entry for this address allows every method and path, so this entry's narrowing does not apply. A request passes if any one entry allows it.",
+    "Another entry for this address allows all requests on every path, so this entry's narrowing does not apply. A request passes if any one entry allows it.",
   "networkAccess.error.pattern.syntax":
     "Character {at} of path pattern {index} ({pattern}) cannot be read. Lookaround, backreferences, lazy repeats and named groups are not accepted.",
   "networkAccess.error.pattern.too_long":
@@ -597,9 +634,47 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "whoever asked for the work can no longer use the session",
   "networkAccess.denied.reason.budget_spent":
     "the agent's monthly budget is 0 or spent",
+  "networkAccess.denied.reason.key_rules":
+    "a request the secret is not attached to",
+  "networkAccess.denied.reason.github_api_only":
+    "not a GitHub API request with the session's token",
+  "networkAccess.denied.fix.traversal":
+    'Where paths are set for an address, requests with "..", "//" or an encoded "/" (%2F) are blocked. Have the agent send the plain path.',
+  "networkAccess.denied.fix.websocket":
+    'Websockets do not work here because Werft inspects this address. An admin can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
+  "networkAccess.denied.fix.tls_handshake_failed":
+    'Set the tool to trust the Werft certificate. If it cannot, an admin can change the allowed address to "All requests" with no paths. That does not help if a secret is attached to it.',
+  "networkAccess.denied.fix.web_search_off":
+    "This was blocked because web search is off, not because of the address. An admin needs to turn on web search.",
+  "networkAccess.denied.fix.look_around":
+    "A look-around run only reads and uses no secrets. If you need this done, ask the agent directly.",
+  "networkAccess.denied.fix.two_connections":
+    "A request can use only one secret. Have the agent send separate requests.",
+  "networkAccess.denied.fix.place":
+    "A member needs to ask again, in a new session on the web or in a channel without guests or outside organizations.",
+  "networkAccess.denied.fix.no_key":
+    "Enter the value again under Change for the secret. Only an admin can change a workspace secret.",
+  "networkAccess.denied.fix.foreign_key":
+    "Have the agent use the secret's environment variable as it is. To use another key, add it as a secret.",
+  "networkAccess.denied.fix.github_read_only":
+    "Requests that write to GitHub cannot go to this address directly. Have the agent push with git, and use its GitHub tools for pull requests and reviews.",
+  "networkAccess.denied.fix.github_api_only":
+    "Only API requests with the token Werft gave the session go out to this GitHub server. Have the agent use the gh command.",
+  "networkAccess.denied.fix.github_unavailable":
+    "An admin needs to check the GitHub App's installation and repositories under Settings > Connections & tools > App integrations > GitHub.",
+  "networkAccess.denied.fix.access_lost":
+    "Someone who can use this session needs to ask again.",
+  "networkAccess.denied.fix.budget_spent":
+    "An admin needs to raise this agent's monthly budget.",
+  "networkAccess.denied.fix.key_rules.workspace":
+    'The secret is not attached to this request, so allowing the address does not help. An admin needs to choose "All requests" under Change for the workspace secret.',
+  "networkAccess.denied.fix.key_rules.agent":
+    "The secret is not attached to this request, so allowing the address does not help. Delete this agent's secret and add it again.",
+  "networkAccess.denied.fix.key_rules.unknown":
+    "The secret is not attached to this request, so allowing the address does not help. Check which requests it is attached to on the Secrets screen.",
   "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
-    "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs.",
+    'A git fetch was refused. Switch to "All requests", or use the fetch-only example in the docs.',
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
   "networkAccess.docsNewTab": "(opens in a new tab)",
   "networkAccess.error.request_closed":
@@ -710,17 +785,17 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.preset.sets": "セット",
   "networkAccess.preset.submit": "表に入れる",
   "networkAccess.preset.npm":
-    "npm パッケージのダウンロードです（読み取り専用）。",
+    "npm パッケージのダウンロードです（読み取りのみ）。",
   "networkAccess.preset.pypi":
-    "pip のパッケージ一覧とファイルのダウンロードです（読み取り専用）。",
+    "pip のパッケージ一覧とファイルのダウンロードです（読み取りのみ）。",
   "networkAccess.preset.go":
-    "Go モジュールプロキシとチェックサムデータベースです（読み取り専用）。",
+    "Go モジュールプロキシとチェックサムデータベースです（読み取りのみ）。",
   "networkAccess.preset.crates":
-    "Cargo のインデックスと crate のダウンロードです（読み取り専用）。",
+    "Cargo のインデックスと crate のダウンロードです（読み取りのみ）。",
   "networkAccess.preset.maven":
-    "Maven Central のダウンロードです（読み取り専用）。",
+    "Maven Central のダウンロードです（読み取りのみ）。",
   "networkAccess.preset.github_content":
-    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取り専用）。",
+    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取りのみ）。",
   "networkAccess.pending.title": "未保存の行",
   "networkAccess.pending.body":
     "まだ何も開いていません。［保存］を押すと残りの行が通常の許可アドレスとして保存され、保存できない行は理由とともに残ります。この画面を離れると未保存の行は消えます。",
@@ -745,10 +820,10 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.otherPaths":
     "エージェントが直接開くアドレスです。検索は別に設定します:",
   "networkAccess.table.for": "対象",
-  "networkAccess.table.allows": "許可する操作",
+  "networkAccess.table.allows": "許可するリクエスト",
   "networkAccess.table.addedBy": "追加者・日付",
   "networkAccess.table.none": "すべてブロック",
-  "networkAccess.table.all": "すべて",
+  "networkAccess.table.all": "すべてのリクエスト",
   "networkAccess.table.readOnly": "読み取りのみ",
   "networkAccess.table.readOnlyNote":
     "読み取りのみは GET・HEAD・OPTIONS だけを通し、送信や変更（POST など）はブロックします。",
@@ -833,11 +908,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.submit": "追加",
   "networkAccess.form.pending": "追加しています…",
   "networkAccess.rules.advanced": "詳細: {choice}",
-  "networkAccess.rules.methods": "メソッド",
-  "networkAccess.rules.read_only": "読み取り専用",
+  "networkAccess.rules.methods": "許可するリクエスト",
+  "networkAccess.rules.read_only": "読み取りのみ",
   "networkAccess.rules.read_onlyHint":
     "GET、HEAD、OPTIONS だけを許可します。git clone・fetch は POST を使います。変更するリクエスト（POST など）は止めますが、アドレスやヘッダーに載せて送り出すものまでは止められません。",
-  "networkAccess.rules.all": "すべてのメソッド",
+  "networkAccess.rules.all": "すべてのリクエスト",
   "networkAccess.rules.allHint": "git clone と MCP サーバーに必要です。",
   "networkAccess.rules.custom": "カスタム",
   "networkAccess.rules.customHint": "選んだメソッドだけを許可します。",
@@ -849,13 +924,13 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.inspected":
     "このアドレスでは Werft が内容を開いて検査します。Java と JVM ツール（Maven、Gradle）、証明書を固定するツールはこのアドレスで失敗します。そうしたツールが使うアドレスは、メソッドとパスを絞らない項目にしてください。",
   "networkAccess.rules.ipNarrowed":
-    "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドでパスなしにすると通ります。",
-  "networkAccess.rules.line.read_only": "読み取り専用（GET、HEAD、OPTIONS）",
+    "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。「すべてのリクエスト」でパスなしにすると通ります。",
+  "networkAccess.rules.line.read_only": "読み取りのみ（GET、HEAD、OPTIONS）",
   "networkAccess.rules.line.methods": "メソッド {methods}",
-  "networkAccess.rules.line.all": "すべてのメソッド",
+  "networkAccess.rules.line.all": "すべてのリクエスト",
   "networkAccess.rules.line.paths": "パス {patterns}",
   "networkAccess.rules.line.unnarrowed":
-    "同じアドレスにすべてのメソッドとパスを許可する行があるため、この行の絞り込みは適用されません。リクエストはいずれか 1 行が許可すれば通ります。",
+    "同じアドレスにすべてのリクエストをパスなしで許可する行があるため、この行の絞り込みは適用されません。リクエストはいずれか 1 行が許可すれば通ります。",
   "networkAccess.error.pattern.syntax":
     "パスパターン {index}（{pattern}）の {at} 文字目を読めません。先読み・後読み、後方参照、最短一致の繰り返し、名前付きグループは受け付けません。",
   "networkAccess.error.pattern.too_long":
@@ -948,9 +1023,46 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "作業を依頼した人がこのセッションをもう使えない",
   "networkAccess.denied.reason.budget_spent":
     "エージェントの月間予算が 0 か、使い切っている",
+  "networkAccess.denied.reason.key_rules": "シークレットが付かないリクエスト",
+  "networkAccess.denied.reason.github_api_only":
+    "セッションのトークンを使った GitHub API リクエストではない",
+  "networkAccess.denied.fix.traversal":
+    "パスを決めたアドレスでは、「..」「//」やエンコードした「/」（%2F）を含むリクエストをブロックします。エージェントに、そのままのパスで送らせてください。",
+  "networkAccess.denied.fix.websocket":
+    "Werft が内容を検査するアドレスのため、websocket は使えません。管理者が許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
+  "networkAccess.denied.fix.tls_handshake_failed":
+    "ツールが Werft の証明書を信頼するように設定してください。できない場合は、管理者が許可アドレスをパスなしの「すべてのリクエスト」に変えると使えます。シークレットが付くアドレスでは、変えても使えません。",
+  "networkAccess.denied.fix.web_search_off":
+    "アドレスではなく、Web 検索がオフのためブロックされました。管理者が Web 検索をオンにする必要があります。",
+  "networkAccess.denied.fix.look_around":
+    "見回りでは読み取りだけを行い、シークレットを使いません。必要な作業なら、エージェントに直接依頼してください。",
+  "networkAccess.denied.fix.two_connections":
+    "1 つのリクエストで使えるシークレットは 1 つだけです。エージェントに、リクエストを分けて送らせてください。",
+  "networkAccess.denied.fix.place":
+    "ウェブか、ゲストや外部組織のいないチャンネルで、メンバーが新しく依頼する必要があります。",
+  "networkAccess.denied.fix.no_key":
+    "シークレットの「変更」で値を入れ直してください。ワークスペースのシークレットを変更できるのは管理者だけです。",
+  "networkAccess.denied.fix.foreign_key":
+    "エージェントに、シークレットの環境変数をそのまま使わせてください。別のキーを使うには、シークレットとして追加してください。",
+  "networkAccess.denied.fix.github_read_only":
+    "GitHub に書き込むリクエストは、このアドレスへ直接送れません。エージェントに、push は git で、PR とレビューは GitHub ツールで行わせてください。",
+  "networkAccess.denied.fix.github_api_only":
+    "この GitHub サーバーへは、Werft がセッションに渡したトークンを使う API リクエストだけを送れます。エージェントに gh コマンドを使わせてください。",
+  "networkAccess.denied.fix.github_unavailable":
+    "管理者が、設定 > 連携・ツール > アプリ連携 > GitHub で GitHub App のインストールとリポジトリを確認する必要があります。",
+  "networkAccess.denied.fix.access_lost":
+    "このセッションを使える人が、もう一度依頼する必要があります。",
+  "networkAccess.denied.fix.budget_spent":
+    "管理者がこのエージェントの月間予算を上げる必要があります。",
+  "networkAccess.denied.fix.key_rules.workspace":
+    "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。管理者がワークスペースのシークレットの「変更」で「すべてのリクエスト」を選ぶ必要があります。",
+  "networkAccess.denied.fix.key_rules.agent":
+    "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。このエージェントのシークレットを削除して、追加し直してください。",
+  "networkAccess.denied.fix.key_rules.unknown":
+    "このリクエストにはシークレットが付かないため、アドレスを許可しても解決しません。シークレットの画面で、どのリクエストに付くかを確認してください。",
   "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
-    "git の取得が拒否されました。すべてのメソッドに切り替えるか、ドキュメントの取得専用の例を使ってください。",
+    "git の取得が拒否されました。「すべてのリクエスト」に切り替えるか、ドキュメントの取得専用の例を使ってください。",
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",
   "networkAccess.docsNewTab": "（新しいタブで開きます）",
   "networkAccess.error.request_closed":

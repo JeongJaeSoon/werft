@@ -13,7 +13,7 @@ import {
   type SettingsPlanLeave,
   type SettingsTransferKind,
 } from "@werft-ai/contracts";
-import { ENTRY_METHODS } from "@werft-ai/system";
+import { ENTRY_METHODS, READ_ONLY_METHODS } from "@werft-ai/system";
 import type { z } from "zod";
 import { SessionServiceError } from "../access-control/index.ts";
 import { unusableEnvNames } from "../agents/index.ts";
@@ -302,7 +302,7 @@ const mcpServers: TransferList<McpServerFile> = {
 
 /** The methods and paths as a saved row reads: refused here, never there. */
 function rulesOf(
-  entry: { methods: EgressEntryMethod[]; path_patterns: string[] },
+  entry: { methods?: EgressEntryMethod[] | undefined; path_patterns: string[] },
   path: string,
 ): EgressEntryRules {
   try {
@@ -356,13 +356,20 @@ const apiConnections: TransferList<ApiConnectionFile> = {
             );
           }
         }
-        return [name, { ...entry, ...narrowed(rulesOf(entry, path)) }];
+        const rules = narrowed(rulesOf(entry, path));
+        // With neither named, none is written in: the key goes as is allowed.
+        return entry.methods === undefined && rules.path_patterns.length === 0
+          ? [name, entry]
+          : [name, { ...entry, ...rules }];
       }),
     ),
   // Not even a part of a key is told anywhere, so none is here.
   file: (held) => Object.fromEntries(sorted([...held])),
   address: (_name, entry) => connectionHosts(entry).join(", "),
-  value: ({ methods, path_patterns }) => ({ methods, path_patterns }),
+  value: ({ methods = [...READ_ONLY_METHODS], path_patterns }) => ({
+    methods,
+    path_patterns,
+  }),
   differs: (a, b) => {
     const fields = (entry: ApiConnectionFile) =>
       entry.fields

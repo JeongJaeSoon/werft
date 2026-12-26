@@ -27,9 +27,11 @@ import {
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
  * admin registered it, on this connection or on a workspace one this
- * connection overrides. `without` answers as if that connection were deleted.
+ * connection overrides. `openedBy` is then what each such connection opens,
+ * this one's own included; empty when that is this one's own alone. `without`
+ * answers as if that connection were deleted.
  */
-export function agentApiConnectionFields(
+export async function agentApiConnectionFields(
   db: Database,
   of: {
     workspaceId: string;
@@ -91,40 +93,45 @@ export function agentApiConnectionFields(
         ),
       ),
   );
-  // This connection overrides a workspace one that opens the same address.
-  const overridesAnOpenOne =
+  // The workspace connections this one overrides that open the same address,
+  // with the requests each opens; null when there is none.
+  const opener = alias(apiConnections, "opener");
+  const openedBy =
     of.address === undefined
-      ? undefined
-      : exists(
-          db
-            .select(one)
-            .from(mine)
-            .innerJoin(
-              theirs,
-              and(
-                eq(theirs.workspaceId, mine.workspaceId),
-                eq(theirs.envName, mine.envName),
-                isNull(theirs.agentId),
-              ),
-            )
-            .where(
-              and(
-                eq(mine.connectionId, apiConnections.id),
-                kept(sql`${theirs.connectionId}`),
-                goesTo(sql`${theirs.connectionId}`),
-                holdsKey(sql`${theirs.connectionId}`, "workspace"),
-              ),
+      ? sql<null>`NULL`
+      : sql<{ methods: string[] | null; pathPatterns: string[] }[] | null>`(${db
+          .select({
+            rules: sql`json_agg(DISTINCT jsonb_build_object('methods', ${opener.methods}, 'pathPatterns', ${opener.pathPatterns}))`,
+          })
+          .from(mine)
+          .innerJoin(
+            theirs,
+            and(
+              eq(theirs.workspaceId, mine.workspaceId),
+              eq(theirs.envName, mine.envName),
+              isNull(theirs.agentId),
             ),
-        );
+          )
+          .innerJoin(opener, eq(opener.id, theirs.connectionId))
+          .where(
+            and(
+              eq(mine.connectionId, apiConnections.id),
+              kept(sql`${theirs.connectionId}`),
+              goesTo(sql`${theirs.connectionId}`),
+              holdsKey(sql`${theirs.connectionId}`, "workspace"),
+            ),
+          )})`;
   const id = sql`${apiConnections.id}`;
-  return db
+  const rows = await db
     .select({
       connectionId: apiConnectionFields.connectionId,
       connectionName: apiConnections.name,
       agentId: apiConnections.agentId,
-      opensAddress: sql<boolean>`${or(eq(apiConnections.opensHosts, true), overridesAnOpenOne)}`,
+      opensHosts: apiConnections.opensHosts,
+      openedBy,
       methods: apiConnections.methods,
       pathPatterns: apiConnections.pathPatterns,
+      followsAllowed: apiConnections.followsAllowed,
       fieldNo: apiConnectionFields.fieldNo,
       envName: apiConnectionFields.envName,
       placement: apiConnectionFields.placement,
@@ -159,4 +166,17 @@ export function agentApiConnectionFields(
       asc(apiConnectionFields.envName),
       asc(apiConnectionFields.connectionId),
     );
+  return rows.map(({ opensHosts, openedBy, ...field }) => ({
+    ...field,
+    opensAddress: opensHosts || openedBy !== null,
+    openedBy:
+      openedBy === null
+        ? []
+        : [
+            ...(opensHosts
+              ? [{ methods: field.methods, pathPatterns: field.pathPatterns }]
+              : []),
+            ...openedBy,
+          ],
+  }));
 }
