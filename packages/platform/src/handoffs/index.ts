@@ -6,5 +6,6 @@ export {
   givingTools,
   type ShownHandoff,
 } from "./giving-tools.ts";
+export { ASKED_IN_TASK } from "./handoff-confirmation.ts";
 export type { HandoffLine } from "./handoff-line.ts";
 export { type HandingTurn, toldCovers } from "./handoff-rules.ts";

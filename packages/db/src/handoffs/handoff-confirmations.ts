@@ -13,11 +13,8 @@ import {
   pendingRequests,
   sessions,
 } from "../schema.ts";
-import {
-  ownAccountOf,
-  ownAccountsUsedIn,
-  spendCallApproval,
-} from "../sessions/index.ts";
+import { ownAccountOf, spendCallApproval } from "../sessions/index.ts";
+import { ownAccountsHeldIn, ownAccountsReadIn } from "./own-account-reads.ts";
 
 /** The person an allow was given by; null for one that names none. */
 function giverOf(subject: unknown): string | null {
@@ -95,15 +92,18 @@ async function allowedBy(
 
 export function createHandoffConfirmationStore(
   db: Database,
-  /** The session's use of its person's accounts could not be read. */
-  onUnread: (sessionId: string, error: unknown) => void,
+  /** What the session or DM topic holds of a person's accounts was not read. */
+  onUnread: (
+    held: { sessionId: string } | { topicId: string },
+    error: unknown,
+  ) => void,
 ): HandoffConfirmationStore {
-  /** Whose own accounts the session used, or may have. */
+  /** Whose own accounts the session used or was told from, or may have. */
   async function usersOf(sessionId: string): Promise<string[]> {
     try {
-      return await ownAccountsUsedIn(db, sessionId);
+      return await ownAccountsHeldIn(db, sessionId);
     } catch (error) {
-      onUnread(sessionId, error);
+      onUnread({ sessionId }, error);
       const [session] = await db
         .select({ startedBy: sessions.createdByUserId })
         .from(sessions)
@@ -113,6 +113,15 @@ export function createHandoffConfirmationStore(
   }
 
   return {
+    async readOwnAccounts(topicId) {
+      try {
+        return (await ownAccountsReadIn(db, [topicId])).length > 0;
+      } catch (error) {
+        onUnread({ topicId }, error);
+        return true;
+      }
+    },
+
     async mayAsk(sessionId) {
       const own = await ownAccountOf(db, sessionId);
       if (own === null) return false;

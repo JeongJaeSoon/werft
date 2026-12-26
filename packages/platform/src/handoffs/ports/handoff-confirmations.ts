@@ -7,9 +7,16 @@ export type WrittenTo = { agentId: string } | { handoffId: HandoffId };
 /**
  * What the people whose own MCP accounts a session used allow it to write to
  * other agents. One allow is for one agent, in that session, whichever way
- * it is written to.
+ * it is written to. A session a DM's turn opened counts as having used the
+ * accounts that DM thread read of, by what the server kept of its reads.
  */
 export interface HandoffConfirmationStore {
+  /**
+   * Whether the DM topic read what a task found with a person's own account.
+   * It did when that cannot be read. Nobody can be asked there: a task it
+   * opens asks them.
+   */
+  readOwnAccounts(topicId: string): Promise<boolean>;
   /** Whether the session is shown the tools that ask its person. */
   mayAsk(sessionId: string): Promise<boolean>;
   /**

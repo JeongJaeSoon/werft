@@ -37,6 +37,11 @@ const NOT_ALLOWED =
 const askFirst = (tool: string) =>
   `Not sent yet: this session used the own account of the person who asked, so they allow the first thing written to each agent. Call \`${tool}\` with the same arguments: they are shown the agent and the text, and it goes once they allow it. If you have no tool of that name, nothing can be sent to that agent from here. Then, and when they deny it or nobody answers, do what you can yourself and say in your reply what is left.`;
 
+/** Told a DM's turn, where nobody can be asked: a task it opens asks them. */
+export const ASKED_IN_TASK = refused(
+  "Not sent: this conversation read what a task found with the person's own account, so they allow the first thing written to each agent, and they are asked in a task, not here. End this turn with `spawn_task`: say in its goal which agent is to be handed what, with all that agent needs to know. It asks them there and hands the work on once they allow it. If you cannot start a task, do what you can yourself and say in your reply what is left.",
+);
+
 type Hold<Call> = NonNullable<GivingPlace<Call>["holds"]>;
 
 /** A call with the arguments as the model sent them, which are what is allowed. */

@@ -53,9 +53,11 @@ const handoffStore = (db: Database, logger: PassDeps["logger"]) =>
         handoff_id: id,
         error: String(error),
       }),
-    (sessionId, error) =>
-      logger.warn("Session's use of its person's accounts not read", {
-        session_id: sessionId,
+    (held, error) =>
+      logger.warn("Use of a person's own accounts not read", {
+        ...("sessionId" in held
+          ? { session_id: held.sessionId }
+          : { topic_id: held.topicId }),
         error: String(error),
       }),
   );

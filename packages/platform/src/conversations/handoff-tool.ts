@@ -6,6 +6,7 @@ import type {
   SlackChannelSharing,
 } from "@werft-ai/contracts";
 import {
+  ASKED_IN_TASK,
   type GivingDeps,
   type GivingToolName,
   givingTools,
@@ -17,6 +18,7 @@ import type {
   GivingTurn,
   HandoffCallStore,
 } from "../handoffs/ports/handoff-calls.ts";
+import type { HandoffConfirmationStore } from "../handoffs/ports/handoff-confirmations.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import type { ToldChannels } from "../sessions/ports/session-unit-of-work.ts";
 import { maskSecrets } from "../text-checks.ts";
@@ -43,7 +45,9 @@ type Call = { turn: ConversationToolTurn; requestId: string };
 export function createConversationHandoffTools(deps: {
   turns: Pick<ConversationReadToolStore, "admit" | "addDirectSources">;
   handing: ConversationHandingStore;
-  handoffs: GivingDeps["store"] & Pick<HandoffCallStore, "givenBy">;
+  handoffs: GivingDeps["store"] &
+    Pick<HandoffCallStore, "givenBy"> &
+    Pick<HandoffConfirmationStore, "readOwnAccounts">;
   agents: GivingDeps["agents"];
   /** Whether another organization shares a channel turn's channel now. */
   sharingOf(
@@ -155,6 +159,10 @@ export function createConversationHandoffTools(deps: {
         return kept ? shown : null;
       },
       requestIdOf: ({ requestId }) => requestId,
+      holds: async ({ turn: { place, topicId } }) =>
+        place.kind === "dm" && (await deps.handoffs.readOwnAccounts(topicId))
+          ? ASKED_IN_TASK
+          : null,
     },
   );
   const byName = new Map(

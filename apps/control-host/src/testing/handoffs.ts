@@ -212,7 +212,7 @@ export async function joinTeamOf(
 /** One more agent the asker may use. */
 export const anotherAgent = agentIn;
 
-const rethrow = (_: string, error: unknown) => {
+const rethrow = (_: unknown, error: unknown) => {
   throw error;
 };
 export const storeOf = (db: Database) =>

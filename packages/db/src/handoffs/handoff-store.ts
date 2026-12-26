@@ -87,7 +87,7 @@ export type HandoffStoreParts = {
   /** One handoff that could not be settled: the others are. */
   onError(id: HandoffId, error: unknown): void;
   /** `createHandoffConfirmationStore`'s. */
-  onUnread(sessionId: string, error: unknown): void;
+  onUnread: Parameters<typeof createHandoffConfirmationStore>[1];
 };
 
 /**
