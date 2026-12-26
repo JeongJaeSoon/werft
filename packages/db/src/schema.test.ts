@@ -350,7 +350,6 @@ describe("database schema", () => {
       "worker_launches",
       "worker_startup_totals",
       "workers",
-      "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
       "workspace_permission_policies",

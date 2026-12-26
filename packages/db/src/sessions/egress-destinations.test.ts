@@ -199,16 +199,6 @@ const entry = async (
   ]);
 };
 
-/** A row of the old table, as an older image wrote it. */
-const oldRow = async (agentId: string | null, workspaceId = ws) => {
-  const id = crypto.randomUUID();
-  await pool.query(
-    "INSERT INTO workspace_egress_destinations (id, workspace_id, agent_id, host, port, network) VALUES ($1, $2, $3, 'api.example.com', 443, 'public')",
-    [id, workspaceId, agentId],
-  );
-  return id;
-};
-
 /** Every entry left, by workspace, bundle, port and kind. */
 const left = async () =>
   (
@@ -265,78 +255,31 @@ describe("the one way in for a bundle entry", () => {
   });
 });
 
-describe("the old table, which only older images still write", () => {
-  // The address allowed in every place there is, next to what must stay:
-  // a block, another port, another workspace.
-  const everywhere = async () => {
-    const agentId = await newAgent();
-    const other = await newWorkspace();
-    await entry();
-    await entry({ agentId });
-    await entry({ port: 8443 });
-    await entry({ kind: "block" });
-    await entry({ workspaceId: other });
-    return { agentId, other };
-  };
-  const STAYS = [
+test("taking one bundle's entry leaves every other place's, port's and workspace's as it is", async () => {
+  await entry();
+  await entry({ agentId: await newAgent() });
+  await entry({ port: 8443 });
+  await entry({ kind: "block" });
+  await entry({ workspaceId: await newWorkspace() });
+  const store = createPostgresEgressDestinationStore(db);
+  const [whole] = (await store.list(ws)).filter(
+    (row) => row.agentId === null && row.port === 443,
+  );
+  if (whole === undefined) throw new Error("no row of the whole workspace");
+  expect(
+    await store.remove({
+      principal: change().principal,
+      actorUserId: adminId,
+      workspaceId: ws,
+      id: whole.id,
+    }),
+  ).toEqual({ outcome: "removed" });
+  expect(await left()).toEqual([
     "other default 443 allow",
+    "ws agent 443 allow",
     "ws default 443 block",
     "ws default 8443 allow",
-  ];
-
-  test("takes the host:port's allows out of every bundle of its workspace", async () => {
-    const { agentId } = await everywhere();
-    const id = await oldRow(agentId);
-    await pool.query(
-      "DELETE FROM workspace_egress_destinations WHERE id = $1",
-      [id],
-    );
-    expect(await left()).toEqual(STAYS);
-  });
-
-  test("as the older store took it away, under its lock, the same holds", async () => {
-    await everywhere();
-    const id = await oldRow(null);
-    await pool.transaction(async (tx) => {
-      await tx.query(
-        "SELECT id FROM workspace_egress_destinations WHERE workspace_id = $1 AND id = $2 FOR UPDATE",
-        [ws, id],
-      );
-      await tx.query(
-        "DELETE FROM workspace_egress_destinations WHERE id = $1",
-        [id],
-      );
-    });
-    expect(await left()).toEqual(STAYS);
-  });
-
-  test("this store taking one bundle's entry leaves the old table and the other bundle's as they are", async () => {
-    await everywhere();
-    await oldRow(null);
-    const store = createPostgresEgressDestinationStore(db);
-    const [whole] = (await store.list(ws)).filter(
-      (row) => row.agentId === null && row.port === 443,
-    );
-    if (whole === undefined) throw new Error("no row of the whole workspace");
-    expect(
-      await store.remove({
-        principal: change().principal,
-        actorUserId: adminId,
-        workspaceId: ws,
-        id: whole.id,
-      }),
-    ).toEqual({ outcome: "removed" });
-    expect(await left()).toEqual([
-      "other default 443 allow",
-      "ws agent 443 allow",
-      "ws default 443 block",
-      "ws default 8443 allow",
-    ]);
-    const { rows } = await pool.query(
-      "SELECT 1 FROM workspace_egress_destinations",
-    );
-    expect(rows).toHaveLength(1);
-  });
+  ]);
 });
 
 describe("an allowed address narrowed to methods or paths", () => {
