@@ -673,6 +673,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/pool.ts",
   "packages/db/src/sessions/scheduler-wake.ts",
   "packages/db/src/slack-wake.ts",
+  "packages/db/src/testing/archive-bucket.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/conversation-records.ts",
   "packages/db/src/testing/decision-model.ts",
