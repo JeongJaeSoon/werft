@@ -7,5 +7,6 @@ export * from "./ip-address.ts";
 export * from "./redaction.ts";
 export * from "./secret-lines.ts";
 export * from "./secret-scrubber.ts";
+export * from "./storable-json.ts";
 export * from "./upstream-http.ts";
 export * from "./wire-values.ts";
