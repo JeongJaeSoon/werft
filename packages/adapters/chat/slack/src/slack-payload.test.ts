@@ -317,12 +317,11 @@ describe("Slack payload fixtures: cards", () => {
   const pushCard = (
     state: string,
     locale: UserLocale = "en",
-    extra: Record<string, unknown> = {},
+    endedUnsent = false,
   ): SurfacePromptCard =>
     ({
       ...base,
       locale,
-      ...extra,
       display: {
         kind: "push",
         repositoryId: "repo-1",
@@ -330,8 +329,8 @@ describe("Slack payload fixtures: cards", () => {
         targetBranch: "agent/fix-login",
         gitCommit: COMMIT,
         state,
+        endedUnsent,
         decidedByUserId: "user-1",
-        createdAt: "2026-11-02T00:00:00Z",
       },
     }) as SurfacePromptCard;
 
@@ -376,6 +375,9 @@ describe("Slack payload fixtures: cards", () => {
       ),
       "push-approved": slackSettledCard(pushCard("approved", "ko")),
       "push-rejected": slackSettledCard(pushCard("rejected")),
+      "push-ended-by-update": slackSettledCard(
+        pushCard("rejected", "ko", true),
+      ),
       "open-is-null": slackSettledCard(pushCard("requested")),
     });
   });
@@ -1318,7 +1320,6 @@ describe("Slack payload fixtures: thread status", () => {
     ): SlackSessionStatusMaterial => ({
       lifecycle: "open",
       status: "idle",
-      actionStages: [],
       ...over,
     });
     expectFixture("thread-status", {
@@ -1513,7 +1514,6 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       status: "idle",
       executionRevoked: false,
       unknownTurn: false,
-      actionStages: [],
       ...over,
     });
     expectFixture("status-writes", {

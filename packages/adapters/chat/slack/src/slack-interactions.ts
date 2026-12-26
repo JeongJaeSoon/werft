@@ -80,7 +80,7 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
-import { tryPlanWindow } from "./slack-fold-trial.ts";
+import { createHidePress, type HideAskDeps } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -172,6 +172,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   threadSessions?: Pick<ThreadPersonalSessionStore, "forSession">;
   /** Changes a card one person alone sees, at the address of its press. */
   answerPress?: SlackEmojiPicker["answer"];
+  /** Takes the request of whoever pressed [Ask to hide]. */
+  hides?: HideAskDeps["hides"];
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
@@ -311,6 +313,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
   ]);
+  const pressHide = createHidePress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
 
@@ -637,9 +640,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * A press on a push card posted before push approval was retired: nothing
-   * is decided. The card is redrawn from its request, which the push executor
-   * closes unpushed, and the person is told why.
+   * A press on the card of a push request, which nothing makes any more:
+   * nothing is decided. The card is redrawn from its request, which the
+   * update ends unsent, and the person is told so.
    */
   async function retiredPush(
     { pressed }: Allowed,
@@ -648,9 +651,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     await card();
     await tell(
       pressed,
-      SLACK_PROMPT_MESSAGES[pressed.locale].pushApprovalRemoved,
+      SLACK_PROMPT_MESSAGES[pressed.locale].settled.notPushed,
     );
-    return "push_approval_removed";
+    return "push_not_sent";
   }
 
   function handled(agentId: string, outcome: SlackInteractionOutcome) {
@@ -727,8 +730,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
-    const tried = await tryPlanWindow(deps, agentId, app, payload);
-    if (tried) return ok("view_opened");
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
       return pressProposalStart(
         agentId,
@@ -1414,12 +1415,15 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
-        const pressedId = alone.data.actions[0]?.action_id ?? "";
-        const press = isEmojiPick(pressedId)
-          ? pressEmojiPick
-          : isOwnerCardAction(pressedId)
-            ? owner.press
-            : pressMcpAsk;
+        const pressed = alone.data.actions[0]?.action_id ?? "";
+        const press =
+          pressed === SLACK_INTERACTION_ACTIONS.hideRequest
+            ? pressHide
+            : isEmojiPick(pressed)
+              ? pressEmojiPick
+              : isOwnerCardAction(pressed)
+                ? owner.press
+                : pressMcpAsk;
         return press(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);

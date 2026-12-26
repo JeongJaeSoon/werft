@@ -2,11 +2,13 @@ import {
   createPostgresLookAroundProposals,
   type Database,
   lookAroundTaskSeen,
+  workspaceGitHubApps,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type createWerftMcpServer,
   type GitHubConversationReadGate,
+  lookAroundChangeReader,
   lookAroundTargetReader,
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
@@ -47,6 +49,11 @@ export function werftMcpStores(
         (await config.get("task_proposal_open_sec")) * 1000,
     }),
     lookAroundTargets: wireLookAroundTargetReader(db, github),
+    lookAroundChanges: lookAroundChangeReader({
+      github,
+      apps: (workspaceId) => workspaceGitHubApps(db, workspaceId),
+      timeoutMs: LOOK_AROUND_TARGET_READ_MS,
+    }),
     logger,
   };
 }
@@ -61,7 +68,7 @@ export const werftMcpFaultLog =
   (error, { method, name, call }) =>
     logger.error("Werft MCP call failed", {
       session_id: call.sessionId,
-      request_id: call.requestId,
+      mcp_call_id: call.requestId,
       method,
       name,
       error: error instanceof Error ? error.name : "error",

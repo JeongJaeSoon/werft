@@ -111,6 +111,7 @@ beforeEach(async () => {
      DELETE FROM slack_outbox; DELETE FROM session_links;
      DELETE FROM workspace_mcp_connections;
      DELETE FROM agent_workspace_mcp_servers_off;
+     DELETE FROM hidden_conversations;
      UPDATE surface_bindings SET external_shared = false, external_shared_at = now(), agent_account = NULL;
      UPDATE workspace_mcp_servers SET connection_layers = '{user}', auth_kind = 'bearer';
      UPDATE workspaces SET settings = '{}'`,
@@ -118,6 +119,14 @@ beforeEach(async () => {
 });
 
 const THREAD = "1700000000.000100";
+
+const hideThread = (thread = THREAD) =>
+  run(
+    `INSERT INTO hidden_conversations (id, workspace_id, session_id, slack_team_id, slack_channel_id, slack_thread_ts, state, reason, hidden_by_user_id, hider_saw, hidden_at)
+     VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'T0ACME', 'C0ROOM', $2, 'hidden', 'mistake', $3, true, now())`,
+    [WORKSPACE, thread, JUN],
+  );
+
 type Asked = {
   requester?: { kind: string; id: string };
   thread?: string;
@@ -137,7 +146,7 @@ async function threadSession(asked: Asked = {}) {
     [sessionId, WORKSPACE, WORKSPACE, release],
   );
   await run(
-    "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 0, 'running', 'running')",
+    "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 1, 'running', 'running')",
     [execution, sessionId],
   );
   await run(
@@ -650,6 +659,17 @@ describe("when a need is taken up", () => {
     );
     expect((await store().standing(due)).askable).toBe(false);
   });
+
+  test("nobody is asked in a thread an admin hid", async () => {
+    const of = await threadSession();
+    await need(of);
+    await answered(of);
+    const due = await dueOne();
+    await hideThread("1700000000.000900");
+    expect((await store().standing(due)).askable).toBe(true);
+    await hideThread();
+    expect((await store().standing(due)).askable).toBe(false);
+  });
 });
 
 describe("what a person chose in the thread before", () => {
@@ -781,6 +801,17 @@ describe("doing what was chosen", () => {
     await expect(attach(id)).rejects.toThrow("has a session of its person");
     // Nothing of the try is left: the question is still to do.
     expect(await store().undone(10)).toEqual([id]);
+  });
+
+  test("opens no session in a thread an admin hid since", async () => {
+    const { id } = await chose("allow");
+    expect((await store().chosen(id))?.hidden).toBe(false);
+    await hideThread();
+    expect((await store().chosen(id))?.hidden).toBe(true);
+    await expect(attach(id)).rejects.toThrow("is hidden");
+    expect(
+      (await run("SELECT 1 FROM thread_personal_sessions")).rows,
+    ).toHaveLength(0);
   });
 
   test("a question of another's, a key's, or declined opens no session", async () => {

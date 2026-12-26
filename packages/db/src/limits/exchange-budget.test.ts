@@ -264,10 +264,19 @@ async function spend(
   await ledger.settle({ callId, actual: amount });
 }
 
-const agentLimit = (
-  agentId: string,
-  limit: { costUsd: number; tokens?: number | null },
-) => saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, limit);
+const agentLimit = (agentId: string, limit: { costUsd: number }) =>
+  saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, limit);
+
+/** A team's row as an earlier release saved it: nothing here writes one. */
+async function teamLimit(teamId: string, costUsd: number) {
+  await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, teamId));
+  await db.insert(budgetLimits).values({
+    workspaceId: WORKSPACE,
+    subject: "team",
+    subjectId: teamId,
+    costUsd,
+  });
+}
 
 describe("the account any turn's call is held on", () => {
   type Kind =
@@ -652,12 +661,7 @@ describe("the account any turn's call is held on", () => {
               .where(eq(budgetLimits.subjectId, who.agentId));
           }
           if (given.teamLimitZero) {
-            await saveBudgetLimit(
-              db,
-              WORKSPACE,
-              { kind: "team", teamId: who.teamId },
-              { costUsd: 0, tokens: 0 },
-            );
+            await teamLimit(who.teamId, 0);
           }
           const people = list.map((t) => t.person ?? crypto.randomUUID());
           const stored = list.map((t, i) =>
@@ -818,7 +822,7 @@ describe("the account a running turn's calls are held on", () => {
   test("a person's turn: the agent's account, a call past its limit refused, the account settled to the turn's use", async () => {
     const who = await sessionOf();
     const person = crypto.randomUUID();
-    await agentLimit(who.agentId, { costUsd: COST * 1.5, tokens: null });
+    await agentLimit(who.agentId, { costUsd: COST * 1.5 });
     await who.run(web(person));
 
     const first = await open(who);
@@ -995,7 +999,7 @@ describe("the account a running turn's calls are held on", () => {
   test("a budget lowered to what is spent stops the next call", async () => {
     const who = await sessionOf();
     await spend(who.agentId, { costUsd: 80, tokens: 0 });
-    await agentLimit(who.agentId, { costUsd: 100, tokens: null });
+    await agentLimit(who.agentId, { costUsd: 100 });
     await who.run(agentOwn(who.agentId));
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
@@ -1004,7 +1008,7 @@ describe("the account a running turn's calls are held on", () => {
     });
     await who.run(web(crypto.randomUUID()));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
-    await agentLimit(who.agentId, { costUsd: 80, tokens: null });
+    await agentLimit(who.agentId, { costUsd: 80 });
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
       by: "account",
@@ -1190,14 +1194,7 @@ describe("the account a running turn's calls are held on", () => {
   test("a team's budget is not carried over: with only a team limit the agent is refused, and a team limit of 0 stops no call", async () => {
     const who = await sessionOf();
     await agentLimit(who.agentId, { costUsd: 0 });
-    const teamLimit = (limit: { costUsd: number; tokens: number | null }) =>
-      saveBudgetLimit(
-        db,
-        WORKSPACE,
-        { kind: "team", teamId: who.teamId },
-        limit,
-      );
-    await teamLimit({ costUsd: 1_000, tokens: null });
+    await teamLimit(who.teamId, 1_000);
     await who.run(agentOwn(who.agentId));
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
@@ -1206,7 +1203,7 @@ describe("the account a running turn's calls are held on", () => {
     });
 
     await agentLimit(who.agentId, { costUsd: 1_000 });
-    await teamLimit({ costUsd: 0, tokens: 0 });
+    await teamLimit(who.teamId, 0);
     await who.run(agentKey(who.agentId));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
     await who.run(web(crypto.randomUUID()));
@@ -1315,7 +1312,7 @@ describe("the account a running turn's calls are held on", () => {
 
   test("a turn whose requester cannot be read is held on the session's limit alone, at an agent budget of 0 too", async () => {
     const who = await sessionOf();
-    await agentLimit(who.agentId, { costUsd: 0, tokens: 0 });
+    await agentLimit(who.agentId, { costUsd: 0 });
     await who.run({
       requesterKind: null,
       requesterId: null,
@@ -1340,7 +1337,7 @@ describe("a reservation an older image held on a person's or a team's account", 
     const who = await sessionOf();
     const person = crypto.randomUUID();
     // An agent budget of 0: a new call of the agent would be refused.
-    await agentLimit(who.agentId, { costUsd: 0, tokens: 0 });
+    await agentLimit(who.agentId, { costUsd: 0 });
     for (const [owner, ownerId, requester] of [
       [{ kind: "user", userId: person }, person, web(person)],
       [{ kind: "team", teamId: who.teamId }, who.teamId, agentKey(who.agentId)],

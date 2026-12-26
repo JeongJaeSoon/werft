@@ -267,10 +267,10 @@ worker_namespace="$(kind_worker_namespace)"
 kw() { kubectl -n "$worker_namespace" "$@"; }
 
 if [ "$KIND_MODEL" = fake ]; then
-  body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
+  body="$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
     message: ("GATE-SPEC " + ({id: "kind-smoke", steps: [], final: "kind smoke done"} | tojson))}')"
 else
-  body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
+  body="$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
     message: "Reply with the single word ok. Use no tools."}')"
 fi
 created_session="$(post /v1/sessions "$body")"

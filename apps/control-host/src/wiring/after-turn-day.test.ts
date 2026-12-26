@@ -164,7 +164,7 @@ test("the day holds back no turn's reply, and no card that waits for a person", 
   await query(
     `INSERT INTO executions (id, session_id, backend, generation,
        desired_state, observed_state)
-     VALUES ($2, $1, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($2, $1, 'local_docker', 1, 'running', 'running')`,
     running.slice(0, 2),
   );
   await query(

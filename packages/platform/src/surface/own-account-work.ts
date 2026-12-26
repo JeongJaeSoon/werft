@@ -56,6 +56,10 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
       await deps.tell(ask, "proposalNotStarted");
       return "ended";
     }
+    if (ask.hidden) {
+      await deps.tell(ask, "writeInNewThread");
+      return "ended";
+    }
     const caller = callerOf(
       judged.subject,
       {

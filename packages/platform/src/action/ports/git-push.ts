@@ -1,91 +1,60 @@
-import type { AttributionMismatchDetail } from "@werft-ai/contracts";
-import type { AttributionExpectation } from "@werft-ai/runtime-core";
-
-/**
- * What the pusher holds the new commits to. The server issued the values;
- * nothing the worker reported is in here.
- */
-export type GitPushAttribution = {
-  /** Every bundle issued to the session; a commit passes on any one. */
-  expectations: readonly AttributionExpectation[];
-  /** Emails whose Co-authored-by lines no session commit may carry. */
-  stripEmails: readonly string[];
-  /**
-   * The branch the pull request goes to (the catalog entry's), as
-   * `refs/heads/<name>`. Its commits, like the default branch's and the
-   * target's own, are not the session's to vouch for.
-   */
-  baseRef: string;
-};
-
-export type GitPushInput = {
-  /** Owned by the caller, empty but for `bundles`, removed by the caller. */
-  directory: string;
-  /** The checkpoint's bundle chain, oldest first; the last lands `commit`. */
-  bundles: readonly string[];
-  commit: string;
+/** The repository a push goes to, and what authenticates there. */
+export type PushRemote = {
   remoteUrl: string;
-  /** `refs/heads/<branch>`, the only ref the push may write. */
-  ref: string;
   /**
-   * Request headers that authenticate to `remoteUrl`, sent to that URL only.
-   * They never reach an argument list, a URL, a config file or the disk.
+   * Sent to `remoteUrl` only. They never reach an argument list, a URL, a
+   * config file or the disk.
    */
   headers: ReadonlyArray<readonly [string, string]>;
+};
+
+export type GitPushInput = PushRemote & {
+  /** The one {@link PushReceivable.open} took the pack into. */
+  directory: string;
+  /** `refs/heads/<name>` or `refs/tags/<name>`, the only ref it may write. */
+  ref: string;
+  /** What `ref` is to hold: a commit, or a tag of one. Null deletes it. */
+  object: string | null;
   /**
-   * Epoch milliseconds by which every git command has ended, ahead of the
-   * claim's lease, so no second pusher takes the row while this one writes.
+   * What the client saw `ref` hold when it decided to push, null for nothing.
+   * The push goes only while the remote still holds exactly that.
    */
-  deadline: number;
+  expected: string | null;
+  /** The repository's default branch, by its short name. */
+  defaultBranch: string;
   /**
    * Asked once everything is checked, right ahead of the send: false, or a
    * failure to tell, leaves the push unsent.
    */
   stillAllowed: () => Promise<boolean>;
-  /** Absent, or with no bundle, no commit is checked (a host without a ledger). */
-  attribution?: GitPushAttribution;
-  /**
-   * Set when the bundles leave out the history the remote has (a light
-   * checkpoint). `commits` are that history's tips and `needs` the
-   * prerequisites the bundle headers name. With `fetch`, `remoteUrl` is the
-   * repository the checkpoint was cloned from and `commits` are fetched from
-   * it before the bundles open. Without, it is another repository, which
-   * does not have them, and the bundles are opened as they are.
-   */
-  remoteBase?: {
-    commits: readonly string[];
-    fetch: boolean;
-    needs: readonly string[];
-  };
 };
 
 export type GitPushResult =
-  | {
-      status: "pushed";
-      /** What `ref` held before, or null when the push created it. */
-      previousCommit: string | null;
-    }
+  | { status: "pushed" }
   | {
       status: "refused";
       refusal:
-        | "default_branch"
         | "non_fast_forward"
+        | "not_a_commit"
         | "push_failed"
         | "remote_rejected"
         | "unrelated_history"
-        | "attribution_mismatch"
         | "internal_registry_address"
+        | "scan_settings_changed"
         | "secret_found"
         | "secret_check_unfinished";
       /** Safe to log: no header, no remote output. */
       detail: string;
-      /** `attribution_mismatch` only: the commits, oldest first. */
-      mismatches?: AttributionMismatchDetail[];
       /**
-       * `internal_registry_address`: the files adding one, as git names them.
-       * `secret_found`: where each is, never the value.
+       * `internal_registry_address` and `scan_settings_changed`: the files, as
+       * git names them. `secret_found`: where each is, never the value.
        */
       files?: string[];
+      /**
+       * `remote_rejected` only: why, as the remote said it of this one ref.
+       * Its words, not the platform's.
+       */
+      said?: string;
       /**
        * GitHub refused a change under `.github/workflows/` (no `workflows`).
        * Whether the token asked for it is the caller's to say.
@@ -99,22 +68,23 @@ export interface Pushable {
 
 /** What taking a client's own `git push` needs before {@link Pushable} sends it. */
 export interface PushReceivable {
-  /** The remote's branches, `refs/heads/<name>` → commit; null unread. */
-  branches(
-    input: Pick<
-      GitPushInput,
-      "directory" | "remoteUrl" | "headers" | "deadline"
-    >,
+  /** The remote's branches and tags, full name → object; null unread. */
+  refs(
+    input: PushRemote & { directory: string },
   ): Promise<ReadonlyArray<readonly [string, string]> | null>;
   /**
-   * The pack a client sent with its new commits, as a bundle `push` takes,
-   * and the commits it builds on and leaves out. Null for one that cannot be
-   * read. The bundle's objects are the client's: `push` checks them.
+   * Takes the pack a client sent into a repository of its own under
+   * `directory`, every object checked, with the history it builds on fetched
+   * from the remote. False for one that cannot be read or is not whole.
    */
   open(
-    input: Pick<GitPushInput, "directory" | "deadline"> & {
-      pack: Uint8Array;
-      commits: readonly string[];
+    input: PushRemote & {
+      /** Holds `pack` and nothing else; the caller removes it. */
+      directory: string;
+      /** The file it is in, moved from there. */
+      pack: string;
+      /** What the client's refs are to hold. */
+      objects: readonly string[];
     },
-  ): Promise<{ bundle: string; needs: readonly string[] } | null>;
+  ): Promise<boolean>;
 }

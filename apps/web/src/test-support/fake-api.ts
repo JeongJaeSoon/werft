@@ -170,7 +170,7 @@ function agentCountsFrom(
     const { items } = (await response.json()) as {
       items: {
         status: string;
-        active_release_id: string | null;
+        active_settings_id: string | null;
         managing_team_id?: string | null;
         ownerless?: boolean;
         summary?: { channels?: readonly string[] };
@@ -186,15 +186,15 @@ function agentCountsFrom(
           ? ((await mine.json()) as { items: unknown[] }).items.length
           : 0,
         active: items.filter(
-          (a) => a.status === "active" && a.active_release_id !== null,
+          (a) => a.status === "active" && a.active_settings_id !== null,
         ).length,
         draft: items.filter(
-          (a) => a.status !== "archived" && a.active_release_id === null,
+          (a) => a.status !== "archived" && a.active_settings_id === null,
         ).length,
         inactive: items.filter(
           (a) =>
             a.status === "archived" ||
-            (a.status !== "active" && a.active_release_id !== null),
+            (a.status !== "active" && a.active_settings_id !== null),
         ).length,
         ownerless: items.filter((a) => a.ownerless === true).length,
         slack_installed: items.filter(
@@ -268,6 +268,7 @@ const MEMBER_PERMISSIONS: AuthMeResponse["permissions"] = [
   "api_key.manage_own",
   "account.link",
   "agent.create",
+  "conversation.hide_request",
 ];
 const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   ...MEMBER_PERMISSIONS,

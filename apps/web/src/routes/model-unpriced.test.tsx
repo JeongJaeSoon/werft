@@ -46,7 +46,7 @@ const connection = (
 
 const using = (name: string, model: string) =>
   workAgent(name, {
-    summary: { release_model: model, connection_id: "lite-internal" },
+    summary: { settings_model: model, connection_id: "lite-internal" },
   });
 
 function open(read: () => SettingsConnection) {

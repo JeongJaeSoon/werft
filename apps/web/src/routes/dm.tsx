@@ -34,6 +34,7 @@ import { RosterStateText, rosterState } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { DmPanel, type DmPanelTab } from "./dm-panel.tsx";
@@ -85,12 +86,13 @@ export function DmAgentScreen() {
     );
   }
   return (
-    <AgentConversation
-      key={agentId}
-      agent={agent}
-      topicId={search.topic ?? null}
-      fresh={search.new === true}
-    />
+    <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
+      <AgentConversation
+        agent={agent}
+        topicId={search.topic ?? null}
+        fresh={search.new === true}
+      />
+    </ToastProvider>
   );
 }
 

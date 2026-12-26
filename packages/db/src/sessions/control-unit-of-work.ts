@@ -6,6 +6,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_PERMISSION_REVOKED_REASON,
   TURN_SOURCE_DELETED_REASON,
 } from "@werft-ai/contracts";
@@ -38,7 +39,6 @@ import * as schema from "../schema.ts";
 import {
   executions,
   permissionGrants,
-  pushIntents,
   queueMessages,
   receipts,
   sessions,
@@ -170,13 +170,15 @@ type StopBy =
   | "execution revocation"
   | "source deletion"
   | "emergency stop"
-  | "agent deletion";
+  | "agent deletion"
+  | "hiding of its conversation";
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<
   Record<StopBy | "permission revocation", CancelledTurnReason>
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
+  "hiding of its conversation": TURN_CONVERSATION_HIDDEN_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
   "source deletion": TURN_SOURCE_DELETED_REASON,
 };
@@ -223,27 +225,6 @@ export async function cancelQueuedInput(
     await tx
       .delete(permissionGrants)
       .where(inArray(permissionGrants.turnId, cancelledIds));
-    // The push intents the park left deferred moved to that turn with it
-    // (carryPushIntents); a turn that never ran made none of its own, so
-    // whatever is deferred on it goes back to the parked turn.
-    const carrying = await tx
-      .select({
-        turnId: turnContinuations.turnId,
-        parkedTurnId: turnContinuations.parkedTurnId,
-      })
-      .from(turnContinuations)
-      .where(inArray(turnContinuations.turnId, cancelledIds));
-    for (const { turnId, parkedTurnId } of carrying) {
-      await tx
-        .update(pushIntents)
-        .set({ turnId: parkedTurnId, updatedAt: sql`now()` })
-        .where(
-          and(
-            eq(pushIntents.turnId, turnId),
-            eq(pushIntents.status, "deferred"),
-          ),
-        );
-    }
     await tx
       .delete(turnContinuations)
       .where(inArray(turnContinuations.turnId, cancelledIds));
@@ -253,7 +234,11 @@ export async function cancelQueuedInput(
         status: "failed",
         error: {
           code:
-            by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
+            by === "permission revocation"
+              ? "FORBIDDEN"
+              : by === "source deletion"
+                ? "SOURCE_DELETED"
+                : "SESSION_STOPPED",
           message: `input cancelled by ${by} before it ran`,
         },
         // `result` stays the acceptance response (receiptSchema.result).

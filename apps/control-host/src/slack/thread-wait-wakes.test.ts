@@ -93,13 +93,11 @@ const callTool = (held: HeldTurn, args: ConversationWaitToolArgs = ARGS) =>
       }),
     } as never,
     reader: {
-      readToArm: async () => ({
-        answer: {
-          kind: "not_yet",
-          againInMs: MINUTE,
-          baseline: {},
-          ignored: [],
-        },
+      readToArmAsAgent: async () => ({
+        kind: "not_yet",
+        againInMs: MINUTE,
+        baseline: {},
+        ignored: [],
       }),
     } as never,
   }).call({

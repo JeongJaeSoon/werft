@@ -8,7 +8,7 @@ import { listedAgentState } from "./agent-state.tsx";
 /*
  * The agent list's cells. An item without a summary (one whose settings the
  * caller does not read) does not know the sessions, the model or the
- * release, and shows a dash for each.
+ * active settings, and shows a dash for each.
  */
 
 /** A dash to the eye, "없음" (or `label`) to a screen reader. */
@@ -59,14 +59,14 @@ export const agentTeamText = (t: Translate, agent: AgentListItem): string =>
 
 /** The model it runs, or the one its draft names before it is published. */
 export function AgentModel({ agent }: { readonly agent: AgentListItem }) {
-  const model = agent.summary?.release_model ?? agent.summary?.draft_model;
+  const model = agent.summary?.settings_model ?? agent.summary?.draft_model;
   return model ? <Badge variant="mono">{model}</Badge> : <Dash />;
 }
 
 /** The day the agent's settings last changed; a draft never published has none. */
 export function AgentLastChange({ agent }: { readonly agent: AgentListItem }) {
   const { locale } = useI18n();
-  if (!agent.summary?.release_label) return <Dash />;
+  if (!agent.summary?.settings_label) return <Dash />;
   return (
     <>
       {new Intl.DateTimeFormat(locale, {

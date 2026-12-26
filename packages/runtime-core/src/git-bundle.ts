@@ -104,6 +104,25 @@ export function readGitBundleHeader(
   return { capabilities, packOffset: end + 2, prerequisites, refs, version };
 }
 
+/** `readGitBundleHeader` of a stored bundle, which stops once past the header. */
+export async function readGitBundleHeaderFrom(
+  chunks: AsyncIterable<Uint8Array>,
+): Promise<GitBundleHeader | undefined> {
+  let prefix: Uint8Array = new Uint8Array(0);
+  for await (const chunk of chunks) {
+    prefix = concat(prefix, chunk);
+    const end = headerEnd(prefix);
+    if (
+      end === undefined
+        ? prefix.byteLength > HEADER_LIMIT_BYTES
+        : prefix.byteLength >= end + 2 + PACK_HEADER_BYTES
+    ) {
+      break;
+    }
+  }
+  return readGitBundleHeader(prefix);
+}
+
 /**
  * Whether `bytes` is a bundle a restore can fetch `commit` out of on its own,
  * or, with `earlier`, after the bundles before it in a chain.

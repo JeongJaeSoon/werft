@@ -77,6 +77,7 @@ egress proxy가 바뀌는 순간 진행 중이던 요청은 **지금 떠 있는 
 
 - `v0.6.16` 이하에서 올릴 때: 옛 proxy는 내려가면서 연결을 바로 끊는다. 그 순간 진행 중이던 턴은 실패할 수 있다. 업무 시간을 피해 올린다.
 - `v0.6.17` 이상에서 올릴 때: 내려가는 proxy는 새 요청을 받지 않고, 진행 중인 것을 모두 합해 최대 `120`초 기다린다. 모델 호출과 설정된 저장소의 git 호출을 먼저 기다리고, 그 뒤 CONNECT 터널(설정에 없는 host의 git, 패키지 내려받기, 워크스페이스가 허용한 주소)과 평문 HTTP 연결에는 남은 시간 안에서 `10`초까지 더 둔 뒤 끊는다. proxy는 끊은 수를 로그에 남긴다. 상한 안에 끝난 호출만 원장 기록과 사용량 보고까지 마친다. 상한에 끊긴 호출은 실제 사용량이 기록되지 않아 그 비용은 실제와 다를 수 있다. 예약한 금액이 남고, `300`초 뒤 끝을 모르는 예약으로 표시되며, 끝난 턴의 것은 `1`시간 뒤 추정 확정된다([끝을 모르는 예산 예약](/run-server/self-hosting/reference/storage)). 옛 Pod는 최대 `140`초 동안 `Terminating`으로 남는다.
+- `v0.6.17` 이상에서 올려도 실패하는 턴이 있을 수 있다. 위의 `120`초 안에 끝나지 않은 호출은 끊긴다. 지금 떠 있는 proxy가 `v0.6.19` 이하이고 모델 연결이 사설망 주소(사내 LiteLLM 등)면, proxy나 api의 Pod가 바뀌는 몇 초 동안 시작한 모델 호출도 실패할 수 있다. 멘션과 개인 대화는 저절로 다시 시도해 답하므로 그 답이 늦어지고, 다시 해 보겠다는 안내가 먼저 나갈 수 있다. `v0.6.19` 다음 판의 proxy는 이런 호출을 최대 `20`초 기다렸다가 보낸다. 어느 판이든, 어떤 모델 연결이든 api가 `20`초 넘게 답하지 못하면 기다리던 호출은 실패한다.
 
 3. 제어 영역을 교체한다. 응답 서버는 내리지 않는다. 지금 이미지 그대로 계속 답하고, `2`단계에서 새 worker 이미지로 바뀔 때 Pod가 한 대씩 교체된다. `conversationRuntime.replicas`가 `2` 이상이면 교체 중에도 다른 런타임이 답하고, `1`이면 새 Pod가 Ready가 될 때까지 멘션·DM의 답이 늦어진다.
 
@@ -224,6 +225,32 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.
 
+### 이 판의 migration
+
+`v0.6.19` 다음 판의 migrate Job은 migration 40개를 돌린다. 큰 표에서 오래 걸릴 수 있으니 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration)에서 표와 지우는 것을 본다.
+
+### 사용자 변수의 표와 열을 지우는 릴리스
+
+`v0.6.19` 다음 판의 migrate Job이 없어진 사용자 변수 기능의 표와 세션의 열을 지운다. 되돌릴 수 없다. **`v0.6.18` 이하에서는 `v0.6.19`로 먼저 올리고, 이 판에서 되돌릴 때는 `v0.6.19`로만 되돌린다.** 까닭과 지우는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#사용자-변수의-표와-열을-지우는-릴리스)을 본다.
+
+- **`v0.6.17` 이하에서 `v0.6.19`를 거치지 않고 올리면, 새 판으로 바뀔 때까지 옛 서버가 세션을 읽지 못한다.** 새 판의 migration은 [제어 영역을 교체](#1-대상-chart와-제어-영역-우선-교체)하는 `helm upgrade`에서 돌므로, 그때부터 옛 Pod가 모두 새 판으로 바뀔 때까지다. 데이터는 잃지 않는다.
+- 옛 서버가 하나도 돌지 않으면 바로 올려도 되지만, Kubernetes에서는 권하지 않는다. replica를 `0`으로 줄여 두어도 첫 `helm upgrade`가 옛 이미지의 서버를 다시 띄울 수 있다.
+- **이미 바로 올렸으면** 옛 Pod가 모두 새 판으로 바뀌었는지 본다. 제어 영역을 교체하는 `helm upgrade`가 도중에 멈췄으면 같은 명령을 다시 실행한다.
+
+### 에이전트 설정의 API 이름과 api의 DB 연결 수가 바뀌는 릴리스
+
+`v0.6.19` 다음 판부터 에이전트 설정의 API 이름이 바뀌고, api가 `max_connections`와 최대 대수로 DB 풀의 크기를 정한다. rolling 중에 새 콘솔이 앞선 api를 만나면 에이전트의 게시·되돌리기·미리보기가 `400`으로 거절될 수 있다. rollout이 끝나거나 `v0.6.19`로 되돌린 뒤 열어 둔 콘솔을 새로 고친다. 고칠 프로그램과 되돌리기는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스)을 본다.
+
+### 브랜치를 지키는 일을 GitHub의 규칙에 맡기는 릴리스
+
+`v0.6.19` 다음 판부터 서버는 기본 브랜치, 태그, 브랜치 삭제, 강제 push를 거절하지 않고 GitHub의 규칙을 따른다. **보호 규칙이 없는 저장소는 업데이트하면 이 push가 모두 열린다. 브랜치를 보호하려면 올리기 전에 [GitHub의 규칙](/integrations/github#default-branch-protection)을 켠다.** 개인 세션에서도 `git push`와 `gh`를 쓰게 된다. 없어진 도구와 API, 대신 쓰는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스)을 본다.
+
+- **기다리던 push 요청과 PR 예약은 올라가지 않고 끝난다.** 올리기 전에 기다리는 push 요청을 끝내 두면 다시 올릴 일이 없다. 이미 GitHub로 나가던 것은 GitHub를 읽어 올라갔는지 확인한다.
+- 위의 [단계](#단계)대로 egress proxy를 먼저, api를 그다음에 올린다. api가 새 판이 될 때까지 `git push`는 앞선 판처럼 움직인다. 모든 `api` Pod가 바뀐 뒤 열어 둔 콘솔을 새로 고친다. 앞선 `api` Pod와 새 Pod가 함께 떠 있어도 같은 push 요청이 두 번 올라가지는 않는다.
+- **`api` Pod에 `emptyDir` 볼륨 `push-scratch`가 더해진다.** 받은 push를 여기에 두고, Pod 하나가 `8`GiB까지 쓴다(볼륨의 `sizeLimit`는 `16Gi`). `api` Pod가 도는 노드의 디스크에 그만큼 자리가 있는지 본다.
+- 이 변경의 migration은 `20261225231808_session_pushes`이고, 더하거나 조건을 넓히기만 한다.
+- `v0.6.19`로 되돌릴 수 있다. 되돌리면 달라지는 것은 [단일 서버 업그레이드](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기)와 같다.
+
 ### 담당 팀을 바꿀 때 고르지 않은 것을 끊는 릴리스
 
 `v0.6.19` 다음 판부터 에이전트의 담당 팀을 바꾸면 고르지 않은 연결, 따로 지정한 관리자, API 키를 끊고 루틴을 멈춘다. 지난 세션과 지난 사용량은 그때의 팀 것이 된다. 올리면 바로 달라지는 것과 되돌리기 전에 실행할 SQL은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스)을 본다.
@@ -231,6 +258,14 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 ### 로그인 방법이 확인됐는지 보는 릴리스
 
 `v0.6.19` 다음 판부터, 앞선 판에서 이미 있는 계정에 더 연결한 로그인 방법은 모두 **확인되지 않음**이 된다. **프라이머리 오너는 올리기 전에 원래 방법으로 로그인되는지 확인한다.** 로그인되지 않으면 서버를 관리하는 사람이 [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)로 다른 어드민을 지정한다. 달라지는 것과 다시 확인하는 법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)을 본다.
+
+### 대화를 숨기고 삭제하는 릴리스
+
+`v0.6.19` 다음 판부터 콘솔에서 대화를 숨기고 삭제한다. **숨긴 대화가 있거나 삭제가 진행 중이면 앞선 판으로 되돌리지 않는다.** 앞선 판에서는 숨긴 대화가 다시 보인다. 숨긴 대화와 예약한 삭제를 보는 곳, 되돌렸다가 다시 올리면 어떻게 되는지는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스)을 본다.
+
+### 모든 에이전트가 부르면 답하는 릴리스 [#모든-에이전트가-부르면-답하는-릴리스]
+
+`v0.6.19` 다음 판부터 응답 서버가 있는 설치에서는 모든 에이전트가 부르면 답한다. 옮겨지는 것, 되돌리기, 없어지는 서버 명령은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#모든-에이전트가-부르면-답하는-릴리스)을 본다.
 
 ### 세션 안의 `git push`가 열리는 릴리스
 
@@ -291,7 +326,7 @@ api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모
 
 api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
 
-Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
+Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결도 그 한 대만큼 더 연다([api 풀의 크기](/run-server/self-hosting/reference/database)는 이 한 대를 넣어 정한다). api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
 
 ### 응답 서버가 기본으로 켜지는 릴리스 [#대화-런타임이-기본으로-켜지는-릴리스]
 
@@ -299,15 +334,15 @@ Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnava
 
 - 메모리 요청이 런타임 몫만큼 늘어난다(기본 `2560Mi`). 자리가 없으면 런타임 Pod가 Pending으로 남는다. 네임스페이스의 ResourceQuota나 LimitRange에 걸리면 Pod 생성이 거절되고 `helm --wait`가 실패할 수 있다.
 - Secret에 넣을 값이 없다. `CONVERSATION_RUNTIME_TOKEN`은 이제 선택 값이고, 이미 둔 설치는 그대로 동작한다. `v0.6.18` 다음 판부터는 읽지 않으므로, 그 판이 자리 잡으면 Secret에서 지운다. `v0.6.15` 이하에서 응답 서버를 켰으면 그 판으로 바로 올리지 않고 `v0.6.16` 이상을 거친다.
-- 끄려면 먼저 `on`이나 `shadow`인 에이전트를 **끔**으로 내린다(이 절 끝). 그다음 `conversationRuntime.enabled=false`를 설치 values에 둔다.
+- 끄려면 먼저 `conversationRuntime.enabled=false`를 설치 values에 두고 올린다. 그다음 에이전트를 세션을 열어 답하게 내린다(이 절 끝). 런타임이 있는 동안 내린 에이전트는 저절로 다시 올라간다.
 - 런타임이 처음 api에 턴을 물으면 대화 rollout의 첫 단계가 시작된다. 올리면 새로 시작하는 설치는 이 시점을 알고 올린다.
 - Claude worker 이미지가 없는 설치(목록이 모두 회수된 경우)는 런타임만 빠지고, `helm` NOTES에 까닭이 한 줄 남는다.
 - chart가 새로 만든다: 런타임 전용 ServiceAccount `<release>-conversation-runtime`, 런타임 Pod의 토큰 볼륨(쓰임 `werft-conversation-runtime`, 만료 `3600`초, kubelet이 갈아 끼운다), api Pod의 자기 계정 토큰·클러스터 CA 볼륨. 두 Pod 모두 기본 토큰 붙이기는 그대로 끈다. 런타임이 release 네임스페이스에서 쓰던 `<release>-worker` ServiceAccount는 더 만들지 않는다.
 - 새 Role은 없다. api는 자기 토큰으로 클러스터의 서명 키(`/openid/v1/jwks`)를 읽으므로, 서비스 계정이 그 주소를 읽을 수 있어야 한다(기본 설정이면 그렇다). Kubernetes `1.21` 이상이 필요하다.
 - `CONVERSATION_RUNTIME_TOKEN`이 없는 런타임은 등록을 모르는 옛 api를 만나면 계속 다시 묻고, 새 api가 뜨면 붙는다. `v0.6.18`까지의 런타임은 값이 있으면 그때 그 값으로 돈다.
-- 앞 릴리스로 되돌리면 그 chart의 값대로 돈다. 켠 적이 없던 설치는 런타임이 다시 꺼지므로, 되돌리기 전에 `on`이나 `shadow`인 에이전트를 **끔**으로 내린다. 켰던 설치의 앞선 chart 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
+- 앞 릴리스로 되돌리면 그 chart의 값대로 돈다. 켠 적이 없던 설치는 런타임이 다시 꺼지므로, 되돌린 뒤 에이전트를 내린다(이 절 끝). 켰던 설치의 앞선 chart 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
 
-런타임 없이 `on`인 에이전트는 멘션과 DM에 답하지 못하고, `shadow`인 에이전트는 하루 뒤 `on`으로 올라갈 수 있다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾고, [대화 방식 바꾸기(운영자)](/integrations/slack-use)로 **끔**을 고른다. 런타임을 끈 뒤에 만든 에이전트도 첫 초대 뒤에 저절로 올라갈 수 있으니 다시 확인한다.
+런타임 없이 `on`인 에이전트는 멘션과 DM에 답하지 못한다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾고, [응답 서버를 뺀 설치](/integrations/slack-use#no-response-server)의 방법으로 `off`로 내린다. 런타임을 끈 뒤에 만든 에이전트는 저절로 올라가지 않는다.
 
 ### 노드를 비울 때 도는 turn 지키기
 

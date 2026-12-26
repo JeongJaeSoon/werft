@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type HideAsk,
   RESPONSE_LANGUAGE_VALUES,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -8,6 +9,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
+  expression,
   firstTurnActor,
   releaseOfSession,
 } from "../sessions/index.ts";
@@ -55,7 +57,12 @@ export function sessionNoticeLocale(
 ): SQL<UserLocale | null> {
   return noticeLocale(
     releaseOfSession(session),
-    sql<UserLocale | null>`(
+    sessionPersonLocale(session, linkCreatedBy),
+  );
+}
+
+const sessionPersonLocale = (session: Expression, linkCreatedBy: SQL) =>
+  sql<UserLocale | null>`(
   SELECT su.locale FROM users su
   WHERE su.id = coalesce(
     ${firstTurnActor(session)},
@@ -65,9 +72,7 @@ export function sessionNoticeLocale(
      WHERE rt.session_id = ${session} AND rt.sequence = 1
        AND rt.requester_kind = 'routine')
   )
-)`,
-  );
-}
+)`;
 
 /**
  * `noticeLocale` for a conversation turn row `t`: the release it ran on, else
@@ -94,4 +99,58 @@ export async function conversationTurnLocale(
       WHERE t.id = ${turnId}::uuid`),
   );
   return turn?.locale ?? DEFAULT_USER_LOCALE;
+}
+
+/** The language of who wrote the post an unasked turn answers. */
+const judgedWriterLocale = (turnId: SQL) => sql`(
+  SELECT wu.locale FROM conversation_judgments j
+  JOIN slack_post_authors post
+    ON (post.workspace_id, post.team_id, post.channel_id, post.ts)
+      = (j.workspace_id, j.slack_team_id, j.slack_channel_id, j.target_ts)
+    AND post.author_kind = 'slack_user'
+  JOIN linked_accounts la ON la.provider = 'slack' AND la.status <> 'revoked'
+    AND la.workspace_id = post.workspace_id
+    AND la.external_tenant = post.team_id
+    AND la.external_user_id = post.author_id
+  JOIN users wu ON wu.id = la.user_id
+  WHERE j.turn_id = ${turnId})`;
+
+/**
+ * How the engine of a turn or a session tells its person to ask for a hide:
+ * in their own language, else the one Werft's lines there are written in, and
+ * with a mention in a channel's thread. A channel's turn names no page: the
+ * console has none of a thread by itself.
+ */
+export function createPostgresHideAskReader(db: Database) {
+  const read = async (query: SQL): Promise<HideAsk | null> => {
+    const [row] = rowsOf<
+      Omit<HideAsk, "locale"> & { locale: UserLocale | null }
+    >(await db.execute(query));
+    return row === undefined
+      ? null
+      : { ...row, locale: row.locale ?? DEFAULT_USER_LOCALE };
+  };
+  return {
+    ofTurn: (turnId: string) =>
+      read(sql`
+        SELECT coalesce(u.locale, ${judgedWriterLocale(sql`t.id`)},
+            ${turnNoticeLocale(sql`t`, sql`NULL`)}) AS locale,
+          c.kind = 'dm' AS page, c.kind <> 'dm' AS mention
+        FROM conversation_turns t
+        JOIN conversations c ON c.id = t.conversation_id
+        LEFT JOIN users u
+          ON t.requester_kind = 'user' AND u.id::text = t.requester_id
+        WHERE t.id = ${turnId}::uuid`),
+    ofSession: (sessionId: string) => {
+      const session = expression(sql`${sessionId}::uuid`);
+      const opener = sql`(SELECT l.created_by FROM session_links l
+        WHERE l.session_id = ${session} ORDER BY l.created_at LIMIT 1)`;
+      return read(sql`
+        SELECT coalesce(${sessionPersonLocale(session, opener)},
+            ${sessionNoticeLocale(session, opener)}) AS locale, true AS page,
+          EXISTS (SELECT 1 FROM sessions s
+            JOIN conversations c ON c.id = s.parent_conversation_id
+            WHERE s.id = ${session} AND c.kind <> 'dm') AS mention`);
+    },
+  };
 }

@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
+import { lockedThreadHiding, threadHidden } from "../conversations/index.ts";
 import {
   accountAskCarriedOut,
   chooseAsBefore,
@@ -57,6 +58,14 @@ const fromAsks = sql`
   JOIN slack_installations i ON i.id = l.installation_id
     AND i.team_id = a.slack_team_id
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
+
+/** Whether an admin hid the thread of question `a`. */
+const askHidden = threadHidden({
+  workspaceId: sql`i.workspace_id`,
+  teamId: sql`i.team_id`,
+  channelId: sql`a.slack_channel_id`,
+  threadTs: sql`a.slack_thread_ts`,
+});
 
 /** What the person chose last of the server in the need's thread. */
 async function chosenBefore(
@@ -122,7 +131,8 @@ export function createPostgresAccountAskPassStore(
       const [turn] = rowsOf<{ asks: boolean }>(
         await db.execute(sql`
           SELECT t.status NOT IN ('interrupted', 'cancelled')
-            AND i.status <> 'revoked' AND NOT ${linkDetached()} AS asks
+            AND i.status <> 'revoked' AND NOT ${linkDetached()}
+            AND NOT ${askHidden} AS asks
           ${fromAsks} WHERE a.id = ${due.id}::uuid`),
       );
       const [server] = await db
@@ -192,7 +202,7 @@ export function createPostgresAccountAskPassStore(
           SELECT ${place}, a.chosen AS choice, sa.app_id AS "appId",
             (SELECT ag.active_release_id FROM agents ag
               WHERE ag.id = a.agent_id) AS "releaseId",
-            t.slack_message AS message,
+            t.slack_message AS message, ${askHidden} AS hidden,
             (extract(epoch FROM clock_timestamp() - a.chosen_at) * 1000)::float8 AS "waitedMs",
             p.session_id AS "attachedSessionId", p.post_mode AS "postMode"
           ${fromAsks}
@@ -232,8 +242,8 @@ const modeOf = (stored: string | null): ThreadPostMode =>
  * Attaches the new session to the thread of the question `askId` allowed,
  * for the person it was asked of, in the transaction that makes the session:
  * no session of theirs is there without its thread. Throws when the question
- * is not theirs to carry out any more, or the thread has another session of
- * theirs already, which makes no session.
+ * is not theirs to carry out any more, an admin hid the thread, or it has
+ * another session of theirs already, which makes no session.
  */
 export async function attachAskedSession(
   tx: Database,
@@ -256,6 +266,10 @@ export async function attachAskedSession(
   );
   if (ask === undefined || ask.requesterUserId !== input.userId) {
     throw new Error(`Account question ${input.askId} opens no session`);
+  }
+  // The thread stays held, so a hide that follows finds the session.
+  if ((await lockedThreadHiding(tx, ask)) !== null) {
+    throw new Error(`The thread of account question ${input.askId} is hidden`);
   }
   const attached = await tx
     .insert(threadPersonalSessions)

@@ -135,7 +135,7 @@ function address(text: string): EgressClientAddress {
   return parsed;
 }
 
-/** The hash of the attempt's `egress_report` token. */
+/** The hash of the attempt's egress trace ID. */
 async function reportToken(attemptId: string): Promise<Uint8Array> {
   const [credential] = await db
     .select({ tokenHash: workerCredentials.tokenHash })
@@ -1179,6 +1179,32 @@ const ASKERS: Asker[] = [
           .update(routines)
           .set({ state: "paused", pausedReason: "person" })
           .where(eq(routines.id, routineId));
+    },
+  },
+  {
+    name: "a paused routine, in a run a person started",
+    async ask(sessionId) {
+      const routineId = await routineIn(sessionId);
+      await askedBy(sessionId, {
+        requesterKind: "routine",
+        requesterId: routineId,
+      });
+      await db
+        .update(routines)
+        .set({ state: "paused", pausedReason: "person" })
+        .where(eq(routines.id, routineId));
+      await db.insert(schema.routineRuns).values({
+        id: randomUUID(),
+        routineId,
+        scheduledAt: new Date(),
+        manual: true,
+        state: "open",
+      });
+      return () =>
+        db
+          .update(schema.routineRuns)
+          .set({ state: "ended", endedAt: new Date() })
+          .where(eq(schema.routineRuns.routineId, routineId));
     },
   },
   {

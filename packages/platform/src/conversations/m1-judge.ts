@@ -264,6 +264,11 @@ const KIND_WORDS: Partial<Record<JudgmentGrade, readonly string[]>> = {
   m1_to_task: ["btw", "tell"],
   m1_engaged: ["start", "other"],
 };
+const KNOWN_KINDS = ["answer", ...Object.values(KIND_WORDS).flat()];
+
+/** The `kind` the model gave, for the log: a word it made up is not repeated. */
+const saidKind = ({ kind }: M1Answer): string | null =>
+  kind == null || KNOWN_KINDS.includes(kind) ? (kind ?? null) : "unknown";
 
 /** The answer `m1System` asks for at `grade`, for a provider that holds to it. */
 export function m1AnswerSchema(
@@ -385,6 +390,8 @@ export type M1Judgment = {
    * it judged is neither spoken to nor left alone by anyone's choice.
    */
   unread?: true;
+  /** What the model said the message is (`kind`); null for no word of it. */
+  saidKind?: string | null;
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
   /**
@@ -630,6 +637,7 @@ export function createM1Judge(deps: Deps) {
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
       let kind: TaskReplyKind | undefined;
+      let said: string | null = null;
       let answers = false;
       // Back from its wait, a judgment takes back what it gave back, unless
       // what it judges is worth no judgment by then.
@@ -699,6 +707,7 @@ export function createM1Judge(deps: Deps) {
                   }
                 : { outcome: "judged", decision, reason };
             line = result.value.summary ?? null;
+            said = saidKind(result.value);
             answers =
               verdict.decision === "speak" &&
               (question?.taken === true || result.value.kind === "answer");
@@ -831,6 +840,7 @@ export function createM1Judge(deps: Deps) {
         ...(verdict === null && malformed && faults >= M1_ATTEMPTS
           ? { unread: true as const }
           : {}),
+        saidKind: said,
         summary: verdict === null ? null : summaryDraft(fitted, byInput, line),
       };
     },

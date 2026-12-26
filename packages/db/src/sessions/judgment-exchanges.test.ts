@@ -9,6 +9,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createProviderLine } from "../conversations/provider-line-ask.ts";
+import { createPostgresJudgmentEgress } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -17,7 +18,6 @@ import {
   achievementJudgmentUsage,
   workspaces,
 } from "../schema.ts";
-import { createPostgresJudgmentEgress } from "./achievement-judgments.ts";
 import {
   createJudgmentExchangeLedger,
   settleExpiredJudgmentExchanges,

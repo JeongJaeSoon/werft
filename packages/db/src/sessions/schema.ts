@@ -74,6 +74,7 @@ import {
   PREPEND_SKIP_REASONS,
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
+import { sessionRestoreColumns } from "./restore-columns.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -190,6 +191,9 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // The last turn given up unsaved; the pointer stays (unsaved-leave.ts).
+    unsavedTurnSequence: integer("unsaved_turn_sequence"),
+    unsavedToldAt: timestamp("unsaved_told_at", { withTimezone: true }),
     // A person asked for a new context on a session that takes work (a
     // restart): the worker bound then is sent away at its next poll for
     // input, and the next claim retires the turns and the pointer as a
@@ -199,8 +203,9 @@ export const sessions = pgTable(
     }),
     // The pointer that claim retired: its workspace alone is what a worker
     // brings back where the volume is gone, at every claim until a checkpoint
-    // of the new context commits. A start_fresh decision and a lost
-    // checkpoint clear it too: neither leaves anything to bring back.
+    // of the new context commits. A lost checkpoint clears it, and so does a
+    // start_fresh decision, but for a session whose volume is behind its
+    // workspace (workspace_away_attempt_id): that one names the pointer.
     workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
@@ -308,8 +313,8 @@ export const sessions = pgTable(
       .notNull()
       .default(0),
     // Every token of those same calls (input, cache writes and reads, output),
-    // whatever they cost. A provider_usage insert trigger (migration 0127)
-    // adds them, so every API build counts them. Compared against
+    // whatever they cost. The provider_usage triggers add them (a corrected
+    // row's again), so every API build counts them. Compared against
     // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
@@ -325,16 +330,7 @@ export const sessions = pgTable(
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
     ...sessionStopMarkerColumns,
-    // Startups that failed before their worker was ready for input: a restore
-    // not reported ready, or any claim that never asked for input. The attempt
-    // is the one claimed and not yet ready the count is consecutive, cleared by
-    // a ready worker, and at its limit the session waits in recovery_required.
-    // Until then no launch is made before retry_at. The reason is the last
-    // failed attempt's. Named for the restores they first counted.
-    restoreAttemptId: text("restore_attempt_id"),
-    restoreFailureCount: integer("restore_failure_count").notNull().default(0),
-    restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
-    restoreFailureReason: text("restore_failure_reason"),
+    ...sessionRestoreColumns,
     // The worker pool that may run this session. Chosen when the
     // session is created and never changed after: every signal and launch
     // copies it, and a claim only binds a session whose partition is the
@@ -1404,7 +1400,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestVersion: text("manifest_version"),
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
-  // Carried to checkpoints.runtime_* when promoted.
+  remoteBaseCommit: text("remote_base_commit"),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),

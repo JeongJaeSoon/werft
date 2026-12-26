@@ -2,11 +2,11 @@ import {
   type AgentCard,
   type AgentDetail,
   type AgentListItem,
-  type AgentRelease,
   type AgentVersion,
   type agentCardRequestSchema,
   agentListItemSchema,
   type ConnectionOption,
+  type SavedSettings,
   type TeamView,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
@@ -76,7 +76,7 @@ export function agentListItem(
     managing_team_id: crypto.randomUUID(),
     managing_team_name: "플랫폼팀",
     status: "active",
-    active_release_id: crypto.randomUUID(),
+    active_settings_id: crypto.randomUUID(),
     activation_revision: 1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -102,9 +102,9 @@ export function agentListItem(
 export function agentServer({
   description: initialDescription = null,
   afterActivate,
-  releaseRefusal,
+  settingsRefusal,
   activity = [],
-  releaseRepository = null,
+  settingsRepository = null,
   ownerlessSince,
   card = CARD,
   emergencyStop = null,
@@ -119,10 +119,10 @@ export function agentServer({
   /** The first version's card. */
   card?: AgentCard;
   description?: string | null;
-  afterActivate?: (release: AgentRelease) => void;
-  releaseRefusal?: string;
+  afterActivate?: (settings: SavedSettings) => void;
+  settingsRefusal?: string;
   activity?: readonly unknown[];
-  releaseRepository?: string | null;
+  settingsRepository?: string | null;
 } = {}) {
   const versions: AgentVersion[] = [version(1, card)];
   let name = "결제 담당";
@@ -130,16 +130,16 @@ export function agentServer({
   let packagesEnabled = false;
   let dmEnabled = true;
   let team: TeamView = TEAM;
-  const releases: AgentRelease[] = [];
+  const history: SavedSettings[] = [];
   let active: string | null = null;
   let revision = -1;
   let draftId: string | null = null;
   let draftConnection = "anthropic-main";
-  // Null: the draft waits to be activated; set: its release was refused.
+  // Null: the draft waits to be activated; set: its save was refused.
   let draftFailure: string | null = "release_refused";
   let stop = emergencyStop;
 
-  function saveRelease(
+  function saveSettings(
     body: { connection_id: string; activate?: boolean },
     versionId: string,
   ) {
@@ -147,7 +147,7 @@ export function agentServer({
     const connection = CONNECTIONS.find((c) => c.id === body.connection_id);
     draftConnection = body.connection_id;
     const refusal =
-      releaseRefusal ??
+      settingsRefusal ??
       (connection === undefined
         ? "connection_unknown"
         : card !== undefined && !connection.models.includes(card.model)
@@ -159,13 +159,13 @@ export function agentServer({
       return {
         status: "failed" as const,
         reason: refusal,
-        release_id: null,
+        settings_id: null,
         version_id: versionId,
       };
     }
     // Asking for what the agent already runs changes nothing, and any kept
     // save is dropped: a discard sends exactly the running card.
-    const running = releases.find((r) => r.id === active);
+    const running = history.find((r) => r.id === active);
     if (
       running?.version_id === versionId &&
       running.connection_id === body.connection_id
@@ -174,19 +174,19 @@ export function agentServer({
       return {
         status: "unchanged" as const,
         reason: null,
-        release_id: null,
+        settings_id: null,
         version_id: versionId,
       };
     }
     const id = `rel-${versionId.slice(0, 8)}`;
-    if (!releases.some((r) => r.id === id)) {
-      releases.push(
-        seedRelease(releases.length, {
+    if (!history.some((r) => r.id === id)) {
+      history.push(
+        seedSettings(history.length, {
           id,
           versionId,
           model: card?.model ?? "claude-sonnet-5",
           connection: body.connection_id,
-          repositoryId: releaseRepository,
+          repositoryId: settingsRepository,
         }),
       );
     }
@@ -197,7 +197,7 @@ export function agentServer({
       return {
         status: "saved" as const,
         reason: null,
-        release_id: id,
+        settings_id: id,
         version_id: versionId,
       };
     }
@@ -209,18 +209,18 @@ export function agentServer({
     return {
       status: "applied" as const,
       reason: null,
-      release_id: id,
+      settings_id: id,
       version_id: versionId,
     };
   }
   let previousActive: string | null = null;
   function stamp(rev: number) {
     const at = `2026-10-11T02:0${rev}:00.000Z`;
-    for (const release of releases) {
-      if (release.id === previousActive) release.deactivated_at = at;
-      if (release.id === active) {
-        release.activated_at = at;
-        release.deactivated_at = null;
+    for (const saved of history) {
+      if (saved.id === previousActive) saved.deactivated_at = at;
+      if (saved.id === active) {
+        saved.activated_at = at;
+        saved.deactivated_at = null;
       }
     }
   }
@@ -250,7 +250,7 @@ export function agentServer({
         status: stop ? "paused" : "active",
         emergency_stop: stop ?? null,
         awaiting_budget: awaitingBudget(),
-        active_release_id: active,
+        active_settings_id: active,
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
@@ -265,9 +265,9 @@ export function agentServer({
         updated_at: "2026-10-11T00:00:00.000Z",
       },
       versions: [...versions],
-      releases: [...releases],
-      active_release: releases.find((r) => r.id === active) ?? null,
-      unreadable_releases: [],
+      settings_history: [...history],
+      active_settings: history.find((r) => r.id === active) ?? null,
+      unreadable_settings: [],
       behavior_revision: 0,
       draft: draftId
         ? {
@@ -327,15 +327,15 @@ export function agentServer({
       name = body.name;
       description = body.description ?? null;
       team = TEAM;
-      const release =
+      const settings_save =
         body.connection_id === undefined
           ? {
               status: "unchanged" as const,
               reason: null,
-              release_id: null,
+              settings_id: null,
               version_id: null,
             }
-          : saveRelease(
+          : saveSettings(
               {
                 connection_id: body.connection_id,
                 ...(body.activate === undefined
@@ -344,7 +344,7 @@ export function agentServer({
               },
               versions[0]?.id ?? "",
             );
-      return json(201, { ...detail(), release });
+      return json(201, { ...detail(), settings_save });
     },
     [`GET ${path}/github/activity`]: () => json(200, { items: activity }),
     [`PUT ${path}/managing-team`]: async (request: Request) => {
@@ -418,35 +418,35 @@ export function agentServer({
         fresh = true;
       }
       if (body.connection_id !== undefined) {
-        const release = saveRelease(
+        const settings_save = saveSettings(
           {
             connection_id: body.connection_id,
             ...(body.activate === undefined ? {} : { activate: body.activate }),
           },
           saved?.id ?? versions.at(-1)?.id ?? "",
         );
-        return json(200, { ...detail(), release });
+        return json(200, { ...detail(), settings_save });
       }
       return json(200, {
         ...detail(),
-        release: fresh
+        settings_save: fresh
           ? {
               status: "failed",
               reason: "release_refused",
-              release_id: null,
+              settings_id: null,
               version_id: draftId,
             }
           : {
               status: "unchanged",
               reason: null,
-              release_id: null,
+              settings_id: null,
               version_id: null,
             },
       });
     },
     [`POST ${path}/activate`]: async (request: Request) => {
       const body = (await request.json()) as {
-        release_id: string;
+        settings_id: string;
         expected_revision: number;
       };
       if (body.expected_revision !== revision)
@@ -456,35 +456,35 @@ export function agentServer({
           "The agent was activated by someone else",
         );
       const previous = active;
-      if (previous === body.release_id)
+      if (previous === body.settings_id)
         return json(200, {
-          active_release_id: previous,
-          previous_release_id: previous,
+          active_settings_id: previous,
+          previous_settings_id: previous,
           activation_revision: revision,
           receipt_id: null,
         });
-      active = body.release_id;
+      active = body.settings_id;
       revision += 1;
       previousActive = previous;
       stamp(revision);
-      const target = releases.find((r) => r.id === active);
-      // Turning on the release the draft holds empties the draft.
+      const target = history.find((r) => r.id === active);
+      // Turning on the settings the draft holds empties the draft.
       if (target?.version_id === draftId && draftFailure === null)
         draftId = null;
       if (target) afterActivate?.(target);
       return json(200, {
-        active_release_id: active,
-        previous_release_id: previous,
+        active_settings_id: active,
+        previous_settings_id: previous,
         activation_revision: revision,
         receipt_id: crypto.randomUUID(),
       });
     },
   };
 
-  return { routes, detail, versions, releases };
+  return { routes, detail, versions, history };
 }
 
-export function seedRelease(
+export function seedSettings(
   n: number,
   {
     id = `rel-${n}`,
@@ -501,7 +501,7 @@ export function seedRelease(
     createdBy?: string | null;
     repositoryId?: string | null;
   } = {},
-): AgentRelease {
+): SavedSettings {
   return {
     id,
     agent_id: AGENT_ID,

@@ -203,12 +203,10 @@ describe("objectStoreConfigFromEnv", () => {
     expect(config.endpoint).toBe("http://egress-proxy:3129/object-store");
   });
 
-  test("every variable is required and the prefix must be a key prefix", () => {
-    for (const name of [
-      "AWS_REGION",
-      "S3_BUCKET",
-      "WORKER_OBJECT_PREFIX",
-    ] as const) {
+  test("the bucket and region are required, and a prefix, where one is given, must be a key prefix", () => {
+    const { WORKER_OBJECT_PREFIX: _, ...ahead } = base;
+    expect(objectStoreConfigFromEnv(ahead, ROUTE).scope).toBeNull();
+    for (const name of ["AWS_REGION", "S3_BUCKET"] as const) {
       expect(() =>
         objectStoreConfigFromEnv({ ...base, [name]: undefined }, ROUTE),
       ).toThrow(name);
@@ -223,6 +221,8 @@ describe("objectStoreConfigFromEnv", () => {
       "sessions/./s1/",
       "sessions//s1/",
       "/",
+      "",
+      " ",
     ]) {
       expect(() =>
         objectStoreConfigFromEnv(

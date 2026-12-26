@@ -367,7 +367,7 @@ export function createPostgresSlackInboundEventStore(
             WHERE id = ${input.topicId}::uuid
               AND workspace_id = ${row.workspaceId}::uuid
               AND agent_id = ${row.agentId}::uuid
-            FOR UPDATE`);
+            FOR NO KEY UPDATE`);
           if (rowsOf(topic).length === 0) {
             throw new Error(
               `topic ${input.topicId} is no topic of the event's agent`,

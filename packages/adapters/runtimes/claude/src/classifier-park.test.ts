@@ -472,21 +472,90 @@ describe("a refusal put to a person", () => {
     expect(await ordinary.hook("PreToolUse", "toolu_2")).toEqual({});
   });
 
-  test("stands for that agent's same call alone: another input, tool or agent is judged as any", async () => {
-    const { hook } = gates(
-      { classifierApproval: true, tools: ["Bash", "Monitor"] },
-      byPeople(DENIED),
+  test.each([
+    ["the main thread", {}],
+    ["a subagent", { agent_id: "a1" }],
+  ])(
+    "asked by %s, is of that tool and input; another input or tool is judged as any",
+    async (_, asker) => {
+      const asked: string[] = [];
+      const { hook } = gates(
+        { classifierApproval: true, tools: ["Bash", "Monitor"] },
+        async (request) => {
+          asked.push(request.toolUseId);
+          return byPeople(DENIED)();
+        },
+      );
+      await hook("PermissionDenied", "toolu_1", undefined, asker);
+      const made = (extra: object) =>
+        hook("PreToolUse", crypto.randomUUID(), undefined, extra);
+      for (const agent of [{}, { agent_id: "a1" }, { agent_id: "a2" }]) {
+        expect(await made(agent)).toEqual(refuses);
+        // One that was under way already asks nobody again.
+        await hook("PermissionDenied", "toolu_2", undefined, agent);
+      }
+      expect(asked).toEqual(["toolu_1"]);
+      expect(
+        await made({ ...asker, tool_input: { command: "npm publish ." } }),
+      ).toEqual({});
+      expect(await made({ ...asker, tool_name: "Monitor" })).toEqual({});
+    },
+  );
+
+  test("and an allow of the same call, asked about side by side: the later word counts", async () => {
+    const approval = { localId: "local", inputHash: "a".repeat(64) };
+    const answers = new Map<string, (decision: PermissionDecision) => void>();
+    const answer = async (id: string, decision: PermissionDecision) => {
+      answers.get(id)?.(decision);
+      await Bun.sleep(1);
+    };
+    const both = () => {
+      const run = gates(
+        { classifierApproval: true },
+        (request) =>
+          new Promise((resolve) => answers.set(request.toolUseId, resolve)),
+      );
+      void run.hook("PermissionDenied", "main");
+      void run.hook("PermissionDenied", "sub", undefined, { agent_id: "a1" });
+      const made = (extra: object) =>
+        run.hook("PreToolUse", crypto.randomUUID(), undefined, extra);
+      return { ...run, made };
+    };
+    const allow = { behavior: "allow", approval } as const;
+    const deny = await byPeople(DENIED)();
+
+    const allowedLast = both();
+    await answer("main", deny);
+    await answer("sub", allow);
+    expect(await allowedLast.made({})).toEqual(refuses);
+    expect(await allowedLast.made({ agent_id: "a1" })).toEqual(asksInstead);
+    expect(await allowedLast.made({ agent_id: "a1" })).toEqual(refuses);
+
+    const deniedLast = both();
+    await answer("sub", allow);
+    await answer("main", deny);
+    expect(await deniedLast.made({ agent_id: "a1" })).toEqual(refuses);
+    expect(await deniedLast.made({})).toEqual(refuses);
+  });
+
+  test("is lifted by a person's allow alone", async () => {
+    const { ask, hook } = gates(
+      { classifierApproval: true },
+      async (request) =>
+        request.classifier === undefined
+          ? { behavior: "allow" }
+          : byPeople(DENIED)(),
     );
-    await hook("PermissionDenied", "toolu_1", undefined, { agent_id: "a1" });
-    const made = (extra: object) =>
-      hook("PreToolUse", crypto.randomUUID(), undefined, extra);
-    expect(await made({ agent_id: "a1" })).toEqual(refuses);
-    expect(await made({})).toEqual({});
-    expect(await made({ agent_id: "a2" })).toEqual({});
-    expect(
-      await made({ agent_id: "a1", tool_input: { command: "npm publish ." } }),
-    ).toEqual({});
-    expect(await made({ agent_id: "a1", tool_name: "Monitor" })).toEqual({});
+    await hook("PermissionDenied", "toolu_1");
+    const sub = { agent_id: "a1" };
+    expect(await hook("PreToolUse", "toolu_2", undefined, sub)).toEqual(
+      refuses,
+    );
+    // An allow that is not the answer to a refused call lifts nothing.
+    await ask("toolu_3", { agentID: "a1" });
+    expect(await hook("PreToolUse", "toolu_4", undefined, sub)).toEqual(
+      refuses,
+    );
   });
 
   test("stands past its turn: through what the engine begins on its own and an input nobody new wrote, until one that brings none", async () => {

@@ -125,7 +125,6 @@ test("which exits fail their open turns, and as what: the lost lease first, then
         ownership,
         requesters: NO_ROUTINES,
         controlResults: [],
-        settlePushIntents: async () => {},
       }),
     );
     picked.push(end?.reason ?? null);

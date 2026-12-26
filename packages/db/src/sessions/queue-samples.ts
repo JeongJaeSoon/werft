@@ -9,7 +9,6 @@ import {
   asc,
   eq,
   inArray,
-  isNull,
   lt,
   not,
   type SQL,
@@ -22,6 +21,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { lineCounts } from "./line-waits.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
+import { holdsExecutionSlot } from "./warm-launches.ts";
 
 /** How long a minute's sample is kept: the span the operations graph draws. */
 export const QUEUE_SAMPLE_KEEP_HOURS = 24;
@@ -134,7 +134,7 @@ export async function recordQueueSample(
           minute,
           sessionsInLine: lineCounts(tx, budget).sessionsInLine,
           executionSlotsUsed: sql`(SELECT count(*)::int FROM ${workerLaunches}
-            WHERE ${isNull(workerLaunches.slotReleasedAt)})`,
+            WHERE ${holdsExecutionSlot()})`,
           executionSlotLimit: slotLimit,
           ...piled,
         })

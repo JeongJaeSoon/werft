@@ -40,6 +40,7 @@ const question = (over: Partial<AccountAskChosen> = {}): AccountAskChosen => ({
     ts: "1700000000.000200",
   } as AccountAskChosen["message"],
   waitedMs: 1_000,
+  hidden: false,
   attached: null,
   ...over,
 });
@@ -168,6 +169,19 @@ describe("doing what a person chose of their own account", () => {
       "the agent has no release to run",
       { releaseId: null },
       ["tell:proposalNotStarted", "done"],
+    ],
+    [
+      "an admin hid the thread since",
+      { hidden: true },
+      ["tell:writeInNewThread", "done"],
+    ],
+    [
+      "an admin hid the thread of the session they have there",
+      {
+        hidden: true,
+        attached: { sessionId: crypto.randomUUID(), postMode: "allow" },
+      },
+      ["tell:writeInNewThread", "done"],
     ],
   ] as const)("opens nothing when %s", async (_name, given, did) => {
     const result = await carry(given);

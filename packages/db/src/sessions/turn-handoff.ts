@@ -1,6 +1,6 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
-import { failedActionsLine } from "../action/index.ts";
+import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -8,7 +8,11 @@ import { agentReleases, turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  workLeftUnsaved,
+} from "./cut-off-input.ts";
 import {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -112,12 +116,13 @@ export async function prepareTurnHandoff(
       attemptId: attempt.id,
       workspaceId: session.workspaceId,
       redelivery,
+      unsaved: await workLeftUnsaved(tx, session),
     },
     sources,
   );
   for (const line of [
     await sources.threadPosts(tx, turn),
-    await failedActionsLine(tx, turn),
+    await endedByUpdateLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }

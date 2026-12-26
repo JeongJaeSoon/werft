@@ -60,7 +60,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
-export { agentOfRoutine } from "./identity-reader.ts";
+export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
   guestTurnClosed,
   heldRequesterKind,
@@ -79,6 +79,7 @@ export {
   lockActorAccount,
   lockedRole,
   lockPeople,
+  lockPrimaryOwner,
   readRole,
 } from "./people-locks.ts";
 export {
@@ -89,6 +90,7 @@ export {
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
+export { onceProven } from "./reauth.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
@@ -120,6 +122,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionShownTo,
   sessionSpentForTeam,
   sessionStarter,
   sessionVisibilityBranches,

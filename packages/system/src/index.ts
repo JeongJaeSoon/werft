@@ -1,3 +1,4 @@
+export * from "./disk-room.ts";
 export * from "./entry-rules.ts";
 export * from "./fresh-lookup.ts";
 export * from "./git-process.ts";

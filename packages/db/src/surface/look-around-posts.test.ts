@@ -17,12 +17,18 @@ import {
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import {
+  deleteHiddenConversation,
+  insertHiddenConversation,
+} from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -30,11 +36,14 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { removeConversationRecords } from "./conversation-records.ts";
 import {
   createPostgresLookAroundPosts,
+  deleteLookAroundProposals,
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { proposalCardOf } from "./slack-prompt-card.ts";
 import { createPostgresTaskProposalMessages } from "./task-proposal-messages.ts";
 
@@ -373,6 +382,65 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(await statesOf(runId)).toEqual([
       ["withdrawn", "target_gone"],
       ["open", null],
+    ]);
+  });
+
+  test("one about a post in a thread an admin hid is not posted, listed or started from its card until the thread is restored", async () => {
+    await channelConversation();
+    const at = { teamId: "T1", channelId: "C0OTHER", threadTs: "1.000100" };
+    const about = async (offer: string) => {
+      const id = await proposal((await run()).runId, offer);
+      await client.query(
+        "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, $5)",
+        [id, world.workspaceId, at.teamId, at.channelId, at.threadTs],
+      );
+      return id;
+    };
+    const hiddenId = randomUUID();
+    const reader = await person();
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [world.workspaceId, reader],
+    );
+    const known = async (id: string) => [
+      (await startable(id)) !== null,
+      (
+        await createPostgresTaskProposalStore(db).openPage({
+          workspaceId: world.workspaceId,
+          userId: reader,
+          viewer: { userId: reader, agentIds: [world.agentId], presentIn: [] },
+          limit: 10,
+        })
+      ).items.some((item) => item.proposalId === id),
+    ];
+
+    const up = await about("one");
+    await post();
+    await sent(lookAroundProposalKey(up), "100.000300");
+    const shown = await known(up);
+    expect(shown[0]).toBe(true);
+    const unposted = await about("two");
+    await insertHiddenConversation(db, {
+      id: hiddenId,
+      workspaceId: world.workspaceId,
+      sessionId: null,
+      topicId: randomUUID(),
+      thread: at,
+      reason: "mistake",
+      userId: null,
+      saw: false,
+      at: new Date(),
+    });
+    await post();
+    expect(await known(up)).toEqual([false, false]);
+    expect((await rows()).map((row) => row.body.proposal_id)).toEqual([up]);
+
+    await deleteHiddenConversation(db, hiddenId);
+    await post();
+    expect(await known(up)).toEqual(shown);
+    expect((await rows()).map((row) => row.body.proposal_id)).toEqual([
+      up,
+      unposted,
     ]);
   });
 
@@ -1086,5 +1154,225 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     ]);
     await post();
     expect(await rows()).toEqual([]);
+  });
+
+  describe("a delete of a channel's records", () => {
+    const channel = async (channelId: string) =>
+      (
+        await createPostgresConversationStore(db).findOrCreateConversation({
+          kind: "channel",
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          teamId: "T1",
+          channelId,
+        })
+      ).id;
+    const kept = async () =>
+      (
+        await client.query<{ id: string }>(
+          "SELECT id FROM task_proposals ORDER BY opened_at",
+        )
+      ).rows.map((row) => row.id);
+    const keys = async () => (await rows()).map((row) => row.dedupe_key);
+
+    test("counts posts with their proposals, sent or waiting, and keeps another channel's", async () => {
+      const [first, second] = [await channel("C1"), await channel("C2")];
+      const listed = await run();
+      await proposal(listed.runId, "one");
+      await proposal(listed.runId, "two");
+      const alone = await run();
+      await proposal(alone.runId, "three");
+      const other = await run("ended", "C2");
+      const stays = await proposal(other.runId, "four");
+      await post();
+      await sent(lookAroundPostKey(listed.runId), "100.000200");
+      await post();
+      expect(await keys()).toHaveLength(5);
+
+      expect(await removeAllRecords(db, first)).toMatchObject({
+        counts: { posts: 4, proposals: 3 },
+      });
+      expect(await kept()).toEqual([stays]);
+      expect(await keys()).toEqual([lookAroundProposalKey(stays)]);
+      // Nothing is left to post in the channel again, nor to delete.
+      await post();
+      expect(await keys()).toEqual([lookAroundProposalKey(stays)]);
+      expect(await removeAllRecords(db, first)).toMatchObject({
+        counts: { posts: 0, proposals: 0 },
+      });
+      expect(await removeAllRecords(db, second)).toMatchObject({
+        counts: { posts: 1, proposals: 1 },
+      });
+    });
+
+    test.each(["agent", "Slack team"] as const)(
+      "keeps the proposals, cards and list of another %s in a channel of the same id",
+      async (whose) => {
+        const id = await channel("C1");
+        const own = await run();
+        await proposal(own.runId, "one");
+        const other = await run();
+        const stay = [
+          await proposal(other.runId, "two"),
+          await proposal(other.runId, "three"),
+        ];
+        await post();
+        await sent(lookAroundPostKey(other.runId), "100.000200");
+        await post();
+        const theirs = [
+          lookAroundPostKey(other.runId),
+          ...stay.map(lookAroundProposalKey),
+        ];
+        // Handed over once posted: every row is as the other's own would be.
+        if (whose === "agent") {
+          const agentId = await fixtureAgent(db, {
+            id: randomUUID(),
+            workspaceId: world.workspaceId,
+            slug: "neighbour",
+            name: "Neighbour",
+            managingTeamId: await fixtureTeam(db, world.workspaceId),
+          });
+          await client.query(
+            "UPDATE task_proposals SET agent_id = $1 WHERE routine_run_id = $2",
+            [agentId, other.runId],
+          );
+          await client.query(
+            "UPDATE routines SET agent_id = $1 WHERE id = $2",
+            [agentId, other.routineId],
+          );
+          await client.query(
+            "UPDATE slack_outbox SET agent_id = $1 WHERE dedupe_key = ANY($2)",
+            [agentId, theirs],
+          );
+        } else {
+          const installationId = randomUUID();
+          await client.query(
+            `INSERT INTO slack_installations
+               (id, workspace_id, app_id, team_id, bot_user_id, status, verified_at)
+             SELECT $1, workspace_id, app_id, 'T2', bot_user_id, status, verified_at
+             FROM slack_installations WHERE team_id = 'T1'`,
+            [installationId],
+          );
+          await client.query(
+            "UPDATE routines SET installation_id = $1 WHERE id = $2",
+            [installationId, other.routineId],
+          );
+          await client.query(
+            "UPDATE slack_outbox SET installation_id = $1 WHERE dedupe_key = ANY($2)",
+            [installationId, theirs],
+          );
+        }
+
+        expect(await removeAllRecords(db, id)).toMatchObject({
+          counts: { posts: 1, proposals: 1 },
+        });
+        expect(await kept()).toEqual(stay);
+        expect(await keys()).toEqual(theirs);
+      },
+    );
+
+    test("holds against a send claimed, and a pass begun, before it", async () => {
+      const id = await channel("C1");
+      const outbox = createPostgresSlackOutboxStore(db);
+      const claim = () => outbox.claim({ limit: 10, leaseMs: 60_000 });
+      const claimedRun = await run();
+      await proposal(claimedRun.runId, "one");
+      await post();
+      const [card] = await claim();
+      if (card === undefined) throw new Error("nothing claimed");
+      const waiting = await run();
+      await proposal(waiting.runId, "two");
+      await post();
+      const unwritten = await run();
+      await proposal(unwritten.runId, "three");
+
+      // The pass has read what it owes; the delete comes before it writes.
+      let deleted = false;
+      const overtaken: Database = Object.create(db, {
+        transaction: {
+          value: async (...work: Parameters<Database["transaction"]>) => {
+            if (!deleted) await removeAllRecords(db, id);
+            deleted = true;
+            return db.transaction(...work);
+          },
+        },
+      });
+      await createPostgresLookAroundPosts(overtaken)(50);
+      expect(deleted).toBe(true);
+      expect(await outbox.beginSend(card)).toBe(false);
+      expect(await claim()).toEqual([]);
+      expect(await rows()).toEqual([]);
+      expect(await kept()).toEqual([]);
+    });
+
+    test("a run that watched other channels counts with the home channel, not with its routine's", async () => {
+      const [routines, homes] = [await channel("C1"), await channel("C0HOME")];
+      await home();
+      const posted = await watching("C1", "C2");
+      await proposal(posted.runId, "one");
+      await post();
+      const owed = await watching("C2");
+      await proposal(owed.runId, "two");
+      expect(await removeAllRecords(db, routines)).toMatchObject({
+        counts: { posts: 0, proposals: 0 },
+      });
+      expect(await removeAllRecords(db, homes)).toMatchObject({
+        counts: { posts: 1, proposals: 2 },
+      });
+    });
+
+    test("one proposal goes alone, with its card and its line of the list; the others' cards still go up, and a list that is up is not posted twice", async () => {
+      const { runId } = await run();
+      const [one, two, three] = [
+        await proposal(runId, "one"),
+        await proposal(runId, "two"),
+        await proposal(runId, "three"),
+      ];
+      const remove = (id: string) =>
+        deleteLookAroundProposals(db, sql`(SELECT ${id}::uuid)`);
+      const texts = async () => (await rows()).map((row) => row.body.text);
+      await post();
+      // The list is not up yet: it is written again without the one gone.
+      expect(await remove(one)).toEqual({ proposals: 1, posts: 1 });
+      expect(await rows()).toEqual([]);
+      await post();
+      const [list] = await texts();
+      expect(list).toContain("1. two\n2. three");
+      expect(list).not.toContain("one");
+
+      await sent(lookAroundPostKey(runId), "100.000200");
+      await post();
+      expect(await remove(two)).toEqual({ proposals: 1, posts: 1 });
+      await post();
+      expect(await texts()).toEqual(["", "three"]);
+      expect(await keys()).toEqual([
+        lookAroundPostKey(runId),
+        lookAroundProposalKey(three),
+      ]);
+      expect(await remove(three)).toEqual({ proposals: 1, posts: 2 });
+      expect(await rows()).toEqual([]);
+      expect(await remove(three)).toEqual({ proposals: 0, posts: 0 });
+    });
+
+    test("done again for an older time, leaves what was proposed since", async () => {
+      const id = await channel("C1");
+      const before = await run();
+      await proposal(before.runId, "one");
+      const since = await run();
+      const stays = await proposal(since.runId, "two");
+      await client.query(
+        "UPDATE task_proposals SET opened_at = now() + interval '1 hour', expires_at = now() + interval '1 day' WHERE id = $1",
+        [stays],
+      );
+      await post();
+      expect(
+        await removeConversationRecords(db, {
+          conversationId: id,
+          upTo: new Date(Date.now() + 60_000).toISOString(),
+        }),
+      ).toMatchObject({ counts: { posts: 1, proposals: 1 } });
+      expect(await kept()).toEqual([stays]);
+      expect(await keys()).toEqual([lookAroundProposalKey(stays)]);
+    });
   });
 });

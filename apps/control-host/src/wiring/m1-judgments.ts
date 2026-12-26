@@ -4,6 +4,7 @@ import {
   judgmentInstructionsOf,
 } from "@werft-ai/contracts";
 import {
+  createPostgresBoundReplyStore,
   createPostgresConversationCalls,
   createPostgresConversationTurnQueue,
   createPostgresJudgmentAnswers,
@@ -18,6 +19,7 @@ import {
 } from "@werft-ai/db";
 import {
   type AgentStore,
+  type BoundReplyStore,
   createConversationCalls,
   createM1Judge,
   createM1JudgmentRunner,
@@ -124,6 +126,7 @@ export function createTeamBots(deps: {
   token(workspaceId: string, agentId: string): Promise<string | null>;
   slack: Parameters<typeof slackNamedAccount>[0] &
     Parameters<typeof slackQuestionBefore>[0];
+  ownPosts: BoundReplyStore["ownPosts"];
   logger: { warn(message: string, fields: Record<string, unknown>): void };
   now?: () => number;
 }): Parameters<typeof createM1Judge>[0]["bots"] {
@@ -174,7 +177,11 @@ export function createTeamBots(deps: {
                 deps.slack,
                 token,
                 { channelId, threadTs, ts },
-                own,
+                {
+                  botUserId: own,
+                  sent: (tss) =>
+                    deps.ownPosts({ workspaceId, agentId, channelId }, tss),
+                },
               ),
             ),
     };
@@ -199,10 +206,10 @@ export function wireM1JudgmentRunner(deps: Deps) {
     agentId: string;
   }): Promise<M1Release> {
     const agent = await deps.agents.get(subject.workspaceId, subject.agentId);
-    if (!agent?.active_release) return { outcome: "no_active_release" };
+    if (!agent?.active_settings) return { outcome: "no_active_release" };
     return m1ReleaseOf(
       deps.catalog,
-      agent.active_release,
+      agent.active_settings,
       agent.versions,
       installedRuntimeKinds,
     );
@@ -221,6 +228,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
           agentId,
         ),
       slack: deps.proposals.botApi,
+      ownPosts: createPostgresBoundReplyStore(deps.db).ownPosts,
       logger: deps.logger,
     }),
     context: createPostgresJudgmentContexts(deps.db),

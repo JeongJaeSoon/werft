@@ -1185,10 +1185,10 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            release_version_no: 2,
-            release_label: "2026-10-30_14:30:28",
-            release_is_active: true,
-            release_unapplied_reason: null,
+            settings_version_no: 2,
+            settings_label: "2026-10-30_14:30:28",
+            settings_is_active: true,
+            settings_unapplied_reason: null,
             archived: false,
           },
           created_by: { user_id: OTHER_ID, display_name: "김하나" },
@@ -1325,10 +1325,10 @@ describe("sessions list", () => {
           agent: {
             id: OTHER_ID,
             name: "Release helper",
-            release_version_no: 2,
-            release_label: "2026-10-30_14:30:28",
-            release_is_active: true,
-            release_unapplied_reason: null,
+            settings_version_no: 2,
+            settings_label: "2026-10-30_14:30:28",
+            settings_is_active: true,
+            settings_unapplied_reason: null,
             archived: true,
           },
         }),
@@ -2694,7 +2694,7 @@ describe("session detail", () => {
     ] as const) {
       const refused = {
         ...detail,
-        agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
         attention: {
           code: "BUDGET_EXCEEDED",
           reason: "The agent's monthly budget account refused a model call",
@@ -2727,7 +2727,7 @@ describe("session detail", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, {
           ...detail,
-          agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+          agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
           attention: {
             code: "BUDGET_EXCEEDED",
             reason: "The agent's monthly budget account refused a model call",
@@ -3797,7 +3797,7 @@ describe("session detail", () => {
     );
     expect(
       await screen.findByText(
-        "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+        "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText("권한 요청: Bash")).toBeNull();
@@ -3821,9 +3821,9 @@ describe("session detail", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          release_version_no: 2,
-          release_label: null,
-          release_is_active: true,
+          settings_version_no: 2,
+          settings_label: null,
+          settings_is_active: true,
         },
       }),
       [`GET /v1/agents/${AGENT_ID}`]: agentRoute,
@@ -4005,7 +4005,7 @@ describe("session detail", () => {
     });
     expect(
       await screen.findByText(
-        "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+        "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
       ),
     ).toBeTruthy();
     // The sidebar's count of the person's own sessions is no read of this one.
@@ -6751,7 +6751,7 @@ describe("세션 상세 레이아웃", () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       detailWith({
-        agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+        agent: { id: OTHER_ID, name: "코드 리뷰", settings_version_no: 1 },
         created_by: { user_id: THIRD_ID, display_name: "Demo Owner" },
         channel: "slack",
         slack_permalink: SLACK_PERMALINK,
@@ -7102,8 +7102,7 @@ describe("세션 상세 레이아웃", () => {
   });
   /** Every list the outputs tab counts, answered for one session. */
   const outputsRoutes = (id: string, pulls: number, refusals: number) => ({
-    [`GET /v1/sessions/${id}/push-requests`]: () =>
-      json(200, { items: [], intents: [] }),
+    [`GET /v1/sessions/${id}/pushes`]: () => json(200, { items: [] }),
     [`GET /v1/sessions/${id}/outcomes`]: () =>
       json(200, { items: Array.from({ length: pulls }, (_, n) => pull(n)) }),
     [`GET /v1/sessions/${id}/achievements`]: () =>
@@ -7815,9 +7814,9 @@ describe("세션의 릴리스", () => {
   const AGENT = {
     id: AGENT_ID,
     name: "Release helper",
-    release_version_no: 3,
-    release_label: "2026-10-30_14:30:28-2",
-    release_is_active: true,
+    settings_version_no: 3,
+    settings_label: "2026-10-30_14:30:28-2",
+    settings_is_active: true,
     archived: false,
   };
   const withSession = (body: Record<string, unknown>) => ({
@@ -7825,7 +7824,7 @@ describe("세션의 릴리스", () => {
     [`GET /v1/agents/${AGENT_ID}`]:
       agentServer().routes[`GET /v1/agents/${AGENT_ID}`],
   });
-  /** The details tab's agent: its link (or name) and the release. */
+  /** The details tab's agent: its link (or name) and the settings. */
   const agentPiece = async () => {
     const meta = await sessionInfo();
     const link = await within(meta).findByRole("link", {
@@ -7833,9 +7832,9 @@ describe("세션의 릴리스", () => {
     });
     return { meta, link, piece: link.parentElement as HTMLElement };
   };
-  const release = () =>
+  const settings = () =>
     document.querySelector<HTMLElement>(
-      "[data-slot=session-info] [data-slot=session-release]",
+      "[data-slot=session-info] [data-slot=session-settings]",
     );
   /** What assistive technology is left with: the text minus hidden parts. */
   const spoken = (element: HTMLElement) => {
@@ -7860,11 +7859,15 @@ describe("세션의 릴리스", () => {
   test.each([
     [{}, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
     [
-      { release_is_active: false },
+      { settings_is_active: false },
       "10월 30일 14:30 (2) · 지금 설정 아님",
       "10월 30일 14:30 (2) 지금 설정 아님",
     ],
-    [{ release_is_active: null }, "10월 30일 14:30 (2)", "10월 30일 14:30 (2)"],
+    [
+      { settings_is_active: null },
+      "10월 30일 14:30 (2)",
+      "10월 30일 14:30 (2)",
+    ],
   ])(
     "그 세션이 쓰는 릴리스는 상세 탭의 에이전트 아랫줄에 있고, 활성이 아니라고 할 때만 그렇게 적는다: %o",
     async (over, text, said) => {
@@ -7875,7 +7878,7 @@ describe("세션의 릴리스", () => {
       const { piece, link } = await agentPiece();
       // Under the agent, never in its link.
       expect(piece.textContent).toBe("Release helper");
-      const shown = release() as HTMLElement;
+      const shown = settings() as HTMLElement;
       expect(shown.textContent).toBe(`이 세션이 쓰는 설정: ${text}`);
       // Hiding the dot keeps the space between the words it parts.
       expect(spoken(shown)).toBe(`이 세션이 쓰는 설정: ${said}`);
@@ -7887,14 +7890,14 @@ describe("세션의 릴리스", () => {
   test("저장 시각 딱지가 없는 옛 서버의 세션은 버전 번호를 대신 보이지 않고 릴리스 자리를 비운다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
-      withSession({ agent: { ...AGENT, release_label: null } }),
+      withSession({ agent: { ...AGENT, settings_label: null } }),
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe("Release helper");
-    expect(release()).toBeNull();
+    expect(settings()).toBeNull();
   });
 
-  // Why the active release was not applied stands in for "not active".
+  // Why the active settings were not applied stands in for "not active".
   test.each([
     ["engine_changed", "엔진이 다름"],
     ["connection_missing", "모델 연결이 꺼졌거나 없음"],
@@ -7915,13 +7918,13 @@ describe("세션의 릴리스", () => {
         withSession({
           agent: {
             ...AGENT,
-            release_is_active: false,
-            release_unapplied_reason: reason,
+            settings_is_active: false,
+            settings_unapplied_reason: reason,
           },
         }),
       );
       await agentPiece();
-      expect(release()?.textContent).toBe(
+      expect(settings()?.textContent).toBe(
         `이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: ${why}`,
       );
     },
@@ -7933,13 +7936,13 @@ describe("세션의 릴리스", () => {
       withSession({
         agent: {
           ...AGENT,
-          release_is_active: true,
-          release_unapplied_reason: "skills_unresolved",
+          settings_is_active: true,
+          settings_unapplied_reason: "skills_unresolved",
         },
       }),
     );
     await agentPiece();
-    expect(release()?.textContent).toBe(
+    expect(settings()?.textContent).toBe(
       "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
     );
   });
@@ -7953,15 +7956,15 @@ describe("세션의 릴리스", () => {
         withSession({
           agent: {
             ...AGENT,
-            release_is_active: true,
-            release_unapplied_reason: reason,
+            settings_is_active: true,
+            settings_unapplied_reason: reason,
           },
         }),
         "ko",
         "warn",
       );
       await agentPiece();
-      expect(release()?.textContent).toBe(
+      expect(settings()?.textContent).toBe(
         "이 세션이 쓰는 설정: 10월 30일 14:30 (2)",
       );
     },
@@ -7973,15 +7976,15 @@ describe("세션의 릴리스", () => {
       withSession({
         agent: {
           ...AGENT,
-          release_is_active: false,
-          release_unapplied_reason: "vl_newer_reason",
+          settings_is_active: false,
+          settings_unapplied_reason: "vl_newer_reason",
         },
       }),
       "ko",
       "warn",
     );
     await agentPiece();
-    expect(release()?.textContent).toBe(
+    expect(settings()?.textContent).toBe(
       "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
   });
@@ -7989,7 +7992,7 @@ describe("세션의 릴리스", () => {
   test("에이전트를 열 수 없는 사람에게도 릴리스를 보인다", async () => {
     let asked = 0;
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
-      ...withSession({ agent: { ...AGENT, release_is_active: false } }),
+      ...withSession({ agent: { ...AGENT, settings_is_active: false } }),
       [`GET /v1/agents/${AGENT_ID}`]: () => {
         asked += 1;
         return apiError(403, "FORBIDDEN", "may not read");
@@ -8003,7 +8006,7 @@ describe("세션의 릴리스", () => {
     ).toBe(true);
     // The name is plain text.
     expect(within(meta).getByText("Release helper")).toBeTruthy();
-    const shown = release() as HTMLElement;
+    const shown = settings() as HTMLElement;
     expect(shown.textContent).toBe(
       "이 세션이 쓰는 설정: 10월 30일 14:30 (2) · 지금 설정 아님",
     );
@@ -8033,13 +8036,13 @@ describe("세션의 릴리스", () => {
       const badge = within(piece).getByText(word);
       expect(badge.getAttribute("data-slot")).toBe("badge");
       expect(link.textContent).toBe("Release helper");
-      // Name, then the badge, then the release.
+      // Name, then the badge, then the settings.
       const order = [...piece.children].map(
         (child) => child.getAttribute("data-slot") ?? child.tagName,
       );
       expect(order.indexOf("badge")).toBe(order.indexOf("A") + 1);
-      expect(release()?.textContent).toContain(
-        formatSettingLabel(AGENT.release_label, locale),
+      expect(settings()?.textContent).toContain(
+        formatSettingLabel(AGENT.settings_label, locale),
       );
     },
   );
@@ -8062,14 +8065,14 @@ describe("세션의 릴리스", () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       withSession({
-        agent: { ...AGENT, release_label: null, release_version_no: null },
+        agent: { ...AGENT, settings_label: null, settings_version_no: null },
       }),
       "ko",
       "warn",
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe("Release helper");
-    expect(release()).toBeNull();
+    expect(settings()).toBeNull();
     expect((piece.textContent ?? "").includes("null")).toBe(false);
   });
 
@@ -8615,9 +8618,9 @@ describe("session steps", () => {
         agent: {
           id: AGENT_ID,
           name: "Release helper",
-          release_version_no: 3,
-          release_label: "2026-10-30_14:30:28-2",
-          release_is_active: true,
+          settings_version_no: 3,
+          settings_label: "2026-10-30_14:30:28-2",
+          settings_is_active: true,
           archived: false,
         },
         attention: {

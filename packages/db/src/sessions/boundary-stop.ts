@@ -24,11 +24,7 @@ import { contextCoverage, contextGap } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
 import { fencedAttempt, type SessionRow } from "./fence.ts";
-import {
-  type ContinuationSources,
-  carriedAuth,
-  carryPushIntents,
-} from "./parked-group.ts";
+import { type ContinuationSources, carriedAuth } from "./parked-group.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
@@ -344,11 +340,6 @@ async function carryStoppedTurnOn(
   }
   const { message, record, workerStays } =
     BOUNDARY_ENDS[stopped.terminalReason];
-  const [queuedAhead] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
-    .limit(1);
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
@@ -377,13 +368,6 @@ async function carryStoppedTurnOn(
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the turn that carries on");
-  // A turn already queued runs first, and the checkpoint the pushes would be
-  // pinned at then holds work they never asked for.
-  await carryPushIntents(tx, input.sources.notices, {
-    parkedTurnRowId: input.turnRowId,
-    continuationRowId: turn.id,
-    intervened: queuedAhead !== undefined,
-  });
   await enqueueWithin(tx, {
     sessionId: session.id,
     turnId: turn.id,

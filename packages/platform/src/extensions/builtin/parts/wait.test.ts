@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
-import type { SessionPush } from "../../../action/ports/push-intents.ts";
 import {
   GitHubCallError,
   GitHubGateError,
@@ -26,18 +24,7 @@ const NOT_YET = {
   baseline: { review_id: 6 },
   ignored: [],
 };
-const PUSH = randomUUID();
-/** A push asked for in this turn, with a pull request to open after it. */
-const ASKED: SessionPush = {
-  repositoryId: "repo-7",
-  branch: "agent/session-1",
-  pullRequestNumber: null,
-  pullRequestAsked: true,
-  failure: null,
-  pullRequestFailure: null,
-  turnCut: false,
-  pushed: false,
-};
+const COMMIT = "a".repeat(40);
 type Read = Awaited<ReturnType<WaitGitHubReader["readToArm"]>>;
 
 function world(
@@ -45,16 +32,12 @@ function world(
     read?: Read["answer"] | Error;
     outcome?: WaitArmOutcome;
     ended?: number;
-    push?: SessionPush;
-    judge?: Error;
     outsider?: true;
   } = {},
 ) {
   const reads: unknown[] = [];
-  const judged: unknown[] = [];
   const armed: Parameters<WaitArmStore["arm"]>[] = [];
   const takenBack: unknown[] = [];
-  const looked: unknown[] = [];
   const [tool] =
     waitPart({
       store: {
@@ -69,20 +52,12 @@ function world(
             }
           );
         },
-        pushOf: async (call, id) => {
-          looked.push(id);
-          return call === CALL && id === PUSH ? (options.push ?? null) : null;
-        },
         takeBack: async (...asked) => {
           takenBack.push(asked);
           return options.ended ?? 1;
         },
       },
       reader: {
-        judgeReads: async (target) => {
-          judged.push(target);
-          if (options.judge) throw options.judge;
-        },
         readToArm: async (target) => {
           reads.push(target);
           if (options.read instanceof Error) throw options.read;
@@ -93,7 +68,7 @@ function world(
   if (tool === undefined) throw new Error("no tool");
   const ask = async (args: object) => {
     const result = await tool.call(
-      { for: "pr_checks", pull_request_number: 412, note: "fix it", ...args },
+      { for: "pr_checks", commit_sha: COMMIT, note: "fix it", ...args },
       CALL,
     );
     return {
@@ -101,8 +76,15 @@ function world(
       text: result.content.map(({ text }) => text).join("\n"),
     };
   };
-  return { tool, ask, reads, judged, armed, takenBack, looked };
+  return { tool, ask, reads, armed, takenBack };
 }
+
+/** A wait on pull request #412 in place of the commit's checks. */
+const REVIEW = {
+  for: "pr_review",
+  commit_sha: undefined,
+  pull_request_number: 412,
+};
 
 describe("wait_for", () => {
   test("arms what GitHub says has not happened yet, from what was read, under the call's own session", async () => {
@@ -112,15 +94,18 @@ describe("wait_for", () => {
     const answer = await ask({
       repository: "Acme/API",
       until: "2027-01-06T09:00:00+09:00",
+      // Named beside the commit, it changes nothing: checks are a commit's.
+      pull_request_number: 412,
     });
     expect(answer.isError).toBe(false);
     expect(answer.text).toContain("2026-12-30T00:00:00.000Z");
+    expect(answer.text).not.toContain("no check");
     expect(reads).toEqual([
       {
         sessionId: "session-1",
         kind: "pr_checks",
-        pullRequestNumber: 412,
-        repository: { repositoryName: "acme/api" },
+        commitSha: COMMIT,
+        repositoryName: "acme/api",
       },
     ]);
     expect(armed).toEqual([
@@ -130,7 +115,7 @@ describe("wait_for", () => {
           id: expect.any(String),
           target: {
             kind: "pr_checks",
-            pullRequestNumber: 412,
+            commitSha: COMMIT,
             repositoryId: "repo-7",
           },
           reading: NOT_YET,
@@ -141,11 +126,32 @@ describe("wait_for", () => {
     ]);
   });
 
-  test("no repository and no end are left for the server to say", async () => {
+  test("no repository and no end are left for the server to say, and a pull request is waited on by its number", async () => {
     const { ask, reads, armed } = world();
-    await ask({});
-    expect((reads[0] as { repository: object }).repository).toEqual({});
-    expect(armed[0]?.[1].until).toBeNull();
+    await ask(REVIEW);
+    expect(reads).toEqual([
+      { sessionId: "session-1", kind: "pr_review", pullRequestNumber: 412 },
+    ]);
+    expect(armed[0]?.[1]).toMatchObject({
+      target: { kind: "pr_review", pullRequestNumber: 412 },
+      until: null,
+    });
+  });
+
+  test("a commit with no check yet is waited on and said so; a repository with no CI is not waited on, and that is said", async () => {
+    const early = world({ read: { ...NOT_YET, noneYet: true } });
+    const waiting = await early.ask({});
+    expect(waiting.isError).toBe(false);
+    expect(waiting.text).toContain("no check for that commit yet");
+    expect(waiting.text).toContain("Waiting until");
+    expect(early.armed).toHaveLength(1);
+
+    const none = world({ read: { kind: "no_ci" } });
+    const answer = await none.ask({});
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain("Not waiting: no CI is to be seen");
+    expect(answer.text).not.toContain("already happened");
+    expect(none.armed).toEqual([]);
   });
 
   test("what already happened is answered as data and arms nothing", async () => {
@@ -189,12 +195,16 @@ describe("wait_for", () => {
     },
   );
 
-  test("a pull request that is not there is told apart from GitHub not answering", async () => {
-    const missing = world({ read: new GitHubCallError("read", 404, null) });
-    expect(await missing.ask({})).toMatchObject({
-      isError: true,
-      text: expect.stringContaining("no such pull request"),
-    });
+  test("a commit or pull request that is not there is told apart from GitHub not answering", async () => {
+    for (const status of [404, 422]) {
+      const missing = world({
+        read: new GitHubCallError("read", status, null),
+      });
+      expect(await missing.ask({})).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("no such commit or pull request"),
+      });
+    }
     for (const error of [
       new GitHubCallError("read", 502, null),
       new GitHubUnavailableError("down"),
@@ -209,25 +219,13 @@ describe("wait_for", () => {
     }
   });
 
-  test("in work someone not known to be a member took part in, nothing is read or armed, on a number or a push", async () => {
-    const happened = { ...NOT_YET, kind: "happened" as const };
-    for (const args of [
-      {},
-      { pull_request_number: undefined, push_intent_id: PUSH },
-    ]) {
-      const { ask, reads, judged, looked, armed } = world({
-        outsider: true,
-        push: ASKED,
-        read: {
-          ...happened,
-          seen: { kind: "pr_merged", pullRequestNumber: 412 },
-          facts: { merged: true },
-        },
-      });
+  test("in work someone not known to be a member took part in, nothing is read or armed", async () => {
+    for (const args of [{}, REVIEW]) {
+      const { ask, reads, armed } = world({ outsider: true });
       const answer = await ask(args);
       expect(answer.isError).toBe(true);
       expect(answer.text).toContain("Refused: a guest, or someone who could");
-      expect([reads, judged, looked, armed]).toEqual([[], [], [], []]);
+      expect([reads, armed]).toEqual([[], []]);
     }
   });
 
@@ -261,13 +259,25 @@ describe("wait_for", () => {
   );
 
   test("taking one back reads no GitHub, needs no note, and says whether there was one", async () => {
-    const back = { for: "pr_review", note: undefined, take_back: true };
+    const back = { note: undefined, take_back: true };
     const { ask, reads, armed, takenBack } = world();
-    expect((await ask(back)).text).toStartWith("Stopped");
+    for (const args of [
+      back,
+      { ...REVIEW, ...back },
+      // One armed on a pull request's checks before the update.
+      { ...REVIEW, for: "pr_checks", ...back },
+    ]) {
+      expect((await ask(args)).text).toStartWith("Stopped");
+    }
     expect(takenBack).toEqual([
+      [CALL, { kind: "pr_checks", commitSha: COMMIT, repositoryName: null }],
       [
         CALL,
         { kind: "pr_review", pullRequestNumber: 412, repositoryName: null },
+      ],
+      [
+        CALL,
+        { kind: "pr_checks", pullRequestNumber: 412, repositoryName: null },
       ],
     ]);
     expect([...reads, ...armed]).toEqual([]);
@@ -282,13 +292,11 @@ describe("wait_for", () => {
       { for: "slack_reply" },
       { session_id: "session-2" },
       { repository: "not a repository" },
-      { pull_request_number: undefined },
-      { push_intent_id: PUSH },
-      {
-        pull_request_number: undefined,
-        push_intent_id: PUSH,
-        repository: "acme/api",
-      },
+      { commit_sha: undefined },
+      { commit_sha: COMMIT.slice(0, 7) },
+      { ...REVIEW, for: "pr_checks" },
+      { ...REVIEW, commit_sha: COMMIT },
+      { ...REVIEW, pull_request_number: undefined },
     ]) {
       const { ask, reads } = world();
       expect(await ask(args)).toMatchObject({
@@ -297,100 +305,6 @@ describe("wait_for", () => {
       });
       expect(reads).toEqual([]);
     }
-  });
-
-  describe("on a pull request a push is to open", () => {
-    const byPush = { pull_request_number: undefined, push_intent_id: PUSH };
-
-    test("arms by the push in its own repository, GitHub's switches judged and nothing read", async () => {
-      const { ask, reads, judged, armed } = world({ push: ASKED });
-      expect((await ask(byPush)).isError).toBe(false);
-      expect(armed[0]?.[1]).toMatchObject({
-        target: {
-          kind: "pr_checks",
-          repositoryId: "repo-7",
-          pushIntentId: PUSH,
-        },
-        reading: { againInMs: 15_000, baseline: {} },
-      });
-      expect(reads).toEqual([]);
-      expect(judged).toEqual([
-        { sessionId: "session-1", kind: "pr_checks", repositoryId: "repo-7" },
-      ]);
-    });
-
-    test("a switch that is off is refused now, not once the pull request is open", async () => {
-      const { ask, armed } = world({
-        push: ASKED,
-        judge: new GitHubGateError("feature_off", null),
-      });
-      expect(await ask(byPush)).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("CI is off"),
-      });
-      expect(armed).toEqual([]);
-    });
-
-    test("one that is open already is waited on by its number, whatever became of the push's own", async () => {
-      const { ask, reads, armed } = world({
-        push: {
-          ...ASKED,
-          pullRequestNumber: 9,
-          pullRequestAsked: false,
-          pullRequestFailure: "closed_unrecorded",
-        },
-      });
-      await ask(byPush);
-      expect(reads).toEqual([
-        {
-          sessionId: "session-1",
-          kind: "pr_checks",
-          pullRequestNumber: 9,
-          repository: { repositoryId: "repo-7" },
-        },
-      ]);
-      expect(armed[0]?.[1].target).toMatchObject({ pullRequestNumber: 9 });
-    });
-
-    test.each([
-      ["the session has no such push", undefined, true, "no such push"],
-      [
-        "no pull request is asked for",
-        { ...ASKED, pullRequestAsked: false },
-        true,
-        "`open_pull_request`",
-      ],
-      [
-        "the push failed",
-        { ...ASKED, failure: "uncommitted_changes" },
-        false,
-        "(uncommitted_changes)",
-      ],
-      [
-        "the pull request will not open",
-        { ...ASKED, pushed: true, pullRequestFailure: "head_moved" },
-        false,
-        "(head_moved)",
-      ],
-    ] as const)(
-      "%s: said at once, and nothing is armed",
-      async (_name, push, isError, says) => {
-        const { ask, armed } = world(push === undefined ? {} : { push });
-        expect(await ask(byPush)).toMatchObject({
-          isError,
-          text: expect.stringContaining(says),
-        });
-        expect(armed).toEqual([]);
-      },
-    );
-
-    test("is taken back by the push too", async () => {
-      const { ask, takenBack } = world();
-      await ask({ ...byPush, note: undefined, take_back: true });
-      expect(takenBack).toEqual([
-        [CALL, { kind: "pr_checks", pushIntentId: PUSH }],
-      ]);
-    });
   });
 
   test("the agent is told whose reviews count, and of no wait on Slack", () => {

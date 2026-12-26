@@ -34,7 +34,30 @@ describe("the shadow day a new agent gets by itself", () => {
       null,
     ],
     [
-      "a shadow the first invite began listens",
+      "a new agent that answers when called waits for its first invite too",
+      { rollout: "on", awaitsInvite: true, since: null },
+      "awaits_invite",
+    ],
+    [
+      "an agent its first invite came to listens, answering when called",
+      {
+        rollout: "on",
+        awaitsInvite: false,
+        since: new Date("2026-12-18T09:00:00.000Z"),
+      },
+      "listening",
+    ],
+    [
+      "a day an older version left behind at off is none",
+      {
+        rollout: "off",
+        awaitsInvite: false,
+        since: new Date("2026-12-18T09:00:00.000Z"),
+      },
+      null,
+    ],
+    [
+      "a first day an older version kept in shadow listens",
       {
         rollout: "shadow",
         awaitsInvite: false,
@@ -48,7 +71,7 @@ describe("the shadow day a new agent gets by itself", () => {
       null,
     ],
     [
-      "an agent on has no day",
+      "an agent whose day is over has none",
       { rollout: "on", awaitsInvite: false, since: null },
       null,
     ],

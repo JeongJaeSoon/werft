@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { CONVERSATION_TURN_TEXT_MAX } from "@werft-ai/contracts";
-import { type AskedTurn, askedWordsOf } from "@werft-ai/platform";
+import {
+  type AskedTurn,
+  askedWordsOf,
+  type NoOpenQuestion,
+} from "@werft-ai/platform";
 import type { SlackThreadMessage } from "./slack-config-api.ts";
 import {
   recordQuestionAnswer,
@@ -31,31 +35,68 @@ const question = says("1.5", BOT, "Which repository should I look at?");
 const answer = says("2.0", ASKER, "acme/web");
 const TURNS = [turn("1.0", "1.5")];
 
-const read = (
-  messages: SlackThreadMessage[],
-  options: {
-    turns?: AskedTurn[];
-    slackUserId?: string;
-    nextCursor?: string;
-    ts?: string;
-    deleted?: string[];
-  } = {},
-) =>
-  slackQuestionTo(
+/** A post under a name, as the agent's go out: Slack gives it with no user. */
+const named = ({ user: _, ...post }: SlackThreadMessage) => ({
+  ...post,
+  botId: "B0BOT",
+  subtype: "bot_message",
+});
+
+type Read = {
+  turns?: AskedTurn[];
+  slackUserId?: string;
+  nextCursor?: string;
+  ts?: string;
+  deleted?: string[];
+  /** The agent's posts went out as the app itself, so with its user. */
+  asApp?: true;
+  /** Posts under a name that are not the agent's. */
+  others?: string[];
+};
+const lookFor = (messages: SlackThreadMessage[], options: Read = {}) => {
+  const sent = messages.flatMap(({ ts, user }) =>
+    user === BOT && !options.others?.includes(ts) ? [ts] : [],
+  );
+  return slackQuestionTo(
     {
       threadReplies: async () => ({
-        messages,
+        messages: messages.map((post) =>
+          post.user === BOT && options.asApp === undefined ? named(post) : post,
+        ),
         nextCursor: options.nextCursor ?? null,
       }),
     },
     "bot-token",
     { channelId: "C1", threadTs: "1.0", ts: options.ts ?? "2.0" },
-    { botUserId: BOT, slackUserId: options.slackUserId ?? ASKER },
+    {
+      botUserId: BOT,
+      sent: async (tss) => tss.filter((ts) => sent.includes(ts)),
+      slackUserId: options.slackUserId ?? ASKER,
+    },
     options.turns ?? TURNS,
     options.deleted ?? [],
   );
+};
+const read = async (...asked: Parameters<typeof lookFor>) => {
+  const found = await lookFor(...asked);
+  if (typeof found === "string") throw new Error(found);
+  return found;
+};
 
 describe("what a reply would answer", () => {
+  test("a question posted as the app itself is as much the agent's", async () => {
+    const found = await read([root, question, answer], { asApp: true });
+    expect(found.question).toBe(question.text);
+  });
+
+  test("a post under a name that the agent did not send is not its own", async () => {
+    const other = says("1.8", BOT, "Shall we deploy?");
+    const found = await read([root, question, other, answer], {
+      others: ["1.8"],
+    });
+    expect(found.question).toBe(question.text);
+  });
+
   test("the agent's question about what its writer asked for, with that request", async () => {
     expect(await read([root, question, answer])).toEqual({
       question: "Which repository should I look at?",
@@ -112,52 +153,65 @@ describe("what a reply would answer", () => {
     expect(found?.posts[0]?.files).toEqual(files);
   });
 
-  test.each([
+  test.each<[string, SlackThreadMessage[], Read, NoOpenQuestion]>([
     [
       "the agent's last post asks nothing",
-      [root, question, says("1.8", BOT, "I put it up."), answer],
+      [root, says("1.5", BOT, "I put it up."), answer],
       {},
+      "last_post_asks_nothing",
     ],
     [
       "the last post is another turn's, of someone else",
       [root, question, says("1.8", BOT, "And which day?"), answer],
       {},
+      "last_post_not_to_them",
     ],
     [
       "the question was someone else's",
       [root, question, answer],
       { turns: [] },
+      "last_post_not_to_them",
     ],
     [
       "the writer is not who asked for the turn",
       [root, question, says("2.0", "U0OTHER", "acme/web")],
       { slackUserId: "U0OTHER" },
+      "request_not_in_thread",
     ],
     [
       "the request is not in the thread",
       [question, answer],
       { turns: [turn("1.2", "1.5")] },
+      "request_not_in_thread",
     ],
     [
       "the question was deleted",
       [root, question, answer],
       { deleted: ["1.5"] },
+      "no_post_of_the_agent",
     ],
-    ["the reply was deleted", [root, question], {}],
+    [
+      "the reply was deleted",
+      [root, question],
+      { deleted: ["2.0"] },
+      "reply_not_in_thread",
+    ],
     [
       "a bot posted the reply",
       [root, question, { ...answer, botId: "B0APP" }],
       {},
+      "reply_not_in_thread",
     ],
     [
       "the thread goes past one page",
       [root, question, answer],
       { nextCursor: "n" },
+      "thread_not_read_whole",
     ],
-    ["the agent wrote nothing", [root, answer], {}],
-    ["it starts the thread", [root], { ts: "1.0" }],
-  ])("nothing, when %s", async (_when, messages, options) => {
-    expect(await read(messages as SlackThreadMessage[], options)).toBeNull();
+    ["the agent wrote nothing", [root, answer], {}, "no_post_of_the_agent"],
+    ["it starts the thread", [root], { ts: "1.0" }, "thread_not_read_whole"],
+  ])("nothing, and why, when %s", async (_when, messages, options, why) => {
+    expect(await lookFor(messages, options)).toBe(why);
   });
 });
 

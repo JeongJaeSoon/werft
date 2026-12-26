@@ -39,7 +39,7 @@ export const SECTION = {
 /** The tab's sections, in the side list's words. */
 export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
-  mode: "agentSlack.mode.section",
+  mode: "agentSlack.conversation",
   channels: "slack.channels",
   search: "workspace.channelSearch",
   judgments: "slack.judgments",
@@ -58,12 +58,12 @@ export const SLACK_WARNING_KEY = {
     body: "slack.repositoryRequired.body",
   },
   release_unavailable: {
-    title: "slack.releaseUnavailable.title",
-    body: "slack.releaseUnavailable.body",
+    title: "slack.settingsUnavailable.title",
+    body: "slack.settingsUnavailable.body",
   },
   no_active_release: {
-    title: "slack.noActiveRelease.title",
-    body: "slack.noActiveRelease.body",
+    title: "slack.noActiveSettings.title",
+    body: "slack.noActiveSettings.body",
   },
 } as const satisfies Record<
   components["schemas"]["GetSlackAppResponse"]["warnings"][number]["code"],
@@ -82,6 +82,7 @@ export const STATE_BADGE = {
   connected: "green",
   error: "red",
   reinstall: "amber",
+  uncertain: "amber",
   pending: "gray",
   none: "gray",
 } as const satisfies Record<ReturnType<typeof slackState>, string>;
@@ -114,11 +115,7 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
     if (reason === "external_shared_channel")
       return t("agentSlack.listen.sharedOnly");
-    if (reason === "rollout_on_requires_shadow")
-      return t("agentSlack.mode.needsShadow");
   }
-  if (reasonCodeOf(error) === "workspace_admin_required")
-    return t("agentSlack.mode.adminOnly");
   if (
     code === "REVISION_CONFLICT" &&
     reasonCodeOf(error) === "conversation_runtime_missing"
@@ -156,6 +153,7 @@ export function slackState(
   identity: object | undefined,
   record:
     | {
+        readonly uncertain?: boolean | undefined;
         readonly secrets: { readonly slack_bot_token: { configured: boolean } };
       }
     | null
@@ -167,7 +165,9 @@ export function slackState(
       ? "connected"
       : record?.secrets.slack_bot_token.configured
         ? "reinstall"
-        : record
-          ? "pending"
-          : "none";
+        : record?.uncertain
+          ? "uncertain"
+          : record
+            ? "pending"
+            : "none";
 }

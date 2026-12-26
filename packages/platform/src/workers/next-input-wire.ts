@@ -4,15 +4,22 @@ import {
 } from "@werft-ai/contracts";
 import type { NextInputResult } from "./ports/worker-unit-of-work.ts";
 
-/** What a poll's answer tells its worker to stop: polling, or background work. */
+/**
+ * What a poll's answer tells its worker to stop: polling, background work,
+ * or waiting for a save that keeps failing.
+ */
 export function stopsOnWire(
   result: Pick<
     Extract<NextInputResult, { outcome: "ok" }>,
-    "blocked" | "draining" | "stopBackground" | "workerChange"
+    "blocked" | "draining" | "leaveUnsaved" | "stopBackground" | "workerChange"
   >,
 ): Pick<
   NextInputResponse,
-  "draining" | "reason" | "stop_background" | "stop_background_for"
+  | "draining"
+  | "leave_unsaved"
+  | "reason"
+  | "stop_background"
+  | "stop_background_for"
 > {
   return {
     ...(result.blocked !== undefined
@@ -24,5 +31,6 @@ export function stopsOnWire(
     ...(result.workerChange
       ? { stop_background_for: WORKER_CHANGE_REASON }
       : {}),
+    ...(result.leaveUnsaved ? { leave_unsaved: true } : {}),
   };
 }

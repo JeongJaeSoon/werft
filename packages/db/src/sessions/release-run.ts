@@ -4,7 +4,7 @@ import { builtinToolsDenyOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
-import { responseLanguageOf } from "./response-language.ts";
+import { releaseLanguageOf } from "./response-language.ts";
 import { threadAttachedOf } from "./thread-attachment.ts";
 
 /** What a claim runs the session with beside its spec. */
@@ -12,7 +12,13 @@ export async function releaseRunOf(
   tx: Database,
   session: SessionRow,
 ): Promise<
-  Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny" | "threadAttached">
+  Pick<
+    WorkerBinding,
+    | "releaseLanguage"
+    | "followsUserLanguage"
+    | "callerToolsDeny"
+    | "threadAttached"
+  >
 > {
   const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
   if (session.agentReleaseId === null) {
@@ -27,6 +33,6 @@ export async function releaseRunOf(
   return {
     callerToolsDeny,
     ...(threadAttached ? { threadAttached } : {}),
-    releaseLanguage: responseLanguageOf(release?.snapshot),
+    ...releaseLanguageOf(release?.snapshot),
   };
 }

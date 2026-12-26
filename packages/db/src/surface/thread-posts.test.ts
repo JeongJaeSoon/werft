@@ -129,7 +129,7 @@ async function session(attached = true) {
   );
   const execution = `exec-${sessionId}`;
   await client.query(
-    "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 0, 'running', 'running')",
+    "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 1, 'running', 'running')",
     [execution, sessionId],
   );
   const attemptId = `att-${sessionId}`;

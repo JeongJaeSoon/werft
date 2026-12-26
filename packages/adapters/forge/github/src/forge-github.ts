@@ -15,7 +15,6 @@ import {
   type ForgeComment,
   ForgeCredentialError,
   type ForgePullRequest,
-  type ForgePullRequestWithBody,
   GITHUB_API_BASE,
   type GitCredential,
   type GitHubApi,
@@ -44,9 +43,10 @@ import {
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { onceFailure, statusOf } from "./once-failure.ts";
-import { pullRequestOf } from "./pull-request-of.ts";
+import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
@@ -289,27 +289,6 @@ export function createGitHubConnection(
       const [found] = data;
       return found === undefined ? null : pullRequestOf(found);
     }
-    async function findPullRequestsForBranch(
-      branch: string,
-      options?: { limit?: number },
-    ): Promise<ForgePullRequestWithBody[]> {
-      const { data } = await call("pull request lookup", () =>
-        client.request("GET /repos/{owner}/{repo}/pulls", {
-          ...target,
-          head: `${repo.owner}:${branch}`,
-          state: "all",
-          sort: "created",
-          direction: "desc",
-          per_page: Math.min(Math.max(options?.limit ?? 10, 1), 100),
-          headers,
-        }),
-      );
-      return data.map((found) => ({
-        ...pullRequestOf(found),
-        body: found.body ?? "",
-        headRepository: found.head.repo?.full_name.toLowerCase() ?? null,
-      }));
-    }
     // Routes octokit's types do not know yet (return_run_details).
     const request = client.request as unknown as (
       route: string,
@@ -357,6 +336,7 @@ export function createGitHubConnection(
           id: Number(data.id),
           defaultBranch: data.default_branch,
           private: data.private,
+          ...mergeMethodsOf(data),
         };
       },
       ...branchReadsOf(client, target, headers, quiet),
@@ -404,7 +384,6 @@ export function createGitHubConnection(
         return Uint8Array.from(Buffer.from(data.content, "base64"));
       },
       findPullRequestForBranch,
-      findPullRequestsForBranch,
       async isAncestor(ancestor, descendant) {
         const { data } = await call("commit comparison", () =>
           client.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
@@ -466,36 +445,6 @@ export function createGitHubConnection(
           throw onceFailure(logger, "pull request read", error);
         }
       },
-      async itemState(number) {
-        try {
-          const { status, data } = await once.request(
-            "GET /repos/{owner}/{repo}/issues/{issue_number}",
-            {
-              ...target,
-              issue_number: number,
-              headers,
-              request: { redirect: "manual" },
-            },
-          );
-          if ((status as number) === 301) {
-            // A renamed repository's issues answer so too.
-            const repository = await once.request("GET /repos/{owner}/{repo}", {
-              ...target,
-              headers,
-              request: { redirect: "manual" },
-            });
-            if (repository.status === 200) return "transferred";
-            if ((repository.status as number) === 301) return "renamed";
-          } else if (data.state === "open" || data.state === "closed") {
-            return data.state;
-          }
-          throw new Error("no state in the issue");
-        } catch (error) {
-          // 410: deleted, or its repository keeps no issues.
-          if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
-          throw onceFailure(logger, "issue read", error);
-        }
-      },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
         let rateLimit = rateLimitOf(undefined);
@@ -514,51 +463,58 @@ export function createGitHubConnection(
         }
         return { statuses, rateLimit };
       },
-      async updatePullRequestBody(number, edit, title) {
-        await call("pull request update", async () => {
+      async updatePullRequest(number, { title, state }, edit) {
+        return await call("pull request update", async () => {
+          const at = { ...target, pull_number: number, headers };
           const { data } = await client.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
-            { ...target, pull_number: number, headers },
+            at,
           );
-          const body = edit(data.body ?? "");
-          if (body === null) return;
-          const rebodied = body !== (data.body ?? "");
-          const retitled = title !== undefined && title !== data.title;
-          if (!rebodied && !retitled) return;
-          await client.request(
+          const held = data.body ?? "";
+          const body = edit === undefined ? held : edit(held);
+          const change = {
+            ...(body === held ? {} : { body }),
+            ...(title === undefined || title === data.title ? {} : { title }),
+            ...(state === undefined || state === data.state ? {} : { state }),
+          };
+          if (Object.keys(change).length === 0) return pullRequestOf(data);
+          const { data: after } = await client.request(
             "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
-            {
-              ...target,
-              pull_number: number,
-              ...(rebodied ? { body } : {}),
-              ...(retitled ? { title } : {}),
-              headers,
-            },
+            { ...at, ...change },
           );
+          return pullRequestOf(after);
         });
       },
-      async mergePullRequest({ number, sha }) {
+      async mergePullRequest({ number, sha, method }) {
         // Not PUT .../merge: that one lets an actor on a ruleset's bypass list
         // through, and has no way to refuse it. This one bypasses only when
         // asked, so the answer to bypass_rules is ours, not the App's setup.
-        const sent = await quiet("pull request merge", () =>
-          request("PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async", {
+        const sent = await request(
+          "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async",
+          {
             ...target,
             pull_number: number,
-            merge_method: "squash",
+            merge_method: method,
             merge_action: "direct_merge",
             bypass_rules: false,
             sha,
             headers,
             // A 409 is an answer here, not a failure to retry.
             request: { retries: 0 },
-          }).catch((error: unknown) => {
-            // 409 is the request already pending, answered with its options.
-            if (statusOf(error) !== 409) throw error;
-            const { response } = error as { response?: { data?: unknown } };
-            return { status: 409, data: response?.data };
-          }),
-        );
+          },
+        ).catch((error: unknown) => {
+          // 409 is the request already pending, answered with its options.
+          if (statusOf(error) !== 409) {
+            throw onceFailure(
+              logger,
+              "pull request merge",
+              error,
+              githubReason(error).github_reason,
+            );
+          }
+          const { response } = error as { response?: { data?: unknown } };
+          return { status: 409, data: response?.data };
+        });
         const first = mergeAsyncOf(sent.data);
         // A 409 that names no request is a refusal: the head has moved.
         if (first === null)
@@ -566,6 +522,10 @@ export function createGitHubConnection(
             "pull request merge",
             sent.status === 409 ? 409 : null,
             null,
+            null,
+            null,
+            false,
+            githubReason({ response: sent }).github_reason,
           );
         // Answered at once, it was merged before this call did anything.
         if (first.status !== "pending") {
@@ -574,7 +534,7 @@ export function createGitHubConnection(
             : mergedOf(first);
         }
         // Someone else's pending request may carry other options.
-        if (!first.ours(sha)) return { merged: false, sha: null };
+        if (!first.ours(sha, method)) return { merged: false, sha: null };
         // Only a 202 is a request this call made. Anyone can send the same
         // options, so a 409's request is waited for but not claimed.
         const joined = sent.status === 409;
@@ -600,18 +560,29 @@ export function createGitHubConnection(
         // Still queued: it may yet merge, and the next call finds it merged.
         throw new GitHubCallError("pull request merge", 202, null);
       },
-      async setPullRequestState(number, state) {
-        const { data } = await call("pull request state", () =>
-          client.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
-            ...target,
-            pull_number: number,
-            state,
-            headers,
-          }),
-        );
-        return pullRequestOf(data);
-      },
       async upsertComment(number, marker, body): Promise<ForgeComment> {
+        const post = async (text: string) => {
+          const { data: posted } = await client.request(
+            "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+            {
+              ...target,
+              issue_number: number,
+              body: text,
+              headers,
+              // GitHub may have stored a comment that answered 5xx; a blind
+              // retry would post it twice.
+              request: { retries: 0 },
+            },
+          );
+          return {
+            id: Number(posted.id),
+            url: posted.html_url,
+            created: true,
+          };
+        };
+        if (marker === null) {
+          return await call("pull request comment", () => post(body));
+        }
         const text = `${body}\n\n${marker}`;
         // Two first comments for one marker would both find none and both
         // post; one at a time per marker in this process.
@@ -669,23 +640,7 @@ export function createGitHubConnection(
                   `GitHub pull request comment failed (more than ${MAX_COMMENT_PAGES * COMMENTS_PER_PAGE} comments)`,
                 );
               }
-              const { data: posted } = await client.request(
-                "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
-                {
-                  ...target,
-                  issue_number: number,
-                  body: text,
-                  headers,
-                  // GitHub may have stored a comment that answered 5xx; a
-                  // blind retry would post it twice.
-                  request: { retries: 0 },
-                },
-              );
-              return {
-                id: Number(posted.id),
-                url: posted.html_url,
-                created: true,
-              };
+              return await post(text);
             }),
         );
       },
@@ -709,6 +664,13 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
+      ...itemReadsOf({
+        once,
+        failed: (what, error) => onceFailure(logger, what, error),
+        apiBase,
+        target,
+        headers,
+      }),
       ...ciReadsOf({
         client,
         once,

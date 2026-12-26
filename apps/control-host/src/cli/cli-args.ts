@@ -27,17 +27,6 @@ export function writtenReason(typed: string | undefined): string | undefined {
 }
 
 /**
- * The parser quotes what was typed, which may be a pasted token, so only its
- * error code is turned into words.
- */
-export function unreadableByCode(error: unknown): string {
-  return (error as { code?: unknown }).code ===
-    "ERR_PARSE_ARGS_INVALID_OPTION_VALUE"
-    ? "an option is missing its value"
-    : "unknown option or argument";
-}
-
-/**
  * `argv` read strictly: an unknown option, an option without its value, or a
  * positional where none is taken is thrown as `refuse(error)`.
  */

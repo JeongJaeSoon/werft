@@ -16,14 +16,14 @@ There are two key types: **Personal keys** (`personal`) and **Agent keys** (`age
 | Personal key (`personal`) | Any member (own keys only) | Intersection of key scopes and issuer's current base role. [Denials assigned](/roles-and-permissions#assignable) to the issuer apply too; grants do not |
 | Agent key (`agent`) | Workspace admin, agent admin | That agent's sessions only |
 
-API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, work with push requests and pull requests, and read receipts. A receipt for a change to an agent's settings is the exception: every key, a personal key included, gets `403 FORBIDDEN` (`reason_code: role`), so read it signed in to the web console. Only a personal key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
+API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, read pushes, work with pull requests, and read receipts. A receipt for a change to an agent's settings is the exception: every key, a personal key included, gets `403 FORBIDDEN` (`reason_code: role`), so read it signed in to the web console. Only a personal key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
 
 A personal key acts as its issuer and stops with `401` if that user is deactivated. An agent key acts as itself and keeps working after its issuer leaves.
 
 | Scope | Allowed operations |
 | --- | --- |
 | `sessions:read` | Read sessions, turns, events, session usage, receipts |
-| `sessions:write` | Create sessions, send messages, request pushes |
+| `sessions:write` | Create sessions, send messages, open and comment on pull requests |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | Open/comment on PRs (workspace keys cannot answer requests) |
 | `sessions:recover` | Recovery decisions (not included in `write` or `control`) |
@@ -35,6 +35,8 @@ Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets i
 ## 1. Issue an API key
 
 Create an API key in the web console under **My account › Personal API keys**. The API key `secret` is shown once right after issuing; copy it into a variable and never print it. Requesting scopes beyond your own returns `403 SCOPE_NOT_GRANTABLE`. Issue agent keys in the web console or with `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions. Nothing issues another person's personal key for them.
+
+A new key starts with `werft_`. A `csp_` key issued earlier keeps working until it expires or is revoked.
 
 ```bash
 # Keep the secret you copied from the screen in MY_KEY

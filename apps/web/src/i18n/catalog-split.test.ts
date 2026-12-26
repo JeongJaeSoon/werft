@@ -13,15 +13,15 @@ import {
   agentPackagesKo,
 } from "./agent-packages.ts";
 import {
-  agentReleasesEn,
-  agentReleasesJa,
-  agentReleasesKo,
-} from "./agent-releases.ts";
-import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
 } from "./agent-settings.ts";
+import {
+  agentSettingsHistoryEn,
+  agentSettingsHistoryJa,
+  agentSettingsHistoryKo,
+} from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import {
   skillLibraryEn,
@@ -57,7 +57,7 @@ const parts = {
     agentListKo,
     agentNewKo,
     agentSettingsKo,
-    agentReleasesKo,
+    agentSettingsHistoryKo,
     agentPackagesKo,
     agentOverviewKo,
     agentAdminsKo,
@@ -72,7 +72,7 @@ const parts = {
     agentListEn,
     agentNewEn,
     agentSettingsEn,
-    agentReleasesEn,
+    agentSettingsHistoryEn,
     agentPackagesEn,
     agentOverviewEn,
     agentAdminsEn,
@@ -87,7 +87,7 @@ const parts = {
     agentListJa,
     agentNewJa,
     agentSettingsJa,
-    agentReleasesJa,
+    agentSettingsHistoryJa,
     agentPackagesJa,
     agentOverviewJa,
     agentAdminsJa,
@@ -107,8 +107,8 @@ describe("skills and agents catalogs after the split", () => {
         total += Object.keys(part).length;
         Object.assign(merged, part);
       }
-      expect(Object.keys(snapshot[locale])).toHaveLength(814);
-      expect(total).toBe(814);
+      expect(Object.keys(snapshot[locale])).toHaveLength(817);
+      expect(total).toBe(817);
       expect(merged).toEqual(snapshot[locale]);
     },
   );

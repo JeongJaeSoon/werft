@@ -220,8 +220,8 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
       targetBranch: "agent/x",
       gitCommit: "a".repeat(40),
       state: "rejected",
+      endedUnsent: true,
       decidedByUserId: null,
-      createdAt: NOW.toISOString(),
     };
   }
   if (requestId.startsWith("q")) {
@@ -279,6 +279,7 @@ function deps(): SlackInteractionDeps {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       // Every request was asked by the person pressing, in a public channel.
       requestPlace: async () => ({
         workspaceId: WORKSPACE,
@@ -1460,12 +1461,12 @@ describe("Slack interactions", () => {
     ]) {
       calls = [];
       expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_approval_removed",
+        result: "push_not_sent",
       });
       expect(called("update")).toHaveLength(1);
       const [told] = called("ephemeral");
       expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.pushApprovalRemoved,
+        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
       );
     }
   });
@@ -2638,14 +2639,14 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.pushApprove,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "push.reject",
       SLACK_INTERACTION_ACTIONS.pushReject,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "turn.continue",

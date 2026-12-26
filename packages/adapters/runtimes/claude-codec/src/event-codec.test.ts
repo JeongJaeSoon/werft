@@ -82,6 +82,26 @@ describe("claudeEventCodec", () => {
     });
   });
 
+  test("each part of an answer carries the number the provider gave the answer, and none when it gave none", () => {
+    const use = [{ type: "tool_use", id: "toolu_1", name: "Bash", input: {} }];
+    const text = [{ type: "text", text: "an answer" }];
+    const answer = (event: string, message: unknown) =>
+      neutral(event, { type: "assistant", message });
+    expect(answer("tool_use", { id: "msg_1", content: use })).toMatchObject({
+      provider_message_id: "msg_1",
+      tool_call: { id: "toolu_1" },
+    });
+    expect(answer("assistant", { id: "msg_1", content: text })).toMatchObject({
+      provider_message_id: "msg_1",
+      text: "an answer",
+    });
+    for (const id of [undefined, "", 7]) {
+      expect(answer("tool_use", { id, content: use })).not.toHaveProperty(
+        "provider_message_id",
+      );
+    }
+  });
+
   test("is_error reads absent as false and anything not boolean as unknown", () => {
     const result = (fields: Record<string, unknown>) =>
       neutral("tool_result", {

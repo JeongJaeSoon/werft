@@ -10,6 +10,7 @@ import type {
   OpenTaskProposal,
   TaskProposalStore,
 } from "../conversations/ports/task-proposal-store.ts";
+import type { ChannelNameGate } from "./channel-names.ts";
 import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
 import { createTaskProposalListService } from "./task-proposal-list.ts";
@@ -78,6 +79,14 @@ function policy(readable?: string) {
   } as AuthorizationPolicy;
   return { authorization, asked, viewed };
 }
+
+/** Tells a member of this agent's list the name of C0SUPPORT alone. */
+const channelNames: ChannelNameGate = async (caller, agentId, ids) =>
+  new Set(
+    caller.actor?.userId === MEMBER && agentId === AGENT
+      ? ids.filter((id) => id === "C0SUPPORT")
+      : [],
+  );
 
 const OPENED = new Date("2026-11-24T00:00:09.000Z");
 const EXPIRES = new Date("2026-11-25T00:00:09.000Z");
@@ -153,7 +162,11 @@ describe("open task proposals, as the list shows them", () => {
     const seen = row(SEEN);
     const { authorization, viewed } = policy();
     const { proposals, asked } = store([seen], "next");
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     expect(
       await service.list(person(MEMBER), { cursor: "here", limit: 10 }),
@@ -211,7 +224,11 @@ describe("open task proposals, as the list shows them", () => {
     const other = crypto.randomUUID();
     const { authorization, viewed } = policy();
     const { proposals, asked } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     await service.list(person(MEMBER), { agent_id: other, limit: 10 });
 
@@ -239,6 +256,7 @@ describe("open task proposals, as the list shows them", () => {
       const page = await createTaskProposalListService({
         authorization,
         proposals,
+        channelNames,
       }).list(person(MEMBER), { limit: 10 });
       return page.items.map((item) => [item.routine, item.title]);
     };
@@ -249,7 +267,11 @@ describe("open task proposals, as the list shows them", () => {
   test("one routine's proposals are asked for by its id", async () => {
     const { authorization } = policy();
     const { proposals, asked } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
     const routineId = crypto.randomUUID();
     await service.list(person(MEMBER), { routine_id: routineId, limit: 10 });
     expect(asked).toEqual([
@@ -276,6 +298,7 @@ describe("open task proposals, as the list shows them", () => {
     const page = await createTaskProposalListService({
       authorization,
       proposals,
+      channelNames,
     }).list(person(MEMBER), { unposted: "true", limit: 10 });
     expect(asked).toMatchObject([{ unposted: true }]);
     expect(page.items).toMatchObject([
@@ -286,10 +309,38 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
+  test("[보안] the channels its run read are named as the reader may see them now", async () => {
+    const { authorization } = policy();
+    const { proposals } = store([
+      {
+        ...row(SEEN),
+        lookedAt: [
+          { id: "C0SUPPORT", name: "support" },
+          { id: "C0CLOSED", name: "kept-name" },
+          { id: "C0NEVER", name: null },
+        ],
+      },
+    ]);
+    const page = await createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    }).list(person(MEMBER), { limit: 10 });
+    expect(page.items[0]?.looked_at).toEqual([
+      { channel_id: "C0SUPPORT", name: "support" },
+      { channel_id: "C0CLOSED", name: null, is_private: true },
+      { channel_id: "C0NEVER", name: null },
+    ]);
+  });
+
   test("a key is refused before anything is read, whoever made it", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: read } = store([row(SEEN)]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service.list(keyMadeBy(MEMBER), { limit: 10 }).then(
       () => null,
@@ -309,7 +360,11 @@ describe("skipping an open task proposal", () => {
   test("asks the store for the caller's own skip in their workspace, judging nothing", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: written } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
     const proposalId = crypto.randomUUID() as TaskProposalId;
 
     await service.skip(person(MEMBER), proposalId);
@@ -323,7 +378,11 @@ describe("skipping an open task proposal", () => {
   test("one the store does not find for the caller answers NOT_FOUND", async () => {
     const { authorization } = policy();
     const { proposals } = store([], null, false);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service
       .skip(person(MEMBER), crypto.randomUUID() as TaskProposalId)
@@ -338,7 +397,11 @@ describe("skipping an open task proposal", () => {
   test("a key is refused before anything is written, whoever made it", async () => {
     const { authorization } = policy();
     const { proposals, asked: written } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service
       .skip(keyMadeBy(MEMBER), crypto.randomUUID() as TaskProposalId)

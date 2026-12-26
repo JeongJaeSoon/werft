@@ -16,6 +16,7 @@ export {
   createRowDelivery,
   createSlackAccountAskPass,
   createSlackAppApprovalService,
+  createSlackAppCleanups,
   createSlackAppHomeHandler,
   createSlackAppService,
   createSlackAudience,

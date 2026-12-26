@@ -1,9 +1,11 @@
-import type { GitHubReviewEvent } from "@werft-ai/contracts";
+import type {
+  GitHubReviewEvent,
+  PullRequestMergeMethod,
+} from "@werft-ai/contracts";
 import type {
   ForgeComment,
   ForgePullRequest,
   ForgePullRequestDetail,
-  ForgePullRequestWithBody,
   ForgeRepository,
 } from "./forge.ts";
 
@@ -68,6 +70,49 @@ export type GitHubPullRequestReview = {
 /** What a person may do in a repository, by every way they were given it. */
 export type GitHubRepositoryPermission = "admin" | "write" | "read" | "none";
 
+/**
+ * One entry of an issue's or pull request's timeline. `isBot`: GitHub's word
+ * for the account; `appId`: the App the change was made through.
+ */
+export type GitHubTimelineEntry = {
+  /** GitHub's word for it: `commented`, `labeled`, `cross-referenced`. */
+  event: string;
+  /**
+   * When GitHub took it. Null when it does not say: a commit's own dates are
+   * its maker's, and it may be pushed long after them.
+   */
+  at: Date | null;
+  /** Null when GitHub names no account, as for a commit. */
+  actor: GitHubActor | null;
+  appId: number | null;
+  /** Its commit's sha, or GitHub's id of it. */
+  key: string;
+  /** Who made its commit last, by email; null for anything else. */
+  email: string | null;
+  /** The node id of its words, when they may have been edited since. */
+  editable: string | null;
+};
+
+export type GitHubActor = { login: string; isBot: boolean };
+
+/** The edits of one text on an issue or pull request, its own included. */
+export type GitHubTextEdits = {
+  id: string;
+  /** The latest of them, each with GitHub's time and who made it. */
+  latest: { at: Date; editor: GitHubActor | null }[];
+  /** How many GitHub has. */
+  total: number;
+};
+
+/** A workflow run as its repository's list of runs holds it. */
+export type GitHubListedRun = {
+  id: number;
+  attempt: number;
+  status: string | null;
+  conclusion: string | null;
+  createdAt: Date;
+};
+
 /** One job of a workflow run. */
 export type GitHubWorkflowJob = {
   id: number;
@@ -102,16 +147,8 @@ export interface GitHubApi {
   ): Promise<{ entries: GitTreeEntry[]; truncated: boolean }>;
   /** A blob's bytes, never followed through a link. Failures are GitHubCallError. */
   readBlob(blobSha: string): Promise<Uint8Array>;
+  /** The open pull request whose head is the branch. */
   findPullRequestForBranch(branch: string): Promise<ForgePullRequest | null>;
-  /**
-   * Every pull request whose head is the branch, in any state, newest first
-   * (at most `limit`, default 10). The drain reads this to tell a pull
-   * request it opened but could not record from one a person closed.
-   */
-  findPullRequestsForBranch(
-    branch: string,
-    options?: { limit?: number },
-  ): Promise<ForgePullRequestWithBody[]>;
   /**
    * True when `descendant` is `ancestor` itself or a commit built on it.
    * One compare request; a failure throws and the caller reads it as "no".
@@ -145,6 +182,32 @@ export interface GitHubApi {
     number: number,
   ): Promise<"open" | "closed" | "transferred" | "renamed" | "not_found">;
   /**
+   * The issue or pull request changed last, and when: an edit of its words
+   * and a comment on it count. Null when there is none. The issues list holds
+   * pull requests too where the credential reads them. One request.
+   */
+  lastChangedItem(
+    list: "issues" | "pulls",
+  ): Promise<{ number: number; updatedAt: Date } | null>;
+  /**
+   * One page (from 1) of issue or pull request `number`'s timeline, oldest
+   * first, and the number of its last page. One request.
+   */
+  listItemTimeline(
+    number: number,
+    page: number,
+  ): Promise<{ entries: GitHubTimelineEntry[]; lastPage: number }>;
+  /**
+   * The edits of issue or pull request `number`'s own words, of its comments
+   * on lines, and of the texts `ids` names. `whole` is false when it has more
+   * comments on lines than were read. One request for every
+   * GITHUB_PAGE_ITEMS ids.
+   */
+  listItemEdits(
+    number: number,
+    ids: readonly string[],
+  ): Promise<{ texts: GitHubTextEdits[]; whole: boolean }>;
+  /**
    * Each file's `status` as GitHub lists the pull request's files, 100 a
    * page, reading at most `pages` pages. One request a page, as for
    * getPullRequest; `rateLimit` is the last response's.
@@ -176,36 +239,36 @@ export interface GitHubApi {
    */
   getRepositoryPermission(login: string): Promise<GitHubRepositoryPermission>;
   /**
-   * Reads the pull request's body and writes back what `edit` makes of it,
-   * with `title` in the same write when one is given. When `edit` answers
-   * null nothing is written, the title included.
+   * Writes what differs of the title, the state and what `edit` makes of the
+   * body GitHub holds, in one request, and answers the pull request as
+   * GitHub left it.
    */
-  updatePullRequestBody(
+  updatePullRequest(
     number: number,
-    edit: (body: string) => string | null,
-    title?: string,
-  ): Promise<void>;
+    change: { title?: string; state?: "open" | "closed" },
+    edit?: (body: string) => string,
+  ): Promise<ForgePullRequest>;
   /**
-   * Squash-merges it on `sha`, which GitHub checks against the head, with
-   * rule bypass off. No auto-merge, no other method. A 400 or 405 (not
-   * mergeable now) is GitHubCallError with that status. `already` is a pull
-   * request GitHub found merged before this call did anything. `queued` is
-   * one it did not merge but may yet.
+   * Merges it by `method` on `sha`, which GitHub checks against the head,
+   * with rule bypass off. No auto-merge. GitHub's refusal is GitHubCallError
+   * with its status and words. `already` is a pull request GitHub found
+   * merged before this call did anything. `queued` is one it did not merge
+   * but may yet.
    */
-  mergePullRequest(input: { number: number; sha: string }): Promise<{
+  mergePullRequest(input: {
+    number: number;
+    sha: string;
+    method: PullRequestMergeMethod;
+  }): Promise<{
     merged: boolean;
     sha: string | null;
     already?: boolean;
     queued?: boolean;
   }>;
-  /** Closes or reopens it; answers the pull request as GitHub left it. */
-  setPullRequestState(
-    number: number,
-    state: "open" | "closed",
-  ): Promise<ForgePullRequest>;
+  /** Posts a comment, or with a `marker` edits the one that carries it. */
   upsertComment(
     number: number,
-    marker: string,
+    marker: string | null,
     body: string,
   ): Promise<ForgeComment>;
   /**
@@ -239,6 +302,20 @@ export interface GitHubApi {
   ): Promise<ReadableStream<Uint8Array>>;
   /** Needs `checks: read` and `actions: read`; `perPage` runs of each list. */
   getCommitCi(sha: string, perPage: number): Promise<GitHubCommitCi>;
+  /** Whether any workflow of the repository is on. Needs `actions: read`. */
+  hasActiveWorkflow(): Promise<boolean>;
+  /**
+   * The repository's latest GITHUB_PAGE_ITEMS workflow runs on any branch,
+   * the newest made first, and how many it has. One request.
+   */
+  listWorkflowRuns(): Promise<{ runs: GitHubListedRun[]; total: number }>;
+  /**
+   * Whether GitHub Actions made every check of `ref`'s commit. False too when
+   * it has more than one page of them. One request.
+   */
+  checkedByActionsAlone(ref: string): Promise<boolean>;
+  /** The head commits of its open pull requests, `atMost` of them. One request. */
+  listOpenPullRequestHeads(atMost: number): Promise<string[]>;
   /** `sendBefore` as for a dispatch. */
   rerunWorkflow(
     runId: number,

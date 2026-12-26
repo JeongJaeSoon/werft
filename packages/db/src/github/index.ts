@@ -21,6 +21,7 @@ export {
 } from "./routine-of-turn.ts";
 export {
   githubLendRefusal,
+  sessionGitHubApi,
   sessionLendsGitHub,
   sessionPushLendRefusal,
 } from "./session-identity.ts";

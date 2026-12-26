@@ -3,6 +3,7 @@ export * from "./outbox-delivery.ts";
 export { createSlackAccountAskPass } from "./slack-account-ask-pass.ts";
 export * from "./slack-ai-label.ts";
 export * from "./slack-app-approval-service.ts";
+export { createSlackAppCleanups } from "./slack-app-cleanup.ts";
 export * from "./slack-app-home.ts";
 export * from "./slack-app-service.ts";
 export * from "./slack-ask-menu.ts";
