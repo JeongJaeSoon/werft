@@ -17,6 +17,8 @@ const DECISIONS =
   "packages/platform/src/conversations/conversation-read-tools.test.ts";
 const WAITING = "conversation-runtime/wait-tool response $<0>";
 const WAITS = "packages/platform/src/waits/conversation-wait-tool.test.ts";
+const REMINDING = "conversation-runtime/follow-up-tool response";
+const REMINDERS = "packages/platform/src/conversations/follow-up-tool.test.ts";
 const NO_BRANCH =
   "no branch of the receiver's union accepts the sender; the closest one refuses:";
 
@@ -30,11 +32,13 @@ export const ACCEPTED: readonly {
     why: "the lines under it",
     proof: TURNS,
   },
-  ...["handoff_tools", "scheduled_work_tools"].map((field) => ({
-    problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
-    why: "handed only to a runtime that names it in takes",
-    proof: TURNS,
-  })),
+  ...["handoff_tools", "scheduled_work_tools", "tasks_read_files"].map(
+    (field) => ({
+      problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
+      why: "handed only to a runtime that names it in takes",
+      proof: TURNS,
+    }),
+  ),
   {
     problem: `${DECIDED}: ${NO_BRANCH}`,
     why: "the two lines under it",
@@ -55,4 +59,19 @@ export const ACCEPTED: readonly {
     why: "answered only to a runtime that says it takes it (`local_until`)",
     proof: WAITS,
   },
+  ...[
+    { branch: `${REMINDING} $<0>`, fields: ["due_local", "now_local"] },
+    { branch: `${REMINDING} $<3>`, fields: ["earliest_local"] },
+  ].flatMap(({ branch, fields }) => [
+    {
+      problem: `${branch}: ${NO_BRANCH}`,
+      why: "the lines under it",
+      proof: REMINDERS,
+    },
+    ...fields.map((field) => ({
+      problem: `  ${branch}.${field}: the receiver refuses this key (additionalProperties: false)`,
+      why: "answered only to a runtime that says it takes it (`local_until`)",
+      proof: REMINDERS,
+    })),
+  ]),
 ];

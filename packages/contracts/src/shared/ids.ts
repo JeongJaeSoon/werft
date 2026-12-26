@@ -40,6 +40,10 @@ export type RequestId = string & z.$brand<"RequestId">;
 export function parseRequestId(value: string): RequestId {
   return requestIdSchema.parse(value) as RequestId;
 }
+/** One ask to move work to a Slack code channel, and the channel it opened. */
+export type CodeChannelId = string & z.$brand<"CodeChannelId">;
+export const codeChannelId = (value: string): CodeChannelId =>
+  z.guid().parse(value) as CodeChannelId;
 export const timestampSchema = z.iso.datetime();
 // These land in PostgreSQL `integer` columns, so a larger value is a bad
 // request rather than a failed insert.

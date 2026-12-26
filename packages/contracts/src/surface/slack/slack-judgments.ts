@@ -14,6 +14,7 @@ import {
   M1_DECISION_VALUES,
 } from "../../domain/conversation.ts";
 import { timestampSchema } from "../../shared/index.ts";
+import { isChannelThread } from "./slack-code-channels.ts";
 
 // What an agent's admins see of M1's shadow judgments in its Slack channels:
 // counts, codes, and where each judged message is, never its text.
@@ -27,15 +28,18 @@ const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,10}$/);
 
 /**
  * A Slack message's link, made from its channel and ts when shown; a reply's
- * names its thread, or a phone opens the channel instead of it.
+ * names its thread, or a phone opens the channel instead of it. A code
+ * channel's work is in the channel itself, which is then the link.
  */
 export function slackMessageUrl(
   channelId: string,
   ts: string,
   threadTs?: string,
 ): string {
-  const url = `https://slack.com/archives/${channelId}/p${ts.replace(".", "")}`;
-  return threadTs === undefined || threadTs === ts
+  const channel = `https://slack.com/archives/${channelId}`;
+  if (isChannelThread(ts)) return channel;
+  const url = `${channel}/p${ts.replace(".", "")}`;
+  return threadTs === undefined || threadTs === ts || isChannelThread(threadTs)
     ? url
     : `${url}?thread_ts=${threadTs}&cid=${channelId}`;
 }

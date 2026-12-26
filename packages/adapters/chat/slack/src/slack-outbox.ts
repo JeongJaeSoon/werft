@@ -21,6 +21,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   messageOf,
@@ -45,6 +46,10 @@ import {
 } from "./slack-card-settle.ts";
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
+import {
+  type CodeChannelGate,
+  tellCodeChannelHeld,
+} from "./slack-code-channel-gate.ts";
 import type {
   SlackBotApi,
   SlackBotSender,
@@ -270,6 +275,8 @@ export async function drainSlackOutbox(deps: {
    * them; absent, no turn reads any.
    */
   channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
+  /** Who may read the words of work moved to a code channel, as they go. */
+  codeChannels?: CodeChannelGate | undefined;
   /** The lines threads have for handed-on work; absent, none is written. */
   handoffLines?: HandoffLineStore;
   /**
@@ -599,6 +606,24 @@ export async function drainSlackOutbox(deps: {
     });
     return held;
   };
+  // Held while someone in the code channel is not in the channel its work came
+  // from: its place is told so, and why, instead of the words.
+  const codeChannelHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const { row } = input;
+    if (row.sessionId === null) return null;
+    const judged = await deps.codeChannels?.ofRow(row.id);
+    if (!judged || judged.may === "yes") return null;
+    const held: DeliveryOutcome =
+      judged.may === "no"
+        ? { kind: "failed", code: CODE_CHANNEL_AUDIENCE_CODE }
+        : untold(input, CODE_CHANNEL_AUDIENCE_CODE);
+    if (held.kind !== "failed") return held;
+    const link = sessionUrl(deps.consoleOrigin, row.sessionId);
+    await tellCodeChannelHeld(deps.outbox, row, judged.audience, link);
+    return held;
+  };
   // Rows with a line for members alone wait, together, this long a pass for
   // Slack to tell who reads their channels; past it, a moment each for what is
   // already known. A row not told by then goes without the line, on time.
@@ -681,6 +706,7 @@ export async function drainSlackOutbox(deps: {
         readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
         return false;
       },
+      codeChannels: deps.codeChannels,
       consoleOrigin: deps.consoleOrigin,
       storeDown: deps.storeDown,
       logger: deps.logger,
@@ -688,8 +714,20 @@ export async function drainSlackOutbox(deps: {
   const sendHandoffLine = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome> => {
-    const drawn = await handoffLines?.draw(input.row);
-    if (drawn == null) return { kind: "failed", code: "handoff_line_gone" };
+    const judged = await deps.codeChannels?.ofRow(input.row.id);
+    const held = judged && judged.may !== "yes" ? judged : null;
+    if (held?.may === "unknown") {
+      const asked = untold(input, CODE_CHANNEL_AUDIENCE_CODE);
+      if (asked.kind === "retry") return asked;
+    }
+    const drawn = held
+      ? await handoffLines?.drawHeld(input.row, held.audience)
+      : await handoffLines?.draw(input.row);
+    if (drawn == null) {
+      // A line that was never up is not told of: its turn's answer is.
+      const code = held ? CODE_CHANNEL_AUDIENCE_CODE : "handoff_line_gone";
+      return { kind: "failed", code };
+    }
     const outcome = await deps.delivery.direct({ ...input, row: drawn.row });
     if (outcome.kind === "sent") {
       await handoffLines?.sent(input.row, drawn.line);
@@ -699,7 +737,7 @@ export async function drainSlackOutbox(deps: {
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
-    const held = await toldHeld(input);
+    const held = (await toldHeld(input)) ?? (await codeChannelHeld(input));
     if (held !== null) return held;
     switch (SURFACE_OUTBOX_KIND_TABLE[input.row.kind].send) {
       case "notify":
@@ -915,6 +953,7 @@ export async function drainSlackOutbox(deps: {
         botToken: botTokenOf,
         logger: deps.logger,
         mayTell,
+        codeChannels: deps.codeChannels,
         forReaders: async (claim) => {
           if (claim.install === undefined) return claim;
           const row = { ...claim, ...claim.install };

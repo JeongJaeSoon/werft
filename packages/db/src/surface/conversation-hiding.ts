@@ -83,12 +83,16 @@ import {
 import {
   type HidingPlace,
   holdsAnything,
+  inCodeChannel,
   leftUnsettled,
   placeOfRef,
   readPlace,
   type SeenPlace,
+  sessionsMovedFrom,
   sessionsOfPlace,
+  sessionsWhereItBegan,
   topicsAt,
+  topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 
@@ -254,7 +258,7 @@ async function withdraw(
     readonly { id: string; relation: HiddenSessionRelation }[]
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
-  const topics = topicsAt(place);
+  const topics = topicsWithCodeChannelsAt(place);
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the
@@ -362,10 +366,14 @@ export const withdrawalOf = async (
   deleted_before: await deletedAt(tx, hidden.place),
 });
 
-/** The requests, of `r`, for the place or a session hidden with it. */
+/**
+ * The requests, of `r`, for the place or a session hidden with it. One asked in
+ * a code channel names the session moved there, and no topic.
+ */
 const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
   sql`r.workspace_id = ${place.workspaceId}::uuid
-    AND (r.topic_id IN (${topicsAt(place)})
+    AND (r.topic_id IN (${topicsWithCodeChannelsAt(place)})
+      OR r.session_id IN (${sessionsMovedFrom(place)})
       OR r.session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[]))`;
 
 /** One of the workspace's requests, of `r`. */
@@ -868,6 +876,7 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       const none = {
         mayAsk: false,
         request: null,
+        inCodeChannel: await inCodeChannel(db, workspaceId, ref),
         hidden: null,
       };
       const place = await placeOfRef(db, workspaceId, ref);
@@ -1015,7 +1024,8 @@ async function startedBy(
           WHERE ct.topic_id IN (${topicsAt(place)})
           ORDER BY ct.created_at, ct.id LIMIT 1),
         (SELECT s.created_by_user_id = ${userId}::uuid FROM sessions s
-          WHERE s.id = ${place.sessionId}::uuid)) AS mine`),
+          WHERE s.id = ${place.sessionId}::uuid
+            AND s.id IN (${sessionsWhereItBegan(place)}))) AS mine`),
   );
   return row?.mine === true;
 }

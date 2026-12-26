@@ -318,6 +318,31 @@ describe("a routine's draft card", () => {
   });
 
   test.each([
+    ["ko", "검색으로 찾은 글에서 만듦: <#C0PRODUCT>, <#C0SALES> ("],
+    ["en", "Made from posts found by search: <#C0PRODUCT>, <#C0SALES> ("],
+    ["ja", "検索で見つけた投稿から作成: <#C0PRODUCT>、<#C0SALES>"],
+  ] as const)(
+    "one written from posts a search found says which channels, and when, under the task (%s)",
+    (locale, words) => {
+      const foundBySearch = {
+        history: [],
+        search: [
+          { id: "C0PRODUCT", name: "product" },
+          { id: "C0SALES", name: null },
+        ],
+        found_at: "2026-12-03T04:12:00.000Z",
+      };
+      const [line, ...more] = contextOf(card({ foundBySearch }, locale));
+      expect(line).toStartWith(words);
+      expect(line).toContain("<!date^1796271120^");
+      expect(more).toEqual([]);
+      expect(JSON.stringify(card({}, locale))).not.toContain(
+        words.split(":")[0] as string,
+      );
+    },
+  );
+
+  test.each([
     [
       "ko",
       "  ↳ 지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: Issues, Pull requests",

@@ -86,6 +86,7 @@ describe("the permit of a turn a follow-up woke", () => {
       catalog,
     })({
       followUp,
+      attempt: 1,
       block: null,
       asker: null,
       sharing: "internal",

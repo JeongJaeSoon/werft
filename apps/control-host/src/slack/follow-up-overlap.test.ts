@@ -4,26 +4,20 @@
 // by hand: PGlite has one connection.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
-import {
-  followUpArm,
-  followUpArmInput,
-  followUpDueSince,
-} from "@werft-ai/db/testing/follow-ups";
-import { type FollowUpPassDeps, runFollowUpPass } from "@werft-ai/platform";
+import { createPostgresFollowUpStore } from "@werft-ai/db";
+import { followUpArmInput } from "@werft-ai/db/testing/follow-ups";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
-  MINUTE,
+  followUpComesDue,
+  followUpPass,
+  followUpSet,
+} from "../testing/follow-up-pass.ts";
+import {
   REPLY,
   SPAWN,
   type WokenTurnWorld,
   wokenTurnWorld,
 } from "../testing/woken-turns.ts";
-import {
-  createFollowUpWakes,
-  slackFollowUpPlaces,
-  threadWakeDeps,
-} from "./follow-up-wakes.ts";
 
 let w: WokenTurnWorld;
 beforeEach(async () => {
@@ -33,54 +27,12 @@ afterEach(async () => {
   await w.client.close();
 });
 
-/** One Slack role's pass; `between` runs after it read the reminder's tries. */
-function pass(between: () => Promise<unknown> = async () => undefined) {
-  const followUps = schema.createPostgresToldFollowUps(w.db);
-  const wakeDeps = {
-    db: w.db,
-    secretKey: w.secretKey,
-    catalog: w.catalog,
-    claimMs: MINUTE,
-  };
-  const places = slackFollowUpPlaces(w.db, {
-    door: {
-      membership: async () => "member",
-      slackMembership: async () => "member",
-    },
-    sharingOf: async () => "internal",
-  });
-  const deps: FollowUpPassDeps = {
-    store: followUps,
-    placeOf: async (due) => {
-      const place = await places(due);
-      await between();
-      return place;
-    },
-    wake: createFollowUpWakes({
-      ...threadWakeDeps(wakeDeps, followUps),
-      late: async () => {
-        throw new Error("not late");
-      },
-    }),
-    logger: w.logger,
-  };
-  return runFollowUpPass(deps, { limit: 10, deadline: Date.now() + 30_000 });
-}
-
 /** A due reminder both passes came to. */
 async function wokenByBoth() {
-  const thread = await w.newThread();
-  const askedBy = { kind: "user", id: w.person.userId } as const;
-  const { turnId, ts } = await w.askedTurn(thread.topicId, askedBy);
-  const armed = await followUpArm(
-    w.db,
-    followUpArmInput(w.world, turnId, { askedBy, sourceTs: ts }),
-  );
-  if (armed.outcome !== "armed") throw new Error(armed.outcome);
-  await w.answered(turnId);
-  await followUpDueSince(w.db, armed.followUp.id, MINUTE);
-  await pass(() => pass());
-  return armed.followUp;
+  const followUp = await followUpSet(w, await w.newThread());
+  await followUpComesDue(w, followUp.id);
+  await followUpPass(w, () => followUpPass(w));
+  return followUp;
 }
 
 const rowOf = async (id: string) =>
@@ -110,8 +62,8 @@ describe("two passes over one due reminder", () => {
 
     const { turnId } = await w.runNext(REPLY);
     await w.endings();
-    await pass();
-    await pass();
+    await followUpPass(w);
+    await followUpPass(w);
     expect(await rowOf(id)).toEqual({
       state: "woken",
       woken_turn_id: turnId,
@@ -132,7 +84,7 @@ describe("two passes over one due reminder", () => {
 
   test("turned off by its person while the turn runs, it sets no next one", async () => {
     const { id } = await wokenByBoth();
-    const store = schema.createPostgresFollowUpStore(w.db);
+    const store = createPostgresFollowUpStore(w.db);
     let next: string | undefined;
     await w.runNext(REPLY, async (held) => {
       await store.cancelAtomic({

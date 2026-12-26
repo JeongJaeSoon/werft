@@ -7,6 +7,7 @@ import type { Database } from "../queries.ts";
 import { linkedAccounts, sessionLinks } from "../schema.ts";
 import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { answeredInChannel } from "./code-channel-links.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { channelInside } from "./slack-channel-left.ts";
 
@@ -63,8 +64,16 @@ export async function untoldBudgetAlerts(
   );
 }
 
+// Whether the workspace alone reads the channel the outer statement's `turns`
+// row is answered in, which for work moved to a code channel may be the one it
+// came from.
+const answeredInside = channelInside(
+  sql`${sessionLinks.installationId}`,
+  answeredInChannel,
+);
+
 /**
- * Of the outer statement's `turns` row answered in its `session_links` thread,
+ * Of the outer statement's `turns` row answered under its `session_links` row,
  * beside the `linked_accounts` row of who asked: what they are to an agent
  * whose budget refused the turn. Null when it was refused for something
  * else, and for whoever learns no reason: a guest, a person of another
@@ -75,10 +84,7 @@ export const budgetZeroReaderOfTurn = (
 ) => sql<BudgetZeroReader | null>`(
   CASE WHEN ${budgetRefusalOfTurn} IS NOT NULL
     AND NOT coalesce(${turnAskedByOutsider}, false)
-    AND ${channelInside(
-      sql`${sessionLinks.installationId}`,
-      sql`${sessionLinks.channelId}`,
-    )}
+    AND ${answeredInside}
   THEN ${budgetZeroReader(
     db,
     sql`${sessionLinks.workspaceId}`,
@@ -92,7 +98,7 @@ export const budgetZeroReaderOfTurn = (
  * who asked, so the place decides, and a guest who did ask.
  */
 export const budgetTellableInThread = sql<boolean>`(
-  ${channelInside(sql`${sessionLinks.installationId}`, sql`${sessionLinks.channelId}`)}
+  ${answeredInside}
   AND NOT coalesce(${turnAskedByOutsider}, false))`;
 
 /**

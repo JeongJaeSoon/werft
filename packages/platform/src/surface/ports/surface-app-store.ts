@@ -43,6 +43,8 @@ export type SurfaceAppRecord = {
    * later `auth.test`; null when not known.
    */
   botScopes?: readonly string[] | null;
+  /** The `setting`s of `SLACK_FEATURES` that are on for its agent. */
+  featureSettings?: readonly string[];
   secrets: Record<SlackAppSecretPurpose, SecretSummary | null>;
 };
 

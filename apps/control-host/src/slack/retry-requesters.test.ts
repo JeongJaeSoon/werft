@@ -237,6 +237,7 @@ async function asked(
     });
     const started = await createMentionConversationTurns({
       ...shared,
+      slackGrant: async () => null,
       statuses: schema.createPostgresMentionTurnStatuses(db),
     }).start(
       {

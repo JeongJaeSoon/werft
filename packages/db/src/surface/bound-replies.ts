@@ -15,6 +15,7 @@ import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { workspaceStopHolds } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
+  codeChannelHidingOf,
   dropBufferedInputs,
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
@@ -247,18 +248,18 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
 
     async hiddenByAdmin({ installationId, channelId, threadTs }) {
       if (!UUID.test(installationId)) return null;
-      const thread = await threadHidingOf(db, {
-        installationId,
-        channelId,
-        threadTs,
-      });
-      if (thread !== null) return thread;
+      const at = { installationId, channelId };
+      const moved = await codeChannelHidingOf(db, at);
+      if (moved !== null) return { id: moved, inCodeChannel: true };
       const link = await lastLinkOf(
         db,
         installationId,
         formatSurfaceRef(channelId, threadTs),
       );
-      return link === null ? null : await sessionHidingOf(db, link.sessionId);
+      const id =
+        (await threadHidingOf(db, { ...at, threadTs })) ??
+        (link === null ? null : await sessionHidingOf(db, link.sessionId));
+      return id === null ? null : { id, inCodeChannel: false };
     },
 
     async hiddenWork(installationId, surfaceRef) {
