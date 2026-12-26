@@ -500,7 +500,7 @@ tries_of "$topic"
 sleep 2
 for pod in "${runtime_pods[@]}"; do
   k logs "pod/${pod}" | grep -F "$topic" | jq -c --arg pod "$pod" \
-    'select(.event == "conversation_turn.started" or .event == "conversation_turn.ended") | {pod: $pod, turn_id, event, timestamp}' || true
+    'select(.event == "conversation_turn.started" or .event == "conversation_turn.ended") | {pod: $pod, turn_id: .conversation_turn_id, event, timestamp}' || true
 done >"$work/topic-turns.jsonl"
 jq -sc 'group_by(.turn_id) | map({pod: .[0].pod, turn: .[0].turn_id,
     from: (map(select(.event | endswith("started")))[0].timestamp), to: (map(select(.event | endswith("ended")))[0].timestamp)})

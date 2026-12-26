@@ -86,6 +86,7 @@ import {
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
+import { NewAgentPackages } from "./new-agent-packages.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { WebFetchPreflight } from "./workspace-settings.tsx";
@@ -393,6 +394,11 @@ function NetworkAccess() {
               </>
             )}
           </SettingsSection>
+          <SettingsSection
+            title={t("agent.packages.title")}
+            description={t("newAgentPackages.description")}
+            rows={<NewAgentPackages onOutcome={setOutcome} />}
+          />
           <InspectedHttps />
         </TabsContent>
         <TabsContent value="requests">
