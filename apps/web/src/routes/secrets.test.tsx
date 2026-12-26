@@ -3,6 +3,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
+  older,
   requestLine,
   shared,
   WORKSPACE_LIST,
@@ -427,6 +428,111 @@ describe("[보안] the workspace's secrets", () => {
     ]);
   });
 
+  test("an older API's list, which does not say what a delete closes, is not shown even where answers are not held to the contract", async () => {
+    renderAt(
+      PAGE,
+      routes([older(shared("SENTRY_TOKEN", "sentry.example.com")) as never]),
+      "ko",
+      "warn",
+    );
+    await screen.findByText("불러오지 못했습니다");
+    expect(document.body.textContent).not.toContain("SENTRY_TOKEN");
+  });
+
+  /** What deleting each one is said to do. */
+  const said = async (name: string) => {
+    const { user, dialog } = await openChange(name);
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    const confirm = await screen.findByRole("dialog", {
+      name: `${name} 비밀 값을 삭제할까요?`,
+    });
+    const lines = consequences(confirm);
+    await user.click(within(confirm).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return lines;
+  };
+
+  test("deleting always says what becomes of the address: shut to new agents only, or unchanged", async () => {
+    const host = {
+      host: "api.example.com",
+      port: 443,
+      closes_on_delete: false,
+    };
+    renderAt(
+      PAGE,
+      routes([
+        shared("NEW_KEY", host.host, {
+          hosts: [{ ...host, closes_to_new_agents: true }],
+        }),
+        shared("SAME_KEY", host.host, { hosts: [host] }),
+      ]),
+    );
+    const every = "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.";
+    const none = "최근 7일에 쓴 에이전트가 없습니다.";
+    expect(await said("NEW_KEY")).toEqual([
+      every,
+      none,
+      "api.example.com 주소는 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 닫히지 않습니다. 나중에 만드는 에이전트에게는 닫힙니다.",
+    ]);
+    expect(await said("SAME_KEY")).toEqual([
+      every,
+      none,
+      "api.example.com 주소의 접속 허용은 그대로입니다.",
+    ]);
+  });
+
+  test.each([
+    [
+      "ko",
+      "ghe.example.com 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+      "ghe.example.com 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: ",
+      " 외 4개",
+    ],
+    [
+      "en",
+      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used.",
+      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used by: ",
+      " and 4 more",
+    ],
+    [
+      "ja",
+      "ghe.example.com へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
+      "ghe.example.com へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: ",
+      " ほか4件",
+    ],
+  ] as const)(
+    "a value not used at a GitHub Enterprise Server's address is listed with the reason, for all or by up to three names (%s)",
+    async (locale, unused, unusedFor, more) => {
+      const agents = ["가", "나", "다", "라", "마", "바", "사"].map((name) => ({
+        agent_id: crypto.randomUUID(),
+        name,
+      }));
+      const host = {
+        host: "ghe.example.com",
+        port: 443,
+        closes_on_delete: true,
+      };
+      renderAt(
+        PAGE,
+        routes([
+          shared("ALL_TOKEN", host.host, {
+            hosts: [{ ...host, unused: true }],
+          }),
+          shared("THREE_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents.slice(0, 3) }],
+          }),
+          shared("SEVEN_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents }],
+          }),
+        ]),
+        locale,
+      );
+      await screen.findByText(unused);
+      await screen.findByText(`${unusedFor}가, 나, 다`);
+      await screen.findByText(`${unusedFor}가, 나, 다${more}`);
+    },
+  );
+
   test("deleting an address that stays open to some agents says it closes and names them, and one never used says that", async () => {
     const agent = { agent_id: crypto.randomUUID(), name: "배포 지기" };
     const host = { host: "api.github.com", port: 443, closes_on_delete: false };
@@ -442,17 +548,6 @@ describe("[보안] the workspace's secrets", () => {
       ]),
     );
     expect((await rows())[1]?.textContent).toContain("안 씀");
-    const said = async (name: string) => {
-      const { user, dialog } = await openChange(name);
-      await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-      const confirm = await screen.findByRole("dialog", {
-        name: `${name} 비밀 값을 삭제할까요?`,
-      });
-      const lines = consequences(confirm);
-      await user.click(within(confirm).getByRole("button", { name: "취소" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      return lines;
-    };
     expect(await said("GITHUB_KEY")).toEqual([
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트가 없습니다.",
@@ -496,7 +591,7 @@ describe("[보안] the workspace's secrets", () => {
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
       "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: 결제 담당",
-      "이 값으로 열린 주소에 자기 값을 보내던 에이전트는 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
+      "이 값으로만 열린 요청에 자기 값을 붙여 보내던 에이전트는 그 요청을 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
       "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
     ]);
     expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);

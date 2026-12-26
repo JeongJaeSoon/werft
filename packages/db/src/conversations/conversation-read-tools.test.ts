@@ -30,7 +30,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {

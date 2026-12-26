@@ -138,6 +138,94 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="v0620-다음-판으로-올릴-때" />
 ### `v0.6.20` より後の版へ上げるとき
 
+<a id="남은-codex-기록을-먼저-지우는-릴리스" />
+#### 残っている Codex の記録を先に削除するリリース
+
+この版から、エージェントの release と有効化の記録は、どんな場合も削除できません。以前の版には、廃止した Codex エンジンの記録だけを削除できる例外があり、この版の migration がその例外をなくします。**その記録が残っていると、migrate は `Codex rows are left` と残っている数を書いて失敗します。** この時点では、この版が削除する表と行はまだ残っています。先に実行されたこの版のほかの migration は適用されたまま残ることがありますが、元に戻す必要はありません。記録を削除してもう一度上げると、止まったところから続きます。上げる前に次の SQL で確認します。Codex を使ったことがない設置では、すべて 0 です。
+
+```sql
+WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+```
+
+- **すべて 0 なら**、そのまま上げます。
+- **`codex_releases` が 0 ではなく、`sessions` と `other_rows` が 0 なら**、先に[バックアップ](/run-server/self-hosting/backup-and-restore)を取り、以前の版で次の SQL をまとめて一度に実行します。削除した記録はバックアップからしか戻せません。終わったら上の SQL ですべて 0 であることを確認してから上げます。
+
+```sql
+BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+```
+
+`active_agents` に数えたエージェントは Codex の release を使っていたもので、すでに動きません。この SQL の後は公開した設定がないエージェントになるため、使い続けるにはコンソールでモデル接続を選び、もう一度公開します。ほかの記録が Codex の release を指していると、SQL は外部キーのエラーで止まり、何も削除しません。
+
+- **`sessions` か `other_rows` が 0 でなければ**、上の SQL では削除できません。そのようなセッションまで削除する整理は、`v0.6.4` から `v0.6.7` までの api にしかありません。その整理をもう一度動かすには、`v0.6.4` より前のバックアップを復元して上げ直す必要があり、**そのバックアップの後にできたデータはすべて失われます。** 上げずに `v0.6.20` のまま使い続けてもかまいません。
+
+<a id="쓰지-않는-표와-행을-지우는-릴리스" />
+#### 使わない表と行を削除するリリース
+
+- 許可アドレスの古い表 `workspace_egress_destinations` を削除します。`v0.6.17` から使っていない表で、いま開いているアドレスは変わりません。
+- エージェントに直接ひも付けていたシークレット名の記録（`credential_bindings` で `target` が `agent` の行）を削除します。`v0.6.17` から読んでいない記録です。エージェントの Slack アプリにひも付いた名前はそのまま残ります。
+- セッションルールの「残っている作業ディスクをそのまま使う」がなくなります。オフにしていた設置でも、休んで戻ったセッションは、残っている作業ボリュームが最後の checkpoint と同じならそのまま使います。
+
+`v0.6.20` に戻せます。その版は、削除した表と行を読み書きしません。
+
+<a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
+#### エージェントが別のエージェントに仕事を任せるリリース
+
+このリリースから、エージェントが同じワークスペースの別のエージェントに仕事を任せ、答えが戻ると続けて答えます（[別のエージェントに仕事を任せる](/sessions/waiting-and-resume#handoffs)）。オンにする設定はありません。api を web より先に上げます。
+
+前の版に戻せます。戻す前に次を確認します。この機能がないすべての版（`v0.6.20` とそれより前の版）に当てはまります。
+
+- **戻ってきた答えを隠す必要があるセッション。** 前の版に戻すと、任せた仕事から戻った答えは、任せたセッションを見られる人全員に見えます。任されたセッションを見られない人にも見えます。
+  - Web とパブリックチャンネルのセッションは、開始した人が戻す前に公開範囲を「自分だけ」に変えられます。変えたセッションは、もう一度広げることはできません。
+  - プライベートチャンネルのセッションと、エージェントキーやルーティンが開始したセッションのように人が開始していないものは、変えられません。そのようなセッションで任せた仕事の答えを隠す必要があれば、戻さないでください。
+- **続けない仕事。** 戻している間、任せた仕事は続かず、引き受けたセッションは最初に頼んだ人だけに見えます。もう一度上げると続きます。続けないようにするには、戻す前に任せたセッションを止めます。
+
+<a id="삭제한-에이전트의-bot-token을-잠시-남기는-릴리스" />
+#### 削除したエージェントの bot token をしばらく残すリリース
+
+このリリースから、Slack でオンにしたルーティンがあるエージェントを削除すると、bot token を最大 10 分残してから削除します。そのルーティンのカードに、終了したと書くためだけに使います（[データの取り扱いと保存](/integrations/slack-data)）。`v0.6.20` は、残った token を削除しません。
+
+- **この版でエージェントを削除した場合は、この版のサーバーを動かしたまま 10 分待ってから戻します。** サーバーを止めてから待つと、token は削除されません。
+- すでに戻していて、[マスターキーの変更](/run-server/self-hosting/recover#3-마스터-키-바꾸기)が `secret_values` の行で止まった場合は、出力にある行 id でその行を確認します。
+
+```sql
+SELECT purpose FROM secret_values WHERE id = '<row id>';
+```
+
+`slack_card_token` なら、次の順に進めます。
+
+1. マスターキーの変更の節の手順ですべての行を古いキーに戻し、api と slack を古いキーで起動します。
+2. この版へもう一度上げ、サーバーを動かしたまま 10 分待ちます。
+3. `v0.6.20` に戻し、キーの変更を最初からやり直します。
+
 <a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
 #### worker イメージに開発ツールが入るリリース
 
@@ -154,18 +242,6 @@ worker イメージに npm（`npx` を含む）、pip、make、gcc、g++、curl�
 docker run --rm --network none -v <volume>:/workspace alpine \
   sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
 ```
-
-<a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
-#### エージェントが別のエージェントに仕事を任せるリリース
-
-このリリースから、エージェントが同じワークスペースの別のエージェントに仕事を任せ、答えが戻ると続けて答えます（[別のエージェントに仕事を任せる](/sessions/waiting-and-resume#handoffs)）。オンにする設定はありません。api を web より先に上げます。
-
-前の版に戻せます。戻す前に次を確認します。この機能がないすべての版（`v0.6.20` とそれより前の版）に当てはまります。
-
-- **戻ってきた答えを隠す必要があるセッション。** 前の版に戻すと、任せた仕事から戻った答えは、任せたセッションを見られる人全員に見えます。任されたセッションを見られない人にも見えます。
-  - Web とパブリックチャンネルのセッションは、開始した人が戻す前に公開範囲を「自分だけ」に変えられます。変えたセッションは、もう一度広げることはできません。
-  - プライベートチャンネルのセッションと、エージェントキーやルーティンが開始したセッションのように人が開始していないものは、変えられません。そのようなセッションで任せた仕事の答えを隠す必要があれば、戻さないでください。
-- **続けない仕事。** 戻している間、任せた仕事は続かず、引き受けたセッションは最初に頼んだ人だけに見えます。もう一度上げると続きます。続けないようにするには、戻す前に任せたセッションを止めます。
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### `v0.6.19` より後の版へ上げるとき

@@ -483,8 +483,9 @@ async function keptBy(
   return answers;
 }
 
-test("[보안] an agent the sessions list does not name to one has no name or id here, and is found as one there is none of; its calls count", async () => {
-  const [gone, none] = [randomUUID(), randomUUID()];
+/** Calls in the lead's session, most of agents the sessions list does not name to them. */
+async function callsOfHiddenAgents() {
+  const gone = randomUUID();
   const sessionId = await session("lead", "Fix the login");
   const sent: string[] = [];
   for (const agentId of [AGENTS.a, AGENTS.b, AGENTS.b, AGENTS.c, gone]) {
@@ -494,6 +495,14 @@ test("[보안] an agent the sessions list does not name to one has no name or id
     }
   }
   const [, , ofHidden = ""] = sent;
+  return { gone, sessionId, sent, ofHidden };
+}
+const findText = async (who: Person, number: string) =>
+  (await get(who, `/find?number=${number}`)).text();
+
+// Four tests: together their requests pass one test's time limit on a slow runner.
+test("[보안] an agent the sessions list does not name to one has no name or id here; its calls count", async () => {
+  const { gone, sessionId, sent, ofHidden } = await callsOfHiddenAgents();
   const told = async (who: Person) => {
     const month = "scope=all&period=30d";
     const summary = await read(
@@ -545,19 +554,29 @@ test("[보안] an agent the sessions list does not name to one has no name or id
     hidden: 0,
     gone: 2,
   });
-  const found = async (who: Person, number: string) =>
-    (await get(who, `/find?number=${number}`)).text();
+});
+
+test("[보안] the id of an agent the sessions list does not name to one finds what an id there is none of does", async () => {
+  await callsOfHiddenAgents();
+  const none = randomUUID();
+  const kept = await keptBy("lead", `agent_id=${none}`);
+  const found = await findText("lead", none);
   for (const id of [AGENTS.b, AGENTS.b.toUpperCase()]) {
-    expect(await keptBy("lead", `agent_id=${id}`)).toEqual(
-      await keptBy("lead", `agent_id=${none}`),
-    );
-    expect(await found("lead", id)).toBe(await found("lead", none));
+    expect(await keptBy("lead", `agent_id=${id}`)).toEqual(kept);
+    expect(await findText("lead", id)).toBe(found);
   }
+});
+
+test("[보안] the name of an agent the sessions list does not name to one finds what a name there is none of does", async () => {
+  await callsOfHiddenAgents();
   expect(await keptBy("lead", "q=agent-b")).toEqual(
     await keptBy("lead", "q=agent-z"),
   );
-  // For one told of it, each of them finds its calls.
-  expect(await found("admin", AGENTS.b)).toContain(ofHidden);
+});
+
+test("an agent's id and its name find its calls for one told of it", async () => {
+  const { ofHidden } = await callsOfHiddenAgents();
+  expect(await findText("admin", AGENTS.b)).toContain(ofHidden);
   for (const query of [`agent_id=${AGENTS.b}`, "q=agent-b"]) {
     expect((await keptBy("admin", query)).join()).toContain(ofHidden);
   }
