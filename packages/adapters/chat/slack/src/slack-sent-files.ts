@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import {
   DEFAULT_USER_LOCALE,
   type SentFileKept,
+  TURN_CONVERSATION_HIDDEN_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -84,6 +85,7 @@ const KEPT_BY_CODE: Readonly<Record<string, SentFileKept>> = {
   channel_read_unconfirmed: "withheld",
   [CODE_CHANNEL_AUDIENCE_CODE]: "withheld",
   not_addressed: "no_answer",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "no_answer",
   missing_scope: "no_permission",
 };
 

@@ -22,6 +22,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresAgentEmergencyStopStore,
   createPostgresChannelMemberStore,
+  createPostgresConversationHiding,
   createPostgresSecretStore,
   createPostgresSentFiles,
   createPostgresSessionCleanup,
@@ -1041,6 +1042,9 @@ describe("[보안] files go only where their answer may", () => {
       "UPDATE session_links SET report_mode = 'none'",
       "UPDATE slack_apps SET bot_scopes = '{chat:write}'",
       "UPDATE attempts SET checks_files = false",
+      // As work another agent handed it is: its result goes back to that agent.
+      `DELETE FROM session_links;
+       UPDATE sessions SET handed_by_agent_id = gen_random_uuid()`,
     ]) {
       const at = await work();
       expect(await files().availableTo(at)).toBe(true);
@@ -1266,17 +1270,59 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     );
     expect(await run()).toMatchObject({ deleted: 1 });
   };
-  for (const [when, bring] of Object.entries(TIMES)) {
-    test(`its session hidden ${when}`, async () => {
-      const at = await work();
-      await answered(at, FOUND);
-      await bring(hide);
-      const before = methods().length;
-      await settle();
-      expect(methods()).toHaveLength(before);
-      await nothingOfFiles(at, "no_answer");
+  const hiding = () => createPostgresConversationHiding(db, "disabled");
+  const admin = () => ({
+    workspaceId: WORKSPACE,
+    userId: PERSON,
+    viewer: { userId: PERSON, apiKeyId: null, agentIds: [AGENT] },
+    all: true,
+    principal,
+    receiptId: randomUUID(),
+  });
+  /** An admin hides the conversation from the console. */
+  const hideByAdmin = async (at: Work) => {
+    const done = await hiding().hide({
+      ...admin(),
+      ref: { by: "id", id: at.sessionId },
+      reason: "sensitive",
+      keep: [],
     });
+    if (done.outcome !== "hidden") throw new Error(done.outcome);
+    return done.hiddenId;
+  };
+  for (const [when, bring] of Object.entries(TIMES)) {
+    for (const [by, hides] of Object.entries({
+      "the cleanup": hide,
+      "an admin": hideByAdmin,
+    })) {
+      test(`its session hidden by ${by} ${when}`, async () => {
+        const at = await work();
+        await answered(at, FOUND);
+        await bring(() => hides(at));
+        const before = methods().length;
+        await settle();
+        expect(methods()).toHaveLength(before);
+        await nothingOfFiles(at, "no_answer");
+      });
+    }
   }
+
+  test("an admin's hide and restore while the post waited tells the thread nothing", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await pass();
+    await step();
+    const hiddenId = await hideByAdmin(at);
+    expect((await hiding().restore({ ...admin(), hiddenId })).outcome).toBe(
+      "done",
+    );
+    await settle();
+    expect(shown()).toEqual([]);
+    expect(posts()).toHaveLength(1);
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "no_answer" },
+    ]);
+  });
 
   for (const [when, bring] of Object.entries(TIMES)) {
     test(`the message that asked for them deleted ${when}`, async () => {

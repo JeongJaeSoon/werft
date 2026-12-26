@@ -2,13 +2,18 @@ import type { SentFilesHeld, SentFilesOf } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, sessionHidden } from "../sessions/index.ts";
+import {
+  fromSessions,
+  sessionHidden,
+  sessionHiddenByAdmin,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
  * What holds back the files of turn `turn` of link `link`'s session, whatever
  * their thread takes: an emergency stop, one that ended since they were picked
- * too, or the session being hidden. Null for neither.
+ * too, or the session being hidden, by an admin or by the cleanup of unused
+ * ones. Null for neither.
  */
 const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(
   SELECT CASE WHEN ${workspaceStoppedOf(sql`l.workspace_id`)} OR EXISTS (
@@ -18,7 +23,9 @@ const heldOf = (link: SQL, turn: SQL) => sql<SentFilesHeld | null>`(
       SELECT 1 FROM session_sent_files sf
       WHERE sf.session_id = l.session_id AND sf.turn_sequence = ${turn}
         AND sf.stopped_at IS NOT NULL
-    ) THEN 'stopped' WHEN ${sessionHidden("s")} THEN 'hidden' END
+    ) THEN 'stopped'
+    WHEN ${sessionHidden("s")} OR ${sessionHiddenByAdmin(sql`s.id`)}
+      THEN 'hidden' END
   ${fromSessions("s")} JOIN session_links l ON l.session_id = s.id
   WHERE l.id = ${link})`;
 
