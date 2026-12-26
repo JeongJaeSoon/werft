@@ -204,25 +204,24 @@ export async function withTurnCalls(
   lines: PartLines,
   rows: ModelCallRow[],
 ): Promise<ModelCallRow[]> {
-  const asked = rows.flatMap((row) =>
-    row.kind === "session" && row.turnSequence !== null
-      ? [
-          {
-            id: row.exchangeId,
-            session: row.sessionId,
-            turn: row.turnSequence,
-            at: row.endedAt,
-          },
-        ]
-      : [],
+  const inTurns = rows.filter(
+    ({ kind, turnSequence }) => kind === "session" && turnSequence !== null,
   );
-  if (asked.length === 0) return rows;
+  if (inTurns.length === 0) return rows;
   const given = recordset(
-    asked,
+    inTurns.map((row) => ({
+      id: row.exchangeId,
+      session: row.sessionId,
+      turn: row.turnSequence,
+      at: row.endedAt,
+    })),
     "id text, session uuid, turn integer, at timestamptz",
   );
   const parts = await partsOfTurns(tx, reader, given);
-  if (parts.length === 0 && asked.every(({ id }) => counted(rows, id))) {
+  if (
+    parts.length === 0 &&
+    inTurns.every(({ turnCall }) => turnCall !== null)
+  ) {
     return rows;
   }
   const { shelves } = await shelvesOf(tx, reader, lines, parts);
@@ -245,9 +244,6 @@ export async function withTurnCalls(
     turnCall: calls.get(row.exchangeId) ?? row.turnCall,
   }));
 }
-
-const counted = (rows: readonly ModelCallRow[], id: string) =>
-  rows.find((row) => row.exchangeId === id)?.turnCall !== null;
 
 /**
  * The calls about `row`: of its session, whenever they were, or of its

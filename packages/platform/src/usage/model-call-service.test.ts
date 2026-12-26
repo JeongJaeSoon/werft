@@ -147,6 +147,7 @@ function reading(
 ) {
   const readers: ModelCallReader[] = [];
   const periods: ModelCallPeriod[] = [];
+  const numbers: (string | undefined)[] = [];
   const [inside, refused] = [randomUUID(), randomUUID()];
   const service = createModelCallService({
     authorization: {
@@ -172,13 +173,18 @@ function reading(
         readers.push(reader);
         return { rows: [], next: after === undefined ? "more" : null };
       },
+      numbered: async (_reader, _number, { after }) => {
+        numbers.push(after);
+        return { rows: [], next: after === undefined ? "more" : null };
+      },
+      movedThrough: async () => null,
       names: async () => new Map(),
     } as Partial<ModelCallStore> as ModelCallStore,
     connectionIds: () => [],
     traceIds: { turn: () => "", conversationTurn: () => "" },
     now: () => at(12),
   });
-  return { service, readers, periods, inside };
+  return { service, readers, periods, numbers, inside };
 }
 const byKey = testCaller(randomUUID()) as Caller;
 const person = {
@@ -249,4 +255,17 @@ test("a part of thirty days is told from whole days only when it is of them", as
     await service.getModelCallDuration(person, picked);
   }
   expect(periods.map(({ daily }) => daily)).toEqual([true, false, false]);
+});
+
+test("a number is looked for past a page with none of its calls, and the page is not told of", async () => {
+  const { service, numbers } = reading(new Set(["session.read"] as const));
+  const id = randomUUID();
+  await expect(service.getModelCall(person, id, {})).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  expect(numbers.splice(0)).toEqual([undefined, "more"]);
+  expect(
+    await service.findModelCalls(person, { number: id, limit: 50 }),
+  ).toEqual({ found: null, items: [], next_cursor: null });
+  expect(numbers.slice(0, 2)).toEqual([undefined, "more"]);
 });
