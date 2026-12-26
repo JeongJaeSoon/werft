@@ -11,6 +11,7 @@ import type {
   SurfaceToldPlace,
 } from "@werft-ai/platform";
 import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackReplyAgain } from "./outbox-delivery.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
@@ -78,7 +79,7 @@ type DrawnCard = {
   text: string;
   blocks: unknown[];
   /** What Werft's line says of it, as escaped mrkdwn. */
-  foot?: string;
+  foot?: string | undefined;
   /** The text and blocks have their line already. */
   whole?: true;
 };
@@ -92,6 +93,7 @@ async function drawChoice(
   store: SurfaceCardSettleStore,
   claim: SurfaceCardClaim,
   consoleOrigin: string | null,
+  publicOnly: (channelIds: readonly string[]) => Promise<string[]>,
 ): Promise<DrawnCard | "keep" | null> {
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
@@ -111,20 +113,26 @@ async function drawChoice(
   // was posted. A look-around proposal's card is drawn the same.
   if (prefix === "task_proposal" || prefix === "look_around_proposal") {
     const proposal = await store.proposal(claim);
-    // As it was posted: an edit tells nothing more of other channels.
-    const card = {
+    const foot = slackOutboxFoot(claim.body, guard);
+    const drawn = async () => ({
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       text: claim.body.text,
-      lookedAt: claim.body.looked_at,
-    };
+      lookedAt:
+        claim.body.looked_at && (await publicOnly(claim.body.looked_at)),
+    });
     if (proposal?.state === "expired") {
-      return { rendered: "expired", ...slackExpiredTaskProposalMessage(card) };
+      return {
+        rendered: "expired",
+        foot,
+        ...slackExpiredTaskProposalMessage(await drawn()),
+      };
     }
     if (proposal?.state === "started" && proposal.sessionId !== null) {
       return {
         rendered: "started",
+        foot,
         ...slackStartedTaskProposalMessage({
-          ...card,
+          ...(await drawn()),
           starterSlackUserId: proposal.starterSlackUserId,
           threadUrl:
             proposal.startPostTs === undefined
@@ -304,7 +312,8 @@ export type SlackCardSettlePass = {
  */
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;
-  slack: Required<Pick<SlackBotApi, "updateMessage">>;
+  slack: Required<Pick<SlackBotApi, "updateMessage">> &
+    Pick<SlackBotApi, "channelPlace">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
   /**
@@ -312,6 +321,11 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /**
+   * The card with the body those who read its channel now may be told. Without
+   * it, a card says only what anyone may read.
+   */
+  forReaders?: (claim: SurfaceCardClaim) => Promise<SurfaceCardClaim>;
   /** The line under a reply or an open question; without it, none is redrawn. */
   foot?: SlackPostFootReader;
   /** For a started proposal's session link; none without it. */
@@ -428,8 +442,11 @@ export async function settleSlackCards(deps: {
             ? await drawReply(claim, foot && (() => foot(post, botToken)))
             : await drawChoice(
                 store,
-                may === "yes" ? claim : { ...claim, detached: true },
+                may === "yes"
+                  ? ((await deps.forReaders?.(claim)) ?? claim)
+                  : { ...claim, detached: true },
                 deps.consoleOrigin ?? null,
+                (ids) => publicChannelsOf(deps.slack, botToken, ids),
               );
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);

@@ -82,7 +82,11 @@ import {
   createHandoffPress,
   type HandoffViewer,
 } from "./slack-handoff-line.ts";
-import { createHidePress, type HideAskDeps } from "./slack-hide-ask.ts";
+import {
+  createHidePress,
+  createHideWithdrawPress,
+  type HideAskDeps,
+} from "./slack-hide-ask.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
 import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
@@ -261,7 +265,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     result,
   });
 
-  async function tell(pressed: Pressed, text: string, linkUrl?: string) {
+  async function tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ) {
     if (pressed.say !== undefined) return pressed.say(text, linkUrl);
     try {
       // Every answer to a press goes through here: none reaches a channel the
@@ -279,6 +288,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           },
           pressed.channelId,
         ),
+        ...(blocks === undefined ? {} : { blocks }),
       });
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {
@@ -324,6 +334,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ]);
   const pressMcpAsk = createMcpAskPress(pressHost, deps);
   const pressHide = createHidePress(pressHost, deps);
+  const pressHideWithdraw = createHideWithdrawPress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
   const { pressHome, submitUnlink } = createHomePress(
@@ -1413,9 +1424,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         const press =
           pressed === SLACK_INTERACTION_ACTIONS.hideRequest
             ? pressHide
-            : isEmojiPick(pressed)
-              ? pressEmojiPick
-              : pressMcpAsk;
+            : pressed === SLACK_INTERACTION_ACTIONS.hideWithdraw
+              ? pressHideWithdraw
+              : isEmojiPick(pressed)
+                ? pressEmojiPick
+                : pressMcpAsk;
         return press(agentId, target, alone.data);
       }
       const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);

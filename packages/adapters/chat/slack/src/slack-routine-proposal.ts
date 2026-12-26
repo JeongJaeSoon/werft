@@ -32,6 +32,11 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
+  /**
+   * Members alone read the card: it says which places cannot be read, and why.
+   * Else it says only that there are some.
+   */
+  saysWhy?: boolean;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -48,6 +53,7 @@ export function slackRoutineDraftOf(
     counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
     runTokenMax: card.run_token_max,
     sources: card.sources,
+    saysWhy: card.says_why === true,
   };
 }
 
@@ -108,6 +114,12 @@ const COPY: Readonly<
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
+        // Of the places the agent could not read as the draft was made: under
+        // the whole list, naming none; the rest each under its own.
+        someUnread: string;
+        lacksPermission: string;
+        turnedOff: string;
+        noneReadable: string;
       };
     }
   >
@@ -154,6 +166,14 @@ const COPY: Readonly<
         connector: "워크스페이스 MCP 서버 {name}",
         past_tasks: "이 에이전트의 지난 작업",
       },
+      someUnread:
+        "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+      lacksPermission:
+        "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
+      turnedOff:
+        "지금은 볼 수 없어요. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았어요",
+      noneReadable:
+        "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
     },
   },
   ja: {
@@ -201,6 +221,14 @@ const COPY: Readonly<
         connector: "ワークスペースの MCP サーバー {name}",
         past_tasks: "このエージェントの過去の作業",
       },
+      someUnread:
+        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+      lacksPermission:
+        "いまは確認できません。GitHub App に読み取り権限がありません: {permissions}",
+      turnedOff:
+        "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません",
+      noneReadable:
+        "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
     },
   },
   en: {
@@ -249,6 +277,14 @@ const COPY: Readonly<
         connector: "Workspace MCP server {name}",
         past_tasks: "This agent's past tasks",
       },
+      someUnread:
+        "Some places cannot be read now. Once started, its runs in the console show which ones",
+      lacksPermission:
+        "It cannot be read now. The GitHub App lacks read permission: {permissions}",
+      turnedOff:
+        'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it',
+      noneReadable:
+        "None of these places can be read now. If you start it like this, it will find nothing",
     },
   },
 };
@@ -327,6 +363,13 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
+const unreadNow = (
+  source: DraftSource,
+): source is DraftSource & {
+  unread: NonNullable<Extract<DraftSource, { name: string }>["unread"]>;
+} => "unread" in source && source.unread !== undefined;
+
 /**
  * What every form of the card says: the agent's words, then the draft. All
  * of it plain text, so nothing the model wrote mentions anyone or links.
@@ -382,12 +425,33 @@ function draftBlocks(
             text: plain(
               [
                 lookAround.sources,
-                ...draft.sources.map((source) =>
-                  fill(lookAround.source[source.kind], { ...source }),
-                ),
+                ...draft.sources.flatMap((source) => {
+                  const named = fill(lookAround.source[source.kind], {
+                    name: "name" in source ? source.name : "",
+                  });
+                  if (draft.saysWhy !== true || !unreadNow(source)) {
+                    return [named];
+                  }
+                  return [
+                    named,
+                    `  ↳ ${
+                      source.unread === "turned_off"
+                        ? lookAround.turnedOff
+                        : fill(lookAround.lacksPermission, {
+                            permissions: source.unread.lacks.join(", "),
+                          })
+                    }`,
+                  ];
+                }),
+                ...(draft.saysWhy === true && draft.sources.every(unreadNow)
+                  ? [lookAround.noneReadable]
+                  : []),
               ].join("\n"),
             ),
           },
+          ...(draft.saysWhy !== true && draft.sources.some(unreadNow)
+            ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
+            : []),
         ]),
     {
       type: "section",

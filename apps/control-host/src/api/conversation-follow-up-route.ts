@@ -81,7 +81,7 @@ function registerToolRoute<Args>(
   tool:
     | {
         call(
-          input: ToolCall & { args: Args },
+          input: ToolCall & { args: Args; localUntil?: true },
         ): ReturnType<
           (FollowUpToolCall | WaitToolCall | ScheduledWorkToolCall)["call"]
         >;
@@ -102,6 +102,7 @@ function registerToolRoute<Args>(
         turnId: body.turn_id,
         leaseId: body.lease_id,
         args: body.args,
+        ...("local_until" in body && body.local_until && { localUntil: true }),
       });
       switch (answered.outcome) {
         case "unknown_turn":

@@ -15,6 +15,7 @@ import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
+import type { LookAroundPlaceRead } from "./look-around-read-store.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -162,6 +163,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
     LookAroundChannel,
     "channelId" | "name" | "state" | "reason" | "posts"
   >[];
+  /** Which places it read; null when it was not judged. */
+  placeReads: LookAroundPlaceRead[] | null;
 };
 
 /**
@@ -343,7 +346,9 @@ export interface RoutineStore {
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
    * of that latest run: nobody saw it, so the next run looks again. Null too
-   * when that run left a target to the next one.
+   * when that run left a target to the next one, or is not on record to have
+   * read every place, but for one it asked nothing of once the channel was
+   * told so: what changed there since it was last read is not seen.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**

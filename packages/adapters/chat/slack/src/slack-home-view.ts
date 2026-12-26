@@ -694,7 +694,7 @@ export function slackHomeNoticeView(
 
 /**
  * A permission request as its card in the thread asks it, answered in a
- * window: the same words and buttons, but for the raw input a card folds.
+ * window: the same words and buttons, the raw input a card folds laid open.
  */
 export function slackHomePermissionView(
   asked: Extract<SlackPrompt, { kind: "permission" }>,
@@ -708,9 +708,7 @@ export function slackHomePermissionView(
     private_metadata: JSON.stringify(metadata),
     title: plain(m.answerRequest, 24),
     close: plain(m.close, 24),
-    blocks: slackPromptMessage(asked, options).blocks.filter(
-      (block) => (block as { type: string }).type !== "container",
-    ),
+    blocks: slackPromptMessage(asked, { ...options, inWindow: true }).blocks,
   };
 }
 

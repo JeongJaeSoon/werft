@@ -38,8 +38,8 @@ import {
 } from "./slack/queries.ts";
 import { slackReason } from "./slack/shared.ts";
 
-/** Why a channel is not one to watch, or a run did not read it. */
-export const CHANNEL_REASON = {
+/** Why a channel is not one to watch. */
+const CHANNEL_REASON = {
   private_channel: "agent.routines.channel.private_channel",
   external_shared: "agent.routines.channel.external_shared",
   sharing_unconfirmed: "agent.routines.channel.sharing_unconfirmed",

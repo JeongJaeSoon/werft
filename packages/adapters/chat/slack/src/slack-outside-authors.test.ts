@@ -145,6 +145,7 @@ async function readThread(
       closeRepositoryReads: unused,
       repositoryReadsClosed: unused,
       tallyRepositoryRead: unused,
+      askedAtTop: unused,
     },
     threads,
     door: {

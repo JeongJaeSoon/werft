@@ -79,7 +79,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/conversation-routes.ts`]: 1,
     [`${db}/conversation-tasks.ts`]: 1,
     [`${db}/follow-up-notices.ts`]: 1,
-    [`${db}/look-around-posts.ts`]: 1,
+    // The second names the places a run did not read, and nothing it read.
+    [`${db}/look-around-posts.ts`]: 2,
     [`${db}/mention-turn-retries.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,

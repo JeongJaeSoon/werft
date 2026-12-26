@@ -32,12 +32,6 @@ export function slackAgentSender(
   return `${name} [${slackNameWithin(title.join(""), room)}]`;
 }
 
-/** Who the workspace's own app posts as. */
-export function slackSystemSender(workspaceName: string): string {
-  const own = "Werft · ";
-  return `${own}${slackNameWithin(workspaceName, SLACK_USERNAME_MAX - own.length)}`;
-}
-
 export const missingScope = (response: SlackSendResponse) =>
   typeof response.body === "object" &&
   response.body !== null &&
