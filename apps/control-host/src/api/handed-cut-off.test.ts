@@ -4,8 +4,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { HandoffId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  attempts,
+  createPostgresSessionControl,
   type Database,
+  executions,
   receipts,
+  reconcileExpiredLeases,
   sessionEndings,
   sessions,
   settleSessionEndings,
@@ -109,6 +113,28 @@ async function handed() {
   await answer("total");
   await pass();
   expect(await deliverTurn(gateway, worker)).toBe("2");
+  /** A call that changes something, and that nobody hears the end of. */
+  const calls = () =>
+    db.insert(receipts).values({
+      id: randomUUID(),
+      ownerId: world.workspaceId,
+      operation: "call_mcp",
+      targetRef: { session_id: sessionId, turn_id: "2", request_id: null },
+      status: "accepted",
+      result: {
+        attempt_id: worker.scope.attempt_id,
+        server_id: "tracker",
+        tool: "create_issue",
+      },
+    });
+  /** Its execution is seen gone. */
+  const gone = async () => {
+    await confirmExecutionGone(db, worker.executionId);
+    expect(await sessionRow(db, sessionId)).toMatchObject({
+      admissionState: "recovery_required",
+      executionId: null,
+    });
+  };
   return {
     world,
     pass,
@@ -126,22 +152,46 @@ async function handed() {
       }),
     /** Its worker goes, in a call that changes something nobody hears of. */
     async cut() {
-      await db.insert(receipts).values({
-        id: randomUUID(),
-        ownerId: world.workspaceId,
-        operation: "call_mcp",
-        targetRef: { session_id: sessionId, turn_id: "2", request_id: null },
-        status: "accepted",
-        result: {
-          attempt_id: worker.scope.attempt_id,
-          server_id: "tracker",
-          tool: "create_issue",
+      await calls();
+      await gone();
+    },
+    gone,
+    /** Its worker ends the turn as unknown in that call, and is still there. */
+    async endsUnknown() {
+      await calls();
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: "2",
+        finalize_key: `${worker.scope.attempt_id}:2`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "outcome_unknown",
+          reason: "turn_timeout",
+          result: null,
+          usage: null,
         },
+        checkpoint: null,
       });
-      await confirmExecutionGone(db, worker.executionId);
-      expect((await sessionRow(db, sessionId)).admissionState).toBe(
-        "recovery_required",
-      );
+      expect(await sessionRow(db, sessionId)).toMatchObject({
+        admissionState: "recovery_required",
+        executionId: worker.executionId,
+      });
+    },
+    /** A person ends the session. */
+    async terminates() {
+      const { revision } = await sessionRow(db, sessionId);
+      const { outcome } = await createPostgresSessionControl(
+        db,
+      ).terminateAtomic({
+        principal: world.asker,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: revision,
+        reason: null,
+        now: new Date(),
+      });
+      expect(outcome).toBe("accepted");
     },
     /** The pass that settles endings, once `outcome` is known of the call. */
     async settle(outcome: "done" | "unknown") {
@@ -191,24 +241,38 @@ async function endedForGood(h: Handed) {
   expect(rows).toEqual([]);
 }
 
+/** What a handed session may have left as it is cut off. */
+const left: Record<string, (h: Handed) => Promise<unknown>> = {
+  nothing: async () => {},
+  "an answer in line": async (h) => {
+    await h.ask("currency");
+    await h.answer("currency");
+    await h.pass();
+    expect((await turnsOf(h.sessionId)).at(-1)?.status).toBe("queued");
+  },
+  "a wait of its own": (h) => h.waits(),
+  "both of them": async (h) => {
+    await h.waits();
+    await h.ask("currency");
+    await h.answer("currency");
+    await h.pass();
+  },
+  "a question with no answer yet": (h) => h.ask("currency"),
+};
+
+/** All of it that a pass could end: the work, its turns, its waits. */
+const allOf = async ({ id, sessionId }: Handed) => ({
+  stands: await stands(id),
+  turns: await turnsOf(sessionId),
+  waits: (
+    await client.query(
+      "SELECT state, end_reason FROM agent_waits WHERE session_id = $1",
+      [sessionId],
+    )
+  ).rows,
+});
+
 describe("work cut off with nobody to confirm it fails, whatever was left there", () => {
-  const left: Record<string, (h: Handed) => Promise<unknown>> = {
-    nothing: async () => {},
-    "an answer in line": async (h) => {
-      await h.ask("currency");
-      await h.answer("currency");
-      await h.pass();
-      expect((await turnsOf(h.sessionId)).at(-1)?.status).toBe("queued");
-    },
-    "a wait of its own": (h) => h.waits(),
-    "both of them": async (h) => {
-      await h.waits();
-      await h.ask("currency");
-      await h.answer("currency");
-      await h.pass();
-    },
-    "a question with no answer yet": (h) => h.ask("currency"),
-  };
   test.each(Object.keys(left))("%s", async (what) => {
     const h = await handed();
     await left[what]?.(h);
@@ -243,6 +307,89 @@ test("work cut off with no save to go on from fails at once, whatever it waited 
   const told = await toldToGiver(h);
   expect(told).toContain("cut off midway");
   expect(told).toContain("check whether it was done, or ask the person");
+});
+
+describe("work whose turn ended as unknown is left as it is until its worker is seen gone", () => {
+  const unknown = async (what: string) => {
+    const h = await handed();
+    await left[what]?.(h);
+    await h.endsUnknown();
+    const before = await allOf(h);
+    expect(before.stands).not.toStartWith("ended");
+    await h.pass();
+    expect(await allOf(h)).toEqual(before);
+    return h;
+  };
+
+  test.each(Object.keys(left))("%s, then nobody confirms it", async (what) => {
+    const h = await unknown(what);
+    await h.gone();
+    await h.pass();
+    expect(await stands(h.id)).not.toStartWith("ended");
+    await h.settle("unknown");
+    await h.pass();
+    await endedForGood(h);
+    expect(await toldToGiver(h)).toContain(
+      'the tool "create_issue" of "tracker"',
+    );
+  });
+
+  test("an answer in line runs once all is confirmed", async () => {
+    const h = await unknown("an answer in line");
+    await h.gone();
+    await h.settle("done");
+    await h.pass();
+    expect(await stands(h.id)).toBe("working");
+    expect((await turnsOf(h.sessionId)).at(-1)?.status).toBe("queued");
+  });
+
+  test.each(["nothing", "both of them"])(
+    "%s, with no save to go on from",
+    async (what) => {
+      const h = await handed();
+      await left[what]?.(h);
+      await db
+        .update(sessions)
+        .set({ checkpointRevision: null })
+        .where(eq(sessions.id, h.sessionId));
+      await h.endsUnknown();
+      const before = await allOf(h);
+      await h.pass();
+      expect(await allOf(h)).toEqual(before);
+      await h.gone();
+      await h.pass();
+      await endedForGood(h);
+    },
+  );
+
+  test("a worker that says no more is asked to go, and the work ends with it", async () => {
+    const h = await unknown("nothing");
+    const { executionId } = await sessionRow(db, h.sessionId);
+    if (executionId === null) throw new Error("the worker is not bound");
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: sql`now() - interval '1 second'` })
+      .where(eq(attempts.executionId, executionId));
+    await reconcileExpiredLeases(db, {});
+    const [execution] = await db
+      .select({ desiredState: executions.desiredState })
+      .from(executions)
+      .where(eq(executions.id, executionId));
+    expect(execution?.desiredState).toBe("terminated");
+    await h.pass();
+    expect(await stands(h.id)).toBe("working");
+    await h.gone();
+    await h.settle("unknown");
+    await h.pass();
+    await endedForGood(h);
+  });
+
+  test("a person who ends the session ends the work, its worker still there", async () => {
+    const h = await unknown("both of them");
+    await h.terminates();
+    await h.pass();
+    expect(await stands(h.id)).toStartWith("ended");
+  });
 });
 
 describe("an answer that comes while it is being confirmed", () => {

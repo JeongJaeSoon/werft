@@ -16,7 +16,7 @@ import {
   answersSaid,
   budgetRefusedOnTurn,
   cancelQueuedInput,
-  confirmsAtSave,
+  mayGoOnFromCut,
   parkStanding,
   sessionAlias,
   sessionCleanedUp,
@@ -63,13 +63,13 @@ const askingOver = () => sql<boolean>`(${SESSION_OVER}
 /**
  * Whether the work of the session `s` is over: it was cut off and stays so, or
  * it runs no turn, none is in line or parked till a person answers, nothing it
- * waits for will wake it, and what a cut-off turn left outside is no longer
- * being confirmed. A turn that is run again, or one an answer queues, is
- * written with the end of the one before it, so it is never missed in between.
+ * waits for will wake it, and it does not go on from a cut-off turn. A turn
+ * that is run again, or one an answer queues, is written with the end of the
+ * one before it, so it is never missed in between.
  */
 const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
   ${SESSION_OVER} OR ${waitsOnPerson("s")}
-  OR (NOT ${goesOn("s")} AND NOT ${confirmsAtSave("s")} AND NOT EXISTS (
+  OR (NOT ${goesOn("s")} AND NOT ${mayGoOnFromCut("s")} AND NOT EXISTS (
     SELECT 1 FROM turns t WHERE t.session_id = s.id
       AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
     AND ${parkStanding("s")} IS DISTINCT FROM 'open'))`;

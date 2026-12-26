@@ -241,8 +241,8 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
-  confirmsAtSave,
   cutTurnAtSave,
+  mayGoOnFromCut,
   waitsAtSave,
   waitsOnPerson,
 } from "./saved-point.ts";
