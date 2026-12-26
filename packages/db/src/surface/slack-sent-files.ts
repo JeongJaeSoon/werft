@@ -29,6 +29,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached, toldPlaceOf } from "./detached-threads.ts";
 import { reportsTurns } from "./link-posting.ts";
+import { sentFilesHeld } from "./sent-files-hold.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 import { addressed } from "./slack-outbox.ts";
 import { entry } from "./slack-outbox-entry.ts";
@@ -127,6 +128,7 @@ export function createPostgresSentFiles(
     return {
       ...of,
       files: files.map(fileOf),
+      held: await sentFilesHeld(db, { linkId, turn: of.turn }),
       turnState: (UNFINISHED_TURN_STATUSES as readonly string[]).includes(
         turn.status,
       )
@@ -283,6 +285,8 @@ export function createPostgresSentFiles(
       }
       return found;
     },
+
+    held: (of) => sentFilesHeld(db, of),
 
     async change(of, changes) {
       await db.transaction(async (tx) => {

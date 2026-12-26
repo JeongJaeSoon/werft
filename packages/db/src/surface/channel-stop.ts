@@ -33,6 +33,7 @@ import { lockChannelKind } from "./channel-scope.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { stopSentFiles } from "./sent-files-hold.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
@@ -382,9 +383,11 @@ export async function cancelWorkspacePosts(
  * Cancels every post of `covered` not sent yet, and marks each send under
  * way. A line that says a stop stopped something is neither: an earlier
  * stop's still goes out when another follows it. In one statement: a row that
- * goes from one to the other meanwhile is found as either.
+ * goes from one to the other meanwhile is found as either. The files that go
+ * under an answer later have no post yet, and are stopped before the posts.
  */
 async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
+  await stopSentFiles(tx, covered);
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
       UPDATE slack_outbox

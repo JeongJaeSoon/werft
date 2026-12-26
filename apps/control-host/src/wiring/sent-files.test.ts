@@ -11,21 +11,30 @@ import {
 } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AttemptId, SentFileFound, SessionId } from "@werft-ai/contracts";
+import {
+  type AttemptId,
+  type SentFileFound,
+  type SessionId,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresAgentEmergencyStopStore,
   createPostgresChannelMemberStore,
   createPostgresSecretStore,
   createPostgresSentFiles,
+  createPostgresSessionCleanup,
   createPostgresSlackAppStore,
   createPostgresSlackOutboxStore,
+  createPostgresWorkspaceEmergencyStopStore,
   withUnsentFiles,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";
 import {
+  callerFor,
   createWorkerSentFiles,
   SecretKey,
   sendFilesPart,
@@ -246,7 +255,10 @@ beforeEach(async () => {
   objects = new Map();
   await client.exec(`
     TRUNCATE sessions, slack_outbox, slack_outbox_rate_blocks,
-      slack_channel_member_cache CASCADE;
+      slack_channel_member_cache, session_cleanup_sweep, deleted_sources CASCADE;
+    UPDATE agents SET status = 'active', emergency_stopped_at = NULL,
+      emergency_stopped_by = NULL, emergency_stop_reason = NULL;
+    UPDATE workspaces SET settings = settings - 'kill_switch';
     UPDATE surface_bindings
       SET external_shared = false, external_shared_at = now()`);
 });
@@ -335,7 +347,14 @@ async function answered(
     sequence = 1,
     check = true,
     revision,
-  }: { sequence?: number; check?: boolean; revision?: number } = {},
+    asked,
+  }: {
+    sequence?: number;
+    check?: boolean;
+    revision?: number;
+    /** The message the answer came of. */
+    asked?: { team_id: string; channel_id: string; ts: string };
+  } = {},
 ) {
   expect(await files().pick(at, Object.keys(found))).toBe("picked");
   await client.query(
@@ -353,8 +372,9 @@ async function answered(
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
        installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-       session_id, session_link_id)
-     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'reply', $5, $6, $7, $8, $9, $10)`,
+       session_id, session_link_id, sources)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'reply', $5, $6, $7, $8, $9,
+       $10, $11)`,
     [
       WORKSPACE,
       AGENT,
@@ -366,6 +386,7 @@ async function answered(
       `reply:${at.link}:${sequence}`,
       at.sessionId,
       at.link,
+      asked && JSON.stringify({ direct: [asked], inherited: [] }),
     ],
   );
   if (check) await checked(at, found, sequence, revision);
@@ -951,6 +972,232 @@ describe("[보안] files go only where their answer may", () => {
     expect(await kept(at)).toEqual([
       { path: "out/a.csv", reason: "no_answer" },
     ]);
+  });
+});
+
+describe("[보안] a stopped or hidden session's files stay out", () => {
+  const principal = callerFor(
+    {
+      kind: "user",
+      id: PERSON,
+      workspace_id: WORKSPACE,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+  const by = { principal, reason: "made up" };
+  const agentStop = () => createPostgresAgentEmergencyStopStore(db);
+  const agent = { workspaceId: WORKSPACE, agentId: AGENT, ...by };
+  const workspaceStop = () => createPostgresWorkspaceEmergencyStopStore(db);
+  const workspace = { workspaceId: WORKSPACE, actorUserId: PERSON, ...by };
+  const stops = {
+    agent: {
+      stop: () => agentStop().stop(agent),
+      reenable: () => agentStop().reenable(agent),
+    },
+    workspace: {
+      stop: () => workspaceStop().stop(workspace),
+      reenable: () => workspaceStop().reenable(workspace),
+    },
+  };
+  const FOUND: Found = { "out/a.csv": "clear", "out/plan.csv": "secret" };
+
+  /** Brings files on to a point, where `what` comes. */
+  const TIMES: Record<string, (what: () => Promise<unknown>) => Promise<void>> =
+    {
+      "before the bytes went": async (what) => {
+        await pass();
+        await what();
+      },
+      "between the bytes and the post": async (what) => {
+        slack.answers.bytes = [
+          async () => {
+            await what();
+            return new Response("OK");
+          },
+        ];
+        await pass();
+        await step();
+        expect(methods()).toContain("bytes");
+      },
+      "while the post waited to go": async (what) => {
+        await pass();
+        await step();
+        expect(methods()).toContain("bytes");
+        await what();
+      },
+    };
+
+  /** No file, and no word of one; what Slack had before stands. */
+  const nothingOfFiles = async (at: Work, reason: "stopped" | "no_answer") => {
+    expect(posts()[0]).toContain("Here is the report.");
+    expect(shown()).toEqual([]);
+    expect(posts().join()).not.toContain("파일");
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason },
+      { path: "out/plan.csv", reason: "secret" },
+    ]);
+    expect(await open()).toBe(0);
+  };
+
+  for (const [whose, { stop, reenable }] of Object.entries(stops)) {
+    for (const [when, bring] of Object.entries(TIMES)) {
+      test(`an emergency stop of the ${whose} ${when}, and none goes once it ends`, async () => {
+        const at = await work();
+        await answered(at, FOUND);
+        await bring(async () => {
+          expect((await stop()).outcome).toBe("stopped");
+        });
+        const bytes = methods().filter((method) => method === "bytes").length;
+        await settle();
+        await nothingOfFiles(at, "stopped");
+        expect((await reenable()).outcome).toBe("reenabled");
+        await settle();
+        await nothingOfFiles(at, "stopped");
+        expect(methods().filter((method) => method === "bytes")).toHaveLength(
+          bytes,
+        );
+      });
+
+      test(`an emergency stop of the ${whose} ${when} that ended at once`, async () => {
+        const at = await work();
+        await answered(at, FOUND);
+        await bring(async () => {
+          await stop();
+          expect((await reenable()).outcome).toBe("reenabled");
+        });
+        await settle();
+        await nothingOfFiles(at, "stopped");
+      });
+
+      test(`an emergency stop of the ${whose} ${when}, by its state alone`, async () => {
+        const at = await work();
+        await answered(at, FOUND);
+        await bring(async () => {
+          await stop();
+          await client.exec("UPDATE session_sent_files SET stopped_at = NULL");
+        });
+        await settle();
+        await nothingOfFiles(at, "stopped");
+      });
+    }
+
+    test(`the line on those kept is not told after an emergency stop of the ${whose}`, async () => {
+      const at = await work();
+      await answered(at, { "out/plan.csv": "secret" });
+      await pass();
+      await step();
+      await stop();
+      await settle();
+      await reenable();
+      await settle();
+      expect(posts().join()).not.toContain("파일");
+      expect(await kept(at)).toEqual([
+        { path: "out/plan.csv", reason: "secret" },
+      ]);
+    });
+  }
+
+  test("files picked after a stop ended go as ever", async () => {
+    const at = await work();
+    await stops.agent.stop();
+    await stops.agent.reenable();
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(shown()).toHaveLength(1);
+    expect(await kept(at)).toEqual([]);
+  });
+
+  /** The cleanup of sessions long unused tells of the session, then hides it. */
+  const hide = async () => {
+    const run = async () => {
+      await client.exec(
+        "UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'",
+      );
+      return createPostgresSessionCleanup(db).apply(30);
+    };
+    await client.exec(`
+      UPDATE sessions SET admission_state = 'closed', status = 'stopped',
+        created_at = now() - interval '41 days',
+        last_turn_at = now() - interval '40 days';
+      UPDATE turns SET created_at = now() - interval '40 days',
+        started_at = now() - interval '40 days',
+        ended_at = now() - interval '40 days'`);
+    expect(await run()).toMatchObject({ notified: 1 });
+    await client.exec(
+      `UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'
+       WHERE dedupe_key LIKE 'session_cleanup_notice:%'`,
+    );
+    await run();
+    await client.exec(
+      `UPDATE session_cleanups SET notified_at = notified_at - interval '8 days',
+         notice_settled_at = notice_settled_at - interval '8 days',
+         delete_after = delete_after - interval '8 days'`,
+    );
+    expect(await run()).toMatchObject({ deleted: 1 });
+  };
+  for (const [when, bring] of Object.entries(TIMES)) {
+    test(`its session hidden ${when}`, async () => {
+      const at = await work();
+      await answered(at, FOUND);
+      await bring(hide);
+      const before = methods().length;
+      await settle();
+      expect(methods()).toHaveLength(before);
+      await nothingOfFiles(at, "no_answer");
+    });
+  }
+
+  for (const [when, bring] of Object.entries(TIMES)) {
+    test(`the message that asked for them deleted ${when}`, async () => {
+      const at = await work();
+      const asked = { team_id: "T0SENT", channel_id: HERE, ts: at.thread };
+      await answered(at, { "out/a.csv": "clear" }, { asked });
+      await bring(() =>
+        client.query(
+          `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+             deleted_at) VALUES ($1, $2, $3, $4, now())`,
+          [WORKSPACE, asked.team_id, asked.channel_id, asked.ts],
+        ),
+      );
+      await settle();
+      expect(shown()).toEqual([]);
+      expect(posts()).toHaveLength(1);
+    });
+  }
+});
+
+describe("files whose steps were cut short", () => {
+  test("those Slack has are not handed to it again for one that failed", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear", "out/b.csv": "clear" });
+    slack.answers.bytes = [
+      () => new Response("OK"),
+      () => new Response("", { status: 500 }),
+    ];
+    await settle();
+    expect([...slack.uploads.values()]).toEqual(["a.csv", "b.csv", "b.csv"]);
+    expect(shown().map(({ files: posted }) => posted)).toEqual([
+      [
+        { id: "F0", title: "a.csv" },
+        { id: "F2", title: "b.csv" },
+      ],
+    ]);
+  });
+
+  test("bytes Slack took before the post was queued go once, and so does the post", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await pass();
+    await step();
+    // As a role that ended between the two leaves it.
+    await client.exec("DELETE FROM slack_outbox WHERE kind = 'file_post'");
+    await settle();
+    expect(methods().filter((method) => method === "bytes")).toHaveLength(1);
+    expect(shown()).toHaveLength(1);
+    expect(await kept(at)).toEqual([]);
   });
 });
 

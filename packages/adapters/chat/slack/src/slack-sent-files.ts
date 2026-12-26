@@ -11,6 +11,7 @@ import {
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type SentFile,
   type SentFilesDue,
+  type SentFilesHeld,
   type SentFilesStore,
   type SurfaceOutboxWriter,
   sentFilesNoticeKey,
@@ -58,7 +59,7 @@ export const SLACK_SENT_FILES_MESSAGES: Record<
   },
 };
 
-/** How a kept file is told of; one with no answer in its thread is not. */
+/** How a kept file is told of; one with no answer, or stopped, is not. */
 const TOLD_AS: Record<SentFileKept, "unsent" | "unsure" | "shared" | null> = {
   secret: "unsent",
   unchecked: "unsent",
@@ -70,6 +71,7 @@ const TOLD_AS: Record<SentFileKept, "unsent" | "unsure" | "shared" | null> = {
   unsure: "unsure",
   shared: "shared",
   no_answer: null,
+  stopped: null,
 };
 
 /** Why the post that shows files never went, by what its row ended in. */
@@ -215,8 +217,31 @@ export async function postSlackSentFiles(
       await store.over(due);
     };
 
+    // What became of those its post was to show, once it is known.
+    const posted = async (post: NonNullable<SentFilesDue["post"]>) => {
+      if (post.status === "sent") {
+        await store.change(
+          due,
+          at("uploaded").map(({ id }) => ({ id, posted: true as const })),
+        );
+        for (const file of at("uploaded")) file.state = "posted";
+      } else if (post.status === "uncertain") {
+        await keep(at("uploaded"), "unsure");
+      }
+    };
+    // Ends the turn's files and tells its thread nothing.
+    const drop = async (held: SentFilesHeld) => {
+      await keep(left(), held === "stopped" ? "stopped" : "no_answer");
+      return store.over(due);
+    };
+
     if (due.turnState === "running") {
       return store.putOff(due, RUNNING_LOOK_MS, false);
+    }
+    if (due.held !== null) {
+      if (post?.status === "sending") return store.putOff(due, 1_000, false);
+      if (post !== null) await posted(post);
+      return drop(due.held);
     }
     if (due.turnState === "ended") {
       await keep(left(), "no_answer");
@@ -242,21 +267,13 @@ export async function postSlackSentFiles(
       if (["pending", "sending"].includes(post.status)) {
         return store.putOff(due, 1_000, false);
       }
-      if (post.status === "sent") {
-        await store.change(
-          due,
-          at("uploaded").map(({ id }) => ({ id, posted: true as const })),
-        );
-      } else {
-        await keep(
-          at("uploaded"),
-          post.status === "uncertain"
-            ? "unsure"
-            : post.status === "failed"
-              ? (KEPT_BY_CODE[post.errorCode ?? ""] ?? "refused")
-              : "no_answer",
-        );
-      }
+      await posted(post);
+      await keep(
+        at("uploaded"),
+        post.status === "failed"
+          ? (KEPT_BY_CODE[post.errorCode ?? ""] ?? "refused")
+          : "no_answer",
+      );
       return end();
     }
     if (left().length > 0) {
@@ -273,6 +290,8 @@ export async function postSlackSentFiles(
     }
     // One at a time: each is whole in memory.
     for (const file of at("clear")) {
+      const held = await store.held(due);
+      if (held !== null) return drop(held);
       let uploadId: string | null;
       try {
         uploadId = await uploadOf(answer, file);

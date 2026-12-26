@@ -20,9 +20,17 @@ export type SentFile = {
   uploadId: string | null;
 };
 
+/**
+ * What holds a turn's files back wherever its answer went. `stopped`: an
+ * emergency stop since they were picked, ended or not. `hidden`: their session
+ * is hidden now.
+ */
+export type SentFilesHeld = "stopped" | "hidden";
+
 /** One turn's files, all of them, claimed to be brought a step further. */
 export type SentFilesDue = SentFilesOf & {
   files: SentFile[];
+  held: SentFilesHeld | null;
   /** `ended`: some other way than with an answer. */
   turnState: "running" | "completed" | "ended";
   endedForMs: number;
@@ -56,6 +64,10 @@ export interface SentFilesStore {
    * put off or over by then is taken again.
    */
   claim(input: { limit: number; leaseMs: number }): Promise<SentFilesDue[]>;
+  /** What holds a claimed turn's files back by now. */
+  held(
+    of: Pick<SentFilesDue, "linkId" | "turn">,
+  ): Promise<SentFilesHeld | null>;
   change(of: SentFilesOf, changes: readonly SentFileChange[]): Promise<void>;
   /** Looks again after `inMs`; `failed` counts a try that did not work. */
   putOff(of: SentFilesOf, inMs: number, failed: boolean): Promise<void>;
