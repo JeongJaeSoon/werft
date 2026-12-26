@@ -84,7 +84,6 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Keep a stopped session's workspace (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Keep a paused session's workspace (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
 | Keep an idle session's workspace (`workspace_detached_ttl_sec`, no env) | `86400` (`1`d) | `0`–`315360000`s | Reclaims the workspace of an open session whose worker left, if its checkpoint covers its last turn |
-| Reuse the disk left from before (`workspace_reuse`, no env) | `true` | `true`·`false` | Uses the workspace left behind as it is where it matches the last checkpoint. Off, marked ones are not used either and are restored |
 | Never clear a workspace younger than (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`h) | `0`–`315360000`s | Skips reclaiming workspaces younger than threshold |
 | Catch-up batch size on reconnect (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | Chunk size for SSE catch-up replay |
 | Traces: what a trace carries (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |

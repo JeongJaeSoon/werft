@@ -117,7 +117,6 @@
 | `slack_events_agent_per_minute` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_events_bot_per_minute` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_close_links` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
-| `workspace_reuse` | `installation_config` | `installation.settings.manage` | `next_session` | `update_installation_config` | × `retired` |
 | `turn_stall_after_sec` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `queue_owner_share_percent` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
