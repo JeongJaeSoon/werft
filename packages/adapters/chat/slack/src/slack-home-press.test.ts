@@ -553,7 +553,7 @@ describe("the accounts from the Home tab", () => {
   });
 
   test("the look back is named only while one wakes its agent", async () => {
-    const line = "비공개 채널에서 한 번 다시 보기로 한 일";
+    const line = "비공개 채널의 리마인드";
     for (const [followUps, named] of [
       ["record", false],
       ["on", true],

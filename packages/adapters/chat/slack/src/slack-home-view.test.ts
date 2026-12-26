@@ -192,7 +192,7 @@ describe("the Home tab of a confirmed person", () => {
         ),
         mrkdwn(
           `결제 PR 다시 보기\n${slackDateTime(ASKED)}, 한 번 · <#C0PAY>`,
-          pressed("멈추기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
+          pressed("끄기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
         ),
         { type: "divider" },
         mrkdwn("*내 계정 연결*", pressed("관리", "home.accounts", "open")),
@@ -662,7 +662,7 @@ describe("the accounts on the Home tab", () => {
     ];
     expect(words(ask("slack", false))).toEqual(lines);
     const looksBack =
-      "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소돼요.";
+      "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소돼요.";
     expect(words(ask("slack", true))).toEqual([
       ...lines.slice(0, 3),
       looksBack,

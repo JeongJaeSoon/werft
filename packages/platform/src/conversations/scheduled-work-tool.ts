@@ -233,7 +233,7 @@ export function createScheduledWorkTool(deps: {
     if (work.kind === "follow_up") {
       return {
         ...shared,
-        kind: "look_back_once",
+        kind: "reminder",
         name: work.note,
         due_at: localTime(work.dueAt, zone),
         asked_by_this_person: asker.asked(work),

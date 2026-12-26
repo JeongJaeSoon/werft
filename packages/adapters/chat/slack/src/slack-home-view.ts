@@ -129,6 +129,8 @@ type HomeMessages = Readonly<{
   untitled: string;
   permissionFor: (title: string) => string;
   lookBack: string;
+  /** Ends a look back for good, where a routine is only paused. */
+  turnOff: string;
   once: (at: string) => string;
   everyHours: (hours: number) => string;
   /** One whose first run is still to come. */
@@ -203,7 +205,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "웹",
     untitled: "제목 없는 작업",
     permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
-    lookBack: "한 번 다시 보기",
+    lookBack: "리마인드",
+    turnOff: "끄기",
     once: (at) => `${at}, 한 번`,
     everyHours: (hours) => `${hours}시간마다`,
     everyHoursFrom: (day, time, hours) => `${day} ${time}부터 ${hours}시간마다`,
@@ -240,7 +243,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
         routines: "내가 만든 루틴은 멈추지 않고 계속돼요.",
         looksBack:
-          "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소돼요.",
+          "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소돼요.",
         again: "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
       },
       github: {
@@ -289,7 +292,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "無題の作業",
     permissionFor: (title) => `「${title}」の作業が許可を待っています`,
-    lookBack: "一度だけの見直し",
+    lookBack: "リマインド",
+    turnOff: "オフにする",
     once: (at) => `${at}、一度だけ`,
     everyHours: (hours) => `${hours}時間ごと`,
     everyHoursFrom: (day, time, hours) => `${day} ${time}から${hours}時間ごと`,
@@ -327,7 +331,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Slackから依頼した作業のうち実行中のものは停止し、回答待ちのリクエストは拒否されます。",
         routines: "あなたが作成したルーティンは、引き続き実行されます。",
         looksBack:
-          "非公開チャンネルで一度だけ見直す予定の作業は、その時刻までに連携し直さないと取り消されます。",
+          "非公開チャンネルのリマインドは、その時刻までに連携し直さないと取り消されます。",
         again:
           "すべてのエージェントで解除されます。連携し直すと、新しく依頼できます。",
       },
@@ -380,7 +384,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "Untitled work",
     permissionFor: (title) => `“${title}” is waiting for permission`,
-    lookBack: "One-time follow-up",
+    lookBack: "Reminder",
+    turnOff: "Turn off",
     once: (at) => `${at}, once`,
     everyHours: (hours) =>
       hours === 1 ? "Every hour" : `Every ${hours} hours`,
@@ -420,7 +425,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
           "Work you started from Slack stops, and requests waiting for an answer are declined.",
         routines: "Routines you created keep running.",
         looksBack:
-          "One-time follow-ups in private channels are cancelled unless you link your account again before they are due.",
+          "Reminders in private channels are cancelled unless you link your account again before they are due.",
         again:
           "It is unlinked for every agent. Link it again to ask for new work.",
       },
@@ -603,7 +608,7 @@ function scheduledRow(
     return section(
       `${words(row.note ?? m.lookBack)}\n${m.once(slackDateTime(row.dueAt))}${place}`,
       button(
-        m.stop,
+        m.turnOff,
         SLACK_INTERACTION_ACTIONS.homeFollowUpStop,
         JSON.stringify({ t: row.id }),
       ),

@@ -37,7 +37,7 @@ export const linkedKo = {
   "linked.unlinkHint":
     "Slack에서 보낸 요청이 더 이상 나와 연결되지 않습니다. Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절됩니다. 내가 만든 루틴은 멈추지 않고 계속됩니다.",
   "linked.unlinkLooksBack":
-    "비공개 채널에서 한 번 다시 보기로 한 일은 그때까지 다시 연결하지 않으면 취소됩니다.",
+    "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소됩니다.",
   "linked.unlinkAgain": "다시 쓰려면 Slack 동의를 거쳐 다시 연결하세요.",
   "linked.github.unlinkTitle": "GitHub 계정 연결을 해제할까요?",
   "linked.github.unlinkHint":
@@ -86,7 +86,7 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
   "linked.unlinkHint":
     "Requests you send from Slack are no longer tied to you. Work you started from Slack stops, and requests waiting for an answer are declined. Routines you created keep running.",
   "linked.unlinkLooksBack":
-    "One-time follow-ups in private channels are cancelled unless you link your account again before they are due.",
+    "Reminders in private channels are cancelled unless you link your account again before they are due.",
   "linked.unlinkAgain":
     "To use it again, link it again through Slack's consent screen.",
   "linked.github.unlinkTitle": "Unlink the GitHub account?",
@@ -137,7 +137,7 @@ export const linkedJa: Record<keyof typeof linkedKo, string> = {
   "linked.unlinkHint":
     "Slack から送ったリクエストはあなたに結び付かなくなります。Slack から依頼した作業のうち実行中のものは停止し、回答待ちのリクエストは拒否されます。あなたが作成したルーティンは、引き続き実行されます。",
   "linked.unlinkLooksBack":
-    "非公開チャンネルで一度だけ見直す予定の作業は、その時刻までに連携し直さないと取り消されます。",
+    "非公開チャンネルのリマインドは、その時刻までに連携し直さないと取り消されます。",
   "linked.unlinkAgain":
     "再び使うには、Slack の同意画面から連携し直してください。",
   "linked.github.unlinkTitle": "GitHub アカウントの連携を解除しますか?",

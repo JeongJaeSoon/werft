@@ -25,6 +25,7 @@ type Messages = Readonly<
     | "lookBack"
     | "lookBackDue"
     | "lookBackStopAsked"
+    | "lookBackStopped"
     | "stopLookBack",
     string
   >
@@ -33,24 +34,27 @@ type Messages = Readonly<
 export const SLACK_SCHEDULED_LINE: Readonly<Record<UserLocale, Messages>> = {
   ko: {
     resumeAsked: "멈춰 있어요. 아래 버튼을 누르면 다시 켜져요",
-    lookBack: "한 번 다시 보기",
+    lookBack: "리마인드",
     lookBackDue: "{due}에 하기로 했던 일",
-    lookBackStopAsked: "아래 버튼을 누르면 멈춰요",
-    stopLookBack: "멈추기",
+    lookBackStopAsked: "아래 버튼을 누르면 꺼져요",
+    lookBackStopped: "{name} 님이 {at}에 껐어요",
+    stopLookBack: "끄기",
   },
   ja: {
     resumeAsked: "停止しています。下のボタンを押すと再開します",
-    lookBack: "一度だけの見直し",
+    lookBack: "リマインド",
     lookBackDue: "{due} に予定していた作業",
-    lookBackStopAsked: "下のボタンを押すと停止します",
-    stopLookBack: "停止",
+    lookBackStopAsked: "下のボタンを押すとオフになります",
+    lookBackStopped: "{name} さんが {at} にオフにしました",
+    stopLookBack: "オフにする",
   },
   en: {
     resumeAsked: "Paused. Press the button below to turn it back on",
-    lookBack: "One-time follow-up",
+    lookBack: "Reminder",
     lookBackDue: "Was due {due}",
-    lookBackStopAsked: "Press the button below to stop it",
-    stopLookBack: "Stop",
+    lookBackStopAsked: "Press the button below to turn it off",
+    lookBackStopped: "Turned off by {name} at {at}",
+    stopLookBack: "Turn off",
   },
 };
 
@@ -60,24 +64,28 @@ export function slackScheduledLine(
   line: SlackScheduledLine,
 ): string {
   const words = SLACK_SCHEDULED_LINE[locale];
-  const stopped =
-    line.stopped &&
-    slackWerftWord(locale, "stoppedBy", {
-      name: `<@${line.stopped.by}>`,
-      at: slackClock(line.stopped.at.getTime() / 1000),
-    });
+  const stopped = line.stopped && {
+    name: `<@${line.stopped.by}>`,
+    at: slackClock(line.stopped.at.getTime() / 1000),
+  };
   return (
     line.kind === "routine"
       ? [
           SLACK_NOTICE_MESSAGES[locale].routineLabel,
           line.name,
-          stopped ?? words.resumeAsked,
+          stopped
+            ? slackWerftWord(locale, "stoppedBy", stopped)
+            : words.resumeAsked,
         ]
       : [
           words.lookBack,
           ...(line.note === null ? [] : [line.note]),
           words.lookBackDue.replace("{due}", () => slackDateTime(line.dueAt)),
-          stopped ?? words.lookBackStopAsked,
+          stopped
+            ? words.lookBackStopped
+                .replace("{name}", stopped.name)
+                .replace("{at}", stopped.at)
+            : words.lookBackStopAsked,
         ]
   ).join(" · ");
 }

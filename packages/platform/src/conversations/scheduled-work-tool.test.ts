@@ -176,7 +176,7 @@ describe("what is told", () => {
         id: back.id,
         channel: "#deploys",
         asked_by: "Dana",
-        kind: "look_back_once",
+        kind: "reminder",
         name: "See how the release went",
         due_at: "2026-12-27 19:00",
         asked_by_this_person: true,

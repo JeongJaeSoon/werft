@@ -39,14 +39,25 @@ test("with nobody who stopped it, the line says what the button under it does", 
     note: "출시 확인",
     dueAt,
   });
-  expect(asked).toStartWith("한 번 다시 보기 · 출시 확인 · ");
-  expect(asked).toEndWith(" · 아래 버튼을 누르면 멈춰요");
+  expect(asked).toStartWith("리마인드 · 출시 확인 · ");
+  expect(asked).toEndWith(" · 아래 버튼을 누르면 꺼져요");
+});
+
+test("a reminder is turned off, where a routine is stopped", () => {
+  const line = (work: Parameters<typeof slackScheduledLine>[1]) =>
+    slackScheduledLine("ko", { ...work, stopped })
+      .split(" · ")
+      .at(-1);
+  expect(line({ kind: "follow_up", note: null, dueAt })).toMatch(
+    /^<@U0DANA> 님이 <!date.+>에 껐어요$/,
+  );
+  expect(line({ kind: "routine", name: "주간 보고" })).toEndWith("에 멈췄어요");
 });
 
 test("a look back whose note may not be told is named by its time alone", () => {
   expect(
     slackScheduledLine("ko", { kind: "follow_up", note: null, dueAt }),
-  ).toStartWith("한 번 다시 보기 · <!date^");
+  ).toStartWith("리마인드 · <!date^");
 });
 
 test("a name that reads as a pattern is kept as it is", () => {

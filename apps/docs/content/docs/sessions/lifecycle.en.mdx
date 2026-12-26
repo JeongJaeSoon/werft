@@ -185,7 +185,7 @@ Public channel replies are visible only to workspace admins and that agent's adm
 The **Watching** section on the agent's **Conversation log** tab lists two kinds of items. You see only those from conversations you can view.
 
 - **Waits**: A session waits for the CI, a review, or the merge of a pull request. The server has the session carry on once it happens. See [Wait for a pull request and carry on](/sessions/waiting-and-resume#waits) for how to set one and when it stops.
-- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. When the time comes, the agent wakes once, reads the thread again, and replies if there is something to say. The cost of that turn comes out of the agent's budget. See [below](#reminder-ends) for when a reminder ends without waking it. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
+- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. When the time comes, the agent wakes once, reads the thread again, and replies if there is something to say. The cost of that turn comes out of the agent's budget. It does not wake once 80% of the budget is used, or when the budget is 0. See [below](#reminder-ends) for when a reminder ends without waking it. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
 
 1. Open the agent's **Conversation log** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
 2. Expand a wait to see its pull request, the agent's note, and what has come in.
@@ -194,12 +194,12 @@ The **Watching** section on the agent's **Conversation log** tab lists two kinds
 
 The same items show in two more places, where you can also turn them off: what you asked for under the **Watching** tab of **My sessions**, and what a session watches as a card at the end of its conversation.
 
-### When a reminder ends without waking the agent [#reminder-ends]
+### When a reminder ends without running [#reminder-ends]
 
 If any of these holds when the time comes, the reminder ends and the agent is not woken. **Ended** shows why.
 
 - The agent is stopped, or has no admin.
-- The agent's budget is 0 or used up.
+- The agent's budget is 0, or 80% of it is used.
 - The channel is archived or the agent is not in it, or the channel is shared with another organization.
 - The message that asked for it was deleted.
 - The person who asked can no longer use the agent, or is not in the private channel. Leaving a public channel does not end it.

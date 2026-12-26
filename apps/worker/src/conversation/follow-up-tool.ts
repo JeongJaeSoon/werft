@@ -6,8 +6,8 @@ import type { FollowUpSetRefusal } from "@werft-ai/contracts/follow-ups";
 
 /** What the follow-up tool tells the model it is for. */
 export const FOLLOW_UP_TOOL_DESCRIPTION = [
-  "Sets one time to look at this thread again by yourself. When it comes, Werft starts a new turn of yours here, and what you find you say in this thread. Use it when the person asks you to look, check or remind them again later, once.",
-  "`action` is `set` with `after_minutes`, how long from now, and `note`, what to look at then in your own words: you read it again at that time. Or `cancel` to take back the one set in this thread.",
+  "Sets a reminder: one time to look at this thread again by yourself. When it comes, Werft starts a new turn of yours here, and what you find you say in this thread. Use it when the person asks you to look, check or remind them again later, once. Call it a reminder to people, 리마인드 in Korean and リマインド in Japanese, as their screens do.",
+  "`action` is `set` with `after_minutes`, how long from now, and `note`, what to look at then in your own words: you read it again at that time. Or `cancel` to turn off the reminder set in this thread.",
   "A thread has one at a time: setting another takes the place of the same person's, and one someone else asked for stays as it is. For something again and again, or at a set time every day or week, use propose_routine if you have it, not this.",
   "Promise to come back only after this tool answered that it is set. Each time you come back is paid from your own monthly budget.",
   "It is not the turn's decision: after it answers, call a decision tool, and with reply say when you will look again, or why you cannot.",
@@ -50,7 +50,7 @@ const REFUSED: Record<FollowUpSetRefusal | "tool_call_limit", string> = {
   audience_unconfirmed:
     "who can see this channel could not be checked just now. Say so, and that they can ask again in a moment.",
   budget_refused:
-    "what you do by yourself is paid from your own monthly budget, and there is none left or none set. Say so, and that an admin can set it in the Werft console.",
+    "what you do by yourself stops at 80% of your monthly budget, and that point is reached or no budget is set. Say so, and that an admin can raise it in the Werft console.",
   waits_for_person:
     "you came back here several times with no answer from a person, so the next one waits until a person turns it on. Do not say that you will come back.",
   thread_quiet:
@@ -58,7 +58,7 @@ const REFUSED: Record<FollowUpSetRefusal | "tool_call_limit", string> = {
   cancelled_by_person:
     "a person turned off the one that started this turn. Finish what you can now, and set no other unless a person asks.",
   set_by_another:
-    "someone else asked for the one set in this thread, so it was neither changed nor taken back. Say that one is set here already, and that they can ask you in a new thread for one of their own. Only if they want this one stopped, use scheduled_work: it judges whether they may.",
+    "someone else asked for the reminder set in this thread, so it was neither changed nor taken back. Say that one is set here already, and that they can ask you in a new thread for one of their own. Only if they want this one stopped, use scheduled_work: it judges whether they may.",
   too_far: "it is too far ahead.",
   tool_call_limit:
     "this turn has no tool calls left. Do not say that you will come back.",
