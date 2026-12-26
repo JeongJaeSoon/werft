@@ -280,7 +280,7 @@ export async function codeChannelHandoffs(
     async writes(sessionId: SessionId, channel: string): Promise<void> {
       await sessions.appendMessage(asker, sessionId, {
         idempotencyKey: randomUUID(),
-        body: { message: "And the plan." },
+        body: { message: "And the plan.", mode: "enqueue" },
       });
       await askedIn(sessionId, channel);
     },

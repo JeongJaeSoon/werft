@@ -1,5 +1,5 @@
 // The settings menu's names before the rename. A path, link or button that
-// still says one sends people to a row that is no longer there. "연동 계정"
+// still says one sends people to a row that is no longer there. "내 계정 연결"
 // and "連携アカウント" are the personal list's own row, and the en row is
 // lowercase "App integrations", so they stay. "허용 주소" is still the tab
 // inside Website access, so only the sentences that sent people to it as

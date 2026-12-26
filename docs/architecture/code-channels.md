@@ -65,7 +65,8 @@
 | `packages/adapters/chat/slack/src/slack-session-handler.ts` | 방금 받은 글의 상태 값 | 값만 나가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-sender-name.ts` | 한 사람에게만 보이는 글을 보내는 함수 | 쓰거나 누른 사람에게만 보인다 |
 | `packages/adapters/chat/slack/src/slack-account-ask.ts` | 계정을 연결하라는 안내 | 그 사람에게만 보이고 내용이 없다 |
-| `packages/adapters/chat/slack/src/slack-app-home.ts` | 앱 홈 화면 | 여는 사람에게만 보인다 |
+| `packages/adapters/chat/slack/src/slack-app-home.ts` | 앱 홈 화면 | 여는 사람에게만 보인다. 옮긴 일은 콘솔에서 그 세션을 볼 수 있는 사람의 목록에만 나온다 |
+| `packages/adapters/chat/slack/src/slack-home-press.ts` | 앱 홈 화면에서 연 창 | 누른 사람에게만 보인다. 누를 때 누구인지 다시 확인하고, 그 사람이 볼 수 있는 일만 보인다 |
 | `packages/adapters/chat/slack/src/slack-handoff-line.ts` | 맡긴 일의 줄에서 연 창 | 누른 사람에게만 보인다. 위의 판정을 받는 줄은 그 일의 세션을 볼 수 있는 사람에게만 내용을 보인다 |
 | `packages/adapters/chat/slack/src/slack-emoji-ask.ts` | 이모지로 시킨 일의 거절 | 그 사람에게만 보이고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-member-notice.ts` | 자기 계정에 대한 안내 | 그 사람의 DM에 가고 내용이 없다 |

@@ -43,6 +43,7 @@ function tools(
       return decide();
     },
     waitTool: async () => ({ outcome: "none_set" }),
+    scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
     handoffTool: async () => ({ outcome: "turn_not_held" }),
   });
   return { t, calls, decisions };
@@ -820,6 +821,7 @@ describe("[보안] a decision that copies a post a search found", () => {
         return { outcome: "accepted" };
       },
       waitTool: async () => ({ outcome: "none_set" }),
+      scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),
     });
     const call = (name: string, input: Record<string, unknown>) => {
@@ -971,6 +973,7 @@ describe("[보안] a report of a channel that copies a post it read", () => {
         return { outcome: "accepted" };
       },
       waitTool: async () => ({ outcome: "none_set" }),
+      scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),
     });
     const call = (name: string, input: Record<string, unknown>) => {

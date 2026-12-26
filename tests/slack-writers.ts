@@ -39,4 +39,4 @@ export function uses(pattern: RegExp): Record<string, number> {
 
 /** A call that writes in Slack itself, not by a row of the outbox. */
 export const DIRECT_SLACK_WRITE =
-  /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;
+  /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|pushView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;

@@ -84,13 +84,18 @@ function writtenAt(row: { payload: unknown; receivedAt: Date }): number {
  * emoji names the channel of the message it is on. Read from the payload,
  * which a received row keeps, so rows stored with a thread's conversation_key
  * line up with the rest of their channel. Null for an event that names no
- * channel.
+ * channel. A Home tab is drawn in a line of its person's own: each drawing
+ * replaces the last, so one begun earlier must not end later.
  */
 const lane = (alias: string) =>
   sql.raw(
-    `(${alias}.slack_app_id::text || ':' || NULLIF(CASE jsonb_typeof(${alias}.payload->'event'->'channel')
-      WHEN 'string' THEN ${alias}.payload->'event'->>'channel'
-      WHEN 'object' THEN ${alias}.payload->'event'->'channel'->>'id'
+    `(${alias}.slack_app_id::text || ':' || NULLIF(CASE
+      WHEN ${alias}.event_type = 'app_home_opened'
+        THEN 'home:' || (${alias}.payload->'event'->>'user')
+      WHEN jsonb_typeof(${alias}.payload->'event'->'channel') = 'string'
+        THEN ${alias}.payload->'event'->>'channel'
+      WHEN jsonb_typeof(${alias}.payload->'event'->'channel') = 'object'
+        THEN ${alias}.payload->'event'->'channel'->>'id'
       ELSE ${alias}.payload->'event'->'item'->>'channel'
     END, ''))`,
   );
@@ -210,8 +215,12 @@ export function createPostgresSlackInboundEventStore(
                       -- from there on; the rest of its channel goes on. A
                       -- stop word behind nothing but replies waiting for
                       -- their By The Way turn's end goes on too: the stop
-                      -- does not wait for an answer to a question.
-                      SELECT r.*, COALESCE(r.conversation_key IS NOT NULL AND CASE
+                      -- does not wait for an answer to a question. A Home
+                      -- tab's drawing sets aside itself alone: a later one
+                      -- shows all it would have.
+                      SELECT r.*, COALESCE(CASE
+                        WHEN r.event_type = 'app_home_opened' THEN ${waiting}
+                        WHEN r.conversation_key IS NULL THEN false
                         WHEN r.stop_word IS TRUE AND NOT ${waiting}
                           AND COALESCE(bool_and(${waiting}
                             AND COALESCE(r.next_attempt_at = r.answer_wait_until, false))
