@@ -1262,12 +1262,15 @@ async function slackPass({
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.
-    const members = wireSlackChannelMembers({
+    const asking = {
       ...calling,
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
-      store: createPostgresChannelMemberStore(db),
       logger,
+    };
+    const members = wireSlackChannelMembers({
+      ...asking,
+      store: createPostgresChannelMemberStore(db),
     });
     const drainOutbox = (
       by: Pick<
@@ -1293,16 +1296,7 @@ async function slackPass({
         members,
         handoffLines: createPostgresHandoffLineStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
-        ...wireOutboxReadChecks(
-          {
-            db,
-            ...calling,
-            appStore: createPostgresSlackAppStore(db, secretKey),
-            secrets: () => createPostgresSecretStore(db, secretKey),
-            logger,
-          },
-          passOver.signal,
-        ),
+        ...wireOutboxReadChecks({ db, ...asking }, passOver.signal),
         readersUntold,
         storeDown: outboxStoreDown,
         logger,
