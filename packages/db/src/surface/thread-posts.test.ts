@@ -165,15 +165,19 @@ const post = (
   requestId = REQUEST,
 ) => posts().post({ ...of, requestId, text });
 
-/** `by` allows a call that posts `text`, once, as the attempt's turn asked. */
+/**
+ * `by` allows a call that posts `text`, once, as the attempt's turn asked, on
+ * a card that showed `shown`.
+ */
 const approve = (
   of: { sessionId: string; attemptId: string },
   text: string,
   by = OWNER,
+  shown = text,
 ) =>
   client.query(
     `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
-     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text, 'input', jsonb_build_object('text', $6::text)), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
      FROM turns WHERE session_id = $1 AND status = 'running'`,
     [
       of.sessionId,
@@ -190,6 +194,7 @@ const approve = (
         },
         surface: { kind: "web" },
       }),
+      shown,
     ],
   );
 
@@ -1270,6 +1275,19 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await post(of, SECRET_TEXT)).toBe("unapproved");
     await client.query("DELETE FROM approval_spends");
     await client.query("DELETE FROM pending_requests");
+  });
+
+  test("an approval posts only the text its card showed", async () => {
+    const of = await session();
+    await reviewAll(true);
+    await listed(of);
+    await approve(of, "The summary.", OWNER, "Another text.");
+    expect(await post(of, "The summary.")).toBe("unapproved");
+    expect(await post(of, "Another text.")).toBe("unapproved");
+    expect(await outboxRows()).toEqual([]);
+
+    await approve(of, "The summary.");
+    expect(await post(of, "The summary.")).toBe("posted");
   });
 
   test("an approval kept for the session posts the text it was given on, once, and no other", async () => {

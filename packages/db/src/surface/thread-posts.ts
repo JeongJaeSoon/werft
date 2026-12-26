@@ -229,13 +229,16 @@ async function requesterApproved(
   to: AttachedThread,
   call: { sessionId: string; attemptId: string; text: string },
 ): Promise<boolean> {
+  const inputHash = approvalInputHash(THREAD_POST_REQUEST_TOOL, {
+    text: call.text,
+  });
   const approval = await spendCallApproval(tx, {
     sessionId: call.sessionId,
     attemptId: call.attemptId,
     tool: THREAD_POST_REQUEST_TOOL,
-    inputHash: approvalInputHash(THREAD_POST_REQUEST_TOOL, {
-      text: call.text,
-    }),
+    inputHash,
+    // A text a card would mask or alter was refused before this.
+    shownHash: inputHash,
     askedInAuto: true,
   });
   if (approval.kind !== "spent") return false;
