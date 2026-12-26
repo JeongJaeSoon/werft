@@ -32,13 +32,14 @@ const revisionsOf = (file: SQL): SQL =>
     FROM memory_revisions mv WHERE mv.document_id = ${file}.id)`;
 
 /**
- * `revisionsOf` of a refusal: the session and the turn that left it. A file's
- * whose turn is not there came from what cannot be told.
+ * `revisionsOf` of a refusal: the session and the turn that left it. That of a
+ * whole turn names nothing, so its session is all it is from. A file's whose
+ * turn is not there came from what cannot be told.
  */
 const refusedIn = (refusal: SQL): SQL =>
   sql`(SELECT ${refusal}.workspace_id, ${refusal}.session_id AS author_session_id,
-      CASE WHEN rt.id IS NULL AND ${refusal}.path <> ${MEMORY_HARVEST_WHOLE_TURN_PATH}
-        THEN '{}'::jsonb ELSE rt.sources END AS sources
+      CASE WHEN ${refusal}.path = ${MEMORY_HARVEST_WHOLE_TURN_PATH} THEN NULL
+        WHEN rt.id IS NULL THEN '{}'::jsonb ELSE rt.sources END AS sources
     FROM (SELECT 1) one LEFT JOIN turns rt
       ON rt.session_id = ${refusal}.session_id AND rt.sequence = ${refusal}.turn_id)`;
 

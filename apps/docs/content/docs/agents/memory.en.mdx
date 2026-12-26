@@ -123,7 +123,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 ## Refused records
 
-Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A row meant for a folder is shown only to those who may see that folder, and a row with no folder or a whole-turn refusal only to those who may see its session. Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
+Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
 
 - **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).

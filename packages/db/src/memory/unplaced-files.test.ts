@@ -345,7 +345,8 @@ describe("the memory files that no folder could be chosen for", () => {
     await refusal(s, "told.md", { session: open, turn: 1 });
     await refusal(s, "open.md", { session: open, turn: 2 });
     await refusal(s, "no-turn.md", { session: open, turn: null });
-    await refusal(s, "(turn)", { session: open, turn: null });
+    // All of a turn names no file: whoever sees its session is told.
+    await refusal(s, "(turn)", { session: open, turn: 1 });
     await refusal(s, "no-session.md", { session: null, turn: null });
     const { lists, named } = listsOf();
     const theirs = ["(turn)", "open.md"];
