@@ -606,8 +606,8 @@ describe("chatItems for what the engine said after its turn ended", () => {
         (locale) => defaultMessages[locale]["session.event.threadPostsStopped"],
       ),
     ).toEqual([
-      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 다시 켜도 저절로 올라가지 않습니다.",
-      "An emergency stop kept a post from the thread. It does not go up by itself once the stop is over.",
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+      "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
       "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
     ]);
   });

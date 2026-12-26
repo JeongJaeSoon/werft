@@ -189,7 +189,7 @@ describe("the activity tab's record", () => {
       ],
     });
     expect(rows.map((row) => row.what)).toContain(
-      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 다시 켜도 저절로 올라가지 않습니다.",
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
     );
   });
 

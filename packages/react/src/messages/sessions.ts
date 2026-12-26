@@ -488,7 +488,7 @@ export const sessionsKo = {
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.threadPostsStopped":
-    "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 다시 켜도 저절로 올라가지 않습니다.",
+    "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
@@ -978,7 +978,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.threadPostsStopped":
-    "An emergency stop kept a post from the thread. It does not go up by itself once the stop is over.",
+    "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
   "session.event.agentDeleted":
     "This work stopped because the agent was deleted.",
   "session.event.permissionRevoked":

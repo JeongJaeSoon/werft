@@ -54,7 +54,7 @@ export const agentEmergencyStopKo = {
   "agent.estop.channelOff":
     "채널의 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
   "agent.estop.channelOffOpen":
-    "채널의 긴급 정지를 풀면 바로 새 글을 다시 받습니다.",
+    "채널의 긴급 정지를 풀면 바로 새 글을 보낼 수 있습니다.",
   "agent.estop.channelWhy": "채널에서 에이전트가 긴급 정지됨",
   "agent.estop.sessionLine": "긴급 정지 · {who} · {at} · 이유: {reason}",
   "agent.estop.sessionLineUnknown": "긴급 정지 · {at} · 이유: {reason}",
@@ -124,9 +124,9 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.channelPrivate":
     "The agent was emergency-stopped in a private channel, so this session stopped.",
   "agent.estop.channelOff":
-    "Once the channel's emergency stop is lifted, press Resume to write here again. It does not go on by itself.",
+    "Once the channel's emergency stop is lifted, press Resume to write here again. It does not continue on its own.",
   "agent.estop.channelOffOpen":
-    "It takes new messages again as soon as the channel's emergency stop is lifted.",
+    "You can send new messages as soon as the channel's emergency stop is lifted.",
   "agent.estop.channelWhy": "The agent is emergency-stopped in the channel",
   "agent.estop.sessionLine": "Emergency stop · {who} · {at} · Reason: {reason}",
   "agent.estop.sessionLineUnknown": "Emergency stop · {at} · Reason: {reason}",
@@ -197,7 +197,7 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.channelOff":
     "チャンネルの緊急停止を解除した後、[再開] を押すと続けて書けます。自動では続きません。",
   "agent.estop.channelOffOpen":
-    "チャンネルの緊急停止を解除すると、すぐに新しいメッセージを受け付けます。",
+    "チャンネルの緊急停止を解除すると、すぐに新しいメッセージを送れます。",
   "agent.estop.channelWhy": "チャンネルでエージェントが緊急停止中",
   "agent.estop.sessionLine": "緊急停止 · {who} · {at} · 理由: {reason}",
   "agent.estop.sessionLineUnknown": "緊急停止 · {at} · 理由: {reason}",
