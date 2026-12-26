@@ -19,10 +19,12 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionLinks, sessions, slackOutbox, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
@@ -577,9 +579,15 @@ describe("a notice's days", () => {
 
     test("a session with no thread is told on the console's list as ever", async () => {
       const sessionId = await idleSession(40 * DAY);
-      const other = await idleSession(DAY);
-      await fixtureSessionThread(db, other);
-      await stopped(true);
+      const [agent] = await db.select().from(schema.agents);
+      const admin = await person(db, agent?.workspaceId ?? "", "admin");
+      await db.update(schema.agents).set({
+        status: "paused",
+        emergencyStoppedAt: new Date(),
+        emergencyStoppedBy: idOf(admin),
+        emergencyStopReason: "a drill",
+      });
+      expect(await emergencyStopHolds(db, sessionId)).toBe(true);
       expect((await run(30))?.notified).toBe(1);
       expect((await rowOf(sessionId))?.slack_notice).toBe("no_thread");
     });
