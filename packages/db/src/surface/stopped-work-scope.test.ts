@@ -423,7 +423,7 @@ describe("what a person was asked of their own account", () => {
           : {}),
       };
       await accountAskCarriedOut(db, stays.done);
-      const before = new Map<string, unknown>();
+      const before = new Map<string, Awaited<ReturnType<typeof row>>>();
       for (const [name, id] of Object.entries(stays)) {
         before.set(name, await row(id));
       }

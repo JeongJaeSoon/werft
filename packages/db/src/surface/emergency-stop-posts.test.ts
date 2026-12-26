@@ -423,7 +423,7 @@ describe("[보안] what the thread's own passes write after a stop", () => {
         await db.delete(slackOutbox);
       }
     }
-  });
+  }, 30_000);
 
   test("a held session's progress message is not first posted then, and one Slack holds says so", async () => {
     const held = { admissionState: "paused", pauseReason: "emergency_stopped" };

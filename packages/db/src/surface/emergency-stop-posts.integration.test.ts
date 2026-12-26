@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -14,6 +15,11 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  createPostgresMcpAccountAskStore,
+  insertAccountNeed,
+  openAccountAsk,
+} from "../extensions/mcp/account-asks.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { slackOutbox } from "../schema.ts";
@@ -23,6 +29,9 @@ import {
   stoppableThread,
 } from "../testing/emergency-stops.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
+import { idOf, person } from "../testing/people.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
+import { attachAskedSession } from "./account-ask-pass.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -125,6 +134,72 @@ integration("[보안] an emergency stop beside sends on PostgreSQL", () => {
     },
     30_000,
   );
+
+  test("work a person allowed that meets a stop of the channel waits, and does not start", async () => {
+    const [requester, serverId] = [
+      idOf(await person(db, at.workspaceId, "member")),
+      randomUUID(),
+    ];
+    await pool.query(
+      `INSERT INTO workspace_mcp_servers (id, workspace_id, name, url,
+         auth_kind, network, connection_layers)
+       VALUES ($1, $2, 'calendar', 'https://mcp.example.com', 'bearer', 'public', '{user}')`,
+      [serverId, at.workspaceId],
+    );
+    await insertAccountNeed(
+      db,
+      { sessionId: at.sessionId, turn: 1, serverId },
+      {
+        workspaceId: at.workspaceId,
+        agentId: at.agentId,
+        requesterUserId: requester,
+        requesterSlackUserId: "U0ASKER",
+        teamId: "T1",
+        channelId: at.channelId,
+        threadTs: "100.1",
+      },
+    );
+    const [ask] = await db.select().from(schema.mcpAccountAsks);
+    if (!ask) throw new Error("no need");
+    await openAccountAsk(db, ask.id, ["allow"]);
+    await createPostgresMcpAccountAskStore(db).choose({
+      id: ask.id,
+      choice: "allow",
+    });
+    const { sessionId } = await newPartitionedSession(db, "stop-allowed");
+    await holding(
+      [
+        `UPDATE surface_bindings SET mode = 'off', emergency_stopped_at = now(),
+           emergency_stop_reason = 'a drill'
+         WHERE id = '${at.bindingId}'`,
+      ],
+      async (pid, commit) => {
+        let settled = false;
+        const starting = db
+          .transaction((tx) =>
+            attachAskedSession(tx as unknown as Database, {
+              askId: ask.id,
+              sessionId,
+              userId: requester,
+            }),
+          )
+          .then(
+            () => "started",
+            (error: Error) => error.message,
+          )
+          .finally(() => {
+            settled = true;
+          });
+        expect(await waitsOn(db, pid, () => settled)).toBe(true);
+        await commit();
+        expect(await starting).toContain("is stopped");
+      },
+    );
+    expect(await db.select().from(schema.threadPersonalSessions)).toHaveLength(
+      0,
+    );
+    await at.turnOn("channel");
+  }, 30_000);
 
   test.each(STOP_REACHES)(
     "a stop of the %s that meets a send at its post waits, and ends its retry",
