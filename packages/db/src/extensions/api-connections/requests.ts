@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/platform";
 import { ENTRY_METHODS, egressHostsOpening } from "@werft-ai/system";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   attemptReadsOnly,
   githubApiAt,
@@ -19,8 +20,8 @@ import {
 import type { Database } from "../../queries.ts";
 import {
   agents,
+  apiConnectionFields,
   apiConnectionHosts,
-  apiConnections,
   egressBundleEntries,
   egressBundlePlaces,
   egressRequests,
@@ -205,12 +206,21 @@ type Place = {
   agentId: string | null;
   address: Address;
 };
+type AgentPlace = Place & { agentId: string };
 type NamedAgent = { agent_id: string; name: string };
-/** The path patterns a method's requests are held to; one of none is every path. */
+/**
+ * By method, the path patterns that open the key's requests; one of none is
+ * every path the key may go to.
+ */
 type Carried = Map<string, (readonly string[])[]>;
 
-/** Stands for every agent that has no row and no connection of its own. */
-const ANY_AGENT = "00000000-0000-0000-0000-000000000000";
+/** An agent as one is made: with the columns' defaults and nothing of its own. */
+const NEW_AGENT = {
+  id: "00000000-0000-0000-0000-000000000000",
+  name: "",
+  publicWebRead: agents.publicWebRead.default === true,
+  githubEnabled: agents.githubEnabled.default === true,
+};
 
 /**
  * What the egress proxy would be told of these addresses, by the rules its own
@@ -283,26 +293,50 @@ export async function judgeAddresses(
       ),
     )
     .orderBy(egressBundleEntries.id);
+  const mine = alias(apiConnectionFields, "agent_fields");
+  const theirs = alias(apiConnectionFields, "workspace_fields");
+  const ownAddress = {
+    agentId: mine.agentId,
+    host: apiConnectionHosts.host,
+    port: apiConnectionHosts.port,
+  };
+  const ofAgents = and(
+    eq(mine.workspaceId, workspaceId),
+    isNotNull(mine.agentId),
+    inArray(apiConnectionHosts.host, hosts),
+  );
+  // Where an agent has a connection of its own, or one that replaces, by a
+  // variable name, a workspace's that goes there.
   const own = await db
-    .select({
-      agentId: apiConnections.agentId,
-      host: apiConnectionHosts.host,
-      port: apiConnectionHosts.port,
-    })
-    .from(apiConnections)
+    .select(ownAddress)
+    .from(mine)
     .innerJoin(
       apiConnectionHosts,
-      eq(apiConnectionHosts.connectionId, apiConnections.id),
+      eq(apiConnectionHosts.connectionId, mine.connectionId),
     )
-    .where(
-      and(
-        eq(apiConnections.workspaceId, workspaceId),
-        isNotNull(apiConnections.agentId),
-        inArray(apiConnectionHosts.host, hosts),
-      ),
+    .where(ofAgents)
+    .union(
+      db
+        .select(ownAddress)
+        .from(mine)
+        .innerJoin(
+          theirs,
+          and(
+            eq(theirs.workspaceId, mine.workspaceId),
+            eq(theirs.envName, mine.envName),
+            isNull(theirs.agentId),
+          ),
+        )
+        .innerJoin(
+          apiConnectionHosts,
+          eq(apiConnectionHosts.connectionId, theirs.connectionId),
+        )
+        .where(ofAgents),
     );
 
-  const agentsById = new Map(everyone.map((agent) => [agent.id, agent]));
+  const agentsById = new Map(
+    [NEW_AGENT, ...everyone].map((agent) => [agent.id, agent]),
+  );
   const rowsAt = new Map<string, typeof rows>();
   for (const row of rows) {
     const at = `${row.host} ${row.port}`;
@@ -354,21 +388,41 @@ export async function judgeAddresses(
       { workspaceId, publicWebRead, ...place.address },
     );
 
-  /** Whether the egress proxy is told to open the address, as it would ask. */
-  async function opened(
-    place: Place,
-    publicWebRead: boolean,
+  /** An agent with nothing of its own at the address has a new one's answer. */
+  const answered = new Map<string, ReturnType<typeof fieldsAt>>();
+  function fieldsFor(
+    { agentId, address }: AgentPlace,
     without?: string,
-  ): Promise<boolean> {
+  ): ReturnType<typeof fieldsAt> {
+    const at = `${address.host} ${address.port}`;
+    const asked = ownAt.has(`${agentId} ${at}`) ? agentId : NEW_AGENT.id;
+    const key = `${asked} ${at} ${without}`;
+    const known =
+      answered.get(key) ?? fieldsAt({ agentId: asked, address, without });
+    answered.set(key, known);
+    return known;
+  }
+
+  /** Whether the egress proxy is told to open the address, as it would ask. */
+  async function opened(place: AgentPlace, without?: string): Promise<boolean> {
+    const publicWebRead =
+      workspace?.publicWebRead === true ||
+      agentsById.get(place.agentId)?.publicWebRead === true;
     // A key opens an address and never shuts one, so one open by itself
     // needs no question about keys.
-    if (opensWith(place, [], publicWebRead)) return true;
-    const fields = await fieldsAt({
-      agentId: place.agentId ?? ANY_AGENT,
-      address: place.address,
-      without,
-    });
-    return opensWith(place, fields, publicWebRead);
+    return (
+      opensWith(place, [], publicWebRead) ||
+      opensWith(place, await fieldsFor(place, without), publicWebRead)
+    );
+  }
+
+  /** What the agent's requests to the address meet once the connection is deleted. */
+  async function deleting(place: AgentPlace, connectionId: string) {
+    const [now, after] = await Promise.all([
+      opened(place),
+      opened(place, connectionId),
+    ]);
+    return { closes: now && !after, staysOpen: after };
   }
 
   /**
@@ -414,13 +468,13 @@ export async function judgeAddresses(
      * deleted.
      */
     async carries(
-      place: Place & { agentId: string },
+      place: AgentPlace,
       connectionId: string,
       without?: string,
     ): Promise<Carried> {
       const carried: Carried = new Map();
       if (neverAttached(place)) return carried;
-      const fields = await fieldsAt({ ...place, without });
+      const fields = await fieldsFor(place, without);
       const field = fields.find(
         (one) =>
           one.connectionId === connectionId &&
@@ -451,10 +505,13 @@ export async function judgeAddresses(
           methods === null || methods.includes(method);
         const opened = openers.filter(takes);
         if (!takes(own) || opened.length === 0) continue;
+        const all = (patterns: readonly string[]) =>
+          own.pathPatterns.length > 0 &&
+          own.pathPatterns.every((pattern) => patterns.includes(pattern));
         carried.set(
           method,
           opened.map(({ pathPatterns }) =>
-            pathPatterns.length === 0 ? own.pathPatterns : pathPatterns,
+            all(pathPatterns) ? [] : pathPatterns,
           ),
         );
       }
@@ -465,46 +522,29 @@ export async function judgeAddresses(
      * Whether the egress proxy lets the agent's requests to the address
      * through now, and would let none through once the connection is deleted.
      */
-    async closesWithout(place: Place, connectionId: string): Promise<boolean> {
-      const publicWebRead =
-        workspace?.publicWebRead === true ||
-        (place.agentId !== null &&
-          agentsById.get(place.agentId)?.publicWebRead === true);
-      const [now, after] = await Promise.all([
-        opened(place, publicWebRead),
-        opened(place, publicWebRead, connectionId),
-      ]);
-      return now && !after;
-    },
+    closesWithout: async (place: AgentPlace, connectionId: string) =>
+      (await deleting(place, connectionId)).closes,
 
     /**
-     * The agents the address stays open to once the workspace's connection is
-     * deleted, by what each has of its own: GitHub, public web read, an
-     * allowed address or another connection; "all" when that is every agent
-     * there is.
+     * What deleting the workspace's connection does to the address, asked for
+     * each agent there is and for one made later.
      */
-    async staysOpenTo(
-      address: Address,
-      connectionId: string,
-    ): Promise<NamedAgent[] | "all"> {
-      const { host, port } = address;
-      const open = await Promise.all(
-        everyone.map(async (agent) => {
-          const place = { agentId: agent.id, address };
-          const hasItsOwn =
-            githubOf(place) !== null ||
-            agent.publicWebRead ||
-            ownAt.has(`${agent.id} ${host} ${port}`) ||
-            entriesFor(place).some(
-              (entry) => entry.agentId !== null && entry.kind === "allow",
-            );
-          return hasItsOwn && opened(place, agent.publicWebRead, connectionId);
-        }),
+    async onDelete(address: Address, connectionId: string) {
+      const [later, ...now] = await Promise.all(
+        [NEW_AGENT, ...everyone].map(({ id }) =>
+          deleting({ agentId: id, address }, connectionId),
+        ),
       );
-      const kept = everyone.filter((_, at) => open[at]);
-      return kept.length > 0 && kept.length === everyone.length
-        ? "all"
-        : kept.map(named);
+      const closesNow = now.some(({ closes }) => closes);
+      if (!closesNow && !later?.closes) return { closes_on_delete: false };
+      const open = everyone.filter((_, at) => now[at]?.staysOpen);
+      if (open.length === 0) return { closes_on_delete: true };
+      return {
+        closes_on_delete: false,
+        ...(!closesNow && open.length === everyone.length
+          ? { closes_to_new_agents: true }
+          : { stays_open_to: open.map(named) }),
+      };
     },
   };
 }

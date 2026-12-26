@@ -117,7 +117,8 @@ const listedAddressShape = {
   ...addressShape,
   /**
    * Whether requests go to the address now and none will once this connection
-   * is deleted: those of the agent the list is for, or of every agent.
+   * is deleted: those of the agent the list is for, or of every agent there
+   * is. With no agent yet, those of one made later.
    */
   closes_on_delete: z.boolean(),
   /**
@@ -183,13 +184,15 @@ export const listApiConnectionsResponseSchema = z.strictObject({
           ...listedAddressShape,
           /**
            * Set when a delete closes the address to some agents only: those it
-           * stays open to, by what they have of their own. Left out when that
-           * is every agent.
+           * stays open to, by their own settings. Left out, with neither
+           * `closes_on_delete` nor `closes_to_new_agents` true, when it closes
+           * to none.
            */
           stays_open_to: z.array(z.strictObject(namedAgentShape)).optional(),
           /**
            * Set when a delete closes the address to no agent there is, as each
-           * has it open by something of its own, but does to one made later.
+           * has it open by something of its own, but does to one made later,
+           * which starts with GitHub on and public web read off.
            */
           closes_to_new_agents: z.boolean().optional(),
           /**

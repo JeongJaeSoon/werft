@@ -194,15 +194,10 @@ export async function listApiConnections(
     id: string,
     address: { host: string; port: number },
   ): Promise<Connection["hosts"][number]> {
-    const closes = await judge.closesWithout({ agentId: null, address }, id);
-    const stays = closes ? await judge.staysOpenTo(address, id) : [];
     const never = judge.neverAttachedFor(address);
     return {
       ...address,
-      closes_on_delete: closes && stays.length === 0,
-      ...(stays === "all"
-        ? { closes_to_new_agents: true }
-        : stays.length > 0 && { stays_open_to: stays }),
+      ...(await judge.onDelete(address, id)),
       ...(never === "all"
         ? { unused: true }
         : never.length > 0 && { unused_for: never }),

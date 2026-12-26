@@ -982,6 +982,13 @@ describe("a workspace's and an agent's API connections", () => {
       () => allowed(V1),
     ],
     [
+      "every path allowed keeps a key held to one of the workspace's paths",
+      { open: true, loses: false, openAfter: true },
+      { pathPatterns: ["^/v2/", "^/v1/"] },
+      { opensHosts: false, ...V1 },
+      () => allowed({}),
+    ],
+    [
       "the key is to go with no request the workspace's opens",
       { open: false, loses: false, openAfter: false },
       { methods: READS },
@@ -1174,8 +1181,8 @@ describe("a workspace's and an agent's API connections", () => {
 
   test("[보안] a delete is not said to close GitHub's API where every agent has GitHub on", async () => {
     const id = await connection(null, { env, host: GITHUB });
-    // Nothing keeps it open to an agent made later with GitHub off.
-    expect(await sharedAt(id)).toEqual({ closes: false, toNew: true });
+    // One made later has GitHub on too.
+    expect(await sharedAt(id)).toEqual({ closes: false });
     await setAgent(world.other, { githubEnabled: false });
     expect(await sharedAt(id)).toEqual({
       closes: false,
@@ -1185,6 +1192,44 @@ describe("a workspace's and an agent's API connections", () => {
     await setAgent(world.agentId, { status: "archived" });
     expect(await sharedAt(id)).toEqual({ closes: true });
   });
+
+  test("[보안] with no agent yet, a delete is said to close what it closes to the first one made", async () => {
+    const github = await connection(null, { env, host: GITHUB });
+    const id = await theirs({ env: "OTHER_KEY" });
+    await setAgent(world.agentId, { status: "archived" });
+    await setAgent(world.other, { status: "archived" });
+    expect(await sharedAt(github)).toEqual({ closes: false });
+    expect(await sharedAt(id)).toEqual({ closes: true });
+  });
+
+  test("[보안] a delete is said to close an address to agents made later alone where each there is allows it for itself", async () => {
+    const id = await theirs();
+    await place(world.agentId, HOST, "allow");
+    await place(world.other, HOST, "allow");
+    expect(await sharedAt(id)).toEqual({ closes: false, toNew: true });
+  });
+
+  test.each([
+    ["at another address", { host: AGENT_HOST, opensHosts: false }],
+    ["with no key", { opensHosts: false, keyed: false }],
+  ])(
+    "[보안] a delete is said to close an address to the agent that replaces the other secret open there: %s",
+    async (_, own) => {
+      const id = await theirs();
+      await theirs({ env: "OTHER_KEY" });
+      expect(await sharedAt(id)).toEqual({ closes: false });
+      await mine({ env: "OTHER_KEY", ...own });
+      expect(await sharedAt(id)).toEqual({
+        closes: false,
+        stays: [world.other],
+      });
+      await setAgent(world.other, { status: "archived" });
+      expect(await sharedAt(id)).toEqual({ closes: true });
+      expect((await find(HOST)).outcome).toBe("listed");
+      await remove(id);
+      expect((await find(HOST)).outcome).toBe("unlisted");
+    },
+  );
 
   test("[보안] the workspace's list says a key at an Enterprise Server's API is not used once every agent works with GitHub, and else for whom", async () => {
     await serverRepository();
