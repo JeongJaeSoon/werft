@@ -132,13 +132,13 @@ describe("alpha path over public HTTP", () => {
         "interrupted",
       );
 
-      // 7. pause: the worker drains, checkpoints and goes away. An
-      // interrupted turn leaves the session `stopped`, not `idle`; its
-      // worker stays for the next message.
+      // 7. pause: the worker drains, checkpoints and goes away. The turn a
+      // person stopped, settled above, leaves the session `idle`; its worker
+      // stays for the next message.
       await api.sessionUntil(
         sessionId,
-        "is stopped",
-        (s) => s.status === "stopped",
+        "is idle after the stop",
+        (s) => s.status === "idle",
       );
       const pause = await api.control(sessionId, "pause", {
         expected_revision: await revision(sessionId),

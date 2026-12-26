@@ -53404,7 +53404,7 @@ export interface operations {
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "agent_id": null,
                      *           "departed_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *           "status": "stopped",
+                     *           "status": "idle",
                      *           "admission_state": "active",
                      *           "revision": 4,
                      *           "created_at": "2026-10-11T00:00:00.000Z",
