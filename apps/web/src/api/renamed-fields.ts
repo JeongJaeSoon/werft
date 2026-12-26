@@ -35,8 +35,6 @@ export const RENAMED_IN: ReadonlySet<string> = new Set<OperationKey>([
   "GET /v1/sessions",
   "GET /v1/sessions/{id}",
   "GET /v1/sessions/{id}/achievements",
-  "GET /v1/sessions/{id}/push-requests",
-  "GET /v1/sessions/{id}/push-requests/{push_request_id}",
   "GET /v1/usable-agents",
   "PATCH /v1/agents/{id}",
   "PATCH /v1/sessions/{id}",
@@ -47,7 +45,6 @@ export const RENAMED_IN: ReadonlySet<string> = new Set<OperationKey>([
   "POST /v1/agents/{id}/slack/app/events/recheck",
   "POST /v1/ownerless-agents/{id}/admins",
   "POST /v1/sessions/{id}/audit-read",
-  "POST /v1/sessions/{id}/push-requests",
   "PUT /v1/agents/{id}/managing-team",
 ]);
 

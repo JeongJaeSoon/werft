@@ -9,15 +9,6 @@ export interface AgentRefPaths {
   readonly releases?: readonly string[];
 }
 
-const PUSH_REQUEST: AgentRefPaths = {
-  agents: ["requested_by.agent_id", "resolved_by.agent_id"],
-  releases: ["resolved_by.agent_settings_id", "resolved_by.agent_release_id"],
-};
-const each = ({ agents, releases }: AgentRefPaths): AgentRefPaths => ({
-  agents: agents?.map((path) => `items.*.${path}`) ?? [],
-  releases: releases?.map((path) => `items.*.${path}`) ?? [],
-});
-
 /**
  * Where an answer names an agent, or settings of one, to callers who may
  * read the answer but not every agent in it. `agent-refs.test.ts` fails for a
@@ -35,9 +26,6 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },
-  createPushRequest: PUSH_REQUEST,
-  getPushRequest: PUSH_REQUEST,
-  listPushRequests: each(PUSH_REQUEST),
   answerPendingRequest: { agents: ["approval.answered_by.agent_id"] },
   pauseRoutine: { agents: ["routine.agent_id"] },
   listSkills: { agents: ["items.*.agents.*"] },

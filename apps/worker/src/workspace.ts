@@ -26,6 +26,7 @@ import {
   type WorkspacePlan,
 } from "@werft-ai/runtime-core";
 import {
+  diskFree,
   type GitResourceLimits,
   gitCommand,
   gitConfigEnv,
@@ -90,8 +91,7 @@ export interface WorkspacePreparer {
   /**
    * One repository the agent attached mid-session, as `attachRepositories`
    * adds each; the commit it was fetched at: its `commit` when it has one,
-   * else its branch's tip. Throws `AttachLimitError` past the fetch's time
-   * or size limit.
+   * else its branch's tip. Throws `AttachLimitError` for a fetch given up.
    */
   attachRepository?(
     repository: AdditionalWorkspaceRepository,
@@ -107,14 +107,15 @@ export type AttachedRepositories = {
 };
 
 /**
- * How long, and how large, one attachment's fetch may get. The size is the
- * scratch mirror's on disk; the checkout then takes its objects from that
- * mirror, so it gains no more than the mirror holds.
+ * When an attachment's fetch is given up: git has printed nothing of how far
+ * it is for `silentMs`, or the workspace, `workspaceBytes` at the most, has no
+ * room for the repository twice, in its scratch mirror and in the checkout
+ * that takes the objects from there.
  */
-export type AttachLimits = { timeoutMs: number; maxBytes: number };
+export type AttachLimits = { silentMs: number; workspaceBytes: number };
 export const DEFAULT_ATTACH_LIMITS: AttachLimits = {
-  timeoutMs: 300_000,
-  maxBytes: 2 * 1024 ** 3,
+  silentMs: 300_000,
+  workspaceBytes: Number.POSITIVE_INFINITY,
 };
 const ATTACH_SIZE_CHECK_MS = 1_000;
 // Where a scratch mirror holds a pinned commit until the checkout takes it.
@@ -124,8 +125,8 @@ export class AttachLimitError extends Error {
   constructor(readonly failure: "fetch_timeout" | "fetch_too_large") {
     super(
       failure === "fetch_timeout"
-        ? "The repository's fetch ran past its time limit"
-        : "The repository's fetch grew past its size limit",
+        ? "The repository's fetch got no further"
+        : "The repository does not fit in the workspace",
     );
   }
 }
@@ -412,12 +413,29 @@ export class GitWorkspace implements WorkspacePreparer {
       limited.abort(error);
     };
     const signal = AbortSignal.any([outer, limited.signal]);
+    const scratch = await workerScratch(this.root, "attach");
+    if (scratch === undefined) {
+      throw new Error(`Workspace ${this.root} has no .git directory`);
+    }
+    const mirror = join(scratch, "remote.git");
+    const room = Math.min(
+      await diskFree(this.root),
+      this.attachLimits.workspaceBytes - (await bytesUnder(this.root)),
+    );
+    const fits = async () => 2 * (await bytesUnder(mirror)) <= room;
+    const silence = setTimeout(
+      () => stop(new AttachLimitError("fetch_timeout")),
+      this.attachLimits.silentMs,
+    );
+    // git shows how far a fetch is where it is asked to, a terminal or not.
+    const progress = { heard: () => void silence.refresh() };
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
         egressTraceId: this.egressTraceId(),
         network: options.network === true ? remote : null,
         overrides: [],
+        ...(args.includes("--progress") ? progress : {}),
         redact: redactor(
           url,
           remote.secret,
@@ -425,24 +443,13 @@ export class GitWorkspace implements WorkspacePreparer {
         ),
         signal,
       });
-    const scratch = await workerScratch(this.root, "attach");
-    if (scratch === undefined) {
-      throw new Error(`Workspace ${this.root} has no .git directory`);
-    }
-    const mirror = join(scratch, "remote.git");
-    const timer = setTimeout(
-      () => stop(new AttachLimitError("fetch_timeout")),
-      this.attachLimits.timeoutMs,
-    );
     let measuring = false;
     const sizer = setInterval(() => {
       if (measuring) return;
       measuring = true;
-      void bytesUnder(mirror)
-        .then((bytes) => {
-          if (bytes > this.attachLimits.maxBytes) {
-            stop(new AttachLimitError("fetch_too_large"));
-          }
+      void fits()
+        .then((fit) => {
+          if (!fit) stop(new AttachLimitError("fetch_too_large"));
         })
         .finally(() => {
           measuring = false;
@@ -459,7 +466,7 @@ export class GitWorkspace implements WorkspacePreparer {
           git(
             [
               "clone",
-              "--quiet",
+              "--progress",
               "--bare",
               "--single-branch",
               "--branch",
@@ -481,7 +488,7 @@ export class GitWorkspace implements WorkspacePreparer {
           git(
             [
               "fetch",
-              "--quiet",
+              "--progress",
               "--no-tags",
               "--",
               source,
@@ -501,13 +508,11 @@ export class GitWorkspace implements WorkspacePreparer {
         }
       }
       // A clone quicker than the sampler is measured once more here.
-      if ((await bytesUnder(mirror)) > this.attachLimits.maxBytes) {
-        throw new AttachLimitError("fetch_too_large");
-      }
+      if (!(await fits())) throw new AttachLimitError("fetch_too_large");
       await check(
         git([
           "fetch",
-          "--quiet",
+          "--progress",
           "--no-tags",
           mirror,
           `+${fetched}:refs/remotes/${id}/${branch}`,
@@ -518,7 +523,7 @@ export class GitWorkspace implements WorkspacePreparer {
       if (exceeded !== undefined && !outer.aborted) throw exceeded;
       throw error;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(silence);
       clearInterval(sizer);
       await rm(scratch, { force: true, recursive: true });
     }
@@ -1238,6 +1243,11 @@ export type GitRunOptions = {
   input?: string;
   /** For tests; otherwise set by whether git may reach the network. */
   deadlineMs?: number;
+  /**
+   * Called as git prints on stderr. A caller that listens ends the run itself,
+   * through `signal`: no deadline does.
+   */
+  heard?: () => void;
   /** The userinfo of a network call's proxy variables (`hostVariables`). */
   egressTraceId?: string | undefined;
   extra?: GitExtras;
@@ -1357,10 +1367,13 @@ export async function runGitBytes(
     options.deadlineMs ??
     (network === null ? LOCAL_DEADLINE_MS : NETWORK_DEADLINE_MS);
   let timedOut = false;
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    stop();
-  }, deadlineMs);
+  const deadline =
+    options.heard === undefined
+      ? setTimeout(() => {
+          timedOut = true;
+          stop();
+        }, deadlineMs)
+      : undefined;
   signal.addEventListener("abort", stop);
   const limit = options.maxStdoutBytes ?? Number.POSITIVE_INFINITY;
   const abandon = child.exited.then(() => Bun.sleep(PIPE_GRACE_MS));
@@ -1368,7 +1381,7 @@ export async function runGitBytes(
   try {
     collected = await Promise.all([
       collect(child.stdout, limit, abandon, stop),
-      collectTail(child.stderr, STDERR_LIMIT_BYTES, abandon),
+      collectTail(child.stderr, STDERR_LIMIT_BYTES, abandon, options.heard),
       child.exited,
     ]);
   } finally {
@@ -1408,7 +1421,9 @@ export async function check(
 ): Promise<void> {
   const { code, stderr } = await result;
   if (code !== 0) {
-    throw gitFailed(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
+    // What a progress line showed before it was written over says nothing.
+    const said = stderr.replace(/^.*\r/gm, "").trim();
+    throw gitFailed(`git ${step} failed (exit ${code}): ${said}`);
   }
 }
 

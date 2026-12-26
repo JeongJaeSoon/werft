@@ -51,12 +51,9 @@ export const tableWritesBaseline = {
     // A session's work reaching another folder's record of it, or the other
     // way round, in the transaction that settles the work.
     "packages/db/src/action/pull-requests.ts -> session_outcomes": 3,
-    "packages/db/src/action/push-follow-ups.ts -> turns": 1,
     "packages/db/src/checkpoints/checkpoint-store.ts -> sessions": 1,
     "packages/db/src/sessions/context-restart.ts -> checkpoints": 1,
-    "packages/db/src/sessions/control-unit-of-work.ts -> push_intents": 1,
     "packages/db/src/sessions/launch-record-writes.ts -> launch_plans": 1,
-    "packages/db/src/sessions/parked-group.ts -> push_intents": 1,
     "packages/db/src/sessions/private-channel-scope.ts -> session_shares": 2,
     "packages/db/src/sessions/restore-failures.ts -> checkpoints": 1,
     "packages/db/src/sessions/session-forks.ts -> checkpoints": 1,

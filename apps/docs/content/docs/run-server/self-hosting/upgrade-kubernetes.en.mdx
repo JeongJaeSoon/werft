@@ -237,6 +237,16 @@ The migrate Job of the release after `v0.6.19` drops the tables of the retired u
 
 From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new console in front of an earlier api, publishing, reverting or previewing an agent may be refused with `400`. Reload open console tabs once the rollout is over, or after you roll back to `v0.6.19`. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
 
+### Release that leaves protecting branches to GitHub's rules [#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스]
+
+From the release after `v0.6.19`, the server no longer refuses the default branch, tags, branch deletions and forced pushes, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens all of these pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** `git push` and `gh` also work in private sessions. For the removed tools and API paths and what replaces them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스).
+
+- **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. For one already on its way, the server reads GitHub to see whether it arrived.
+- Upgrade the egress proxy first and the api next, as in the [steps](#단계) above. Until the api is on the new version, `git push` behaves as in the earlier release. Reload open console tabs once every `api` Pod has changed. Even while old and new `api` Pods run side by side, the same push request is not pushed twice.
+- **The `api` Pod gets an `emptyDir` volume, `push-scratch`.** It holds the pushes the Pod has received, up to `8` GiB per Pod (the volume's `sizeLimit` is `16Gi`). Check that the disk of the node the `api` Pod runs on has that much room.
+- The migration of this change is `20261225231808_session_pushes`, and it only adds or widens checks.
+- You can roll back to `v0.6.19`. What changes when you do is the same as in the [single-server upgrade](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기).
+
 ### Release that hides and deletes conversations [#대화를-숨기고-삭제하는-릴리스]
 
 From the release after `v0.6.19`, conversations are hidden and deleted in the console. **Do not roll back to an earlier release while any conversation is hidden or being deleted.** An earlier release shows hidden conversations again. For where to see hidden conversations and scheduled deletions, and what happens when you roll back and upgrade again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스).

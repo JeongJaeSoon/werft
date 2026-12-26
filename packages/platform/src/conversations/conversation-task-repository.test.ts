@@ -328,6 +328,14 @@ describe("a spawn_task's task", () => {
       FOLLOW_UP,
     );
     expect(opening?.message).toStartWith("Your task. No one asked just now");
+    // As a proposal's task is told: `git push` reaches any branch.
+    for (const told of [
+      "push your commits to its own branch",
+      "to one somebody else opened only when the task below names it",
+      "Where that branch does not take your push, open a new pull request instead",
+    ]) {
+      expect(opening?.message).toContain(told);
+    }
     expect(opening?.message).toEndWith(
       "<<<DATA\n| Goal: fix the build\n| Done when: it passes\nDATA>>>",
     );

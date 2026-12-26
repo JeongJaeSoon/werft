@@ -1,8 +1,4 @@
 import { expect, test } from "bun:test";
-import {
-  actionNoticeDedupeKey,
-  intentNoticeDedupeKey,
-} from "./action-notice.ts";
 import { checkpointFallbackDedupeKey } from "./checkpoint-fallback-notice.ts";
 import {
   checkpointStorageLimitDedupeKey,
@@ -32,9 +28,6 @@ const STRETCH = { pointerRevision: 3, unsavedTurn: null };
 // every thread a second time.
 test("every notice keeps the dedupe key its outbox rows were written with", () => {
   expect([
-    actionNoticeDedupeKey("p-1", "opened"),
-    actionNoticeDedupeKey("p-1", "pushed"),
-    intentNoticeDedupeKey("i-1"),
     modelCutDedupeKey("w-1", "s-1", "l-1"),
     modelCutDedupeKey("w-1", "s-1", "l-1", "41"),
     runtimeRetiredDedupeKey("w-1", "s-1", 7, "l-1"),
@@ -51,9 +44,6 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     notSavedDedupeKey("w-1", "s-1", STRETCH, "l-1"),
     savesFailingDedupeKey("w-1", "s-1", STRETCH, "l-1"),
   ]).toEqual([
-    "action:p-1:opened",
-    "action:p-1:pushed",
-    "intent:i-1:ended",
     "model-not-allowed:w-1:s-1:l-1",
     "model-not-allowed:w-1:s-1:l-1:41",
     "runtime-retired:w-1:s-1:7:l-1",

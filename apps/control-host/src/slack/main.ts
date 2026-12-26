@@ -44,7 +44,6 @@ import {
   createPostgresSessionRestartStore,
   createPostgresSessionStops,
   createPostgresSlackAppStore,
-  createPostgresSlackConfigTokenStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
@@ -162,7 +161,6 @@ import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
-  wireSlackConfig,
   wireSlackRoutineThreadFinder,
 } from "../wiring/slack-api.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
@@ -564,11 +562,6 @@ export function slackSessionHandler(deps: {
     emojiAsks: createPostgresSlackEmojiStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
-    trialConfig: wireSlackConfig({
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
-    }),
     logger,
   });
 }

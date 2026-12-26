@@ -129,7 +129,10 @@ export const turnsOf = (db: Database, sessionId: SessionId) =>
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
 
-/** A wait on the checks of a pull request, armed by turn 1 and due now. */
+/**
+ * A wait on the checks of a pull request, armed by turn 1 and due now. One on
+ * a `push` is as an earlier version left it: no turn arms one any more.
+ */
 export async function armedWait(
   db: Database,
   world: WaitWorld,

@@ -42,12 +42,9 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 AGENT=$(scripts/local.sh demo-agent release-notes)
-# The receipt of a push request is read with a second key, not the key that opened the session.
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 AUTH=("${H[@]}")
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
@@ -108,7 +105,7 @@ curl -sS "$API/v1" "${H[@]}"
 | scope | 하는 일 |
 | --- | --- |
 | `sessions:read` | 세션·턴·이벤트·사용량·산출물 읽기 |
-| `sessions:write` | 세션 만들기, 메시지 보내기, push 요청 |
+| `sessions:write` | 세션 만들기, 메시지 보내기, PR 열기·코멘트 |
 | `sessions:approve` | PR 열기·코멘트. 권한 요청·질문에는 이 scope가 있는 키로도 답할 수 없고 로그인한 사람만 답한다([3절](#3-pending-requests의-승인질문에-답하기)) |
 | `sessions:control` | interrupt, pause, resume, terminate, close |
 | `sessions:recover` | 복구 결정 |
@@ -414,7 +411,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 - 닫힌 세션은 다시 열 수 없다. 그 뒤 메시지와 제어는 `409 SESSION_CLOSED`다.
 - 답을 기다리는 권한 요청이나 질문이 있으면 `close`는 답이 올 때까지 기다린다.
-- 결과를 push하려면 `close`의 receipt가 `succeeded`가 된 뒤에 요청한다([10절](#10-세션-결과의-push-요청)).
+- 결과를 push하려면 닫기 전에 에이전트에게 부탁한다([10절](#10-세션이-push한-것과-pr)). push는 턴이 도는 동안에만 나간다.
 
 ## 7. outcome_unknown·RECOVERY_REQUIRED 복구 결정
 
@@ -494,42 +491,22 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 - 같은 키에 다른 본문을 보내면 `409 IDEMPOTENCY_CONFLICT`다. 새 일에는 새 키를 쓴다.
 - `429`와 `503`에는 `Retry-After` 헤더가 붙는다. 그 초만큼 기다린 뒤 같은 키와 본문으로 다시 보낸다.
 
-## 10. 세션 결과의 push 요청
+## 10. 세션이 push한 것과 PR
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
+OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-세션이 만든 커밋을 GitHub 저장소의 `agent/<session-id>` 브랜치로 내보낸다.
+push는 에이전트가 세션 안에서 `git push`로 한다. API로는 무엇을 push했는지 읽고, push한 브랜치로 PR을 연다.
 
-```sh
-curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
-```
-
-{/*
 ```bash
-push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" --data '{}')
-echo "$push_request" | jq -e --arg branch "agent/$SID" \
-  '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
-PUSH_ID=$(echo "$push_request" | jq -r .id)
-curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
-  | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-for _ in $(seq 1 30); do
-  pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
-  echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
-  sleep 1
-done
-curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
+curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'
+curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 ```
-*/}
 
-- 빈 본문 `{}`은 가장 최근 저장본을 내보낸다.
-- 에이전트의 push 정책이 `allow`면 바로 승인된다. `deny`면 `403 FORBIDDEN`이다.
-- 응답의 `id`로 `GET …/push-requests/{id}`를 읽어 `state`가 `pushed`나 `failed`가 됐는지 본다.
-- `409 PUSH_REQUEST_OPEN`: 같은 브랜치로 가는 요청이 이미 열려 있다.
-- `409 PUSH_SOURCE_MISSING`: 세션에 저장소가 없다.
+- push하라고 시키려면 메시지로 에이전트에게 부탁한다.
+- PR은 `POST …/pull-requests`에 `{"head": "<브랜치>", "title": "…"}`를 보내 연다.
+- `409 PUSH_NOT_PUSHED`: 이 세션이 그 브랜치를 push한 기록이 없다.
 
-거절 이유는 [push가 거절되는 경우](/integrations/github#push가-거절되는-경우)를 본다.
+push의 거절 이유는 [push가 거절되는 경우](/integrations/github#push가-거절되는-경우)를 본다.
 
 ## 11. 세션 성과물 목록과 내려받기
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -20,6 +20,7 @@ import { REDACTED } from "@werft-ai/system";
 import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
 import {
   AttachLimitError,
+  type AttachLimits,
   COMMITTED_INSTRUCTIONS_MAX_BYTES,
   DEFAULT_ATTACH_LIMITS,
   GitWorkspace,
@@ -587,50 +588,71 @@ describe("GitWorkspace", () => {
       expect(git(["remote"], root)).not.toContain("docs");
     });
 
-    test("a fetch past the size limit fails as too large and leaves no remote", async () => {
-      await prepare(descriptor());
-      const { docs } = await docsRepository(256 * 1024);
-      const workspace = new GitWorkspace(
-        root,
-        ["AGENTS.md", "CLAUDE.md"],
-        null,
-        {
-          timeoutMs: 60_000,
-          maxBytes: 64 * 1024,
-        },
+    const attach = (docs: string, limits: Partial<AttachLimits>) =>
+      new GitWorkspace(root, ["AGENTS.md", "CLAUDE.md"], null, {
+        ...DEFAULT_ATTACH_LIMITS,
+        ...limits,
+      }).attachRepository(
+        { id: "docs", url: docs, branch: "trunk" },
+        new AbortController().signal,
       );
-      const failed = await workspace
-        .attachRepository(
-          { id: "docs", url: docs, branch: "trunk" },
-          new AbortController().signal,
-        )
-        .catch((error: unknown) => error);
+
+    test("one the workspace has no room for twice fails as too large and leaves no remote", async () => {
+      await prepare(descriptor());
+      const KIB = 1024;
+      const { docs, head } = await docsRepository(512 * KIB);
+      const used = (await readdir(root, { recursive: true }))
+        .map((path) => lstatSync(join(root, path)))
+        .reduce((sum, file) => sum + (file.isFile() ? file.size : 0), 0);
+      const failed = await attach(docs, {
+        workspaceBytes: used + 900 * KIB,
+      }).catch((error: unknown) => error);
       expect(failed).toBeInstanceOf(AttachLimitError);
       expect((failed as AttachLimitError).failure).toBe("fetch_too_large");
       expect(git(["remote"], root)).not.toContain("docs");
       expect(await readdir(join(root, ".git"))).not.toContain("attach");
+
+      expect(await attach(docs, { workspaceBytes: used + 1400 * KIB })).toBe(
+        head,
+      );
     });
 
-    test("a fetch past the time limit fails as timed out", async () => {
-      await prepare(descriptor());
-      const { docs } = await docsRepository();
-      const workspace = new GitWorkspace(
-        root,
-        ["AGENTS.md", "CLAUDE.md"],
-        null,
-        {
-          timeoutMs: 1,
-          maxBytes: 1024 ** 3,
-        },
-      );
-      const failed = await workspace
-        .attachRepository(
-          { id: "docs", url: docs, branch: "trunk" },
-          new AbortController().signal,
-        )
-        .catch((error: unknown) => error);
-      expect((failed as AttachLimitError).failure).toBe("fetch_timeout");
-      expect(git(["remote"], root)).not.toContain("docs");
+    describe("a git that takes its time", () => {
+      const path = process.env.PATH;
+      afterEach(() => {
+        process.env.PATH = path;
+      });
+      /** Runs `script` ahead of each git that shows how far it is. */
+      const slowly = async (script: string) => {
+        const bin = join(scratch, "bin");
+        await mkdir(bin);
+        await writeFile(
+          join(bin, "git"),
+          `#!/bin/sh\ncase "$*" in *--progress*) ${script} ;; esac\nexec ${Bun.which("git")} "$@"\n`,
+          { mode: 0o755 },
+        );
+        process.env.PATH = `${bin}:${path}`;
+      };
+
+      test("is waited for as long as it says how far it is", async () => {
+        await prepare(descriptor());
+        const { docs, head } = await docsRepository();
+        await slowly(
+          "for n in 1 2 3 4 5 6 7 8; do echo Receiving >&2; sleep 0.2; done",
+        );
+        expect(await attach(docs, { silentMs: 1_000 })).toBe(head);
+      }, 30_000);
+
+      test("fails as timed out once it has said nothing for the limit", async () => {
+        await prepare(descriptor());
+        const { docs } = await docsRepository();
+        await slowly("sleep 20");
+        const failed = await attach(docs, { silentMs: 500 }).catch(
+          (error: unknown) => error,
+        );
+        expect((failed as AttachLimitError).failure).toBe("fetch_timeout");
+        expect(git(["remote"], root)).not.toContain("docs");
+      }, 15_000);
     });
   });
 

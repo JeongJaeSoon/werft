@@ -269,6 +269,33 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
   expect(effects).toBe(1);
 }, 120_000);
 
+// Each in a session of its own, so each is that session's first block. Nothing
+// answers to the remote's name: a push that ran would say so in git's words.
+test.each([
+  ["to the default branch", "git push nowhere HEAD:main"],
+  ["that is forced", "git push --force nowhere work"],
+  ["that deletes a branch", "git push nowhere --delete work"],
+])(
+  "a push %s that auto mode blocks goes to a person at the first block, before it runs",
+  async (_what, command) => {
+    const { asked, results } = await runAuto(
+      [[{ id: "push", name: "Bash", input: { command }, verdict: "flagged" }]],
+      () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
+    );
+
+    expect(asked).toMatchObject([
+      {
+        toolUseId: "toolu_push",
+        input: { command },
+        classifier: { verdict: "blocked" },
+      },
+    ]);
+    expect(results.get("toolu_push")).toMatch(/classifier/);
+    expect(results.get("toolu_push")).not.toMatch(/nowhere|fatal/);
+  },
+  120_000,
+);
+
 test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {
   const { asked, results, errored, told, effects } = await runAuto(
     [

@@ -4,7 +4,7 @@ import type { RuntimeStart } from "@werft-ai/runtime-core";
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
 import {
   answerLanguage,
-  HIDING_IS_ASKED_FOR,
+  hidingIsAskedFor,
   resumeNotice,
 } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -106,7 +106,7 @@ describe("the answer language", () => {
       });
       const { append } = systemPrompt as { append?: string };
       expect(append).toBe(
-        `Platform paragraph.\n\n${HIDING_IS_ASKED_FOR}\n\n${answerLanguage(setting)}`,
+        `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${answerLanguage(setting)}`,
       );
       for (const text of [...said, PIECE]) expect(append).toContain(text);
       expect(Object.hasOwn(settings as object, "language")).toBe(

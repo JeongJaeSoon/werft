@@ -92,7 +92,6 @@ import {
   sql,
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
-import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import { sessionAgentsMd } from "../agents/index.ts";
 import {
   type RuntimeFingerprint,
@@ -2808,22 +2807,6 @@ export function createPostgresWorkerUnitOfWork(
             .returning({ id: sessions.id }),
           "session",
         );
-        // Intents the turn left deferred are pinned to the checkpoint this
-        // finalize just advanced to, or cancelled when the turn left none.
-        // A parked turn keeps them: the answer starts a turn that takes
-        // them over (continueParkedTurn).
-        if (terminal !== undefined && parked.length === 0) {
-          await settleTurnPushIntents(tx, notices, {
-            turnRowId: terminal.id,
-            completedRevision:
-              input.terminal.status === "completed" ? checkpointRevision : null,
-          });
-        }
-        // A parked turn resumes later and may still open the pull request;
-        // an unknown outcome puts the session in recovery, which keeps holds.
-        if (terminal !== undefined && parked.length === 0 && !unknownOutcome) {
-          await queuePushFollowUps(tx, notices, { session: fenced.session });
-        }
         // The Nth turn's end is when an every_n_turns judgment is due.
         await queueAchievementJudgment(tx, fence.sessionId, {
           trigger: "turns",
@@ -3353,11 +3336,6 @@ export function confirmExecutionGone(
         ownership,
         requesters: sources,
         controlResults,
-        settlePushIntents: (turnRowId) =>
-          settleTurnPushIntents(tx, sources.notices, {
-            turnRowId,
-            completedRevision: null,
-          }),
       });
       passedOver = { sessionId: session.id, turns: lost.passedOver };
       const unresolved = await markUnresolvedTurns(tx, {

@@ -37,7 +37,6 @@ import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
-  createPostgresPushRequests,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -65,7 +64,6 @@ import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
-import { testPolicyApproval } from "../testing/push-approval.ts";
 import { queueAchievementJudgment, utcDayOf } from "./achievement-judgments.ts";
 import {
   createPostgresAchievementRuleStore,
@@ -376,26 +374,9 @@ integration("achievement judgments on PostgreSQL", () => {
       .update(sessions)
       .set({ checkpointRevision: 1 })
       .where(eq(sessions.id, sessionId));
-    const pushes = createPostgresPushRequests(db);
-    const created = await pushes.create({
-      ownerId: workspaceId,
-      sessionId,
-      actor: HUMAN,
-      requestId: null,
-      idempotencyKey: `k-${randomUUID()}`,
-      payloadHash: "h",
-      repositoryId: "app",
-      repositoryBinding: "sha256:binding",
-      checkpointRevision: 1,
-      gitCommit: "c".repeat(40),
-      policyApproval: testPolicyApproval,
-      policyFields: {},
-    });
-    if (created.outcome !== "written") throw new Error("no push request");
     await createPostgresPullRequests(db).savePullRequest({
       ownerId: workspaceId,
       sessionId,
-      pushRequestId: created.request.id,
       actor: HUMAN,
       repositoryId: "app",
       number: 5,

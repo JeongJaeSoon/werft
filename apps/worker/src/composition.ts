@@ -54,7 +54,6 @@ import {
   TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
-import { createPushPrecheck } from "./push-precheck.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -337,7 +336,6 @@ export function workerRuntimeRegistry(
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
-        precheckTool: createPushPrecheck(config.runtime.cwd),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
@@ -407,6 +405,7 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
+      ...(launch.hideAsk === undefined ? {} : { hideAsk: launch.hideAsk }),
       readableDirectories: [turnFilesDirectory(config.runtime.home)],
       ...(launch.gitEnvironment === undefined
         ? {}

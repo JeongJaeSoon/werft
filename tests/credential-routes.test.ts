@@ -163,8 +163,8 @@ const pushEnd: Parameters<typeof routeGitPush>[0]["push"] = {
       `${"0".repeat(40)} capabilities^{}\0report-status\n`,
     )}0000`;
   },
-  async receive({ sessionId, attemptId }, repositoryId, read) {
-    const body = Buffer.from((await read()) ?? []).toString();
+  async receive({ sessionId, attemptId }, repositoryId, pushed) {
+    const body = Buffer.concat(await Array.fromAsync(pushed)).toString();
     const ref = /refs\/heads\/[\w/]+/.exec(body)?.[0];
     pushes.push({ sessionId, attemptId, what: `${repositoryId} ${ref}` });
     return `${packet("unpack ok\n")}${packet(`ng ${ref} ${PUSH_REFUSED}\n`)}0000`;

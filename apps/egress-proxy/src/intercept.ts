@@ -13,6 +13,7 @@ import {
   egressTraceIdOf,
   reportedMethodOf,
 } from "./denial-report.ts";
+import { isGitHubGraphql, readableByGitHubClients } from "./github-reply.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -174,6 +175,7 @@ export function refuseRead(
   },
 ): UnlistedReply | null {
   const { methods, path, rawPath } = request;
+  const asked = { host: target.host, path };
   const refuse = (
     reason: EgressDenialReason,
     message: string,
@@ -195,11 +197,11 @@ export function refuseRead(
       ...reportedMethodOf(method),
       ...(hint === undefined ? {} : { hint }),
     });
-    return {
+    return readableByGitHubClients(asked, {
       kind: "reply",
       status: 403,
       message: `egress denied: ${message} (${describe(target)})`,
-    };
+    });
   };
   if (request.upgrade === true) {
     return refuse(
@@ -215,7 +217,9 @@ export function refuseRead(
     if (!target.readsOnly || writing === undefined) return null;
     return refuse(
       "look_around",
-      `a look-around run only reads, and method ${writing} may write`,
+      isGitHubGraphql(asked)
+        ? "a look-around run reads GitHub only through its REST API, and `gh issue`, `gh pr` and `gh api graphql` use GraphQL; read with `gh api repos/OWNER/REPO/...` instead, such as `gh api repos/OWNER/REPO/issues/1`"
+        : `a look-around run only reads, and method ${writing} may write`,
       writing,
     );
   }

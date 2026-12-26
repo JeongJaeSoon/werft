@@ -1414,15 +1414,6 @@ describe("protectedCommits", () => {
       });
     });
   });
-
-  test("readPushSource carries the worker's attribution findings to request_push", async () => {
-    await commitRevision(0, true);
-    expect(await service.readPushSource(sessionId)).toMatchObject({
-      status: "ready",
-      revision: 0,
-      mismatches: [{ commit: "b".repeat(40), problems: ["author"] }],
-    });
-  });
 });
 
 describe("validateManifest", () => {
@@ -2614,35 +2605,6 @@ describe("a bundle that builds on the previous checkpoint's", () => {
       outcome: "committed",
       revision: 1,
     });
-  });
-
-  const spool = async () => {
-    const directory = await mkdtemp(join(tmpdir(), "push-spool-test-"));
-    try {
-      return await service.spoolPushBundles({
-        directory,
-        gitCommit: chain.base.commit,
-        revision: 0,
-        sessionId,
-      });
-    } finally {
-      await rm(directory, { force: true, recursive: true });
-    }
-  };
-
-  test("spools a version 3 checkpoint's bundles with its remote base", async () => {
-    await committedLightBase();
-
-    expect(await spool()).toMatchObject({
-      status: "ready",
-      remoteBase: { commits: [chain.base.commit], needs: [chain.base.commit] },
-    });
-  });
-
-  test("spools a version 2 checkpoint's bundles without one", async () => {
-    await committedBase();
-
-    expect(await spool()).not.toHaveProperty("remoteBase");
   });
 
   test("refuses the incremental bundle alone: a fresh workspace lacks its prerequisite", async () => {

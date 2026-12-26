@@ -408,6 +408,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
       "later_field",
     ]);
@@ -621,6 +622,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
     ]);
   });

@@ -304,7 +304,6 @@ export {
   sessionNarrowed,
   sessionRuntimeKind,
   sessionsJoined,
-  sessionsRowId,
   shareScopeOf,
   taskCloseReason,
   titleSources,

@@ -35,32 +35,6 @@ export const PULL_REQUEST_TAIL_MARKER = "<!-- werft:pr-tail -->";
 export const PULL_REQUEST_TAIL_END_MARKER = "<!-- /werft:pr-tail -->";
 
 /**
- * The hidden line naming the push request a pull request was opened for.
- * Anyone may write it into a body, so the drain only uses it to find a
- * candidate and still checks the repository, head, base and commit.
- */
-export function pushRequestMarker(pushRequestId: string): string {
-  return `<!-- agent-platform:push-request ${pushRequestId} -->`;
-}
-
-const PUSH_REQUEST_MARKER_LINE =
-  /^<!-- agent-platform:push-request [A-Za-z0-9_-]{1,64} -->$/;
-
-/** The push request id a body's marker names; the last one wins. */
-export function pushRequestMarkerOf(body: string): string | null {
-  let found: string | null = null;
-  for (const line of body.split(/\r?\n/)) {
-    if (PUSH_REQUEST_MARKER_LINE.test(line.trimEnd())) {
-      found = line.slice(
-        "<!-- agent-platform:push-request ".length,
-        -" -->".length,
-      );
-    }
-  }
-  return found;
-}
-
-/**
  * The pull request body's tail: how to find the session again. The body is
  * anyone's to edit, so this is a pointer, never evidence.
  */
@@ -68,11 +42,10 @@ export function pullRequestTail(input: {
   sessionId: string;
   sessionUrl: string | null;
   commit: string;
-  pushRequestId: string;
   record: SessionAttributionRecord | null;
   /**
-   * The turn that asked for this pull request. Its requester is the tail's
-   * co-author; without it (a request no turn made) the starter is, and no
+   * Who asked for the turn that pushed the commit: the tail's co-author.
+   * Without it (that turn is not on record) the starter is, and no
    * `Requested by` line is written.
    */
   requester?: TailRequester | null;
@@ -100,14 +73,12 @@ export function pullRequestTail(input: {
   const lines = [
     "---",
     PULL_REQUEST_TAIL_MARKER,
-    pushRequestMarker(input.pushRequestId),
     `Opened in a Werft session${link} · commit \`${input.commit.slice(0, 7)}\``,
     "",
     "<details><summary>Details</summary>",
     "",
     `- Session: \`${input.sessionId}\``,
     `- Agent: ${record?.agentId ? `\`${record.agentId}\`` : "none"}, release ${record?.agentReleaseId ? `\`${record.agentReleaseId}\`` : "none"}`,
-    `- Push request: \`${input.pushRequestId}\``,
     `- Trigger: ${record?.trigger ?? "unknown"}`,
     `- Started by: ${starter}`,
     ...(requester === null
@@ -137,8 +108,12 @@ type TailShape = {
 const TAIL_SHAPES: readonly TailShape[] = [
   {
     lines: [
-      // Absent from tails written before the drain.
-      { line: PUSH_REQUEST_MARKER_LINE, optional: true },
+      // This and `Push request` below: tails written while a pull request
+      // came from a push request.
+      {
+        line: /^<!-- agent-platform:push-request [A-Za-z0-9_-]{1,64} -->$/,
+        optional: true,
+      },
       {
         line: /^Opened in a Werft session(?: · \[session\]\(<\S+>\))? · commit `[0-9a-f]{7}`$/,
       },
@@ -147,7 +122,7 @@ const TAIL_SHAPES: readonly TailShape[] = [
       { line: /^$/ },
       { line: /^- Session: `[^`]+`$/ },
       { line: /^- Agent: (`[^`]+`|none), release (`[^`]+`|none)$/ },
-      { line: /^- Push request: `[^`]+`$/ },
+      { line: /^- Push request: `[^`]+`$/, optional: true },
       { line: /^- Trigger: [a-z_]+$/ },
       {
         line: /^- Started by: (unknown|none \(App only\)|GitHub account not linked \(App only\)|GitHub account linked \([A-Za-z0-9-]+\))$/,

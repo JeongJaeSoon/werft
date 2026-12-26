@@ -579,7 +579,7 @@ export function draftBlock(draft: { goal: string; doneWhen?: string }) {
 
 /** What a task a woken turn opens starts with, before the turn's own draft. */
 const WOKEN_TASK_LINE =
-  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. Commits reach only pull requests this session opens: to change another one, fetch its commits and send the change as a new pull request.";
+  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. To change a pull request that is already open, push your commits to its own branch, and to one somebody else opened only when the task below names it as the one to change. Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for.";
 
 const wokenTaskMessage = (draft: ConversationTaskDraft) =>
   `${WOKEN_TASK_LINE}\n${draftBlock(draft)}`;

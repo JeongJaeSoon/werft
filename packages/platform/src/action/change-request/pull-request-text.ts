@@ -1,7 +1,8 @@
 // Text that reaches a pull request is partly the agent's, and GitHub acts on
 // it: a mention notifies, a cross-reference links another repository, a
-// closing keyword closes an issue on merge, and an HTML comment hides text
-// from the reader. A zero-width space keeps each visible but inert.
+// closing keyword closes another repository's issue on merge, and an HTML
+// comment hides text from the reader. A zero-width space keeps each visible
+// but inert.
 
 import {
   maskSecretShapes,
@@ -14,8 +15,10 @@ const ZWSP = "​";
 export const PULL_REQUEST_TITLE_MAX = 256;
 const TRUNCATED = "\n\n…(truncated)";
 
+// `Fixes #1` stays: it closes an issue of the pull request's own repository,
+// and only once someone merges it.
 const closingKeyword =
-  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+)(?=#\d|[A-Za-z0-9-]+\/[A-Za-z0-9._-]+#\d|https?:\/\/)/gi;
+  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(\s*:?\s+)(?=[A-Za-z0-9-]+\/[A-Za-z0-9._-]+#\d|https?:\/\/)/gi;
 const crossReference = /\b([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#(\d)/g;
 const mention = /(^|[^\w])@([A-Za-z0-9])/g;
 

@@ -276,8 +276,8 @@ export function checkpointGitLimits(
 }
 
 /**
- * The same ceilings for a read-only probe (the request_push precheck, the
- * attribution check) whose deadline is shorter: CPU gets that deadline.
+ * The same ceilings for a read-only probe (the attribution check) whose
+ * deadline is shorter: CPU gets that deadline.
  */
 export function probeGitLimits(deadlineMs: number): GitResourceLimits {
   return {

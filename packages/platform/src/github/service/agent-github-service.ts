@@ -391,9 +391,10 @@ export function createAgentGitHubService(deps: {
                       )),
                 );
         // Merging is the default work's token (contents), which the gate
-        // issues on any host: only the ceiling and the App limit it.
+        // issues on any host, as it does the one that reads CI: only the
+        // ceiling and the App limit them.
         const reason: AgentGitHubFeatureUnavailable | null =
-          enterprise && feature !== "merge"
+          enterprise && feature !== "merge" && feature !== "workflows"
             ? "github_host_unsupported"
             : !settings.ceiling[feature] ||
                 // Turning workflows on saves checks with it.

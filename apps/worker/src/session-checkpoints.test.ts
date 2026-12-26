@@ -2250,7 +2250,7 @@ describe("a checkpoint of uncommitted tracked files", () => {
     return claudeCheckpointCodec.decode(bytes);
   };
 
-  test("names the snapshot commit without judging it, so request_push can say what to do", async () => {
+  test("names the snapshot commit without judging it", async () => {
     const manifest = await manifestAfter(true);
     expect(manifest.attribution).toEqual({
       mismatches: [{ commit: manifest.workspace.gitCommit, problems: [] }],

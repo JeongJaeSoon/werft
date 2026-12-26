@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
+  type LookAroundSource,
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
@@ -2616,11 +2617,28 @@ describe("lookAroundRunInput", () => {
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
+        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",
       ].join("\n"),
     );
+  });
+
+  test("says how to read GitHub only when a repository is one of its places", () => {
+    const input = (sources: LookAroundSource[]) =>
+      lookAroundRunInput({ instructions: "look", sources }, []);
+    for (const kind of ["code", "issues", "ci"] as const) {
+      expect(input([{ id: "s", kind, repositoryId: "werft" }])).toContain(
+        "gh api repos/",
+      );
+    }
+    expect(
+      input([
+        { id: "s-past", kind: "past_tasks" },
+        { id: "s-linear", kind: "connector", serverId: "linear" },
+      ]),
+    ).not.toContain("gh ");
   });
 });
 

@@ -780,7 +780,10 @@ waiting on a token that no longer opens anything.
 {{- end -}}
 {{- end -}}
 
-{{/* /tmp is the only writable path: the root filesystem is read-only. */}}
+{{/*
+/tmp is the only writable path: the root filesystem is read-only. The api
+alone has another, for the pushes it holds.
+*/}}
 {{- define "ap.tmpVolume" -}}
 - name: tmp
   emptyDir:
