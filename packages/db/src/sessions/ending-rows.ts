@@ -207,9 +207,13 @@ export const causeOf = (ending: {
   goneAt: Date | null;
   savedAt: Date | null;
   work: readonly EndingWork[] | null;
+  /** The agent that handed the session its work. */
+  handedByAgentId: string | null;
 }): EndingCause =>
   ending.savedAt !== null
-    ? "cut_off"
+    ? ending.handedByAgentId === null
+      ? "cut_off"
+      : "handed_cut_off"
     : ending.goneAt !== null
       ? "closed"
       : ending.work?.length === 0
@@ -384,6 +388,7 @@ export function createPostgresEndingNoticeStore(
           goneAt: sessionEndings.goneAt,
           savedAt: sessionEndings.savedAt,
           work: sessionEndings.work,
+          handedByAgentId: sessions.handedByAgentId,
           toldAt,
         })
         .from(sessionEndingNotices)
@@ -420,6 +425,7 @@ export function createPostgresEndingNoticeStore(
           work,
           goneAt,
           savedAt,
+          handedByAgentId,
           agentId: ofAgent,
           ...row
         }) => {
@@ -427,7 +433,7 @@ export function createPostgresEndingNoticeStore(
           const unseen = !sees && row.as !== "requester";
           return {
             ...row,
-            cause: causeOf({ goneAt, savedAt, work }),
+            cause: causeOf({ goneAt, savedAt, work, handedByAgentId }),
             sessionId: unseen ? null : parseSessionId(row.sessionId),
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,

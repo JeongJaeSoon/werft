@@ -1,10 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
-import type { TurnSummary } from "@werft-ai/contracts";
+import type { HandoffMessageView, TurnSummary } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
+import { withRestarts } from "./session-chat-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 
 const { render, act } = await setupDom();
@@ -2127,6 +2128,23 @@ test("where a session went on from its last save is one line, over the first mes
   expect(shown(before, events).lines).toEqual([]);
   // One that went on from nowhere still says it was cut off.
   expect(shown(before, []).text).toContain("끊겼습니다");
+});
+
+test("in a session handed work, that line is over the words of the other agent's that came after it", () => {
+  const word = (id: string, kind: "request" | "answer", minute: number) => ({
+    kind: "exchanged" as const,
+    id,
+    at: `2026-11-23T01:0${minute}:00.000Z`,
+    message: { kind } as HandoffMessageView,
+  });
+  const save = { after: 1, savedAt: "2026-11-23T01:01:00.000Z" };
+  expect(
+    withRestarts(
+      [word("asked", "request", 1), word("answered", "answer", 3)],
+      [],
+      [{ ...save, at: "2026-11-23T01:02:00.000Z" }],
+    ).map(({ id }) => id),
+  ).toEqual(["asked", "went_on:1", "answered"]);
 });
 
 describe("SessionChat's reminder lines", () => {

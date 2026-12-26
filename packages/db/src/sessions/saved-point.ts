@@ -388,3 +388,13 @@ export function waitsAtSave(session: SessionAlias) {
         AND later.sequence > gone.sequence
         AND later.delivery_started_at IS NOT NULL))`;
 }
+
+/**
+ * Whether the session `s` waits at its last save while what it left outside
+ * may still be confirmed: no one was told yet that it was not.
+ */
+export const confirmsAtSave = (session: "s") => sql<boolean>`EXISTS (
+  SELECT 1 FROM session_endings se
+  WHERE se.session_id = ${sql.raw(session)}.id AND se.saved_at IS NOT NULL
+    AND se.continued_at IS NULL AND se.told_at IS NULL
+    AND se.next_look_at IS NOT NULL)`;

@@ -158,6 +158,12 @@ describe("forwardAnswerOf", () => {
       kind: "allow",
       grant: { connection },
     });
+    const beyond = { ...connection, asks_beyond_rules: true };
+    expect(
+      forwardAnswerOf({ ...ALLOW, connection: beyond }, denyOf),
+    ).toMatchObject({
+      grant: { connection: { ...connection, asksBeyondRules: true } },
+    });
     for (const bad of [null, {}, { headers: "x" }, { headers: [1] }]) {
       expect(forwardAnswerOf({ ...ALLOW, connection: bad }, denyOf)).toBeNull();
     }

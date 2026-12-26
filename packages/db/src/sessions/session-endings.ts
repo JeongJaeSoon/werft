@@ -882,7 +882,7 @@ async function tell(
     .where(eq(sessions.id, session.id));
   const agentId = facts?.agentId ?? null;
   const named =
-    causeOf(ending) === "cut_off"
+    ending.savedAt !== null
       ? await namedWork(tx, left)
       : await unconfirmedWorkOf(tx, session.id);
   const urls = named.flatMap((item) =>
@@ -940,7 +940,7 @@ async function tell(
             ...(memberOf === undefined ? {} : { memberOf }),
             text: (locale) =>
               endingNoticeText(locale, {
-                cause: causeOf(ending),
+                cause: causeOf({ ...session, ...ending }),
                 as,
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,

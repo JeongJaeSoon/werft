@@ -59,6 +59,8 @@ async function receive(options: {
   closing?: boolean;
   /** The bound session is stopped or paused. */
   stopped?: StoppedWork;
+  /** The thread's conversation has others doing work for the poster. */
+  handedOn?: boolean;
   /** null: an event that does not say its channel's kind. */
   channelType?: string | null;
   /** The kind Slack says the channel is, asked. */
@@ -113,6 +115,7 @@ async function receive(options: {
     },
     threadConversations: {
       conversationOf: async () => ({ turn: null, muted: false }),
+      stopHandedOn: async () => options.handedOn ?? false,
     },
     inbox: { followers: async () => [] },
     buffer: {
@@ -186,6 +189,7 @@ async function receive(options: {
         return options.taskRoute ?? "session";
       },
     },
+    notices: createMemorySlackNoticeSink().sink,
     logger: { info: () => {}, warn: () => {} },
   } as never);
   const claim = {
@@ -682,7 +686,10 @@ function sharedChannelHandler(options: {
   sharing: SlackChannelSharing;
   /** The thread's work closed, so its mentions behind are let go together. */
   closedWork?: boolean;
+  /** Whose work the thread's conversation has others doing. */
+  handedOn?: string;
 }) {
+  const stops: unknown[][] = [];
   const workspaceId = crypto.randomUUID();
   const agentId = crypto.randomUUID();
   const installationId = crypto.randomUUID();
@@ -812,6 +819,10 @@ function sharedChannelHandler(options: {
     threadConversations: {
       conversationOf: async () => ({ turn: null, muted: false }),
       setConversationMuted: async () => "same",
+      stopHandedOn: async (...asked: unknown[]) => {
+        stops.push(asked);
+        return options.handedOn === asked[1];
+      },
     },
     leaseMs: 60_000,
     buffer: {
@@ -886,6 +897,7 @@ function sharedChannelHandler(options: {
   return {
     agentId,
     partners,
+    stops,
     turns,
     decisions,
     logged,
@@ -978,6 +990,75 @@ describe("a mention that carries the posts behind it in a thread whose work clos
         ]);
         expect(thread.turns[0]?.carried).toBeUndefined();
       });
+  });
+});
+
+describe("a stop word where the thread's conversation has others doing work", () => {
+  const inThread = (stop: Record<string, unknown>, handedOn = MEMBER) => {
+    const thread = sharedChannelHandler({ sharing: "internal", handedOn });
+    return { ...thread, done: thread.receive(stop) };
+  };
+
+  test.each([
+    ["mentioned", mentionBy(MEMBER, "3.0", "stop", "1.0")],
+    ["not mentioned", postBy(MEMBER, "3.0", "stop", "1.0")],
+  ])(
+    "%s, it stops the writer's and starts no turn, its line written with it",
+    async (_name, stop) => {
+      const { agentId, done, stops, turns } = inThread(stop);
+      expect(await done).toBeUndefined();
+      expect(turns).toEqual([]);
+      expect(stops).toEqual([
+        [
+          { agentId, teamId: TEAM, channelId: "C1", threadTs: "1.0" },
+          MEMBER,
+          expect.objectContaining({
+            threadTs: "1.0",
+            dedupeKey: expect.stringContaining(":C1:1.0:stop:3.0"),
+          }),
+        ],
+      ]);
+    },
+  );
+
+  test("of another person's work, the mention goes on as any other", async () => {
+    const { done, turns } = inThread(
+      mentionBy(MEMBER, "3.0", "stop", "1.0"),
+      COLLEAGUE,
+    );
+    await done;
+    expect(turns).toMatchObject([{ text: "stop" }]);
+  });
+
+  test("words that are no stop word ask for no stop", async () => {
+    const { done, stops, turns } = inThread(
+      mentionBy(MEMBER, "3.0", "how is it going", "1.0"),
+    );
+    await done;
+    expect(stops).toEqual([]);
+    expect(turns).toHaveLength(1);
+  });
+
+  test("a bot's stop word stops nothing", async () => {
+    const { done, stops } = inThread({
+      ...postBy(MEMBER, "3.0", "stop", "1.0"),
+      bot_id: "B0OTHER",
+    });
+    await done;
+    expect(stops).toEqual([]);
+  });
+
+  test("the thread's own work is asked to stop as well", async () => {
+    await expect(
+      receive({
+        rollout: "on",
+        linked: true,
+        taken: false,
+        work: "open",
+        text: "stop",
+        handedOn: true,
+      }),
+    ).rejects.toThrow(WENT_ON);
   });
 });
 

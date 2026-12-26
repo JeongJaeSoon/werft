@@ -2660,6 +2660,23 @@ describe("a session cut off after its last save", () => {
       const [dm, ...others] = await dmsOf(w);
       expect(others).toEqual([]);
       expect(dm?.channelId).toBe(slackIdOf(w.requester));
+      expect(dm?.body.text).toContain("goes on from");
+    });
+
+    test("without saying that a message takes it on, when another agent handed it the work", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      await db
+        .update(sessions)
+        .set({ handedByAgentId: randomUUID() })
+        .where(eq(sessions.id, s.sessionId));
+      await called(s, await trackerServer(w), "create_issue");
+      await cut(s);
+      expect(await pass()).toBe(1);
+      const [dm] = await dmsOf(w);
+      expect(dm?.body.text).toContain("cut off");
+      expect(dm?.body.text).not.toContain("goes on from");
     });
 
     test("not as it is cut off when it goes on at once, but at the head of the first answer after it", async () => {

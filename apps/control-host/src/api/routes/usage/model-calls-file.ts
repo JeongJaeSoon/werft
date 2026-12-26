@@ -4,6 +4,7 @@ import type {
   ModelCallResult,
   UserLocale,
 } from "@werft-ai/contracts";
+import { csvHeading, csvLine } from "../csv-file.ts";
 
 type Words = {
   results: Record<ModelCallResult, string>;
@@ -131,28 +132,10 @@ const WORDS: Record<UserLocale, Words> = {
   },
 };
 
-type Cell = string | number | null;
-
-/** Spreadsheets skip the spaces before a sign, and some take a wide one. */
-const FORMULA = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/;
-
-/**
- * A text a spreadsheet would run as a formula gets a quote before it: a
- * session's title and an agent's name are whatever a person wrote.
- */
-function cell(value: Cell): string {
-  if (value === null) return "";
-  if (typeof value === "number") return String(value);
-  const text = FORMULA.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-const line = (cells: readonly Cell[]) => `${cells.map(cell).join(",")}\r\n`;
 const seconds = (ms: number | null) => ms && ms / 1_000;
 
-/** The file's first bytes: a spreadsheet takes it for UTF-8 by the mark. */
 export const modelCallsHeading = (locale: UserLocale): string =>
-  `\u{feff}${line(WORDS[locale].headings)}`;
+  csvHeading(WORDS[locale].headings);
 
 /** A line for each call, as modelCallsHeading names its columns. */
 export const modelCallsLines = (
@@ -161,7 +144,7 @@ export const modelCallsLines = (
 ): string =>
   calls
     .map(({ call, costUsd }) =>
-      line([
+      csvLine([
         call.ended_at.slice(0, 19).replace("T", " "),
         WORDS[locale].results[call.result],
         call.model,

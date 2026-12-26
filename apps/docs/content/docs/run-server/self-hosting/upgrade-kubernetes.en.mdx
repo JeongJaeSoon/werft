@@ -229,6 +229,10 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
+### Release where an agent hands work to another agent [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
+
+From the release after `v0.6.20`, an agent can hand work to another agent. After a rollback to an earlier release, the answers that came back from handed work are visible to everyone who can see the session that handed it over. For what to do before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스).
+
 ### The migrations of this release [#이-판의-migration]
 
 The migrate Job of the release after `v0.6.19` runs 40 migrations. They can take long on large tables, so before you upgrade, see the tables and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration).

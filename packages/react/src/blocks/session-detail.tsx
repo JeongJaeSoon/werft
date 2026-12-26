@@ -38,6 +38,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -70,6 +71,7 @@ import {
   useSession,
   useSessionEgressDenials,
   useSessionEvents,
+  useSessionHandoffs,
   useSessionRestarts,
   useSessionShare,
   useSessionTurns,
@@ -93,6 +95,14 @@ import {
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
+import { isByAgent } from "./session-handoff-lines.ts";
+import {
+  goesOn,
+  HandedComposer,
+  HandedCost,
+  HandedTab,
+  wentOnFrom,
+} from "./session-handoffs.tsx";
 import {
   type RoutineScheduleText,
   SessionHeadLine,
@@ -133,7 +143,10 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     report: (summary: SessionOutputsSummary) => void,
   ) => ReactNode;
-  /** The side panel's open tab; the outputs when absent. */
+  /**
+   * The side panel's open tab. Absent, what the session handed on when it has
+   * by the time it opens, else the outputs.
+   */
   readonly tab?: SessionDetailTab | undefined;
   /** A tab was picked; without it the block keeps the choice itself. */
   readonly onTabChange?: ((tab: SessionDetailTab) => void) | undefined;
@@ -209,7 +222,7 @@ export interface SessionDetailProps extends SessionActionProps {
 }
 
 /** The side panel's tabs; the conversation is always in the middle. */
-export type SessionDetailTab = "outputs" | "activity" | "info";
+export type SessionDetailTab = "handoffs" | "outputs" | "activity" | "info";
 
 /** What the outputs tab lists, for its label. */
 export interface SessionOutputsSummary {
@@ -275,7 +288,11 @@ export function SessionDetail({
   const [draftFor, setDraftFor] = useState(id);
   // The session whose unanswered request was put in the composer.
   const [filledFor, setFilledFor] = useState<string | null>(null);
-  const [ownTab, setOwnTab] = useState<SessionDetailTab>(tab ?? "outputs");
+  const [ownTab, setOwnTab] = useState(tab);
+  const [openedOn, setOpenedOn] = useState<{
+    readonly id: string;
+    readonly tab: SessionDetailTab;
+  } | null>(null);
   // Below the wide layout the panel is a sheet, opened by the head's button.
   const [sheetOpen, setSheetOpen] = useState(false);
   // Kept with the session it came from, so another session's never shows.
@@ -298,7 +315,6 @@ export function SessionDetail({
     setReturnFolded(false);
     setAnswersInReturn(false);
   }
-  const current = onTabChange ? (tab ?? "outputs") : ownTab;
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
@@ -311,6 +327,31 @@ export function SessionDetail({
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
   const restarts = useSessionRestarts(id, readable);
+  const handoffs = useSessionHandoffs(id, readable).data;
+  const given = handoffs?.given ?? [];
+  const received = handoffs?.received ?? undefined;
+  // Settled once: work handed on later does not turn the reader's tab.
+  if (handoffs && openedOn?.id !== id) {
+    setOpenedOn({ id, tab: given.length > 0 ? "handoffs" : "outputs" });
+  }
+  const picked =
+    (onTabChange ? tab : ownTab) ??
+    (openedOn?.id === id ? openedOn.tab : "outputs");
+  const current =
+    picked === "handoffs" && given.length === 0 ? "outputs" : picked;
+  const turnItems = turns.data?.items;
+  const watched = useMemo<SessionWatching>(
+    () => ({
+      rows: [],
+      reminders: [],
+      ...watching,
+      continued: new Map([
+        ...(watching?.continued ?? []),
+        ...wentOnFrom(t, turnItems ?? [], received),
+      ]),
+    }),
+    [watching, turnItems, received, t],
+  );
   // When the reader's own restart was: its line in the chat takes the focus.
   const [landedOn, setLandedOn] = useState<string | null>(null);
   // Only those who may read them ask: each read is kept in the audit log.
@@ -328,8 +369,8 @@ export function SessionDetail({
       readsDisagree(detail, turns.data.items),
     detail?.last_event_at,
   );
-  // A running turn's time moves on its own.
-  const now = useMinute(Boolean(detail?.current_turn_id));
+  // The time of a running turn, or of work handed on, moves on its own.
+  const now = useMinute(Boolean(detail?.current_turn_id) || goesOn(given));
   const waitingTitle = useRef<HTMLHeadingElement>(null);
   const lapseNow = useLapseClock(pending.data?.items);
   // The event window keeps its length once full, so the newest event's id
@@ -403,7 +444,14 @@ export function SessionDetail({
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
-  const stopped = detail.stopped_before_answer ?? null;
+  // Work another agent handed over: a person sends this session nothing, and
+  // does not start it again themselves.
+  const first = turns.data?.items[0];
+  const handedOver =
+    received !== undefined || (first !== undefined && isByAgent(first));
+  // Whether one of those goes on is its giver's to say: the chat says the cut.
+  const saveNoted = handedOver && fromSave?.waits !== true ? null : fromSave;
+  const stopped = (!handedOver && detail.stopped_before_answer) || null;
   // Ended, with its worker not yet seen gone: what its last turn came to is
   // not known, so the head does not say how it ended.
   const ending = detail.ending === true;
@@ -411,7 +459,7 @@ export function SessionDetail({
   const said = stopped ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
-  const state =
+  const ownState =
     stopped || ending
       ? "stopped"
       : sessionStateName({
@@ -420,6 +468,11 @@ export function SessionDetail({
           ...(fromSave?.waits ? { status: "idle" as const } : {}),
           last_turn_cut_off: cutOff && !reopening,
         });
+  // It goes on by itself once the answer is back. Held work waits on a person.
+  const state =
+    ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
+      ? "running"
+      : ownState;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -510,7 +563,14 @@ export function SessionDetail({
         session={said}
         steps={steps}
         now={now}
-        usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
+        usage={
+          usage.data ? (
+            <span>
+              <UsageFigures usage={usage.data} />
+              <HandedCost given={given} />
+            </span>
+          ) : null
+        }
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
       <SessionInputNeeded
@@ -578,7 +638,7 @@ export function SessionDetail({
             }
             working={working}
             cutTold={
-              fromSave
+              saveNoted
                 ? turns.data?.items
                     .filter(
                       (turn) =>
@@ -596,7 +656,8 @@ export function SessionDetail({
             }
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
-            watching={watching}
+            watching={watched}
+            handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
@@ -673,14 +734,17 @@ export function SessionDetail({
           16px above that end. */}
       {stopped && !filled ? null : (
         <div className="sticky bottom-0 bg-surface pb-4">
-          {fromSave ? (
+          {saveNoted ? (
             <FromSaveNote
-              from={fromSave}
+              from={saveNoted}
               reader={unavailable?.send !== undefined}
+              handedOver={handedOver}
             />
           ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
-          {detail.admission_state === "closed" && draft === "" ? (
+          {handedOver ? (
+            <HandedComposer received={received} />
+          ) : detail.admission_state === "closed" && draft === "" ? (
             <ClosedComposer session={detail} />
           ) : (
             <SessionComposer
@@ -715,8 +779,6 @@ export function SessionDetail({
     tabIndex: name === current ? 0 : -1,
   });
   const inactiveHidden = "data-[state=inactive]:hidden";
-  // The message the session was started with: its first turn's.
-  const first = turns.data?.items[0];
   // A fork count in the head opens the details tab, as a sheet where the
   // panel is not a column; the column drops that ask by itself.
   const showForks = () => {
@@ -741,6 +803,15 @@ export function SessionDetail({
       {/* overflow-y-hidden: the active underline overhangs the row by 1px. */}
       <div className="overflow-x-auto overflow-y-hidden border-b">
         <TabsList variant="line" aria-label={t("session.tabs.label")}>
+          {given.length > 0 ? (
+            <TabsTrigger
+              value="handoffs"
+              count={given.length}
+              countLabel={t("session.handoff.count", { count: given.length })}
+            >
+              {t("session.handoff.tab")}
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger
             value="outputs"
             count={summary?.count}
@@ -768,6 +839,21 @@ export function SessionDetail({
           <TabsTrigger value="info">{t("session.tabs.info")}</TabsTrigger>
         </TabsList>
       </div>
+      {given.length > 0 ? (
+        <TabsContent
+          {...tabPanel("handoffs")}
+          className={`min-w-0 ${inactiveHidden}`}
+        >
+          <HandedTab
+            key={detail.id}
+            session={detail}
+            given={given}
+            now={now}
+            unavailable={unavailable}
+            refusal={refusal}
+          />
+        </TabsContent>
+      ) : null}
       <TabsContent
         {...tabPanel("outputs")}
         className={`flex min-w-0 flex-col gap-[var(--werft-space-section)] ${inactiveHidden}`}
@@ -783,7 +869,7 @@ export function SessionDetail({
           <SessionStepList
             session={said}
             steps={steps}
-            continued={watching?.continued}
+            continued={watched.continued}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
@@ -821,7 +907,7 @@ export function SessionDetail({
             turns={turns.data?.items}
             requests={pending.data?.items}
             egressDenials={egressDenials}
-            watching={watching}
+            watching={watched}
             now={now}
           />
         ) : null}
@@ -836,8 +922,10 @@ export function SessionDetail({
           key={detail.id}
           session={detail}
           title={title}
+          received={received}
           firstMessage={
-            first === undefined
+            // Work handed over reads as its request, first in the chat.
+            first === undefined || handedOver
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
@@ -866,6 +954,11 @@ export function SessionDetail({
               session={detail}
               unavailable={unavailable}
               refusal={refusal}
+              endsToo={
+                goesOn(given)
+                  ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
+                  : undefined
+              }
               onRestarted={() => {
                 setSheetOpen(false);
                 void restarts
@@ -963,6 +1056,7 @@ export function SessionDetail({
               session={detail}
               routineSchedule={routineSchedule}
               onShowForks={showForks}
+              received={received}
               share={share.data}
               shareFailure={shareFailure}
               // A second press joins the read already going, data or not.

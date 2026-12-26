@@ -53,14 +53,17 @@ function CutOffWork({ work }: { readonly work: UnconfirmedWork }) {
 /**
  * Over the composer of a session cut off after its last save: where the next
  * turn goes on from, and, while it waits for a person's message, what nobody
- * could confirm. `reader` may not write the message.
+ * could confirm. `reader` may not write the message, and in a session
+ * `handedOver` by another agent no person may.
  */
 export function FromSaveNote({
   from,
   reader,
+  handedOver,
 }: {
   readonly from: NonNullable<SessionDetail["continues_from_save"]>;
   readonly reader: boolean;
+  readonly handedOver: boolean;
 }) {
   const { t, locale } = useBlockText();
   const savedAt = savedTime(from.saved_at, locale);
@@ -79,16 +82,18 @@ export function FromSaveNote({
             </p>
           ))
         : null}
-      <p className="m-0">
-        {t(
-          !from.waits
-            ? "session.fromSave.goesOn"
-            : reader
-              ? "session.fromSave.waits.reader"
-              : "session.fromSave.waits",
-          { savedAt },
-        )}
-      </p>
+      {handedOver ? null : (
+        <p className="m-0">
+          {t(
+            !from.waits
+              ? "session.fromSave.goesOn"
+              : reader
+                ? "session.fromSave.waits.reader"
+                : "session.fromSave.waits",
+            { savedAt },
+          )}
+        </p>
+      )}
     </Text>
   );
 }
@@ -110,17 +115,23 @@ export function WentOnLine({ savedAt }: { readonly savedAt: string }) {
   );
 }
 
-/** The saves the session went on from, by the turn each left behind. */
+/** A save the session went on from, by the turn it left behind, and when. */
+export interface SaveGoneOnFrom {
+  readonly after: number;
+  readonly savedAt: string;
+  readonly at: string;
+}
+
 export function savesGoneOnFrom(
   events: readonly SessionEventFrame[],
-): readonly { readonly after: number; readonly savedAt: string }[] {
+): readonly SaveGoneOnFrom[] {
   return events
-    .flatMap(({ payload }) => {
+    .flatMap(({ payload, occurredAt: at }) => {
       const from =
         payload.event === "system" ? continuedFromSaveOf(payload.data) : null;
       return from === null
         ? []
-        : [{ after: Number(from.afterTurnId), savedAt: from.savedAt }];
+        : [{ after: Number(from.afterTurnId), savedAt: from.savedAt, at }];
     })
     .sort((a, b) => a.after - b.after);
 }

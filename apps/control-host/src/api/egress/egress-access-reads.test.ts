@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressAccessRoute,
+  HIDDEN_SESSION_RELATION_VALUES,
   listEgressRequestsResponseSchema,
   scopesForRole,
   type WorkspaceRole,
@@ -550,6 +551,12 @@ describe("the requests to API connections' addresses", () => {
          now() + interval '27 days')`,
       [sessionId, ws.a, crypto.randomUUID()],
     );
+  /** The session as an admin's hiding of its conversation left it. */
+  const hiddenByAdmin = (sessionId: string) =>
+    pool.query(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, $3)",
+      [sessionId, crypto.randomUUID(), HIDDEN_SESSION_RELATION_VALUES[0]],
+    );
   const listed = async (reader: Caller, query: object = {}) => {
     const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
       limit: 50,
@@ -610,6 +617,7 @@ describe("the requests to API connections' addresses", () => {
     ["a private session", () => sharedAs(sessionsOf.a1First, "private")],
     ["a private channel", () => privateChannelOf(sessionsOf.a1First)],
     ["a cleaned-up session", () => cleanedUp(sessionsOf.a1First)],
+    ["a session an admin hid", () => hiddenByAdmin(sessionsOf.a1First)],
   ])(
     "[보안] a request of %s is no line to an admin or an agent's admin, only a total",
     async (_name, hide) => {
@@ -742,6 +750,125 @@ describe("the requests to API connections' addresses", () => {
     ).toEqual([{ ...total, requests: 7, unknown_end: 2 }]);
   });
 
+  const exported = async (
+    reader: Caller,
+    agentId: string | null,
+    query: object = {},
+  ) => {
+    const chunks = accesses.exportEgressRequests(reader, agentId, query);
+    const lines: string[] = [];
+    for await (const chunk of chunks)
+      lines.push(...chunk.map((item) => item.allowed_at));
+    return lines;
+  };
+
+  test("[보안] a file holds the lines the list shows the same reader for the same filters, and refuses whom it refuses", async () => {
+    await sharedAs(sessionsOf.a1First, "private");
+    for (const query of [
+      {},
+      { connection_id: connection },
+      { key_level: "agent" },
+      { requester_id: "person-1" },
+    ] as const) {
+      const list = await accesses.listWorkspaceEgressRequests(admin(), {
+        limit: 50,
+        ...query,
+      });
+      expect(await exported(admin(), null, query)).toEqual(
+        list.items.map((item) => item.allowed_at),
+      );
+      expect(await exported(agentAdmin(), agentsOf.a1, query)).toEqual(
+        (await listed(agentAdmin(), query)).lines,
+      );
+    }
+    expect(await exported(admin(), null)).toEqual([at(3), at(2)]);
+    for (const [reader, agentId] of [
+      [agentAdmin(), null],
+      [member(), null],
+      [adminKey(), null],
+      [agentAdmin(), agentsOf.a2],
+      [member(), agentsOf.a1],
+      [adminKey(), agentsOf.a1],
+    ] as const) {
+      expect(await refusal(exported(reader, agentId))).toBe("FORBIDDEN");
+    }
+    expect(await refusal(exported(adminB(), agentsOf.a1))).toBe("NOT_FOUND");
+  });
+
+  test("[보안] a file longer than one read holds every line once, and stops where the reader's right does", async () => {
+    await pool.query(
+      `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, connection_id, method, host, port, path, allowed_at)
+       SELECT gen_random_uuid(), workspace_id, agent_id, session_id, attempt_id, connection_id, 'GET', host, port, path,
+              timestamptz '2026-12-09 00:00:00+00' + n * interval '1 second'
+       FROM egress_requests, generate_series(1, 600) AS n WHERE session_id = $1`,
+      [sessionsOf.a1First],
+    );
+    const lines = await exported(agentAdmin(), agentsOf.a1);
+    expect(lines).toHaveLength(602);
+    expect(new Set(lines).size).toBe(602);
+
+    const chunks = accesses.exportEgressRequests(agentAdmin(), agentsOf.a1, {});
+    expect((await chunks.next()).value).toHaveLength(500);
+    await db.delete(schema.agentAdmins);
+    expect(await refusal(chunks.next())).toBe("FORBIDDEN");
+  });
+
+  test("[보안] the first page names the people of the lines the reader views, whatever the filters, and no one else's", async () => {
+    await pool.query(
+      "UPDATE egress_requests SET requester_id = $1 WHERE session_id = $2",
+      [people.member, sessionsOf.a1First],
+    );
+    await pool.query(
+      "UPDATE egress_requests SET requester_id = $1 WHERE session_id = $2",
+      [people.admin, sessionsOf.a1Second],
+    );
+    const page = (query: object = {}) =>
+      accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a1, {
+        limit: 50,
+        ...query,
+      });
+    const ids = async (query: object = {}) =>
+      (await page(query)).requesters?.map((one) => one.requester_id).sort();
+    const both = [people.admin, people.member].sort();
+    expect(await ids()).toEqual(both);
+    expect(await ids({ requester_id: people.admin })).toEqual(both);
+    for (const item of (await page()).items) {
+      expect(item.requester_name).toEqual(expect.any(String));
+      expect(item.agent_name).toEqual(expect.any(String));
+    }
+    const first = await page({ limit: 1 });
+    const next = await page({ cursor: first.next_cursor ?? "" });
+    expect(next.requesters).toBeUndefined();
+    await sharedAs(sessionsOf.a1First, "private");
+    expect(await ids()).toEqual([people.admin]);
+    await sharedAs(sessionsOf.a1First, "workspace");
+    expect(await ids()).toEqual(both);
+    await hiddenByAdmin(sessionsOf.a1First);
+    expect(await ids()).toEqual([people.admin]);
+  });
+
+  test("[보안] of before its present managing team came to it, an agent's admin gets no line in a file and no person to pick", async () => {
+    await pool.query("UPDATE egress_requests SET requester_id = $1", [
+      people.member,
+    ]);
+    const read = async (reader: Caller) => {
+      const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
+        limit: 50,
+      });
+      return [
+        (await exported(reader, agentsOf.a1)).length,
+        page.requesters?.map((one) => one.requester_id),
+      ];
+    };
+    const all = [2, [people.member]];
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([all, all]);
+    await cameToItsTeam(db, agentsOf.a1, new Date(at(30)));
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([
+      [0, []],
+      all,
+    ]);
+  });
+
   test("[보안] pages hold the reader's lines alone: hidden ones neither shorten a page nor leave a next one", async () => {
     // Newer than every line the reader may view, and older than them.
     for (const [minute, session] of [
@@ -771,40 +898,39 @@ describe("the requests to API connections' addresses", () => {
 });
 
 describe("the workspace's reached addresses", () => {
-  test("an admin reads one line per agent, route, address and network, summed, the latest first, none of another workspace", async () => {
+  test("an admin reads one line per agent, route, address and network, summed, by the date last reached and then by name, none of another workspace", async () => {
     const page = await accesses.listWorkspaceEgressAccesses(admin(), {
       limit: 50,
     });
     expect(page.next_cursor).toBeNull();
     const lines = page.items.map(
       (item) =>
-        `${item.agent_id} ${item.route} ${item.route_ref} ${item.host} ${item.last_at}`,
+        `${item.agent_id} ${item.route} ${item.route_ref} ${item.host} ${item.last_on}`,
     );
-    expect(lines.slice(0, 2)).toEqual([
-      `${agentsOf.a1} forward null api.example.com ${at(8)}`,
-      `${agentsOf.a1} packages npm registry.npmjs.org ${at(6)}`,
+    const day = at(0).slice(0, 10);
+    expect(lines).toEqual([
+      `null forward null 10.0.0.5 ${day}`,
+      ...[agentsOf.a1, agentsOf.a2]
+        .sort()
+        .map((agent) => `${agent} forward null api.example.com ${day}`),
+      `${agentsOf.a1} repository sample-app github.com ${day}`,
+      `${agentsOf.a1} packages npm registry.npmjs.org ${day}`,
     ]);
-    // Two lines were last reached at the same minute: either may come first.
-    expect(lines.slice(2, 4).sort()).toEqual(
-      [
-        `null forward null 10.0.0.5 ${at(3)}`,
-        `${agentsOf.a2} forward null api.example.com ${at(3)}`,
-      ].sort(),
-    );
-    expect(lines[4]).toBe(
-      `${agentsOf.a1} repository sample-app github.com ${at(0)}`,
-    );
-    expect(lines).toHaveLength(5);
     // Three turns of two sessions folded into one line.
-    expect(page.items[0]).toEqual({
+    expect(
+      page.items.find(
+        (item) =>
+          item.agent_id === agentsOf.a1 && item.host === "api.example.com",
+      ),
+    ).toEqual({
       agent_id: agentsOf.a1,
       route: "forward",
       route_ref: null,
       host: "api.example.com",
       port: 443,
       network: "public",
-      first_allowed_at: at(1),
-      last_at: at(8),
+      first_on: day,
+      last_on: day,
       turns: 3,
       connections: 6,
       bytes_sent: 16,
@@ -813,7 +939,43 @@ describe("the workspace's reached addresses", () => {
     const private10 = page.items.find((item) => item.host === "10.0.0.5");
     expect(private10?.network).toBe("private");
     // The clone outside any turn adds a line and counts no turn.
-    expect(page.items[4]?.turns).toBe(0);
+    expect(page.items[3]?.turns).toBe(0);
+  });
+
+  test("a later UTC date comes first, and nothing in a page moves with the hour", async () => {
+    const lastOf = (host: string, last: string) =>
+      pool.query("UPDATE egress_accesses SET last_at = $1 WHERE host = $2", [
+        last,
+        host,
+      ]);
+    const page = () =>
+      accesses.listWorkspaceEgressAccesses(admin(), { limit: 1 });
+    await lastOf("registry.npmjs.org", "2027-01-02T00:00:00.000Z");
+    await lastOf("github.com", "2027-01-01T23:59:59.999Z");
+    const firstOf = (time: string) =>
+      pool.query(
+        "UPDATE egress_accesses SET first_allowed_at = $1 WHERE host = 'registry.npmjs.org'",
+        [time],
+      );
+    await firstOf("2026-12-31T00:00:00.000Z");
+    const first = await page();
+    expect(first.items[0]?.first_on).toBe("2026-12-31");
+    await firstOf("2026-12-31T23:59:59.999Z");
+    expect(await page()).toEqual(first);
+    expect(first.items.map(({ host, last_on }) => [host, last_on])).toEqual([
+      ["registry.npmjs.org", "2027-01-02"],
+    ]);
+    const next = await accesses.listWorkspaceEgressAccesses(admin(), {
+      limit: 1,
+      cursor: first.next_cursor ?? "",
+    });
+    expect(next.items.map(({ host, last_on }) => [host, last_on])).toEqual([
+      ["github.com", "2027-01-01"],
+    ]);
+    await lastOf("registry.npmjs.org", "2027-01-02T17:20:21.123Z");
+    expect(await page()).toEqual(first);
+    await lastOf("github.com", "2027-01-02T23:00:00.000Z");
+    expect((await page()).items[0]?.host).toBe("github.com");
   });
 
   test("the route filter keeps one route's lines", async () => {
@@ -830,7 +992,7 @@ describe("the workspace's reached addresses", () => {
     }
   });
 
-  test("a page ending between two lines of the same last time still walks every line once, in the same order", async () => {
+  test("a page ending between two lines of the same date still walks every line once, in the same order", async () => {
     const lineOf = (item: {
       agent_id: string | null;
       route: string;
@@ -855,13 +1017,22 @@ describe("the workspace's reached addresses", () => {
   });
 
   test("a cursor it did not mint is refused", async () => {
+    const minted = {
+      last_on: "2026-12-08",
+      host: "api.example.com",
+      port: 443,
+      route: "forward",
+      route_ref: "",
+      network: "public",
+      agent: "",
+    };
     for (const forged of [
-      { last_at: "x" },
-      { last_at: "x", key: "k" },
-      { last_at: "2026-12-08 09:00:00+00" },
-      // ::timestamptz takes both, so only the decoder refuses them.
-      { last_at: "infinity", key: "k" },
-      { last_at: "2026-12-08T09:00:00Z", key: "k" },
+      { last_on: "2026-12-08" },
+      { ...minted, last_on: "x" },
+      { ...minted, port: "443" },
+      { ...minted, port: 65_536 },
+      { ...minted, host: "a\0" },
+      { ...minted, agent: null },
     ]) {
       await expect(
         accesses.listWorkspaceEgressAccesses(admin(), {
@@ -901,8 +1072,8 @@ describe("one agent's reached addresses", () => {
     );
     expect(page.items.map((item) => [item.agent_id, item.host])).toEqual([
       [agentsOf.a1, "api.example.com"],
-      [agentsOf.a1, "registry.npmjs.org"],
       [agentsOf.a1, "github.com"],
+      [agentsOf.a1, "registry.npmjs.org"],
     ]);
     const packages = await accesses.listAgentEgressAccesses(
       agentAdmin(),
@@ -923,15 +1094,24 @@ describe("one agent's reached addresses", () => {
         await accesses.listAgentEgressAccesses(reader, agentsOf.a1, {
           limit: 50,
         })
-      ).items.map((item) => [item.host, item.first_allowed_at, item.turns]);
+      ).items.map((item) => [item.host, item.first_on, item.turns]);
+    // It was reached the day before the change as well.
+    await pool.query(
+      "UPDATE egress_accesses SET first_allowed_at = first_allowed_at - interval '1 day' WHERE agent_id = $1 AND host = 'api.example.com'",
+      [agentsOf.a1],
+    );
+    const day = at(0).slice(0, 10);
+    const dayBefore = new Date(Date.parse(at(1)) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
     expect(await read(agentAdmin())).toEqual([
-      ["api.example.com", changed.toISOString(), 2],
-      ["registry.npmjs.org", at(6), 1],
+      ["api.example.com", day, 2],
+      ["registry.npmjs.org", day, 1],
     ]);
     expect(await read(admin())).toEqual([
-      ["api.example.com", at(1), 3],
-      ["registry.npmjs.org", at(6), 1],
-      ["github.com", at(0), 0],
+      ["api.example.com", dayBefore, 3],
+      ["github.com", day, 0],
+      ["registry.npmjs.org", day, 1],
     ]);
   });
 

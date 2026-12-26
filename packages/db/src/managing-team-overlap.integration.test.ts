@@ -189,7 +189,7 @@ integration("a change of managing team beside another write", () => {
           },
         ],
       },
-      { methods: null, pathPatterns: [] },
+      { methods: null, pathPatterns: [], followsAllowed: false },
     );
     return "refused" in made ? made.refused : "ok";
   };

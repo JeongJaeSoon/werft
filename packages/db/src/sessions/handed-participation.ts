@@ -1,0 +1,131 @@
+import type { RequesterAuth } from "@werft-ai/contracts";
+import type {
+  AppendMessageInput,
+  HandedReturn,
+  TextAuthor,
+  WokenBy,
+} from "@werft-ai/platform";
+import type { Database } from "../queries.ts";
+
+/** What a turn that takes another agent's words is stored with. */
+export type HandedInput = {
+  /** The credential the person whose request it all began with came in on. */
+  requesterAuth: RequesterAuth | null;
+  /** The agents whose words it takes. */
+  viaAgentIds: string[];
+  /** Who wrote what those agents' turns read before they wrote. */
+  textAuthors: TextAuthor[];
+};
+
+/**
+ * Words the session's next turn takes. `taken` records that it did, once the
+ * turn is stored: an input refused after they were read leaves them to take.
+ */
+export type HandedWords = HandedInput & { taken(): Promise<void> };
+
+export type HandedStart = HandedInput & {
+  byAgentId: string;
+  /** The giver's session; null when a conversation handed it. */
+  fromSessionId: string | null;
+};
+
+/**
+ * The part handed work has in the acceptance of the session that does it.
+ * The acceptance holds no word of what a handoff is: it stores what `take`
+ * answers with the session's row and tells `opened` its id, in the one
+ * transaction that makes the session.
+ */
+export type HandedSessionParticipation = {
+  /**
+   * Holds the handoff to the transaction's end; null when it no longer waits
+   * for a session (its giver was stopped, or its request deleted). Called
+   * after the requester's rows are held and before the session's is made.
+   */
+  take(
+    tx: Database,
+    input: { workspaceId: string; handoffId: string },
+  ): Promise<HandedStart | null>;
+  opened(
+    tx: Database,
+    input: { handoffId: string; sessionId: string },
+  ): Promise<void>;
+  /**
+   * The giver's answer goes into the session, whose row is held; null when
+   * the handoff no longer waits for it.
+   */
+  answered(
+    tx: Database,
+    input: { sessionId: string; messageId: string },
+  ): Promise<HandedWords | null>;
+  /**
+   * What came back goes into the session that handed the work on, whose row
+   * is held; null when any of it changed or was told since it was read.
+   */
+  returned(
+    tx: Database,
+    input: { sessionId: string; returns: readonly HandedReturn[] },
+  ): Promise<HandedWords | null>;
+  /** What came back that woke a conversation's turn, which starts this input. */
+  woke(tx: Database, turnId: string): Promise<HandedInput>;
+};
+
+/** The part handed work has in a stop of the session that handed it on. */
+export type HandingSessionParticipation = {
+  /**
+   * Ends what the session handed to other agents, that person's requests
+   * alone where `askedBy` names one: nothing of it comes back. Called with
+   * the session's row held; true when any of it still went on.
+   */
+  handingSessionStopped(
+    tx: Database,
+    stop: { sessionId: string; askedBy: string | null },
+  ): Promise<boolean>;
+};
+
+/** The words of another agent's an input is; undefined for any other input. */
+export async function agentsWords(
+  tx: Database,
+  handedWork: HandedSessionParticipation,
+  sessionId: string,
+  input: Pick<AppendMessageInput, "handoffMessageId" | "handoffReturns">,
+): Promise<HandedWords | null | undefined> {
+  if (input.handoffMessageId !== undefined) {
+    const messageId = input.handoffMessageId;
+    return handedWork.answered(tx, { sessionId, messageId });
+  }
+  if (input.handoffReturns === undefined) return undefined;
+  return handedWork.returned(tx, { sessionId, returns: input.handoffReturns });
+}
+
+/** The same of an input a conversation's turn starts, where such words woke it. */
+export const wokeTheTurn = async (
+  tx: Database,
+  handedWork: HandedSessionParticipation,
+  wokenBy: WokenBy | undefined,
+): Promise<HandedInput | null> =>
+  wokenBy?.method === "handoff_turn"
+    ? handedWork.woke(tx, wokenBy.handoff_turn_id)
+    : null;
+
+/** The credential of someone whose request came through other agents, with those. */
+export const passedThrough = ({
+  requesterAuth,
+  viaAgentIds,
+}: HandedInput): RequesterAuth | null =>
+  requesterAuth && {
+    ...requesterAuth,
+    via: viaAgentIds.map((agent_id) => ({ agent_id })),
+  };
+
+const needsPart = async (): Promise<never> => {
+  throw new Error("handed work needs its own part in the acceptance");
+};
+
+/** The acceptance with nothing that hands work on: such an input is a mistake. */
+export const withoutHandedWork: HandedSessionParticipation = {
+  take: needsPart,
+  opened: needsPart,
+  answered: needsPart,
+  returned: needsPart,
+  woke: needsPart,
+};

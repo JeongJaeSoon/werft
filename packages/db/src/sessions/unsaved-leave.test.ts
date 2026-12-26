@@ -504,7 +504,9 @@ describe("a warning Slack never took", () => {
     const endings = await endingsOf(worker);
     expect(endings).toHaveLength(1);
     expect(endings[0]).toMatchObject({ work: [], goneAt: null, savedAt: null });
-    expect(causeOf(endings[0]!)).toBe("saves_failing");
+    expect(causeOf({ ...endings[0]!, handedByAgentId: null })).toBe(
+      "saves_failing",
+    );
     expect((await rowOf(worker)).unsavedToldAt).toBeNull();
   });
 

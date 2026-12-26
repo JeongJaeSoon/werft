@@ -1,15 +1,22 @@
 import {
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
+  type ConversationRuntimeId,
+  type ConversationTurnId,
+  type ConversationTurnLeaseId,
+  scheduledWorkToolArgsSchema,
 } from "@werft-ai/contracts";
 import { conversationWaitToolArgsSchema } from "@werft-ai/contracts/conversation-waits";
 import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import {
+  type ConversationHandoffTools,
   type ConversationWaitTool,
   type FollowUpTool,
+  type ScheduledWorkTool,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
+import type { z } from "zod";
 import {
   type ApiEnvironment,
   type ApiRouter,
@@ -19,6 +26,8 @@ import {
 
 export type FollowUpToolCall = Pick<FollowUpTool, "call">;
 export type WaitToolCall = Pick<ConversationWaitTool, "call">;
+export type ScheduledWorkToolCall = Pick<ScheduledWorkTool, "call">;
+export type HandoffToolCall = Pick<ConversationHandoffTools, "call">;
 
 type Runtime = {
   /** Refuses a token used by another process than the one it was given to. */
@@ -54,27 +63,40 @@ function turnRefused(
   }
 }
 
-export function registerFollowUpToolRoute(
+type ToolRoute = "/follow-up-tool" | "/wait-tool" | "/scheduled-work-tool";
+type ToolCall = {
+  runtimeId: ConversationRuntimeId;
+  turnId: ConversationTurnId;
+  leaseId: ConversationTurnLeaseId;
+} & ReturnType<Runtime["caller"]>;
+
+/**
+ * One tool's route: what the arguments may be is `args`, refused as a bad
+ * request before anything is judged.
+ */
+function registerToolRoute<Args>(
   router: ApiRouter,
-  followUps: FollowUpToolCall | undefined,
+  path: ToolRoute,
+  args: z.ZodType<Args>,
+  tool:
+    | {
+        call(
+          input: ToolCall & { args: Args },
+        ): ReturnType<
+          (FollowUpToolCall | WaitToolCall | ScheduledWorkToolCall)["call"]
+        >;
+      }
+    | undefined,
   runtime: Runtime,
 ): void {
   router.post(
-    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/follow-up-tool`,
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}${path}`,
     async (context) => {
-      const { request, response } =
-        CONVERSATION_RUNTIME_ROUTES["/follow-up-tool"];
-      // What the arguments may be is the follow-ups contract's, refused as
-      // a bad request before anything is judged.
-      const body = await parseJsonBody(
-        context,
-        request.extend({ args: followUpToolArgsSchema }),
-      );
+      const { request, response } = CONVERSATION_RUNTIME_ROUTES[path];
+      const body = await parseJsonBody(context, request.extend({ args }));
       await runtime.ownProcess(context, body.runtime_id);
-      if (followUps === undefined) {
-        return jsonWithSchema(context, response, NO_TOOL);
-      }
-      const answered = await followUps.call({
+      if (tool === undefined) return jsonWithSchema(context, response, NO_TOOL);
+      const answered = await tool.call({
         runtimeId: body.runtime_id,
         ...runtime.caller(context),
         turnId: body.turn_id,
@@ -93,30 +115,43 @@ export function registerFollowUpToolRoute(
   );
 }
 
-/** As the follow-up tool's, its arguments the conversation waits contract's. */
-export function registerWaitToolRoute(
+export const registerFollowUpToolRoute = (
   router: ApiRouter,
-  waits: WaitToolCall | undefined,
+  followUps: FollowUpToolCall | undefined,
+  runtime: Runtime,
+) =>
+  registerToolRoute(
+    router,
+    "/follow-up-tool",
+    followUpToolArgsSchema,
+    followUps,
+    runtime,
+  );
+
+/** The tools that hand work on judge their own arguments, for the model to mend. */
+export function registerHandoffToolRoute(
+  router: ApiRouter,
+  handoffs: HandoffToolCall | undefined,
   runtime: Runtime,
 ): void {
   router.post(
-    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/wait-tool`,
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/handoff-tool`,
     async (context) => {
-      const { request, response } = CONVERSATION_RUNTIME_ROUTES["/wait-tool"];
-      const body = await parseJsonBody(
-        context,
-        request.extend({ args: conversationWaitToolArgsSchema }),
-      );
+      const { request, response } =
+        CONVERSATION_RUNTIME_ROUTES["/handoff-tool"];
+      const body = await parseJsonBody(context, request);
       await runtime.ownProcess(context, body.runtime_id);
-      if (waits === undefined) {
+      if (handoffs === undefined) {
         return jsonWithSchema(context, response, NO_TOOL);
       }
-      const answered = await waits.call({
+      const answered = await handoffs.call({
         runtimeId: body.runtime_id,
         ...runtime.caller(context),
         turnId: body.turn_id,
         leaseId: body.lease_id,
+        tool: body.tool,
         args: body.args,
+        requestId: context.get("requestId"),
       });
       switch (answered.outcome) {
         case "unknown_turn":
@@ -129,3 +164,29 @@ export function registerWaitToolRoute(
     },
   );
 }
+
+export const registerWaitToolRoute = (
+  router: ApiRouter,
+  waits: WaitToolCall | undefined,
+  runtime: Runtime,
+) =>
+  registerToolRoute(
+    router,
+    "/wait-tool",
+    conversationWaitToolArgsSchema,
+    waits,
+    runtime,
+  );
+
+export const registerScheduledWorkToolRoute = (
+  router: ApiRouter,
+  work: ScheduledWorkToolCall | undefined,
+  runtime: Runtime,
+) =>
+  registerToolRoute(
+    router,
+    "/scheduled-work-tool",
+    scheduledWorkToolArgsSchema,
+    work,
+    runtime,
+  );

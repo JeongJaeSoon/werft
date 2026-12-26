@@ -59,6 +59,7 @@ import {
   agentManifestDrift,
   buildAgentAppManifest,
   slackAppRedirectUrl,
+  slackPermissionsHeld,
   slackTasksTab,
 } from "./slack-manifest.ts";
 import type { SlackLastNotice } from "./slack-member-notice.ts";
@@ -854,6 +855,34 @@ export function createSlackAppService(deps: {
     },
 
     /**
+     * Sends the app its agent's introduction and starter questions as they
+     * are now, with the scopes and events Slack has for it. False when there
+     * is no address for its events, or its manifest is not one to replace
+     * without a person.
+     */
+    async sendAgentIntroduction(app: {
+      slackAppId: string;
+      workspaceId: string;
+      agentId: string;
+    }): Promise<boolean> {
+      const { apps, tokens } = ready();
+      const { workspaceId, slackAppId } = app;
+      const eventsUrl = await eventsUrlOf(app.agentId);
+      const appId = (await apps.find(workspaceId, slackAppId))?.appId;
+      if (eventsUrl === null || !appId) return false;
+      const exported = await tokens.withToken(workspaceId, (token) =>
+        api.exportApp(token, appId),
+      );
+      const permissions = slackPermissionsHeld(exported);
+      if (permissions === null) return false;
+      await updateAgentAppManifest(workspaceId, slackAppId, eventsUrl, {
+        permissions,
+        exported,
+      });
+      return true;
+    },
+
+    /**
      * Sends the app's manifest with its Request URL again. Slack need not
      * check an unchanged URL again; a check it does send arrives as a
      * url_verification.
@@ -1303,6 +1332,7 @@ function manifestOf(
     name: agent.name,
     botName: agent.slug,
     description: agent.role,
+    questions: agent.questions,
     language: agent.language,
     redirectUrl: record.redirectUrl,
     eventsUrl: sent.eventsUrl,

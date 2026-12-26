@@ -42,14 +42,17 @@ export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
 
 /**
  * What cut the work off: a person closed the session, a request its turn
- * waited on expired with no answer, or its turn was cut off midway. The last
- * two leave the session open. `saves_failing` cut nothing off yet: the open
- * session cannot be saved, and its unsaved work is given up if that goes on.
+ * waited on expired with no answer, or its turn was cut off midway:
+ * `handed_cut_off` for work another agent handed the session, which no person
+ * writes to. All but the first leave the session open. `saves_failing` cut
+ * nothing off yet: the open session cannot be saved, and its unsaved work is
+ * given up if that goes on.
  */
 export const ENDING_CAUSE_VALUES = [
   "closed",
   "wait_expired",
   "cut_off",
+  "handed_cut_off",
   "saves_failing",
 ] as const;
 export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
@@ -264,10 +267,10 @@ const COPY: Record<
 
 /**
  * What the person whose work was cut off is told, the same in Slack and in
- * the console's inbox: what cut it off, then that nobody knows how it ended. Someone who cannot see the session now
- * gets neither its title nor the work, only its id to have it checked; an
- * admin told in their place gets the time and the kinds of work, and not the
- * id.
+ * the console's inbox: what cut it off, then that nobody knows how it ended.
+ * Someone who cannot see the session now gets neither its title nor the work,
+ * only its id to have it checked; an admin told in their place gets the time
+ * and the kinds of work, and not the id.
  */
 export function endingNoticeText(
   locale: UserLocale,
@@ -279,6 +282,7 @@ export function endingNoticeText(
     closed: [copy.closed, copy.closedUnnamed] as const,
     wait_expired: [copy.expired, copy.expiredUnnamed] as const,
     cut_off: [copy.cutOff, copy.cutOffUnnamed] as const,
+    handed_cut_off: [copy.cutOff, copy.cutOffUnnamed] as const,
     saves_failing: [copy.failing, copy.failingUnnamed] as const,
   }[cause];
   const then =

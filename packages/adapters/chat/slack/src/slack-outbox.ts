@@ -7,6 +7,8 @@ import type {
   ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
+  HandoffLineChannel,
+  HandoffLineStore,
   SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
@@ -53,6 +55,7 @@ import {
   type SlackEnqueueErrors,
   slackEnqueueEach,
 } from "./slack-enqueue-each.ts";
+import { slackHandoffLines } from "./slack-handoff-outbox.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   enqueueSlackAfterTurnReplies,
@@ -253,6 +256,8 @@ export async function drainSlackOutbox(deps: {
    * them; absent, no turn reads any.
    */
   channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
+  /** The lines threads have for handed-on work; absent, none is written. */
+  handoffLines?: HandoffLineStore;
   /**
    * Whether an error says the store is away for every row, not one: the pass
    * then ends on it. Without it every error is its row's own.
@@ -585,8 +590,14 @@ export async function drainSlackOutbox(deps: {
   // already known. A row not told by then goes without the line, on time.
   let membersWaitMs = deps.membersWaitMs ?? SLACK_MEMBERS_WAIT_MS;
   const readersUntold = deps.readersUntold ?? new Map<string, number>();
-  const channelKey = (row: SurfaceOutboxClaim) =>
+  const channelKey = (row: HandoffLineChannel) =>
     `${row.installationId}/${row.channelId}`;
+  const membersAloneNow = (row: HandoffLineChannel) =>
+    Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
+      ([sharing, outsiders]) =>
+        sharing === "internal" && outsiders === "absent",
+      () => false,
+    );
   // Whether members alone read each such channel of a batch, all asked at once.
   // A stored answer still in force is not asked of Slack.
   const askReaders = (batch: readonly SurfaceOutboxClaim[]) => {
@@ -596,14 +607,7 @@ export async function drainSlackOutbox(deps: {
       if (!saysToMembers(row.body) || asked.has(key)) continue;
       const untoldUntil = readersUntold.get(key);
       if (untoldUntil !== undefined && untoldUntil > now()) continue;
-      asked.set(
-        key,
-        Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
-          ([sharing, outsiders]) =>
-            sharing === "internal" && outsiders === "absent",
-          () => false,
-        ),
-      );
+      asked.set(key, membersAloneNow(row));
     }
     return asked;
   };
@@ -636,6 +640,32 @@ export async function drainSlackOutbox(deps: {
     if (!(await deps.readByMembersOnly?.(row))) return row;
     return { ...row, body: bodyForMembers(row.body) };
   };
+  const handoffLines =
+    deps.handoffLines &&
+    slackHandoffLines({
+      lines: deps.handoffLines,
+      async readByMembers(channel) {
+        const key = channelKey(channel);
+        if ((readersUntold.get(key) ?? 0) > now()) return false;
+        if (await membersAloneNow(channel)) return true;
+        readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
+        return false;
+      },
+      consoleOrigin: deps.consoleOrigin,
+      storeDown: deps.storeDown,
+      logger: deps.logger,
+    });
+  const sendHandoffLine = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome> => {
+    const drawn = await handoffLines?.draw(input.row);
+    if (drawn == null) return { kind: "failed", code: "handoff_line_gone" };
+    const outcome = await deps.delivery.direct({ ...input, row: drawn.row });
+    if (outcome.kind === "sent") {
+      await handoffLines?.sent(input.row, drawn.line);
+    }
+    return outcome;
+  };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
@@ -653,6 +683,7 @@ export async function drainSlackOutbox(deps: {
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
+        if (input.row.kind === "handoff_line") return sendHandoffLine(input);
         if (
           input.row.kind === "budget_notice" ||
           input.row.kind === "look_around_post" ||
@@ -806,6 +837,8 @@ export async function drainSlackOutbox(deps: {
       each,
       limit: deps.batchSize,
     });
+    drain.enqueued +=
+      (await handoffLines?.look(() => now() < deps.deadline)) ?? 0;
     // After the enqueues, so a link closes only past its last report's row;
     // the mark moves first past the rows just enqueued.
     await deps.outbox.advanceAnswered();
@@ -1057,7 +1090,7 @@ export async function drainSlackOutbox(deps: {
         await sendClaimed(claim, readers, at);
       } catch (error) {
         const retried = await endThrown(claim, at.step, error);
-        if (retried && thread !== null && claim.kind !== "progress") {
+        if (retried && thread !== null && claim.progressKey == null) {
           waiting.add(thread);
         }
       }
