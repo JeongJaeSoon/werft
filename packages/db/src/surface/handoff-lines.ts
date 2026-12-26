@@ -52,7 +52,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
-import { stopCovers } from "./emergency-stop-hold.ts";
+import { stopOver } from "./emergency-stop-hold.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { topicNoticeThread } from "./wait-notices.ts";
 
@@ -160,12 +160,11 @@ async function stoppedAt(tx: Database, place: LinePlace): Promise<boolean> {
   const [row] = rowsOf<{ stopped: boolean }>(
     await tx.execute(sql`
       SELECT EXISTS (
-        SELECT 1 FROM (SELECT ${place.channelId}::text AS channel_id,
+        SELECT 1 FROM (SELECT ${place.workspaceId}::uuid AS workspace_id,
             ${place.agentId}::uuid AS agent_id,
-            ${place.installationId}::uuid AS installation_id) o,
-          surface_bindings b
-          JOIN slack_installations bi ON bi.id = b.installation_id
-        WHERE ${stopCovers(sql.raw("o"))} AND b.emergency_stopped_at IS NOT NULL
+            ${place.installationId}::uuid AS installation_id,
+            ${place.channelId}::text AS channel_id) o
+        WHERE ${stopOver(sql.raw("o"))}
       ) AS stopped`),
   );
   return row?.stopped === true;
@@ -427,8 +426,16 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               lookAt: fromDbNow(MINUTE_MS),
             });
           }
-          if (await stoppedAt(tx, place)) {
-            return same({ lookAt: fromDbNow(MINUTE_MS) });
+          // An emergency stop leaves the post it finds to its edits. One that
+          // was not up by then does not go up, the stop over or not.
+          if (
+            (last?.errorCode === TURN_EMERGENCY_STOPPED_REASON ||
+              (await stoppedAt(tx, place))) &&
+            !(await postStands(tx, id))
+          ) {
+            return last?.status === "pending" || last?.status === "sending"
+              ? same({ lookAt: fromDbNow(nextLookMs(quietMs)) })
+              : same({ live: false, shown: [] });
           }
           // No post goes to a thread an admin hid; one made visible again has
           // its line put right by then.

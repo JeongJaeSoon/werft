@@ -207,6 +207,16 @@ export async function progressDue(
           -- (closeFinishedLinks), and takes no update after.
           CASE WHEN last.dedupe_key IS NULL AND (${sessionClosed(row)}
             OR ${personStopMark(session)} IS NOT NULL) THEN NULL
+          -- Nor of what an emergency stop held, once it is over: work that
+          -- goes on then is told anew.
+          WHEN (last.stopped OR ${row}.pause_reason = ${TURN_EMERGENCY_STOPPED_REASON})
+            AND NOT ${sessionClosed(row)}
+            AND coalesce(${sessionHoldMark(row, session)}, ${personStopMark(session)}) IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM ${slackOutbox} up
+              WHERE up.installation_id = session_links.installation_id
+                AND up.progress_key = 'progress:' || session_links.id
+                AND up.status IN ('sent', 'sending')) THEN NULL
           ELSE coalesce(
             CASE WHEN ${sessionClosed(row)} THEN 'closed:' || (
               ${lastTurnSequence(session, "ct")}
@@ -247,6 +257,7 @@ export async function progressDue(
           SELECT o.dedupe_key,
             -- A source was deleted before it went: said again without the note.
             o.status = 'voided_by_delete' AS again,
+            o.error_code = ${TURN_EMERGENCY_STOPPED_REASON} AS stopped,
             (
             SELECT count(*) FROM ${slackOutbox} c
             WHERE c.installation_id = session_links.installation_id

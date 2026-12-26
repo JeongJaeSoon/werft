@@ -14,7 +14,17 @@ import {
   maskSecrets,
   type SessionViewer,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { sessionVisibleTo, userDisplayName } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -54,6 +64,45 @@ export async function startLine(
       createdAt: DB_NOW,
     })
     .onConflictDoNothing();
+}
+
+/**
+ * An emergency stop met the work before its line was first queued: the line
+ * never goes up, the stop over or not. `which` is over the handoffs.
+ */
+export async function endUnseenLines(tx: Database, which: SQL): Promise<void> {
+  await tx
+    .update(handoffLines)
+    .set({ live: false })
+    .where(
+      and(
+        eq(handoffLines.live, true),
+        eq(handoffLines.version, 0),
+        exists(
+          tx
+            .select({ id: agentHandoffs.id })
+            .from(agentHandoffs)
+            .where(
+              and(
+                which,
+                or(
+                  eq(agentHandoffs.giverTurnId, handoffLines.giverTurnId),
+                  and(
+                    eq(
+                      agentHandoffs.giverSessionId,
+                      handoffLines.giverSessionId,
+                    ),
+                    eq(
+                      agentHandoffs.giverTurnSequence,
+                      handoffLines.giverTurnSequence,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      ),
+    );
 }
 
 /** The lines of these handoffs that show words are judged and drawn next. */
