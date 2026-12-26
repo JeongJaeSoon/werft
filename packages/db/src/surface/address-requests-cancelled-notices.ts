@@ -119,6 +119,8 @@ export async function enqueueAddressRequestsCancelledDms(
               .sort(),
           ),
           locale,
+          // The console tells no one who only asked.
+          under_stop: "goes" as const,
         },
         dedupeKey: addressRequestsCancelledDmKey(
           input.agentId,

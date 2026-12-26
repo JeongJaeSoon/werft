@@ -25,6 +25,7 @@ import {
 import type {
   SurfaceAfterTurnReply,
   SurfaceCapacityWait,
+  SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
@@ -338,6 +339,23 @@ const noticeLines = (
   { notice, more = [] }: Pick<SlackThreadNoticeRecord, "notice" | "more">,
 ) => [notice, ...more].map((line) => slackNoticeText(locale, line)).join(" ");
 
+/** The lines that say the agent is stopped, no longer true once it is not. */
+const SAYS_STOPPED: readonly SlackNoticeMessage[] = [
+  "agentInactive",
+  "workspaceStopped",
+];
+
+const underStop = ({
+  notice,
+  unasked,
+}: Pick<SlackThreadNoticeRecord, "notice" | "unasked">): Pick<
+  SurfaceOutboxBody,
+  "under_stop"
+> =>
+  unasked
+    ? {}
+    : { under_stop: SAYS_STOPPED.includes(notice.message) ? "only" : "goes" };
+
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
  * language of the user the reader's Slack account is linked to, else the
@@ -391,6 +409,7 @@ export function createOutboxSlackNoticeSink(
         body: {
           text: noticeLines(locale, notice),
           locale,
+          ...underStop(notice),
           ...link,
           ...(notice.notice.message === "hideAsk"
             ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
@@ -458,6 +477,7 @@ export function slackThreadNoticeEntry(
     body: {
       text,
       locale,
+      ...underStop(notice),
       ...link,
       ...(card === null ? {} : { blocks: card }),
       ...(notice.held === undefined

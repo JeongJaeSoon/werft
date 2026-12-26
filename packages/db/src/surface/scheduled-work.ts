@@ -187,6 +187,7 @@ export function createPostgresScheduledWork(db: Database) {
             ...(stopped === undefined ? {} : { stopped }),
           }),
           locale,
+          under_stop: "goes",
           ...(stopped === undefined ? {} : { mention_user_ids: [stopped.by] }),
           ...(work.kind === "routine"
             ? { resume_routine_id: work.id }

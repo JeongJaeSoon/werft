@@ -5,6 +5,8 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import { createPostgresManagingTeamStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -132,6 +134,32 @@ test("each person is told once, in their language, of the addresses they asked f
       .sort(),
   ).toEqual(["U0ONE", "U0TWO"]);
 });
+
+test.each(["agent", "workspace"] as const)(
+  "[보안] an emergency stop of the %s does not keep it from whoever asked",
+  async (reach) => {
+    await asked(await asker("U0ONE"), "a.example.com");
+    const { workspaceId, agentId } = world;
+    const by = { principal: admin, workspaceId, reason: "a drill" };
+    const { outcome } =
+      reach === "agent"
+        ? await createPostgresAgentEmergencyStopStore(db).stop({
+            ...by,
+            agentId,
+          })
+        : await createPostgresWorkspaceEmergencyStopStore(db).stop({
+            ...by,
+            actorUserId: idOf(admin),
+          });
+    expect(outcome).toBe("stopped");
+    await handOver();
+    const outbox = createPostgresSlackOutboxStore(db);
+    const [dm] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+    if (dm === undefined) throw new Error("no message to send");
+    expect([dm.kind, dm.channelId]).toEqual(["agent_admin_dm", "U0ONE"]);
+    expect(await outbox.beginSend(dm)).not.toBe(false);
+  },
+);
 
 test("someone with no linked Slack account, or who left the workspace, is left out, and the change goes on", async () => {
   await asked(await asker(null), "a.example.com");

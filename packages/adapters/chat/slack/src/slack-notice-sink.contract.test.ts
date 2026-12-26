@@ -127,6 +127,36 @@ describeSlackNoticeSinkContract("the outbox notice sink", () => {
   };
 });
 
+test("[보안] a line is marked by what an emergency stop of its agent makes of it", async () => {
+  const { outbox, rows } = memoryOutbox();
+  const sink = createOutboxSlackNoticeSink(outbox);
+  const thread = (
+    message: "muteOn" | "agentInactive" | "workspaceStopped",
+  ) => ({
+    ...notice("U0A"),
+    sessionId: null,
+    sessionLinkId: null,
+    notice: { message },
+    onceKey: message,
+  });
+  await sink.record(notice("U0A"));
+  await sink.recordInThread(thread("muteOn"));
+  await sink.recordInThread(thread("agentInactive"));
+  await sink.recordInThread(thread("workspaceStopped"));
+  await sink.recordInThread({
+    ...thread("muteOn"),
+    onceKey: "unasked",
+    unasked: true,
+  });
+  expect([...rows.values()].map(({ body }) => body.under_stop)).toEqual([
+    "goes",
+    "goes",
+    "only",
+    "only",
+    undefined,
+  ]);
+});
+
 test("a refusal to a reader of no Werft language, a person of another organization, is in the language the agent's card fixes", async () => {
   const asked: unknown[] = [];
   const rows: SurfaceOutboxEntry[] = [];

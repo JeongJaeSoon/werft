@@ -13,6 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { agentAdminDmHolds } from "../access-control/approval-wait-recipients.ts";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -39,6 +40,7 @@ import {
   registerSlackInstallation,
   verifySlackInstallation,
 } from "./slack-installations.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 import { createPostgresSurfaceGuestPauseStore } from "./surface-guest-pause.ts";
 
@@ -695,6 +697,29 @@ describe("a guest's pause of a channel's agent account", () => {
     expect(
       rows.filter((row) => row.text === en.agentAccountGuestsLeftAdmin),
     ).toHaveLength(slackIds.size);
+  });
+
+  test("[보안] while the agent is emergency-stopped the pause, which its settings show, is told to no admin, and guests leaving, which nothing else says, is", async () => {
+    const { workspaceId, agentId, owner, admin, installationId } =
+      await toldWorld();
+    await set(admin, agentId, "C0GUEST", true);
+    const stop = await createPostgresAgentEmergencyStopStore(db).stop({
+      principal: owner,
+      workspaceId,
+      agentId,
+      reason: "a drill",
+    });
+    expect(stop.outcome).toBe("stopped");
+    const channel = { installationId, channelId: "C0GUEST" };
+    expect(await pauses().pause(channel)).toBe("paused");
+    expect(await pauses().guestsLeft(channel)).toBe("told");
+    const sent = await createPostgresSlackOutboxStore(db).claim({
+      limit: 10,
+      leaseMs: 30_000,
+    });
+    expect(sent.map(({ kind, body }) => [kind, body.text])).toEqual(
+      Array(2).fill(["agent_admin_dm", en.agentAccountGuestsLeftAdmin]),
+    );
   });
 
   test("a line to an admin goes only while that person is one", async () => {

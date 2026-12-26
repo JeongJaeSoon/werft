@@ -612,9 +612,7 @@ export async function tellSlackRequester(
   notice: SlackNotice,
 ): Promise<boolean> {
   const slackUserId = task.subject?.slackUserId;
-  if (slackUserId === undefined || task.thread.appId === null) {
-    return false;
-  }
+  if (slackUserId === undefined || task.thread.appId === null) return false;
   try {
     const token = await deps.botToken(task.workspaceId, task.thread.appId);
     if (token === null) return false;
@@ -738,6 +736,7 @@ export function slackConversationTasks(deps: {
         slackUserId,
         reason,
         notice,
+        unasked: true,
         onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
       });
     },
