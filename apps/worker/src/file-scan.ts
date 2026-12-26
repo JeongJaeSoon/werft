@@ -132,8 +132,11 @@ function* cut(whole: string): Generator<string> {
 
 type ZipPart = { name: string; packed: Uint8Array; deflated: boolean };
 
-/** The parts a zip lists. One it cannot read for sure ends the scan. */
-function* zipParts(bytes: Uint8Array): Generator<ZipPart> {
+/**
+ * The parts a zip lists. One it cannot read for sure, or bytes of none of
+ * them, ends the scan.
+ */
+function zipParts(bytes: Uint8Array): ZipPart[] {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = view.length - 22;
   const first = Math.max(0, end - 0xffff);
@@ -148,11 +151,14 @@ function* zipParts(bytes: Uint8Array): Generator<ZipPart> {
   }
   if (end < first) throw unchecked();
   const count = view.readUInt16LE(end + 10);
-  let at = view.readUInt32LE(end + 16);
+  const list = view.readUInt32LE(end + 16);
+  let at = list;
   // Zip64, or more than the list this end speaks of.
   if (count === 0xffff || at + view.readUInt32LE(end + 12) !== end) {
     throw unchecked();
   }
+  const parts: ZipPart[] = [];
+  const spans: { from: number; to: number }[] = [];
   for (let left = count; left > 0; left -= 1) {
     if (at + 46 > end || view.readUInt32LE(at) !== 0x02014b50) {
       throw unchecked();
@@ -176,14 +182,30 @@ function* zipParts(bytes: Uint8Array): Generator<ZipPart> {
       view.readUInt16LE(local + 26) +
       view.readUInt16LE(local + 28);
     if (from + size > end) throw unchecked();
-    yield {
+    parts.push({
       name: view.toString("utf8", at + 46, at + 46 + nameLength),
       packed: bytes.subarray(from, from + size),
       deflated: method === 8,
-    };
+    });
+    // One written before its size was known has its sum and sizes after it.
+    let to = from + size;
+    const sums = view.subarray(at + 16, at + 28);
+    const marked = text(bytes, to, 4) === "PK\x07\x08" ? 4 : 0;
+    if (view.subarray(to + marked, to + marked + 12).equals(sums)) {
+      to += marked + 12;
+    }
+    spans.push({ from: local, to });
     at +=
       46 + nameLength + view.readUInt16LE(at + 30) + view.readUInt16LE(at + 32);
   }
+  // The parts listed are all there is before the list, each byte in one.
+  let covered = 0;
+  for (const { from, to } of spans.sort((a, b) => a.from - b.from)) {
+    if (from !== covered) throw unchecked();
+    covered = to;
+  }
+  if (at !== end || covered !== list) throw unchecked();
+  return parts;
 }
 
 /** The files a tar holds. Their names are in its own bytes, unpacked already. */

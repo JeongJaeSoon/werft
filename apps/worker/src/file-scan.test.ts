@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { deflateRawSync, gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { SecretScrubber } from "@werft-ai/system";
 import { type PdfText, SCAN_BOUNDS, scanFile } from "./file-scan.ts";
 
@@ -9,7 +9,15 @@ const scrubber = new SecretScrubber([VALUE, "abc12"]);
 const bytes = (text: string, encoding: BufferEncoding = "utf8") =>
   new Uint8Array(Buffer.from(text, encoding));
 
-type Entry = { data: Uint8Array; locked?: boolean; method?: number };
+type Entry = {
+  data: Uint8Array;
+  locked?: boolean;
+  method?: number;
+  /** Its sum and sizes are written after it, with their mark or without. */
+  sums?: "marked" | "bare";
+  /** Bytes after it that the list does not speak of. */
+  after?: Uint8Array;
+};
 
 /** A zip as `zip` and the office libraries write one. */
 function zip(entries: Record<string, string | Uint8Array | Entry>) {
@@ -31,12 +39,19 @@ function zip(entries: Record<string, string | Uint8Array | Entry>) {
     head.writeUInt32LE(0x02014b50, 0);
     head.writeUInt16LE(entry.locked ? 1 : 0, 8);
     head.writeUInt16LE(entry.method ?? 8, 10);
+    head.writeUInt32LE(crc32(entry.data), 16);
     head.writeUInt32LE(packed.length, 20);
+    head.writeUInt32LE(entry.data.length, 24);
     head.writeUInt16LE(Buffer.byteLength(name), 28);
     head.writeUInt32LE(at, 42);
-    files.push(local, Buffer.from(name), packed);
+    const rest = Buffer.concat([
+      bytes(entry.sums === "marked" ? "PK\x07\x08" : ""),
+      entry.sums === undefined ? bytes("") : head.subarray(16, 28),
+      entry.after ?? bytes(""),
+    ]);
+    files.push(local, Buffer.from(name), packed, rest);
     list.push(head, Buffer.from(name));
-    at += 30 + Buffer.byteLength(name) + packed.length;
+    at += 30 + Buffer.byteLength(name) + packed.length + rest.length;
   }
   const listed = Buffer.concat(list);
   const end = Buffer.alloc(22);
@@ -47,11 +62,11 @@ function zip(entries: Record<string, string | Uint8Array | Entry>) {
   return new Uint8Array(Buffer.concat([...files, listed, end]));
 }
 
-function tar(name: string, data: Uint8Array) {
+function tar(name: string, data: Uint8Array, kind = "0") {
   const header = Buffer.alloc(512);
   header.write(name, 0);
   header.write(data.length.toString(8).padStart(11, "0"), 124);
-  header.write("0", 156);
+  header.write(kind, 156);
   header.write("ustar", 257);
   const body = Buffer.alloc(Math.ceil(data.length / 512) * 512);
   body.set(data);
@@ -110,7 +125,10 @@ const FORMS: Record<string, (value: string) => Uint8Array> = {
   "CSV in UTF-8": (value) => bytes(`이름,값\nkey,${value}\n`),
   "CSV in EUC-KR": (value) =>
     new Uint8Array([0xc0, 0xcc, 0xb8, 0xa7, 0x2c, ...bytes(value)]),
-  "text in UTF-16": (value) => bytes(`\ufeffkey ${value}`, "utf16le"),
+  "Excel's Unicode text": (value) =>
+    bytes(`\ufeff이름\t값\r\nkey\t"${value}"\r\n`, "utf16le"),
+  "text in UTF-16, the other way round": (value) =>
+    new Uint8Array(Buffer.from(`\ufeffkey ${value}`, "utf16le").swap16()),
   "HTML with entities": (value) =>
     bytes(`<p>${value.replaceAll("-", "&#45;")}</p>`),
   "Excel, shared strings": (value) =>
@@ -133,6 +151,11 @@ const FORMS: Record<string, (value: string) => Uint8Array> = {
         '<?xml version="1.0"?><plist/>',
         `<?xml version="1.0"?><string>${value.replaceAll("-", "&#45;")}</string>`,
       ),
+    }),
+  "a zip written as it came": (value) =>
+    zip({
+      "a.txt": { data: bytes("a"), sums: "marked" },
+      "b.txt": { data: bytes(value), sums: "bare" },
     }),
   "zip in a zip": (value) =>
     zip({ "a.zip": zip({ "notes.txt": `key=${value}` }) }),
@@ -201,6 +224,10 @@ describe("a file the agent picked to send", () => {
       "zip with more after it": new Uint8Array([...whole, 1]),
       "cut gzip": new Uint8Array(gzipSync("a".repeat(500))).subarray(0, -12),
       "cut tar": tar("a", new Uint8Array(2048)).subarray(0, 1024),
+      "sparse tar": tar("a", bytes("a"), "S"),
+      "sparse tar in a gzip": new Uint8Array(
+        gzipSync(tar("a", bytes("a"), "S")),
+      ),
       "7z": bytes("7z\xbc\xaf\x27\x1c\0\x04", "latin1"),
       "cut printer settings": printerSettings(
         '<?xml version="1.0"?>é',
@@ -224,6 +251,15 @@ describe("a file the agent picked to send", () => {
     two.writeUInt16LE(1, two.length - 22 + 10);
     two.writeUInt32LE(46 + 5, two.length - 22 + 12);
     expect(await scan(new Uint8Array(two))).toBe("unchecked");
+    const one = Buffer.from(zip({ "a.txt": "a", "b.txt": "b" }));
+    one.writeUInt16LE(1, one.length - 22 + 10);
+    expect(await scan(new Uint8Array(one))).toBe("unchecked");
+    for (const after of [bytes("b"), zip({ "b.txt": "b" })]) {
+      const between = { "a.txt": { data: bytes("a"), after }, "b.txt": "b" };
+      expect(await scan(zip(between))).toBe("unchecked");
+      const last = { "a.txt": { data: bytes("a"), after } };
+      expect(await scan(zip(last))).toBe("unchecked");
+    }
   });
 
   test("past each bound it is unchecked, up to it clear", async () => {
