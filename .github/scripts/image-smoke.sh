@@ -175,6 +175,54 @@ if (missing.length > 0) throw new Error("the list leaves out " + missing.join(",
 console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${list.python_modules.length} Python modules, ${read.text.length} bytes, digest ${read.digest}`);
 '
 
+# What the worker makes of files the image's own libraries write, before a
+# session's file goes to Slack: a PDF's text is read by the image's poppler, one
+# that carries another file is not checked, and an Office file is opened.
+sent_files_make='
+import io, os
+import docx, openpyxl, pptx
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen import canvas
+folder, word = "/tmp/sent", "smokeword"
+os.mkdir(folder)
+page = io.BytesIO()
+drawn = canvas.Canvas(page)
+drawn.drawString(72, 720, word)
+drawn.save()
+open(folder + "/plain.pdf", "wb").write(page.getvalue())
+carries = PdfWriter(clone_from=PdfReader(page))
+carries.add_attachment("other.txt", b"other")
+carries.write(folder + "/carries.pdf")
+book = openpyxl.Workbook()
+book.active["A1"] = word
+book.save(folder + "/book.xlsx")
+text = docx.Document()
+text.add_paragraph(word)
+text.save(folder + "/text.docx")
+slides = pptx.Presentation()
+slides.slides.add_slide(slides.slide_layouts[0]).shapes.title.text = word
+slides.save(folder + "/slides.pptx")
+'
+sent_files_probe='
+const { pdfText } = await import("/app/apps/worker/src/sent-files.ts");
+const { scanFile } = await import("/app/apps/worker/src/file-scan.ts");
+const [folder, word] = ["/tmp/sent", "smokeword"];
+const bytesOf = (name) => Bun.file(`${folder}/${name}`).bytes();
+const bounds = () => ({ maxBytes: 1024 * 1024, deadline: performance.now() + 30_000 });
+const read = await pdfText(await bytesOf("plain.pdf"), bounds());
+if (!read?.includes(word)) throw new Error(`the text of a PDF was not read: ${read}`);
+if (await pdfText(await bytesOf("carries.pdf"), bounds()) !== null) throw new Error("a PDF that carries a file was read");
+const seen = [];
+for (const name of ["plain.pdf", "carries.pdf", "book.xlsx", "text.docx", "slides.pptx"]) {
+  for (const looked of [word, "not in any of them"]) {
+    seen.push(await scanFile({ name, bytes: await bytesOf(name) }, { finds: (text) => text.includes(looked), pdfText, deadline: performance.now() + 30_000 }));
+  }
+}
+const expected = "secret clear unchecked unchecked secret clear secret clear secret clear";
+if (seen.join(" ") !== expected) throw new Error(`sent files: ${seen.join(" ")}, expected ${expected}`);
+console.log(`sent files: ${seen.join(" ")}`);
+'
+
 skill_gate_probe='
 const { skillGateProcess } = await import("/app/apps/control-host/src/wiring/skill-gate.ts");
 const enc = (s) => new TextEncoder().encode(s);
@@ -438,6 +486,7 @@ case "$app" in
     # What skill scripts import: a session cannot install it.
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
     docker run --rm "$image" bun -e "$image_packages_probe"
+    docker run --rm "$image" sh -c 'python3 -c "$1" && bun -e "$2"' sh "$sent_files_make" "$sent_files_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched
     # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.
