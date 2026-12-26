@@ -458,6 +458,7 @@ export function wiredProposalPresses(
         ReturnType<SessionService["createSession"]>
       >;
     },
+    listSessions: async () => ({ items: [], next_cursor: null }),
     appendMessage: async () => {
       throw new Error("a [Start] press appends nothing");
     },
@@ -470,6 +471,7 @@ export function wiredProposalPresses(
   } satisfies Partial<SessionService> as SlackInteractionsStageDeps["sessions"];
   const deps: SlackInteractionsStageDeps = {
     db,
+    startChannels: { named: async () => null, botName: async () => null },
     secrets: () =>
       ({ get: async () => "bot-token-for-tests" }) as unknown as SecretStore,
     signingSecrets: {
@@ -548,6 +550,11 @@ export function wiredProposalPresses(
       }),
     } as unknown as SlackInteractionsStageDeps["agents"],
     bindings: createPostgresSurfaceBindingStore(db),
+    channelMembers: {
+      answerMembership: async () => "member",
+      cachedMembership: async () => "member",
+    },
+    githubOAuth: { client: async () => null },
     sharing: {
       sharingOf: async (...at) => {
         sharingAsks.push(at);

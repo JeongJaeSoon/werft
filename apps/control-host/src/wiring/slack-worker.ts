@@ -103,6 +103,7 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
   homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
+  home: Param<typeof createSlackAppHomeHandler>["home"];
   introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
   emojiAsks: Param<typeof createSlackReactionHandler>["asks"];
   buffer: JudgmentBufferStore;
@@ -200,11 +201,15 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       agents: deps.identities,
       apps: deps.homeAgents,
       bindings: deps.bindings,
+      links: deps.links,
       readers: deps.homeReaders,
+      home: deps.home,
       slack: slackApi,
       botToken,
       settingsUrl: (agentId) =>
         slackAgentSettingsUrl(deps.consoleOrigin, agentId),
+      connectUrl: slackConnectUrl(deps.consoleOrigin),
+      logger: deps.logger,
       next: createSlackSessionStoppedHandler({
         authorization: deps.authorization,
         agents: deps.identities,

@@ -12,7 +12,13 @@ import {
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  linkedAccounts,
+  pendingRequests,
+  sessions,
+  turns,
+} from "../schema.ts";
 import {
   submitterKey,
   submitterStands,
@@ -20,6 +26,7 @@ import {
 } from "./cut-turn-retry.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
+import { settleStatus } from "./session-events.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
 const SUBMITTER_KINDS = ["user", "api_key"];
@@ -95,7 +102,8 @@ export async function attemptAskerStands(
  * may race: only a session whose requester no longer stands is locked, and
  * the turn, the judgement and the intent are read again under that lock.
  * A turn that fails is left to the next pass and the rest go on; the pass
- * then throws.
+ * then throws. What was asked through an account its person has since unlinked
+ * is given up too where it is parked on an answer.
  */
 export async function interruptRevokedTurns(
   db: Database,
@@ -153,10 +161,17 @@ export async function interruptRevokedTurns(
       }
     }
   }
+  for (const parked of await parkedOnUnlinked(db, { workspaceId })) {
+    try {
+      stopped += await giveUpIfUnlinked(db, sources, parked);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
   if (failures.length > 0) {
     throw new AggregateError(
       failures,
-      `${failures.length} running turns were not judged: ${String(failures[0])}`,
+      `${failures.length} turns were not judged: ${String(failures[0])}`,
     );
   }
   return stopped;
@@ -197,6 +212,75 @@ function interruptIfRevoked(
       },
       sources,
     );
+    return 1;
+  });
+}
+
+/**
+ * The turns with an open parked request that were asked for through an account
+ * its person has since unlinked themselves, by their own word or as what woke
+ * the turn. An account Slack reported gone is not one: its person took nothing
+ * back.
+ */
+function parkedOnUnlinked(
+  db: Database,
+  only: { workspaceId?: string | undefined; turnId?: number },
+) {
+  const asked = sql`coalesce(${turns.requesterAuth} #> '{root,requester_auth}', ${turns.requesterAuth})`;
+  return db
+    .selectDistinct({ id: turns.id, sessionId: turns.sessionId })
+    .from(pendingRequests)
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .innerJoin(
+      linkedAccounts,
+      and(
+        sql`${linkedAccounts.id}::text = ${asked} ->> 'linked_account_id'`,
+        eq(linkedAccounts.status, "revoked"),
+        eq(linkedAccounts.revokedReason, "unlinked"),
+      ),
+    )
+    .where(
+      and(
+        isNull(pendingRequests.resolvedAt),
+        isNotNull(pendingRequests.parkedAt),
+        sql`${asked} ->> 'method' = 'slack_link'`,
+        only.turnId === undefined ? undefined : eq(turns.id, only.turnId),
+        only.workspaceId === undefined
+          ? undefined
+          : eq(linkedAccounts.workspaceId, only.workspaceId),
+      ),
+    );
+}
+
+function giveUpIfUnlinked(
+  db: Database,
+  sources: ContinuationSources,
+  parked: { id: number; sessionId: string },
+): Promise<number> {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, parked.sessionId))
+      .for("update");
+    const [still] = await parkedOnUnlinked(tx, { turnId: parked.id });
+    const [turn] = await tx.select().from(turns).where(eq(turns.id, parked.id));
+    if (!session || !still || !turn) return 0;
+    const at = await dbNow(tx);
+    await interruptTurn(
+      tx,
+      {
+        session,
+        turn,
+        principal: {},
+        ownerId: session.ownerId,
+        actor: null,
+        at,
+        reason: TURN_PERMISSION_REVOKED_REASON,
+      },
+      sources,
+    );
+    await settleStatus(tx, { sessionId: session.id, now: at });
     return 1;
   });
 }

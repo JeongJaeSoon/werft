@@ -408,6 +408,14 @@ export function createFakeSlackWebApi(
     };
   };
 
+  const openView = (context: Context) => {
+    installedBot(context);
+    const { trigger_id, view } = context.params;
+    if (!trigger_id || !view) throw new SlackError("invalid_arguments");
+    views.push({ triggerId: trigger_id, view: JSON.parse(view) });
+    return { view: { id: `V${views.length}` } };
+  };
+
   const methods: Record<string, (context: Context) => object> = {
     "auth.revoke"(context) {
       const app = installedBot(context);
@@ -914,13 +922,10 @@ export function createFakeSlackWebApi(
       };
     },
 
-    "views.open"(context) {
-      installedBot(context);
-      const { trigger_id, view } = context.params;
-      if (!trigger_id || !view) throw new SlackError("invalid_arguments");
-      views.push({ triggerId: trigger_id, view: JSON.parse(view) });
-      return { view: { id: `V${views.length}` } };
-    },
+    "views.open": openView,
+
+    // Over the window the press was made in: it is a window of its own.
+    "views.push": openView,
 
     "views.publish"(context) {
       const app = installedBot(context);
@@ -1497,6 +1502,15 @@ export function createFakeSlackWebApi(
       }
       if (url.pathname === "/fake/homes" && request.method === "GET") {
         return Response.json({ ok: true, homes });
+      }
+      if (url.pathname === "/fake/manifests" && request.method === "GET") {
+        return Response.json({
+          ok: true,
+          manifests: [...apps.values()].map(({ appId, manifest }) => ({
+            appId,
+            manifest,
+          })),
+        });
       }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
         return Response.json({
