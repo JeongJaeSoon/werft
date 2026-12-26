@@ -529,10 +529,11 @@ export const authorizationResourceSchema = z
     channel_change: z.literal(true).optional(),
     /**
      * What the act does to the session, where that is not its action's own: a
-     * `session.control` that only stops the running turn, or a
-     * `session.submit` that is no message, as a decision on a recovery.
+     * `session.control` that only stops the running turn, or pauses or ends
+     * the session (`stop`), or a `session.submit` that is no message, as a
+     * decision on a recovery.
      */
-    session_act: z.enum(["interrupt", "control"]).optional(),
+    session_act: z.enum(["interrupt", "stop", "control"]).optional(),
     /**
      * The `session.control` is an admin ending the session with a reason, and
      * not a pause, an interrupt or a resume.

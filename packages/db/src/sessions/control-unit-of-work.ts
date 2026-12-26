@@ -667,6 +667,7 @@ export function createPostgresSessionControl(
         const write = {
           principal: input.principal,
           action: "session.control",
+          act: "stop",
           justified: input.adminReason !== undefined,
         } as const;
         const opened = await openControl(tx, attempt, scope, write, {

@@ -1,3 +1,4 @@
+import { MEMORY_HARVEST_WHOLE_TURN_PATH } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -5,6 +6,7 @@ import {
   uuidIn,
   uuidOrNull,
 } from "./conversation-visibility.ts";
+import { memoryFolderToldTo } from "./memory-folder-readers.ts";
 import { behindPrivateChannel, sessionVisibleTo } from "./session-shares.ts";
 
 // The tables below are named by hand: the enclosing query may read them too.
@@ -21,7 +23,26 @@ const openChannel = (at: SQL): SQL =>
     WHERE oc.workspace_id = ${at}.workspace_id AND oc.team_id = ${at}.team_id
       AND oc.channel_id = ${at}.channel_id))`;
 
-/** The sessions a revision `v` was written in, with those they were forked from. */
+/**
+ * What a thing's text is from, a row for each time it was written: read as `v`,
+ * with workspace_id, author_session_id and sources (`TurnSourceSet`).
+ */
+const revisionsOf = (file: SQL): SQL =>
+  sql`(SELECT ${file}.workspace_id, mv.author_session_id, mv.sources
+    FROM memory_revisions mv WHERE mv.document_id = ${file}.id)`;
+
+/**
+ * `revisionsOf` of a refusal: the session and the turn that left it. A file's
+ * whose turn is not there came from what cannot be told.
+ */
+const refusedIn = (refusal: SQL): SQL =>
+  sql`(SELECT ${refusal}.workspace_id, ${refusal}.session_id AS author_session_id,
+      CASE WHEN rt.id IS NULL AND ${refusal}.path <> ${MEMORY_HARVEST_WHOLE_TURN_PATH}
+        THEN '{}'::jsonb ELSE rt.sources END AS sources
+    FROM (SELECT 1) one LEFT JOIN turns rt
+      ON rt.session_id = ${refusal}.session_id AND rt.sequence = ${refusal}.turn_id)`;
+
+/** The sessions `v` was written in, with those they were forked from. */
 const writtenIn = (test: SQL): SQL =>
   sql`EXISTS (WITH RECURSIVE began(id) AS (
       SELECT v.author_session_id WHERE v.author_session_id IS NOT NULL
@@ -33,11 +54,11 @@ const writtenIn = (test: SQL): SQL =>
     WHERE ${test})`;
 
 /**
- * The messages a revision `v` came from, each as `at` (its channel) and
- * `said` (the conversation of an input that names no channel). A set of a
- * shape this does not read is one message of nowhere.
+ * The messages `v` came from, each as `at` (its channel) and `said` (the
+ * conversation of an input that names no channel). A set of a shape this does
+ * not read is one message of nowhere.
  */
-const readFrom = (file: SQL, test: SQL): SQL =>
+const readFrom = (test: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM jsonb_array_elements(
       CASE WHEN v.sources IS NULL THEN '[]'::jsonb
         WHEN jsonb_typeof(v.sources->'direct') = 'array'
@@ -50,25 +71,20 @@ const readFrom = (file: SQL, test: SQL): SQL =>
       JOIN conversation_topics st ON st.id = si.topic_id
       JOIN conversations sc ON sc.id = st.conversation_id
       WHERE si.id = (source.key->>'input_id')::uuid
-        AND si.workspace_id = ${file}.workspace_id
+        AND si.workspace_id = v.workspace_id
     ) said ON source.key->>'channel_id' IS NULL
-    CROSS JOIN LATERAL (SELECT ${file}.workspace_id AS workspace_id,
+    CROSS JOIN LATERAL (SELECT v.workspace_id AS workspace_id,
       coalesce(source.key->>'team_id', said.team_id) AS team_id,
       coalesce(source.key->>'channel_id', said.channel_id) AS channel_id) at
     WHERE ${test})`;
 
+type Viewer = Parameters<typeof sessionVisibleTo>[1];
+
 /**
- * Whether `viewer`, who manages the agent, is told of `file`, a row of
- * memory_documents that is in no folder: every session and message its
- * revisions are recorded to be from must be one they may see now. One whose
- * readers cannot be told keeps the file from everyone; a file with no record
- * of where it is from is its managers' to see.
+ * Whether `viewer` may now see every session and message that `origins` are
+ * recorded to be from. One whose readers cannot be told is seen by nobody.
  */
-export function oldMemoryToldTo(
-  db: Database,
-  viewer: Parameters<typeof sessionVisibleTo>[1],
-  file: SQL,
-): SQL {
+function originsSeenBy(db: Database, viewer: Viewer, origins: SQL): SQL {
   const userId = uuidOrNull(viewer.userId);
   if (userId === null || viewer.apiKeyId !== null) return sql`false`;
   const inChannel = sql`EXISTS (SELECT 1 FROM conversations pc
@@ -76,45 +92,85 @@ export function oldMemoryToldTo(
       AND pc.workspace_id = at.workspace_id AND pc.team_id = at.team_id
       AND pc.channel_id = at.channel_id)`;
   // Slack's id of a direct message says not whose it is: an input it brought
-  // in does, or the session of this file that was asked in it.
+  // in does, or the session of these that was asked in it.
   const theirDm = sql`(EXISTS (SELECT 1 FROM conversation_inputs di
       JOIN conversation_topics dt ON dt.id = di.topic_id
       JOIN conversations dc ON dc.id = dt.conversation_id
       WHERE di.workspace_id = at.workspace_id AND di.slack_team_id = at.team_id
         AND di.slack_channel_id = at.channel_id
         AND dc.kind = 'dm' AND dc.person_user_id = ${userId}::uuid)
-    OR EXISTS (SELECT 1 FROM memory_revisions dv
+    OR EXISTS (SELECT 1 FROM ${origins} dv
       JOIN sessions ds ON ds.id = dv.author_session_id
       JOIN conversations dc ON dc.id = ds.parent_conversation_id
       JOIN turns dm ON dm.session_id = ds.id
-      WHERE dv.document_id = ${file}.id
-        AND dc.kind = 'dm' AND dc.person_user_id = ${userId}::uuid
+      WHERE dc.kind = 'dm' AND dc.person_user_id = ${userId}::uuid
         AND dm.slack_message->>'channel_id' = at.channel_id
         AND dm.slack_message->>'team_id' = at.team_id))`;
-  return sql`NOT EXISTS (SELECT 1 FROM memory_revisions v
-    WHERE v.document_id = ${file}.id AND (
-      coalesce(v.sources->>'overflow', 'false') <> 'false'
-      OR ${writtenIn(sql`sessions.workspace_id IS DISTINCT FROM ${file}.workspace_id
+  return sql`NOT EXISTS (SELECT 1 FROM ${origins} v
+    WHERE coalesce(v.sources->>'overflow', 'false') <> 'false'
+      OR ${writtenIn(sql`sessions.workspace_id IS DISTINCT FROM v.workspace_id
         OR ${sessionVisibleTo(db, viewer)} IS NOT TRUE`)}
       OR ${readFrom(
-        file,
         sql`(CASE
           WHEN said.kind = 'dm' THEN said.person_user_id = ${userId}::uuid
           WHEN at.channel_id LIKE 'D%' THEN ${theirDm}
           WHEN at.channel_id IS NOT NULL THEN ${inChannel} OR ${openChannel(sql`at`)}
           ELSE false END) IS NOT TRUE`,
-      )}))`;
+      )})`;
 }
+
+/**
+ * The folder a file is in; null for none. A file from before the folders is in
+ * the one it was put in only as it was then: a release that knows no folders
+ * may have written or held a revision of it since, from any session.
+ */
+export const folderOfFile = (file: SQL) =>
+  sql<
+    string | null
+  >`CASE WHEN ${file}.scope = 'folder' OR NOT EXISTS (SELECT 1 FROM memory_revisions since WHERE since.document_id = ${file}.id AND since.revision > ${file}.sorted_revision) THEN ${file}.folder_id END`;
+
+/**
+ * Whether `viewer`, who manages the agent, is told of `file`, a row of
+ * memory_documents that is in no folder: by where it is from
+ * (`originsSeenBy`). One with no record of that is its managers' to see.
+ */
+export const oldMemoryToldTo = (db: Database, viewer: Viewer, file: SQL): SQL =>
+  originsSeenBy(db, viewer, revisionsOf(file));
+
+/**
+ * Whether the viewer, who manages the agent, is told of `file`: by the folder
+ * it is in, or in none by where it is from. Whatever names or counts the files
+ * of an agent's memory asks this.
+ */
+export const memoryFileToldTo = (
+  db: Database,
+  viewer: Viewer,
+  file: SQL,
+): SQL => sql`CASE WHEN ${folderOfFile(file)} IS NULL
+    THEN ${oldMemoryToldTo(db, viewer, file)}
+    ELSE ${memoryFolderToldTo(db, viewer, sql`${file}.folder_id`)} END`;
+
+/**
+ * The same of `refusal`, a row of memory_harvest_refusals: by the folder it was
+ * for, or with none by the session and turn that left it, whatever became of a
+ * file at its path. One that names no session is told to nobody.
+ */
+export const memoryRefusalToldTo = (
+  db: Database,
+  viewer: Viewer,
+  refusal: SQL,
+): SQL => sql`CASE WHEN ${refusal}.folder_id IS NOT NULL
+    THEN ${memoryFolderToldTo(db, viewer, sql`${refusal}.folder_id`)}
+    WHEN ${refusal}.session_id IS NULL THEN false
+    ELSE ${originsSeenBy(db, viewer, refusedIn(refusal))} END`;
 
 /**
  * Whether `file` holds something of a private channel's: moving it would tell
  * others what only those in the channel were told.
  */
 export const oldMemoryOfChannel = (file: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM memory_revisions v
-    WHERE v.document_id = ${file}.id AND (
-      ${writtenIn(behindPrivateChannel)}
+  sql`EXISTS (SELECT 1 FROM ${revisionsOf(file)} v
+    WHERE ${writtenIn(behindPrivateChannel)}
       OR ${readFrom(
-        file,
         sql`(at.channel_id NOT LIKE 'D%' AND ${openChannel(sql`at`)} IS NOT TRUE)`,
-      )}))`;
+      )})`;

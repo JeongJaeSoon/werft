@@ -194,7 +194,7 @@ export interface SessionShareStore {
   frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
-   * What `viewer`, who sees the session and does not hold it, may do there:
+   * What `viewer`, who sees the session, may do there, its starter included:
    * `view` when anything about the session keeps them to reading it, whatever
    * its share says, else `continue`. Read now, never cached. Every rule that
    * makes a session view-only for someone belongs here, so the policy and the

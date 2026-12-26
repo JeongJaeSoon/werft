@@ -36,6 +36,7 @@ describe("slackNoticeFor", () => {
     ["stale_link", "session.submit", "connect", true],
     ["role", "session.submit", "noRequestRight", false],
     ["restricted_by_admin", "session.submit", "restrictedByAdmin", false],
+    ["share_view_only", "session.submit", "workViewOnly", false],
     ["surface_ceiling", "session.submit", "noRequestRight", false],
     ["role", "session.approve", "noApproveRight", false],
     ["surface_ceiling", "session.approve", "noApproveRight", false],

@@ -31,6 +31,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
     "이 세션은 공유 범위 밖이라 요청할 수 없어요. 세션을 시작한 사람에게 공유를 요청하세요",
+  workViewOnly:
+    "이 스레드의 작업은 이제 보기만 할 수 있어요. 새 스레드에서 말해 주세요",
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
@@ -547,6 +549,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントはこのワークスペースのメンバーのみ利用できます",
     outOfShare:
       "このセッションは共有範囲外のため、リクエストできません。セッションを開始した人に共有を依頼してください",
+    workViewOnly:
+      "このスレッドの作業は、今は閲覧のみできます。新しいスレッドで話しかけてください",
     credentialUnbound:
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
@@ -919,6 +923,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
       "This session isn't shared with you, so you can't make requests in it. Ask the person who started the session to share it",
+    workViewOnly:
+      "You can only view this thread's work now. Ask in a new thread instead",
     credentialUnbound:
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
@@ -1309,8 +1315,7 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
-  // Never for a Slack action: a thread is judged by its channel.
-  share_view_only: "noRight",
+  share_view_only: "workViewOnly",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",

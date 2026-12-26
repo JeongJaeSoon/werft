@@ -12217,9 +12217,9 @@ export interface components {
             }[];
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
-            /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field. */
+            /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now; with `view_only` true, only whether they may interrupt, pause, terminate or close it. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field. */
             controllable?: boolean;
-            /** @description Whether the session is shared with the caller to view only. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`. Whoever may answer its pending requests still may. Always false for the person or the API key whose session it is. Absent from a server older than the field. */
+            /** @description Whether the caller may only view the session: it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. Whoever may answer its pending requests still may. Absent from a server older than the field. */
             view_only?: boolean;
             /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
             reads_only?: boolean;

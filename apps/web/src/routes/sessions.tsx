@@ -742,6 +742,7 @@ const SESSION_REFUSALS = {
   admin_terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
   restricted_by_admin: "guard.restricted",
+  share_view_only: "session.viewOnly",
 } as const;
 
 export function SessionDetailScreen() {
@@ -755,11 +756,23 @@ export function SessionDetailScreen() {
   const watching = useSessionWatching(id);
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
-  const why = useControlReason(session);
-  const withheld: SessionActionProps["unavailable"] =
-    session?.controllable === false && why
+  const control = useControlReason(session);
+  const viewOnly =
+    session?.view_only === true ? t("session.viewOnly") : undefined;
+  const why = viewOnly ?? control;
+  const withheld: SessionActionProps["unavailable"] = {
+    ...(session?.controllable === false && why
       ? { pause: why, resume: why, restart: why, terminate: why, recover: why }
-      : {};
+      : {}),
+    // Whoever started it still stops it, and does nothing more.
+    ...(viewOnly && {
+      send: viewOnly,
+      resume: viewOnly,
+      restart: viewOnly,
+      recover: viewOnly,
+    }),
+    ...(viewOnly && session?.controllable === false && { interrupt: viewOnly }),
+  };
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);

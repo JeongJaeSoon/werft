@@ -31,7 +31,7 @@ Which folders a turn reads, and where it writes, follow from **who can see the a
 
 Inside a session the folders are directories named `everyone`, `team` (managing team), `me` and `channel` (that channel). The server writes the index, `MEMORY.md`, from the names of the files in those folders and the `description` in each file's front matter. Changes the agent makes to the index are not saved.
 
-Once a session has read the managing team's folder or another person's "me" folder, people who may not see that folder can only view the session, even when it was shared for them to continue. Whoever started the session, and those who may see the folder, go on as before.
+Once a session has read the managing team's folder or another person's "me" folder, people who may not see that folder can only view the session, even when it was shared for them to continue or they started it. If you left the managing team, or another team manages the agent now, start a new session. You can go on with the old one once you may see the folder again. Whoever started a session can always stop and end it.
 
 ### Asking it to remember
 
@@ -123,7 +123,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 ## Refused records
 
-Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
+Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A row meant for a folder is shown only to those who may see that folder, and a row with no folder or a whole-turn refusal only to those who may see its session. Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
 
 - **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).

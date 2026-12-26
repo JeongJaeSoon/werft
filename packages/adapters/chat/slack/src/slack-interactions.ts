@@ -1184,7 +1184,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           return why;
         },
       );
-    if (went === "continueEdited" || went === "continueDeleted") {
+    if (went !== "continued" && went !== "superseded") {
       await notice(pressed, went);
       return `refused:${went}`;
     }

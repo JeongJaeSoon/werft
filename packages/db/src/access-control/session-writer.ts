@@ -7,6 +7,7 @@ import { sessionFrozen } from "../sessions/index.ts";
 import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockWritePermission } from "./permission-store.ts";
 import {
+  holdsSession,
   keyReaches,
   type LockedSession,
   lockAgentUsage,
@@ -27,7 +28,7 @@ export type SessionWrite = {
   principal: Principal;
   action: keyof typeof SCOPES;
   /** As the policy's `session_act`. */
-  act?: "interrupt" | "control";
+  act?: "interrupt" | "stop" | "control";
   /** A manager's, with a reason: the session's share does not limit it. */
   justified?: boolean;
 };
@@ -89,7 +90,7 @@ export async function lockSessionWriter(
           requester,
           session,
           usage?.allowed === true,
-          as,
+          as === "stop" ? "control" : as,
         )) === "ok";
       // Control first: it takes the agent and its teams, which come before the
       // share both take.
@@ -100,8 +101,13 @@ export async function lockSessionWriter(
           return "not_found";
         }
       }
+      // Whoever started it stops it, though they may only view it by now.
+      const stopsTheirs =
+        (act === "interrupt" || act === "stop") &&
+        holdsSession(session, requester);
       if (
         !justified &&
+        !stopsTheirs &&
         (await sessionsOnlyViewedBy(tx, [session.id], requester)).size > 0
       ) {
         return "actor_inactive";
@@ -124,12 +130,12 @@ export async function lockSessionWriting(
   requester: Requester,
   session: LockedSession,
   usage: { allowed: boolean } | null | undefined,
-): Promise<"ok" | "not_found" | "actor_inactive"> {
+): Promise<"ok" | "not_found" | "view_only"> {
   const uses = usage?.allowed === true;
   const reach = await lockSessionReach(tx, requester, session, uses);
   if (reach !== "ok" || requester.routineId !== null) return reach;
   const viewed = await sessionsOnlyViewedBy(tx, [session.id], requester);
-  return viewed.size > 0 ? "actor_inactive" : "ok";
+  return viewed.size > 0 ? "view_only" : "ok";
 }
 
 // Shut to a reason, except that the admin's end passes it on a frozen

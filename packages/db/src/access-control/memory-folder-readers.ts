@@ -66,10 +66,10 @@ export const memoryFolderToldTo = (
 
 /**
  * Those of the sessions that were ever handed a team's or a person's folder
- * that `viewer` is not among the readers of, themselves or in a session they
- * were forked from: the transcript holds what was in it, and an answer to them
- * could tell it. They read such a session and do nothing in it, whatever its
- * share lets them; whoever holds it goes on.
+ * that `viewer` is not among the readers of now, themselves or in a session
+ * they were forked from: the transcript holds what was in it, and an answer to
+ * them could tell it. They read such a session and do nothing in it, whatever
+ * its share lets them; whoever started it still stops it.
  */
 export async function sessionsOnlyViewedBy(
   db: Database,
@@ -77,19 +77,11 @@ export async function sessionsOnlyViewedBy(
   viewer: Viewer,
 ): Promise<Set<string>> {
   if (sessionIds.length === 0) return new Set();
-  const userId = uuidOrNull(viewer.userId);
-  const apiKeyId = uuidOrNull(viewer.apiKeyId);
-  const holds =
-    userId !== null
-      ? sql`s.created_by_user_id = ${userId}::uuid`
-      : apiKeyId !== null
-        ? sql`(s.created_by_user_id IS NULL AND s.created_by_api_key_id = ${apiKeyId}::uuid)`
-        : sql`false`;
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
       WITH RECURSIVE source(root, id) AS (
         SELECT s.id, s.id FROM sessions s
-        WHERE ${uuidIn(sql`s.id`, sessionIds)} AND (${holds}) IS NOT TRUE
+        WHERE ${uuidIn(sql`s.id`, sessionIds)}
         UNION
         SELECT source.root, s.forked_from_session_id
         FROM source JOIN sessions s ON s.id = source.id

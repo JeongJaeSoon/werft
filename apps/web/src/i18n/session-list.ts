@@ -71,6 +71,8 @@ export const sessionListKo = {
     "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
+  "session.viewOnly":
+    "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.",
   "session.shareChange": "변경",
   "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
@@ -190,6 +192,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "An admin stopped this session, so it cannot go on. Start a new session.",
   "session.controlWithheld":
     "The person who started the session, or this agent's responsible team and admins, can do this.",
+  "session.viewOnly":
+    "This session read a memory folder you can't see now, so you can only view it. Start a new session.",
   "session.shareChange": "Change",
   "session.shareChange.label": "Change who can see it",
   "session.shareChange.title": "Who can see it",
@@ -310,6 +314,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
   "session.controlWithheld":
     "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
+  "session.viewOnly":
+    "今は見られないメモリフォルダを読んだセッションのため、閲覧のみできます。新しいセッションを開始してください。",
   "session.shareChange": "変更",
   "session.shareChange.label": "表示できる人を変更",
   "session.shareChange.title": "表示できる人",

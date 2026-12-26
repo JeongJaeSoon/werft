@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto";
-import type { MemoryFileState, MemoryHeldReader } from "@werft-ai/platform";
+import type { MemoryFileState } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import {
-  memoryFolderToldTo,
-  oldMemoryToldTo,
-} from "../access-control/index.ts";
+import { folderOfFile } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
 
@@ -32,29 +29,7 @@ export async function lockFolder(tx: Database, agentId: string): Promise<void> {
   );
 }
 
-/**
- * The folder a file is in; null for none. A file from before the folders is in
- * the one it was put in only as it was then: a release that knows no folders
- * may have written or held a revision of it since, from any session.
- */
-export const folderOfFile = (file: SQL) =>
-  sql<
-    string | null
-  >`CASE WHEN ${file}.scope = 'folder' OR NOT EXISTS (SELECT 1 FROM memory_revisions since WHERE since.document_id = ${file}.id AND since.revision > ${file}.sorted_revision) THEN ${file}.folder_id END`;
-
-export const folderOfDocument = folderOfFile(sql`${memoryDocuments}`);
-
-/**
- * Whether the viewer, who manages the agent, is told of `file`: by the folder
- * it is in, or in none by where it is from.
- */
-export const memoryFileToldTo = (
-  db: Database,
-  viewer: MemoryHeldReader["viewer"],
-  file: SQL,
-): SQL => sql`CASE WHEN ${folderOfFile(file)} IS NULL
-    THEN ${oldMemoryToldTo(db, viewer, file)}
-    ELSE ${memoryFolderToldTo(db, viewer, sql`${file}.folder_id`)} END`;
+export const folderOfDocument = () => folderOfFile(sql`${memoryDocuments}`);
 
 /** The files of an agent's memory, in a folder or in none. */
 export const agentFiles = (workspaceId: string, agentId: string) =>
@@ -86,7 +61,7 @@ export async function folderRows(
   const rows = await tx
     .select({
       id: memoryDocuments.id,
-      folderId: folderOfDocument,
+      folderId: folderOfDocument(),
       path: memoryDocuments.path,
       state: memoryDocuments.state,
       currentRevision: memoryDocuments.currentRevision,
@@ -130,7 +105,7 @@ export async function folderForWriting(
     .where(
       and(
         eq(memoryDocuments.folderId, folderId),
-        sql`${folderOfDocument} IS NULL`,
+        sql`${folderOfDocument()} IS NULL`,
       ),
     );
   return folderRows(

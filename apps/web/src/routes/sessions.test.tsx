@@ -5646,6 +5646,55 @@ describe("session runtime", () => {
     expect(stop.getAttribute("aria-disabled")).toBeNull();
   });
 
+  test.each([
+    [true, [] as string[]],
+    [false, ["일시 정지", "세션 끝내기"]],
+  ])(
+    "a viewer who may only view the session is told why and to start a new one; stopping it is there: %p",
+    async (controllable, alsoHeld) => {
+      renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, controllable, view_only: true }),
+      });
+      const why =
+        "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.";
+      const held = ["새로 시작", ...alsoHeld];
+      for (const name of ["새로 시작", "일시 정지", "세션 끝내기"]) {
+        const button = await screen.findByRole("button", { name });
+        expect([name, button.getAttribute("aria-disabled")]).toEqual([
+          name,
+          held.includes(name) ? "true" : null,
+        ]);
+        if (held.includes(name)) {
+          expect(
+            document.getElementById(
+              button.getAttribute("aria-describedby") ?? "",
+            )?.textContent,
+          ).toBe(why);
+        }
+      }
+      expect(screen.queryAllByRole("button", STOP)).toHaveLength(
+        controllable ? 1 : 0,
+      );
+    },
+  );
+
+  test("a message to a session only viewed is refused with why, and to start a new one", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: true, view_only: true }),
+    });
+    await waitFor(() =>
+      expect(
+        document.body.textContent?.includes(
+          "보기만 할 수 있습니다. 새 세션을 시작하세요.",
+        ),
+      ).toBe(true),
+    );
+  });
+
   test("a running command keeps its button focused and takes no second press", async () => {
     const user = await setupUser();
     let posts = 0;

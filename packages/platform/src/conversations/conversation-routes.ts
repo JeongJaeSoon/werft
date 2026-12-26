@@ -144,6 +144,7 @@ export function routeRefusalNotice(
   reason: string | undefined,
   connectUrl: string,
 ): SlackNotice {
+  if (reason === "share_view_only") return { message: "workViewOnly" };
   return reason !== undefined &&
     (CONNECT_REASONS as ReadonlySet<string>).has(reason)
     ? { message: "routeConnect", link_url: connectUrl }

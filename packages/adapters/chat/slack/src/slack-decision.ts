@@ -137,18 +137,23 @@ export function approvalRefusedFor(
 
 /**
  * Why a [Continue] started no turn: a later one already went on from it, or
- * what to say where Slack edited or deleted its message since; null for any
- * other error.
+ * what to say where Slack edited or deleted its message since, or who asks may
+ * only view the session; null for any other error.
  */
 export function continueRefusedFor(
   error: unknown,
-): "superseded" | "continueEdited" | "continueDeleted" | null {
+): "superseded" | "continueEdited" | "continueDeleted" | "workViewOnly" | null {
   if (!(error instanceof SessionServiceError)) return null;
   if (error.code === "CONTROL_SUPERSEDED") return "superseded";
   if (error.code === "SOURCE_DELETED") return "continueDeleted";
-  return reasonCodeOf(error.details) === "source_edited"
-    ? "continueEdited"
-    : null;
+  switch (reasonCodeOf(error.details)) {
+    case "source_edited":
+      return "continueEdited";
+    case "share_view_only":
+      return "workViewOnly";
+    default:
+      return null;
+  }
 }
 
 /**

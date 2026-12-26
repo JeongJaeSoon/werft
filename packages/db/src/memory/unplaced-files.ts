@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  folderOfFile,
   insideAgent,
   liveMember,
   oldMemoryOfChannel,
@@ -26,7 +27,7 @@ import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { folderOfFile, lockFolder } from "./folder.ts";
+import { lockFolder } from "./folder.ts";
 import { memoryFoldersOf } from "./folder-rows.ts";
 import { purgeDocument, receiptTarget } from "./memory-store.ts";
 import { putInFolder } from "./put-in-folder.ts";

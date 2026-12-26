@@ -872,8 +872,7 @@ export function createPostgresSessionUnitOfWork(
           platform !== undefined
             ? "ok"
             : await lockSessionWriting(tx, requester, session, usage);
-        if (sends === "not_found") return { outcome: sends };
-        if (sends === "actor_inactive") return { outcome: sends };
+        if (sends !== "ok") return { outcome: sends };
         if (!previewHeld) {
           return { outcome: "preview_refused" };
         }

@@ -120,6 +120,7 @@ function policy(
     caller: Caller,
     action: AuthorizationAction,
     justification?: string,
+    session_act?: "interrupt" | "stop" | "control",
   ): Promise<AuthorizationReason> =>
     (
       await authorization.authorize({
@@ -128,7 +129,12 @@ function policy(
           ...(justification !== undefined && { justification }),
         },
         action,
-        resource: { kind: "session", id: SESSION, owner_scope: WORKSPACE },
+        resource: {
+          kind: "session",
+          id: SESSION,
+          owner_scope: WORKSPACE,
+          ...(session_act && { session_act }),
+        },
         request_id: caller.requestId,
       })
     ).reason_code;
@@ -166,7 +172,7 @@ describe("a session shared to view only", () => {
     expect(await write(policy(), onWeb(READER, "admin"))).toBe(
       "share_view_only",
     );
-    expect(await write(policy(), onWeb(HOLDER))).toBe("ok");
+    expect(await write(policy(), onWeb(HOLDER))).toBe("share_view_only");
     expect(await write(policy({ access: "continue" }), onWeb(READER))).toBe(
       "ok",
     );
@@ -188,24 +194,39 @@ describe("a session shared to view only", () => {
     }
   });
 
-  test("stays its holder's: the person it was made for", async () => {
-    const { reason } = policy();
-    expect(await reason(onWeb(HOLDER), "session.submit")).toBe("ok");
-    expect(await reason(onWeb(HOLDER), "session.control")).toBe("ok");
-    expect(await reason(onWeb(HOLDER), "session.rename")).toBe("ok");
+  const stops = (
+    { reason }: ReturnType<typeof policy>,
+    caller: Caller,
+    act: "interrupt" | "stop" | "control",
+  ) => reason(caller, "session.control", undefined, act);
+
+  test("is stopped by the person it was made for, who does nothing else in it", async () => {
+    const shared = policy();
+    for (const action of REFUSED) {
+      expect(await shared.reason(onWeb(HOLDER), action)).toBe(
+        "share_view_only",
+      );
+    }
+    for (const act of ["interrupt", "stop"] as const) {
+      expect(await stops(shared, onWeb(HOLDER), act)).toBe("ok");
+      expect(await stops(shared, onWeb(READER, "admin"), act)).toBe(
+        "share_view_only",
+      );
+    }
+    expect(await stops(shared, onWeb(HOLDER), "control")).toBe(
+      "share_view_only",
+    );
   });
 
-  test("stays its holder's: the key that made it, and no other", async () => {
-    const { reason } = policy({ origin: KEYS });
-    expect(await reason(byKey(KEY), "session.submit")).toBe("ok");
-    expect(await reason(byKey(OTHER_KEY), "session.submit")).toBe(
+  test("is stopped by the key that made it, and no other", async () => {
+    const shared = policy({ origin: KEYS });
+    expect(await stops(shared, byKey(KEY), "stop")).toBe("ok");
+    expect(await stops(shared, byKey(OTHER_KEY), "stop")).toBe(
       "share_view_only",
     );
     // A person's session is theirs, whichever key it was made with.
     const persons = policy({ origin: { ...KEYS, creatorUserId: HOLDER } });
-    expect(await persons.reason(byKey(KEY), "session.submit")).toBe(
-      "share_view_only",
-    );
+    expect(await stops(persons, byKey(KEY), "stop")).toBe("share_view_only");
   });
 
   test("still takes what an admin does with a reason", async () => {

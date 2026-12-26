@@ -454,4 +454,30 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       expect(seen).toEqual(expected);
     });
   }
+
+  test("a look at a change of managing team is made with the channels whoever asks is in now", async () => {
+    const asked: unknown[] = [];
+    const service = createManagingTeamService({
+      authorization: {
+        ...allow,
+        privateChannelsOf: async () => ({
+          conversationIds: [SUBJECT],
+          agentIds: [AGENT],
+          pending: false,
+        }),
+      },
+      store: {
+        set: async () => ({ outcome: "not_found" }) as never,
+        preview: async (input) => {
+          asked.push(input.sees);
+          return { outcome: "preview", preview: {} } as never;
+        },
+        review: async () => null as never,
+        markReviewed: async () => null as never,
+      },
+      newId: () => RECEIPT,
+    });
+    await service.preview(caller, AGENT, TEAM);
+    expect(asked).toEqual([{ agentIds: [AGENT], privateChannels: [SUBJECT] }]);
+  });
 });

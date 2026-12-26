@@ -282,6 +282,9 @@ export const TURN_SKELETON = {
   },
   text_authors: NULLED,
   memory_access: "keep",
+  // Ids alone: a session forked from this one is read and written by them.
+  memory_folder_ids: "keep",
+  memory_write_folder_id: "keep",
   // A purged session takes no next turn to compare it with.
   agents_md_digest: NULLED,
   prepended_turn: "keep",

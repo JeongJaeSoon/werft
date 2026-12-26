@@ -558,6 +558,15 @@ export type LockedSession = {
 const same = (a: string | null, b: string | null) =>
   a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
+/** Whether the person, or the key of one no person is behind, started it. */
+export const holdsSession = (
+  session: LockedSession,
+  { userId, apiKeyId }: Pick<Requester, "userId" | "apiKeyId">,
+): boolean =>
+  same(session.createdByUserId, userId) ||
+  (session.createdByUserId === null &&
+    same(session.createdByApiKeyId, apiKeyId));
+
 /**
  * After the session row, for an answer to a tool permission or question:
  * whether the requester still answers it by the approver table, where its
@@ -613,7 +622,7 @@ export async function lockSessionReach(
   uses: boolean,
   act: SessionReachAct = "view_session",
 ): Promise<"ok" | "not_found"> {
-  const { userId, apiKeyId } = requester;
+  const { userId } = requester;
   const workspaceId = session.workspaceId;
   // A session from before workspaces has no share and nobody beside its
   // owner to answer for it.
@@ -643,10 +652,7 @@ export async function lockSessionReach(
           .from(sessionShareTargets)
           .where(eq(sessionShareTargets.sessionId, session.id))
       : [];
-  const owns =
-    same(session.createdByUserId, userId) ||
-    (session.createdByUserId === null &&
-      same(session.createdByApiKeyId, apiKeyId));
+  const owns = holdsSession(session, requester);
   const named =
     scope === "people" && targets.some((t) => same(t.userId, userId));
   const shareTeams =
@@ -775,7 +781,7 @@ export async function lockSessionReach(
   // has it.
   const person =
     userId !== null &&
-    apiKeyId === null &&
+    requester.apiKeyId === null &&
     requester.keyAgentId === null &&
     requester.slackBotUserId === null;
   const sees =

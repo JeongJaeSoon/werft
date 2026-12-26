@@ -1651,7 +1651,7 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("ephemeral")).toHaveLength(1);
   });
 
-  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+  test("a turn whose message changed since, or whose session the presser only views now, leaves the notice as it is and tells them which", async () => {
     for (const [error, result, text] of [
       [
         new SessionServiceError("REQUEST_STALE", "edited", undefined, {
@@ -1665,13 +1665,20 @@ describe("the continue button on the notice of a turn its worker's lost lease en
         "refused:continueDeleted",
         "The original message was deleted",
       ],
+      [
+        new SessionServiceError("FORBIDDEN", "view", undefined, {
+          reason_code: "share_view_only",
+        }),
+        "refused:workViewOnly",
+        "You can only view this thread's work now. Ask in a new thread instead",
+      ],
     ] as const) {
       continueError = error;
       const outcome = await send(pressContinue("3"));
       expect((outcome as { result: string }).result).toBe(result);
       expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
     }
-    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("ephemeral")).toHaveLength(3);
     expect(called("update")).toEqual([]);
   });
 });

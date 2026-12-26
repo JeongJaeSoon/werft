@@ -282,7 +282,8 @@ export type AppendMessageInput = {
 
 export type AppendMessageResult =
   | { outcome: "accepted" | "replayed"; response: PostSessionMessageResponse }
-  | { outcome: "conflict" | "not_found" }
+  /** `view_only`: the sender may only view the session now (`shareAccess`). */
+  | { outcome: "conflict" | "not_found" | "view_only" }
   /** The push request's follow-up turn is already in the session. */
   | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */

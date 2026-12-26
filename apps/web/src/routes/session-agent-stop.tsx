@@ -81,7 +81,9 @@ export function useControlReason(
 function ResumeAction({ session }: { readonly session: SessionDetail }) {
   const { id, revision } = session;
   const { t } = useI18n();
-  const reason = useControlReason(session);
+  const withheld = useControlReason(session);
+  // Whoever started it may still stop it, and not have it go on.
+  const reason = session.view_only === true ? t("session.viewOnly") : withheld;
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (

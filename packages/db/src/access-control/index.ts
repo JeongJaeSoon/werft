@@ -78,6 +78,9 @@ export {
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
 export {
+  folderOfFile,
+  memoryFileToldTo,
+  memoryRefusalToldTo,
   oldMemoryOfChannel,
   oldMemoryToldTo,
 } from "./memory-source-readers.ts";

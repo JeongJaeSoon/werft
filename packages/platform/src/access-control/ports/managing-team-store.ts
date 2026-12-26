@@ -6,6 +6,7 @@ import type {
   ManagingTeamReview,
   ManagingTeamReviewPart,
 } from "@werft-ai/contracts";
+import type { Doors } from "../channel-doors.ts";
 import type { TeamActor } from "./team-store.ts";
 
 /**
@@ -67,6 +68,11 @@ export interface ManagingTeamStore {
     actor: TeamActor;
     agentId: string;
     teamId: string;
+    /** What of the agent's conversations the actor sees now; absent, none. */
+    sees?: Pick<Doors, "guest"> & {
+      agentIds: readonly string[];
+      privateChannels: readonly string[];
+    };
   }): Promise<PreviewManagingTeamResult>;
   /** The agent's last change of managing team; null when it had none. */
   review(

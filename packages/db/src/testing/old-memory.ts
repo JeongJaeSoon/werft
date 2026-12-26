@@ -197,7 +197,7 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
   /** The key of the folder each of the agent's files is in, by its path. */
   const folders = async () => {
     const files = await db
-      .select({ path: memoryDocuments.path, folder: folderOfDocument })
+      .select({ path: memoryDocuments.path, folder: folderOfDocument() })
       .from(memoryDocuments)
       .where(eq(memoryDocuments.agentId, agentId));
     const keys = await db

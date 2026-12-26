@@ -567,7 +567,13 @@ describe("a session pinned to an agent release", () => {
     });
     expect(await reads({ ...others, shareAccess: "continue" })).toEqual(open);
     expect(await reads(others)).toEqual(open);
-    expect(await reads({ origin: MEMBER, shareAccess: "view" })).toEqual(open);
+    // Whoever started it still stops it, and does nothing more.
+    expect(await reads({ origin: MEMBER, shareAccess: "view" })).toEqual({
+      view_only: true,
+      controllable: true,
+      renamable: false,
+      sent: { reason_code: "share_view_only" },
+    });
   });
 
   // The rename route takes a cookie session only, so no key may rename.

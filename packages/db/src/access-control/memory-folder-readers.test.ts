@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { SessionId } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, sessions } from "../schema.ts";
+import { agents, memberTeamMembers, sessions } from "../schema.ts";
+import { renameAtomic } from "../sessions/rename-control.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
@@ -22,7 +24,13 @@ import {
   memoryFolderToldTo,
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
-import { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
+import { lockRequester } from "./requester-locks.ts";
+import { submittedSessionsInShare } from "./session-shares.ts";
+import {
+  lockSessionWriter,
+  lockSessionWriting,
+  type SessionWrite,
+} from "./session-writer.ts";
 
 const FOLDERS = [
   "everyone",
@@ -163,13 +171,12 @@ const viewsOnly = async (id: string, viewer: Viewer) =>
 
 describe("a session that was handed a folder of the agent's memory", () => {
   test.each(FOLDERS)(
-    "%s: whoever is not among its readers only views it, and its maker goes on",
+    "%s: whoever is not among its readers only views it, its maker too",
     async (folder) => {
       const id = await session([folder]);
       const fork = await session([], id);
       for (const viewer of VIEWERS) {
         const only =
-          viewer !== "maker" &&
           OWNED.includes(folder) &&
           !(READERS[viewer] as readonly Folder[]).includes(folder);
         expect([viewer, await viewsOnly(id, viewer)]).toEqual([viewer, only]);
@@ -194,10 +201,12 @@ describe("a session that was handed a folder of the agent's memory", () => {
   const ACTS: Pick<SessionWrite, "action" | "act">[] = [
     { action: "session.submit" },
     { action: "session.control", act: "interrupt" },
+    { action: "session.control", act: "stop" },
     { action: "session.control", act: "control" },
     { action: "session.recover" },
   ];
-  test.each(ACTS)("%o is refused inside its write too", async (write) => {
+  test.each(ACTS)("%o is judged inside its write too", async (write) => {
+    const stops = write.act === "interrupt" || write.act === "stop";
     const judged = async (id: string, caller: typeof people.maker) => {
       const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
       if (row === undefined) throw new Error("no session");
@@ -212,7 +221,9 @@ describe("a session that was handed a folder of the agent's memory", () => {
       const without = await judged(open, people[who]);
       for (const folder of FOLDERS) {
         const id = await session([folder]);
-        const refused = await viewsOnly(id, who);
+        // Whoever started it stops it all the same.
+        const refused =
+          (await viewsOnly(id, who)) && !(stops && who === "maker");
         expect([who, folder, await judged(id, people[who])]).toEqual([
           who,
           folder,
@@ -225,6 +236,67 @@ describe("a session that was handed a folder of the agent's memory", () => {
     expect(await judged(await session(["mate"]), people.admin)).toBe(
       "actor_inactive",
     );
+    const makers = await judged(await session(["mate"]), people.maker);
+    expect(makers).toBe(stops ? null : "actor_inactive");
+  });
+
+  test("whoever is no longer in the team goes on with none of their sessions that read its folder, by a message or by what those wait for, and does once they are back", async () => {
+    const mine = await session(["team"]);
+    const other = await session(["everyone"]);
+    const maker = viewers.maker;
+    const goesOn = async () => {
+      const waits = await submittedSessionsInShare(
+        db,
+        workspaceId,
+        [mine, other],
+        maker,
+      );
+      const [row] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, mine));
+      if (row === undefined) throw new Error("no session");
+      const writes = await db.transaction(async (tx) => {
+        const requester = await lockRequester(
+          tx,
+          people.maker,
+          "sessions:write",
+        );
+        if (requester === null) throw new Error("no requester");
+        return lockSessionWriting(tx, requester, row, { allowed: true });
+      });
+      const renamed = await renameAtomic(db, {
+        principal: people.maker,
+        sessionId: mine as SessionId,
+        title: `title ${randomUUID()}`,
+        now: new Date(),
+      });
+      return {
+        waits: [mine, other].map((id) => waits.has(id)),
+        writes,
+        renamed: renamed.outcome,
+      };
+    };
+    const inside = { waits: [true, true], writes: "ok", renamed: "renamed" };
+    expect(await goesOn()).toEqual(inside as never);
+    const membership = and(
+      eq(memberTeamMembers.teamId, await fixtureTeam(db, workspaceId)),
+      eq(memberTeamMembers.userId, idOf(people.maker)),
+    );
+    await db
+      .update(memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(membership);
+    expect(await goesOn()).toEqual({
+      waits: [false, true],
+      writes: "view_only",
+      renamed: "actor_inactive",
+    } as never);
+    await db
+      .update(memberTeamMembers)
+      .set({ removedAt: null })
+      .where(membership);
+    expect(await goesOn()).toEqual(inside as never);
   });
 });
 

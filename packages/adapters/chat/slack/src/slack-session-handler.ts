@@ -5,7 +5,6 @@ import {
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
-  RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -111,6 +110,7 @@ import {
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 import { leaveShared } from "./slack-shared-work.ts";
 import {
+  barredNotice,
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
@@ -2848,6 +2848,7 @@ export function createSlackSessionHandler(
           sessionLinkId: link.id,
           ...line,
         });
+      const barred = barredNotice(error.details);
       // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
       const refusal =
         error.code === "UNSUPPORTED_CAPABILITY" ||
@@ -2885,10 +2886,8 @@ export function createSlackSessionHandler(
         );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", callerLimitedNotice(error.details));
-      } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
-        await notice(RESTRICTED_BY_ADMIN_REASON, {
-          message: "restrictedByAdmin",
-        });
+      } else if (barred !== null) {
+        await notice(barred.reason, barred.notice);
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the
         // item ends dropped, never retried, and the requester is told once.

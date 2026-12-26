@@ -13593,11 +13593,11 @@
             "type": "boolean"
           },
           "controllable": {
-            "description": "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
+            "description": "Whether the caller may pause, resume, restart, terminate, close or recover the session now; with `view_only` true, only whether they may interrupt, pause, terminate or close it. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
             "type": "boolean"
           },
           "view_only": {
-            "description": "Whether the session is shared with the caller to view only. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`. Whoever may answer its pending requests still may. Always false for the person or the API key whose session it is. Absent from a server older than the field.",
+            "description": "Whether the caller may only view the session: it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. Whoever may answer its pending requests still may. Absent from a server older than the field.",
             "type": "boolean"
           },
           "reads_only": {

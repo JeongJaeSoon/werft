@@ -14091,6 +14091,42 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     },
   );
 
+  test("a requester who may not see a memory folder the work read is told to ask in a new thread, and still stops the work", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    const folderId = randomUUID();
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .innerJoin(
+        schema.sessions,
+        eq(schema.sessions.agentReleaseId, schema.agentReleases.id),
+      )
+      .where(eq(schema.sessions.id, session.id));
+    const userId = await member(fixture, "U0MEMBER", "member");
+    await db.insert(schema.memoryFolders).values({
+      id: folderId,
+      workspaceId: fixture.workspaceId,
+      agentId: release?.agentId as string,
+      kind: "person",
+      key: `person:${userId}`,
+      userId,
+    });
+    await setTurn(session.id, 1, { memoryFolderIds: [folderId] });
+    await deliver(
+      fixture,
+      post(at(1), { text: `<@${BOT_USER}> and the docs` }),
+    );
+    await drain(view.handle);
+    expect(await turnStatesOf(session.id)).toHaveLength(2);
+    expect(view.notices.splice(0)).toMatchObject([
+      { reason: "share_view_only", notice: { message: "workViewOnly" } },
+    ]);
+    await deliver(fixture, post(at(2), { text: "stop" }));
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toHaveLength(1);
+    expect(view.notices).toEqual([]);
+  });
+
   test("a member outside the agent's team who may use it stops it too, and may not mute it", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER", "member");

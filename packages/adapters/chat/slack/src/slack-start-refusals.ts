@@ -2,6 +2,7 @@ import {
   agentBudgetUrl,
   budgetZeroNotice,
   callerLimitedMessage,
+  RESTRICTED_BY_ADMIN_REASON,
   type SlackNotice,
   type SlackUserKind,
 } from "@werft-ai/contracts";
@@ -10,6 +11,7 @@ import type {
   ReleaseStartRefusal,
   SurfaceBindingLookup,
 } from "@werft-ai/platform";
+import { reasonCodeOf } from "./slack-decision.ts";
 
 // The ceiling keeps the line it had; the rest get a connect card.
 const GITHUB_CONNECT_CARD = {
@@ -43,6 +45,21 @@ export function githubConnectNotice(
 /** What a refusal over the caller's own limits says, by what it was about. */
 export function callerLimitedNotice(details: unknown): SlackNotice {
   return { message: callerLimitedMessage(details) };
+}
+
+/** What one who may not send to the work now is told, and why; null for any other refusal. */
+export function barredNotice(
+  details: unknown,
+): { reason: string; notice: SlackNotice } | null {
+  const reason = reasonCodeOf(details);
+  switch (reason) {
+    case RESTRICTED_BY_ADMIN_REASON:
+      return { reason, notice: { message: "restrictedByAdmin" } };
+    case "share_view_only":
+      return { reason, notice: { message: "workViewOnly" } };
+    default:
+      return null;
+  }
 }
 
 /** A release that cannot be read is told apart from a model connection off. */

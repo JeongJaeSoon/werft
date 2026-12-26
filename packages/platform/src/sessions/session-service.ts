@@ -264,6 +264,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         {
           kind: "session",
           id: sessionId,
+          session_act: "stop",
           ...(input.justification !== undefined && { admin_end: true }),
         },
         input.justification,
@@ -302,6 +303,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: "stop",
       });
       const result = await controls.pauseAtomic({
         principal: actor,
@@ -336,6 +338,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: "stop",
       });
       const result = await controls.closeAtomic({
         principal: actor,

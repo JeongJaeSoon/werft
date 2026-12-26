@@ -22,7 +22,7 @@ import {
   mergeMemoryLines,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { memoryFileToldTo, userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
@@ -48,7 +48,6 @@ import {
   folderOfDocument,
   folderRows,
   lockFolder,
-  memoryFileToldTo,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -219,7 +218,7 @@ export function createMemoryStoreWith(
         .where(
           and(
             inArray(memoryDocuments.folderId, [...folderIds]),
-            isNotNull(folderOfDocument),
+            isNotNull(folderOfDocument()),
             eq(memoryDocuments.state, "active"),
             eq(memoryRevisions.scanStatus, "clean"),
           ),

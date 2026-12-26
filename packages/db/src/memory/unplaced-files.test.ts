@@ -6,11 +6,13 @@ import type {
   Caller,
   DeletionRecords,
   MemoryDeletionRecord,
+  MemoryFolderKey,
   MemoryMover,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresManagingTeamStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, sessions } from "../schema.ts";
@@ -20,8 +22,10 @@ import {
   oldMemoryScene,
   said,
 } from "../testing/old-memory.ts";
-import { idOf, person } from "../testing/people.ts";
-import { deleteMemoryAgain } from "./index.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { sha256 } from "./folder.ts";
+import { deleteMemoryAgain, memoryFoldersOf } from "./index.ts";
+import { createMemoryStoreWith } from "./memory-store.ts";
 import { createPostgresMemoryRefusalListStore } from "./refusal-list.ts";
 import { createPostgresMemoryUnplacedStore } from "./unplaced-files.ts";
 
@@ -79,6 +83,46 @@ describe("the memory files that no folder could be chosen for", () => {
     return { ...s, store, admin, as, paths, shown, team };
   }
   type Scene = Awaited<ReturnType<typeof scene>>;
+
+  const turnOf = (session: string, sequence: number, from: object[]) =>
+    client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, sources) VALUES ($1, $2, 'hi', 'completed', $3)",
+      [
+        session,
+        sequence,
+        from.length === 0
+          ? null
+          : JSON.stringify({ direct: from, inherited: [] }),
+      ],
+    );
+  const refusal = (
+    s: Scene,
+    path: string,
+    of: { session: string | null; turn: number | null; folder?: string },
+  ) =>
+    client.query(
+      "INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path, body_sha256, reason, session_id, turn_id, folder_id) VALUES ($1, $2, $3, $4, 'secret', $5, $6, $7)",
+      [
+        s.workspaceId,
+        s.agentId,
+        path,
+        sha256(randomUUID()),
+        of.session,
+        of.turn,
+        of.folder ?? null,
+      ],
+    );
+  const listsOf = () => {
+    const lists = createPostgresMemoryRefusalListStore(db, "disabled");
+    const named = async (reader: MemoryMover) => {
+      const page = { ...reader, cursor: undefined, limit: 50 };
+      return {
+        held: (await lists.heldPage(page)).items.map(({ path }) => path).sort(),
+        refused: (await lists.page(page)).items.map(({ path }) => path).sort(),
+      };
+    };
+    return { lists, named };
+  };
 
   /** Two places everyone who manages the agent may see: in no one folder. */
   const anywhere = async (s: Scene): Promise<OldRevision[]> => [
@@ -245,27 +289,18 @@ describe("the memory files that no folder could be chosen for", () => {
     const by = await s.session();
     const hidden = await s.file("a.md", { by, from: [said("C0FIRST")] });
     const open = await s.file("b.md", { by });
-    for (const [documentId, path] of [
-      [hidden, "a.md"],
-      [open, "b.md"],
-    ]) {
+    for (const [index, [documentId, path, channelId]] of [
+      [hidden, "a.md", "C0FIRST"] as const,
+      [open, "b.md", null] as const,
+    ].entries()) {
       await client.query(
         "INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_session_id) VALUES ($1, 2, $2, 'held', $3, 'quarantined', $4)",
         [documentId, path, "e".repeat(64), by],
       );
-      await client.query(
-        "INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path, body_sha256, reason, session_id) VALUES ($1, $2, $3, $4, 'secret', $5)",
-        [s.workspaceId, s.agentId, path, "f".repeat(64), by],
-      );
+      await turnOf(by, index + 1, channelId === null ? [] : [said(channelId)]);
+      await refusal(s, path, { session: by, turn: index + 1 });
     }
-    const lists = createPostgresMemoryRefusalListStore(db, "disabled");
-    const named = async (reader: MemoryMover) => {
-      const page = { ...reader, cursor: undefined, limit: 50 };
-      return {
-        held: (await lists.heldPage(page)).items.map(({ path }) => path).sort(),
-        refused: (await lists.page(page)).items.map(({ path }) => path).sort(),
-      };
-    };
+    const { lists, named } = listsOf();
     expect(await named(s.as(s.admin))).toEqual({
       held: ["b.md"],
       refused: ["b.md"],
@@ -282,6 +317,146 @@ describe("the memory files that no folder could be chosen for", () => {
         erasedBy: s.as(s.admin).userId,
       }),
     ).toEqual({ outcome: "not_found" });
+  });
+
+  test("a line of what was not kept is told to those who may see its session and what that was told, whatever became of the file", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const inside = s.as(await person(db, s.workspaceId, "admin"), first);
+    const outside = s.as(s.admin);
+    const by = await s.session({ under: first, scope: "private_channel" });
+    await turnOf(by, 1, [said("C0FIRST")]);
+    const from = { by, from: [said("C0FIRST")] };
+    // One that never was, one deleted, one in the channel's folder by now and
+    // written there since, and all of a turn at once.
+    const gone = await s.file("gone.md", from);
+    const sorted = await s.file("sorted.md", from);
+    for (const path of ["never.md", "gone.md", "sorted.md", "(turn)"]) {
+      await refusal(s, path, { session: by, turn: 1 });
+    }
+    // Of a session everyone here may see: one that was told of the channel,
+    // one that was not, and one whose turn is not known.
+    const open = await s.session();
+    await turnOf(open, 1, [said("C0FIRST")]);
+    await turnOf(open, 2, []);
+    await refusal(s, "told.md", { session: open, turn: 1 });
+    await refusal(s, "open.md", { session: open, turn: 2 });
+    await refusal(s, "no-turn.md", { session: open, turn: null });
+    await refusal(s, "(turn)", { session: open, turn: null });
+    await refusal(s, "no-session.md", { session: null, turn: null });
+    const { lists, named } = listsOf();
+    const theirs = ["(turn)", "open.md"];
+    const all = [
+      "(turn)",
+      "(turn)",
+      "gone.md",
+      "never.md",
+      "open.md",
+      "sorted.md",
+      "told.md",
+    ];
+    const told = async () => [
+      (await named(outside)).refused,
+      (await named(inside)).refused,
+    ];
+    expect(await told()).toEqual([theirs, all]);
+    expect(
+      await s.store.delete(inside, [
+        { document_id: gone as never, revision: 1 },
+      ]),
+    ).toEqual([{ document_id: gone as never, refused: null }]);
+    expect(await told()).toEqual([theirs, all]);
+    await s.sort();
+    expect((await s.folders())["sorted.md"]).toBe("channel:T1:C0FIRST");
+    const reverted = await createMemoryStoreWith(
+      db,
+      s.readers,
+      "disabled",
+    ).revertFile({ ...inside, documentId: sorted as never, revision: 1 });
+    expect(reverted.outcome).toBe("done");
+    expect(await told()).toEqual([theirs, all]);
+
+    // Page by page too: nothing says that there are others.
+    const paged: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await lists.page({ ...outside, cursor, limit: 1 });
+      expect(page.items).toHaveLength(1);
+      paged.push(...page.items.map(({ path }) => path));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(paged.sort()).toEqual(theirs);
+  });
+
+  test("a line for a folder is told to those who read that folder", async () => {
+    const s = await scene();
+    const mine: MemoryFolderKey = { kind: "person", userId: idOf(s.admin) };
+    const [folder] = await memoryFoldersOf(
+      db,
+      { workspaceId: s.workspaceId, agentId: s.agentId },
+      [mine],
+    );
+    const by = await s.session();
+    await turnOf(by, 1, []);
+    await refusal(s, "mine.md", {
+      session: by,
+      turn: 1,
+      folder: folder?.id as string,
+    });
+    const { named } = listsOf();
+    const other = await person(db, s.workspaceId, "admin");
+    expect((await named(s.as(s.admin))).refused).toEqual(["mine.md"]);
+    expect((await named(s.as(other))).refused).toEqual([]);
+  });
+
+  test("a move is taken back only by those who are told of the file", async () => {
+    const s = await scene();
+    const alone = await s.session({ by: idOf(s.admin), scope: "private" });
+    await s.file("alone.md", { by: alone });
+    const mover = s.as(s.admin);
+    const [moved] =
+      (await s.store.move(mover, s.team, await s.shown(mover))) ?? [];
+    const receiptId = moved?.receipt_id as string;
+    const other = s.as(await person(db, s.workspaceId, "admin"));
+    expect(await s.store.moveBack(other, [receiptId])).toEqual([
+      { receipt_id: receiptId, refused: "not_found" },
+    ]);
+    expect(await s.folders()).toEqual({ "alone.md": `team:${s.team.team_id}` });
+    expect(await s.store.moveBack(mover, [receiptId])).toEqual([
+      { receipt_id: receiptId, refused: null },
+    ]);
+  });
+
+  test("a change of managing team counts the files whoever opens it is told of, and says nothing of the others", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const to = await newTeam(db, s.admin);
+    await joinTeam(db, s.admin, to, await person(db, s.workspaceId, "member"));
+    const counted = async (told: boolean, ...privateChannels: string[]) => {
+      const seen = await createPostgresManagingTeamStore(db).preview({
+        actor: acting(s.admin),
+        agentId: s.agentId,
+        teamId: to,
+        ...(told && { sees: { agentIds: [s.agentId], privateChannels } }),
+      });
+      if (seen.outcome !== "preview") throw new Error(seen.outcome);
+      return seen.preview.memory_file_count;
+    };
+    await s.file("open.md", { by: await s.session() });
+    const before = await counted(true);
+    expect(before).toBe(1);
+    const by = await s.session({ under: first, scope: "private_channel" });
+    await s.file("a.md", { by, from: [said("C0FIRST")] });
+    expect(await counted(true)).toBe(before);
+    // Without a word on what they see, of no channel.
+    expect(await counted(false)).toBe(before);
+    expect(await counted(true, first)).toBe(2);
   });
 
   test("a file is read whole, with the name and description it gives itself", async () => {

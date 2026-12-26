@@ -136,6 +136,7 @@ function standalone(options: {
   carriedAuthors?: CarriedAuthors;
   route?: PendingConversationRoute;
 }) {
+  const told: unknown[] = [];
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
   const store: ConversationRouteStore = {
@@ -169,13 +170,16 @@ function standalone(options: {
           },
         },
         carriedAuthors: options.carriedAuthors ?? (async () => []),
-        tellRequester: async () => true,
+        tellRequester: async (_route, notice) => {
+          told.push(notice);
+          return true;
+        },
         connectUrl: "https://example.test/connect",
         logger: { info() {}, warn() {} },
       },
       TURN,
     );
-  return { run, steps, settled };
+  return { run, steps, settled, told };
 }
 
 describe("routeConversationTurn to a DM person's standalone session", () => {
@@ -217,6 +221,19 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("refused");
     expect(h.steps).toEqual(["bind", "append", "settle:refused"]);
+  });
+
+  test("a requester who only views the session now is told to ask in a new thread", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      append: async () => {
+        throw new SessionServiceError("FORBIDDEN", "no", undefined, {
+          reason_code: "share_view_only",
+        });
+      },
+    });
+    expect(await h.run()).toBe("refused");
+    expect(h.told).toEqual([{ message: "workViewOnly" }]);
   });
 
   test("a run after a crash finds its own binding: not bound again, still told", async () => {

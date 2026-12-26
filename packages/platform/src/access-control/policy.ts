@@ -945,7 +945,12 @@ export function createAuthorizationPolicy(
         !(outOfShare && justified) &&
         sessions.shareAccess !== undefined
       ) {
-        const origin = await sessions.originOf(owner_scope, id);
+        // Whoever started it stops it, though they may only view it by now.
+        const origin =
+          resource.session_act === "interrupt" ||
+          resource.session_act === "stop"
+            ? await sessions.originOf(owner_scope, id)
+            : null;
         if (
           !(origin !== null && holds(origin, viewer)) &&
           (await sessions.shareAccess(owner_scope, id, viewer)) === "view"
@@ -956,7 +961,7 @@ export function createAuthorizationPolicy(
       // Seeing a session is not yet controlling it (`decideReach`), nor
       // writing to GitHub through it.
       const act =
-        resource.session_act ??
+        (resource.session_act === "stop" ? "control" : resource.session_act) ??
         (action === "session.control" ||
         (action === "session.submit" && resource.github_write)
           ? "control"

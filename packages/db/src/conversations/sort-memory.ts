@@ -72,7 +72,7 @@ export async function sortMemory(
         eq(memoryDocuments.state, "active"),
         isNotNull(memoryDocuments.agentId),
         ne(memoryDocuments.path, MEMORY_INDEX_FILE),
-        sql`${folderOfDocument} IS NULL`,
+        sql`${folderOfDocument()} IS NULL`,
       ),
     )
     .orderBy(memoryDocuments.agentId, memoryDocuments.id);

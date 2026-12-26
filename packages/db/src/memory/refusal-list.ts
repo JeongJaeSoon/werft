@@ -9,7 +9,8 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  memoryFolderToldTo,
+  memoryFileToldTo,
+  memoryRefusalToldTo,
   sessionVisibleTo,
   userDisplayName,
 } from "../access-control/index.ts";
@@ -23,7 +24,7 @@ import {
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { memoryFileToldTo, refusalKeySql } from "./folder.ts";
+import { refusalKeySql } from "./folder.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {
@@ -121,13 +122,7 @@ export function createPostgresMemoryRefusalListStore(
             FROM memory_harvest_refusals r
             WHERE r.workspace_id = ${input.workspaceId}::uuid
               AND r.agent_id = ${input.agentId}::uuid
-              AND ${memoryFolderToldTo(db, input.viewer, sql`r.folder_id`)}
-              AND NOT (r.folder_id IS NULL AND EXISTS (
-                SELECT 1 FROM memory_documents d
-                WHERE d.workspace_id = r.workspace_id
-                  AND d.agent_id = r.agent_id AND d.path = r.path
-                  AND d.scope = 'agent'
-                  AND NOT ${memoryFileToldTo(db, input.viewer, sql`d`)}))
+              AND ${memoryRefusalToldTo(db, input.viewer, sql`r`)}
               ${
                 cursor === null
                   ? sql``
