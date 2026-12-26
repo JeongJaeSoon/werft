@@ -169,6 +169,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Usage and cost.
   budget_adjustments: "call_id",
   budget_reservations: "call_id resolution",
+  model_call_archives: "object_key version_id sha256",
   model_call_day_hours: "connection_id model ended_as",
   model_call_day_sums: "connection_id model kind ended_as",
   model_calls:

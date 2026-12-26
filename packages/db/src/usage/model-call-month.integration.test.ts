@@ -205,11 +205,11 @@ integration(
       const day = (Math.floor(Date.now() / DAY) - 40) * DAY;
       const endedAt = new Date(day + 1_000);
       await db.update(modelCalls).set({ endedAt, recordedAt: endedAt });
-      await db.insert(modelCallAddedDays).values({
-        day: endedAt.toISOString().slice(0, 10),
-        calls: 9,
-        checked: true,
-      });
+      await addUp();
+      await addUp();
+      expect(await db.select().from(modelCallAddedDays)).toMatchObject([
+        { calls: 9, checked: true },
+      ]);
       const bucket = memoryBucket();
       let moves = 0;
       // What moves them runs on a connection of its own, and is done before
