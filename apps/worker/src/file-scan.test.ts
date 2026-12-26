@@ -219,6 +219,11 @@ describe("a file the agent picked to send", () => {
     // The list says the file starts past the end.
     view.writeUInt32LE(0x7fffffff, view.length - 22 - 47 - 0 + 42 - 4);
     expect(await scan(new Uint8Array(view))).toBe("unchecked");
+    // Its end speaks of the first file alone, and the second is there.
+    const two = Buffer.from(zip({ "a.txt": "a", "b.txt": VALUE }));
+    two.writeUInt16LE(1, two.length - 22 + 10);
+    two.writeUInt32LE(46 + 5, two.length - 22 + 12);
+    expect(await scan(new Uint8Array(two))).toBe("unchecked");
   });
 
   test("past each bound it is unchecked, up to it clear", async () => {
