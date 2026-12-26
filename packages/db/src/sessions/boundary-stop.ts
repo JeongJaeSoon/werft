@@ -322,6 +322,7 @@ async function carryStoppedTurnOn(
   const [stopped] = await tx
     .select({
       sequence: turns.sequence,
+      askedSequence: turns.askedSequence,
       terminalReason: turns.terminalReason,
       actorId: turns.actorId,
       requesterKind: turns.requesterKind,
@@ -362,6 +363,7 @@ async function carryStoppedTurnOn(
         turn: String(stopped.sequence),
         reason: CARRIED_BY_BOUNDARY_STOP,
       }),
+      askedSequence: stopped.askedSequence ?? stopped.sequence,
       sources: await input.sources.continuedSources(tx, session.id),
       textAuthors: [],
       ...(await carriedTurnQueue(tx, session.id, stopped)),

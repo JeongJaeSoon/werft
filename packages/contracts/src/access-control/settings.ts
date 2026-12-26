@@ -47,6 +47,14 @@ export const WORKSPACE_SETTINGS = defineSettings({
     move: { file: true },
     widens: (on: boolean) => on,
   },
+  new_agent_packages: {
+    ...kept("new_agent_packages"),
+    change: "workspace.manage",
+    applies: "now",
+    receipt: "set_new_agent_packages",
+    move: { file: true },
+    widens: (on: boolean) => on,
+  },
   web_fetch_preflight: {
     ...kept("web_fetch_preflight"),
     change: "workspace.manage",

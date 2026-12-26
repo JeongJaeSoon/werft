@@ -264,6 +264,15 @@ const taskDraftShape = {
   done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
   repository: z.string().min(1).max(128).optional(),
 };
+/**
+ * Where a routine's results go, as its asker said it: the thread the draft is
+ * in, or a new one in the channel each run; `unsaid` when they named neither.
+ */
+export const ROUTINE_RESULTS_IN_VALUES = [
+  "thread",
+  "channel",
+  "unsaid",
+] as const;
 const watchedRepository = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
@@ -353,6 +362,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       time_zone: z.string().min(1).max(128).optional(),
       // Only when the person named a most each run may use.
       run_token_max: z.int().positive().optional(),
+      // `unsaid` is refused with where they go, so the words posted name that
+      // place; left out by a runtime from before it. A look-around's is unread.
+      results_in: z.enum(ROUTINE_RESULTS_IN_VALUES).optional(),
       // Only for a look-around routine: the places each run reads.
       sources: z.array(watchedPlaceSchema).min(1).optional(),
       reason: decisionReasonSchema,
@@ -553,6 +565,12 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
+     * A task reads the files attached to the messages it is given: the agent's
+     * Slack app holds the permission. Absent, nothing can open them. Only in a
+     * turn handed to a runtime that said it takes the field (`takes`).
+     */
+    tasks_read_files: z.literal(true).optional(),
+    /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
      * session, whose `fresh_input` holds the instructions. Only in a turn
@@ -606,6 +624,7 @@ export const CONVERSATION_TURN_TAKES = [
   "scheduled_work_tools",
   "handoff_tools",
   "channel_read_tools",
+  "tasks_read_files",
   "instructions_notice",
   "instructions_bytes",
   "hide_ask",
@@ -946,6 +965,10 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   "look_around_not_here",
   // A look-around asked for in a channel Slack would not say who shares.
   "sharing_unconfirmed",
+  // propose_routine said `results_in` is `unsaid`: where the results go then,
+  // for the model to say so. Only to a runtime that sends that field.
+  "results_in_thread",
+  "results_in_channel",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];
@@ -1094,19 +1117,31 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
-/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
+/**
+ * A wait tool call, its arguments the waits contract's, as a follow-up's.
+ * `local_until`: the runtime takes `until_local` in the answer; one older
+ * than this field sends none.
+ */
 export const conversationWaitToolRequestSchema =
-  conversationFollowUpToolRequestSchema;
+  conversationFollowUpToolRequestSchema.extend({
+    local_until: z.literal(true).optional(),
+  });
 /**
  * `waiting`: the agent goes on in the thread once it happens, by `until` at
- * the latest. `already_happened`: nothing waits, and `facts` is what was read
+ * the latest; `until_local` is that time in the zone of the person who asked,
+ * whose Slack shows the wait's line in it, when it is known.
+ * `already_happened`: nothing waits, and `facts` is what was read
  * of it, names and numbers alone. `reason` is read as a follow-up tool's is.
  */
 export const conversationWaitToolResponseSchema = z.discriminatedUnion(
   "outcome",
   [
     z
-      .object({ outcome: z.literal("waiting"), until: timestampSchema })
+      .object({
+        outcome: z.literal("waiting"),
+        until: timestampSchema,
+        until_local: z.string().min(1).max(128).optional(),
+      })
       .strict(),
     z
       .object({

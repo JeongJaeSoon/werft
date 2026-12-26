@@ -19,6 +19,7 @@ import {
   readAgentBudget,
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
+import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
@@ -132,6 +133,7 @@ import {
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
+import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -147,6 +149,7 @@ import {
 } from "./surface/emergency-stop-hold.ts";
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
+import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -158,7 +161,12 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
-import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
+import { threadPostsParticipation } from "./surface/thread-post-words.ts";
+import {
+  slackIdOfWaitAsker,
+  slackWaitNotices,
+  tellNoWaitInDm,
+} from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
@@ -275,6 +283,7 @@ export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
+export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
@@ -291,7 +300,7 @@ export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
-export * from "./extensions/mcp/account-asks.ts";
+export { createPostgresMcpAccountAskStore } from "./extensions/mcp/account-asks.ts";
 export * from "./extensions/mcp/agent-workspace-mcp.ts";
 export * from "./extensions/mcp/workspace-mcp.ts";
 export { createPostgresSkillGitSourceStore } from "./extensions/skills/skill-git-sources.ts";
@@ -359,6 +368,7 @@ export {
 } from "./routines/index.ts";
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
+export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -756,6 +766,7 @@ export const createPostgresSessionControl = (
 const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
+  ...threadPostsParticipation,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
@@ -768,6 +779,10 @@ const workerSources = {
       turn,
     ),
 };
+
+/** The agents, a deletion ending what each would do later on its own. */
+export const createPostgresAgentStore = (db: Database) =>
+  createAgentStoreWith(db, agentLaterWork);
 
 /**
  * The change of an agent's managing team, with what each domain cuts and
@@ -800,6 +815,9 @@ export const createPostgresManagingTeamStore = (db: Database) =>
     },
   });
 
+export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
+export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
+
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
@@ -811,6 +829,7 @@ export const createPostgresSessionShareStore = (db: Database) =>
  */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
+    ...continuationSources,
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
     ...stopsHandedOn,
@@ -830,7 +849,11 @@ export const forgetRestartedNotes = async (db: Database) =>
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
-  createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+  createWorkspaceMcpEgressStoreWith(
+    db,
+    slackSessionPlaceParticipation,
+    tellMcpRefusal,
+  );
 
 /** An API connection's requests, placed as the workspace MCP egress is. */
 export const createPostgresApiConnectionRequests = (
@@ -1116,6 +1139,7 @@ export {
 export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { createPostgresSettingsTransferStore } from "./settings/settings-transfer-store.ts";
 export { notDeleted } from "./soft-delete.ts";
+export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
 export * from "./surface/bot-talk-facts.ts";
@@ -1123,6 +1147,8 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export * from "./surface/code-channel-asks.ts";
+export * from "./surface/code-channels.ts";
 export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,
@@ -1161,6 +1187,10 @@ export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
 export { createPostgresStarterQuestions } from "./surface/slack-app-questions.ts";
 export * from "./surface/slack-apps.ts";
+export {
+  purgeSlackCardTokens,
+  slackCardToken,
+} from "./surface/slack-card-token.ts";
 export * from "./surface/slack-channel-members.ts";
 export * from "./surface/slack-channel-notices.ts";
 export * from "./surface/slack-config-tokens.ts";
@@ -1186,6 +1216,7 @@ export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
 export { createPostgresThreadPeopleReader } from "./surface/thread-people.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/thread-posts.ts";
 export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
 export * from "./surface/welcome-due.ts";

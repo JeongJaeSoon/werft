@@ -34,6 +34,8 @@ export const SLACK_INTERACTION_ACTIONS = {
   turnStartFresh: "turn.start_fresh",
   /** Stops the work of a progress message; `r` is its session link. */
   workStop: "work.stop",
+  /** Moves the work of a progress message to a code channel; `r` as above. */
+  codeChannelOpen: "code_channel.open",
   /**
    * Retired: closed the task of a progress message. A press on one posted
    * before still does; `r` is its session link.
@@ -88,18 +90,23 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   listenUndo: "listen.undo",
   /**
-   * The buttons of the card a turn's requester alone sees, asking which
-   * account to try an MCP server with again. Their value is a
-   * {@link slackMcpAskValueSchema}; the checkbox is read off the press of
-   * one, its own presses are ignored.
+   * The buttons of the card a turn's requester alone sees, asking whether
+   * their own account of an MCP server is used in the thread. Their value is
+   * a {@link slackMcpAskValueSchema}; the last opens the page where they
+   * connect it, and its press does nothing.
    */
-  mcpAskAgent: "mcp_ask.agent",
-  mcpAskPersonal: "mcp_ask.personal",
   mcpAskAllow: "mcp_ask.allow",
   mcpAskReview: "mcp_ask.review",
   mcpAskDecline: "mcp_ask.decline",
-  mcpAskRemember: "mcp_ask.remember",
   mcpAskConnect: "mcp_ask.connect",
+  /**
+   * On the answer a personal session shows its person before the thread sees
+   * it: post it, or not. Their value is a {@link slackInteractionValueSchema};
+   * the third opens the session on the web, and its press does nothing.
+   */
+  threadPostAllow: "thread_post.allow",
+  threadPostDeny: "thread_post.deny",
+  threadPostOpen: "thread_post.open",
   /**
    * [Start] on a routine a person asked for in a thread: the presser turns
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
@@ -118,6 +125,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   hideRequest: "hide.request",
   hideReason: "hide.reason",
+  /**
+   * [Cancel request] under the answer that a request to hide waits. Its value
+   * is a {@link slackHideRequestValueSchema}.
+   */
+  hideWithdraw: "hide.withdraw",
   /**
    * An agent's name on the question whoever put an emoji on a message alone
    * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
@@ -192,20 +204,14 @@ export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
 
-/** [Ask to hide]'s value: the thread, in the channel it was pressed in. */
+/** [Ask to hide]'s value, and [Cancel request]'s: the thread, in the channel it was pressed in. */
 export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless
  * a check holds it for them first. `review`: every result held for them.
  */
-export const MCP_ASK_CHOICES = [
-  "agent",
-  "personal",
-  "allow",
-  "review",
-  "decline",
-] as const;
+export const MCP_ASK_CHOICES = ["allow", "review", "decline"] as const;
 export type McpAskChoice = (typeof MCP_ASK_CHOICES)[number];
 
 /**
@@ -265,6 +271,8 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     thread_ts: slackTs.optional(),
   }),
   actions: slackBlockActionsPayloadSchema.shape.actions,
+  /** What a form is opened with. */
+  trigger_id: slackBlockActionsPayloadSchema.shape.trigger_id.optional(),
   /** Where Slack takes a change to the message, which has no ts to edit. */
   response_url: z.string().max(512).optional(),
   state: z

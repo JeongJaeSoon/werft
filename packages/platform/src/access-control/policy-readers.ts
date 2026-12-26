@@ -83,6 +83,7 @@ export type SessionAccess = Pick<
       SessionShareStore,
       | "privateChannels"
       | "publicChannels"
+      | "codeChannels"
       | "requestPlace"
       | "requestKind"
       | "guestsAlone"

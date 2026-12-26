@@ -195,6 +195,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "scheduled_work_tools",
           "handoff_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",
@@ -260,7 +261,12 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     args: ConversationWaitToolArgs,
     signal: AbortSignal,
   ): Promise<ConversationWaitToolResponse | { outcome: "turn_not_held" }> {
-    return this.callTool("/wait-tool", turn, { args }, signal);
+    return this.callTool(
+      "/wait-tool",
+      turn,
+      { args, local_until: true },
+      signal,
+    );
   }
 
   async scheduledWorkTool(

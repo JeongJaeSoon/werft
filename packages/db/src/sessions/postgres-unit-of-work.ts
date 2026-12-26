@@ -20,14 +20,10 @@ import {
   readStoredEvent,
   SESSION_STATUS_VALUES,
   type SessionExtension,
-  type SpecSource,
   SSE_SCHEMA_VERSION,
   type SseEvent,
-  specSourceSchema,
   sseEventSchema,
   type TurnDetail,
-  taskClosingSchema,
-  taskInterpretationSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -56,6 +52,7 @@ import {
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
   transcriptLimitAttention,
+  withFoundBefore,
 } from "@werft-ai/platform";
 import {
   and,
@@ -211,14 +208,14 @@ import {
   sharedToDm,
   toldColumns,
 } from "./session-projections.ts";
-import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { newSessionPin, pinRefusesLive, specOf } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
-import { writeTaskRequest } from "./task-open.ts";
+import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
@@ -553,14 +550,7 @@ export function createPostgresSessionUnitOfWork(
           callerLimit,
           callerLimitDigest:
             callerLimit === null ? null : callerLimitDigest(callerLimit),
-          ...(input.task === undefined
-            ? {}
-            : {
-                taskInterpretation: taskInterpretationSchema.parse(
-                  input.task.interpretation,
-                ),
-                taskClosing: taskClosingSchema.parse(input.task.closing),
-              }),
+          ...taskRecord(input.task),
         });
         await writeStartShare(tx, {
           sessionId,
@@ -622,6 +612,13 @@ export function createPostgresSessionUnitOfWork(
           if (linkId !== undefined) {
             await participation.attachLink(tx, { linkId, sessionId });
           }
+        }
+        if (input.accountAskId !== undefined) {
+          await participation.attachAsked(tx, {
+            askId: input.accountAskId,
+            sessionId,
+            userId: actor?.userId ?? null,
+          });
         }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
@@ -753,6 +750,7 @@ export function createPostgresSessionUnitOfWork(
             githubPolicyStart: sessions.githubPolicyStart,
             callerLimit: sessions.callerLimit,
             preview: sessions.preview,
+            foundBySearch: sessions.foundBySearch,
             handedByAgentId: sessions.handedByAgentId,
           })
           .from(sessions)
@@ -993,6 +991,7 @@ export function createPostgresSessionUnitOfWork(
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),
+          toldFor: answer?.toldFor ?? null,
           ...askedBy,
           channel: input.channel ?? null,
           place: from.origin?.place ?? null,
@@ -1021,6 +1020,10 @@ export function createPostgresSessionUnitOfWork(
           .update(sessions)
           .set({
             ...(revived ? { status: "queued" as const } : {}),
+            foundBySearch: withFoundBefore(
+              input.foundBySearch ?? null,
+              session.foundBySearch,
+            ),
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));
@@ -1080,12 +1083,6 @@ const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
 export { eventPageQuery } from "./event-page.ts";
-
-/** A stored spec source as the read model shows it; null when it does not parse. */
-function specOf(stored: unknown): SpecSource | null {
-  const parsed = specSourceSchema.safeParse(stored);
-  return parsed.success ? parsed.data : null;
-}
 
 /**
  * The session reads. `sources` is the surface's part in what a deleted

@@ -53,6 +53,12 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  codeChannelAsked,
+  codeChannelPlaces,
+  codeChannelPrivateNow,
+  originPrivateNow,
+} from "./code-channel-door.ts";
+export {
   channelKindOf,
   conversationSeenBy,
   conversationsSeenBy,
@@ -112,6 +118,7 @@ export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   handedScope,
@@ -148,8 +155,10 @@ export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
+  createPostgresPersonalMcpReviewSetting,
   createPostgresSlackGuestSetting,
   lockManager,
+  newAgentPackages,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

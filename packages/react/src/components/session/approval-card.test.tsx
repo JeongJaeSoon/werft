@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { CONFIRMED_HAND_OFF_REQUEST_TOOL } from "@werft-ai/contracts";
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type {
   ApprovalCardMessages,
@@ -338,6 +341,33 @@ describe("ApprovalCard", () => {
       view.unmount();
       expect(toggle(drawn("Bash")).getAttribute("aria-expanded")).toBe("false");
     });
+  });
+
+  test("a post to the thread lies open from the start as it is written, and folds", async () => {
+    const text = `The sales are up.\n${"Every line counts.\n".repeat(400)}End.`;
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          tool: THREAD_POST_REQUEST_TOOL,
+          input: { text },
+        }}
+        messages={{ ...MESSAGES, toAgent: "Not asked again" }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const toggle = view.getByRole("button", { name: MESSAGES.input });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelector("pre")?.textContent).toBe(
+      `text:\n${text}`,
+    );
+    // It goes to a thread, not to another agent.
+    expect(view.queryByText("Not asked again")).toBeNull();
+    const user = await setupUser();
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
   test("the input view lists named values", () => {

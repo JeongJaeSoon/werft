@@ -211,6 +211,14 @@ const workspaceSettingsFields = (
    */
   public_web_read: z.boolean().default(false),
   /**
+   * Whether an agent made from now on starts with the public package
+   * registries on (`packages_enabled`). Absent is off: only a workspace made
+   * with its installation has it written on, so one made before this setting,
+   * and one restored from a backup of that time, stays off until an admin
+   * turns it on. No agent that exists already changes with it.
+   */
+  new_agent_packages: z.boolean().default(false),
+  /**
    * Whether every result a personal MCP connection produced in a channel
    * waits for its owner's review before it is posted: [Allow] is no longer
    * offered.
@@ -324,6 +332,13 @@ export const publicWebReadRequestSchema = z
   .strict();
 export const publicWebReadResponseSchema = z
   .object({ public_web_read: z.boolean(), receipt_id: receiptIdSchema })
+  .strict();
+
+export const newAgentPackagesRequestSchema = z
+  .object({ new_agent_packages: z.boolean() })
+  .strict();
+export const newAgentPackagesResponseSchema = newAgentPackagesRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
   .strict();
 
 export const channelReadingRequestSchema = z

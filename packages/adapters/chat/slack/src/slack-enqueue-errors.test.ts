@@ -138,6 +138,7 @@ async function pass(
     progressLink: async () => null,
     postedCard: async () => null,
     unpromptedRequests: async () => [],
+    unpromptedOwnerRequests: async () => [],
     expireSending: async () => [],
     closeUnaddressed: async () => [],
     closeOverdueHeld: async () => 0,
@@ -335,6 +336,7 @@ describe("a post that throws as it is queued", () => {
       sourcesTurn: null,
       personName: null,
       since: null,
+      movable: false,
     };
     const KEY = "progress:a:1:running:1";
     throwing.add(KEY).add("reply:a:1");
@@ -539,6 +541,7 @@ describe("a post of every step", () => {
       sourcesTurn: null,
       personName: null,
       since: null,
+      movable: false,
     }),
     step("workReportsDue", "needs_person:a:needs_input:1:1", {
       ...place("a"),

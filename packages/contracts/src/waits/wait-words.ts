@@ -69,8 +69,8 @@ export const WAIT_END_REASON_VALUES = [
   "cancelled_by_agent",
   // The turn that asked for its push did not complete, so nothing was pushed.
   "push_cancelled",
-  // Its session closed, or the agent left its channel, or the message it
-  // rests on was deleted.
+  // Its session closed, or the agent was deleted or left its channel, or the
+  // message it rests on was deleted.
   "place_gone",
   // Its channel is shared with another organization now.
   "channel_shared",

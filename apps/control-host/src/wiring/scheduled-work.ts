@@ -77,7 +77,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     watchChannel: async () => "not_in_channel",
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
-      watched: async () => "unreadable",
+      watched: async () => ({ unreadable: [] }),
     },
   });
   const followUps = createConversationFollowUpService({

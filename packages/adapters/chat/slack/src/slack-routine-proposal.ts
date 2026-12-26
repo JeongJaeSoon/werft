@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   DEFAULT_USER_LOCALE,
   type LookAroundSourceKind,
   type RoutineSchedule,
@@ -11,6 +12,7 @@ import type {
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
+import { slackMadeFromSearchLine } from "./slack-channels-read-line.ts";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -32,6 +34,13 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
+  /** The channels a search found what it was written from in. */
+  foundBySearch?: AnswerChannelsRead;
+  /**
+   * Members alone read the card: it says which places cannot be read, and why.
+   * Else it says only that there are some.
+   */
+  saysWhy?: boolean;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -48,6 +57,8 @@ export function slackRoutineDraftOf(
     counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
     runTokenMax: card.run_token_max,
     sources: card.sources,
+    ...(card.found_by_search && { foundBySearch: card.found_by_search }),
+    saysWhy: card.says_why === true,
   };
 }
 
@@ -93,6 +104,7 @@ const COPY: Readonly<
         lookAroundPlace: string;
       };
       started: string;
+      ended: string;
       once: string;
       daily: string;
       weekdays: string;
@@ -108,6 +120,12 @@ const COPY: Readonly<
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
+        // Of the places the agent could not read as the draft was made: under
+        // the whole list, naming none; the rest each under its own.
+        someUnread: string;
+        lacksPermission: string;
+        turnedOff: string;
+        noneReadable: string;
       };
     }
   >
@@ -133,6 +151,7 @@ const COPY: Readonly<
         "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
     },
     started: "켜짐",
+    ended: "에이전트가 삭제되어 이 루틴은 더 실행되지 않아요",
     once: "{date} {time} 한 번",
     daily: "매일 {time}",
     weekdays: "평일 {time}",
@@ -154,6 +173,14 @@ const COPY: Readonly<
         connector: "워크스페이스 MCP 서버 {name}",
         past_tasks: "이 에이전트의 지난 작업",
       },
+      someUnread:
+        "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+      lacksPermission:
+        "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
+      turnedOff:
+        "지금은 볼 수 없어요. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았어요",
+      noneReadable:
+        "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
     },
   },
   ja: {
@@ -180,6 +207,7 @@ const COPY: Readonly<
         "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
     },
     started: "開始済み",
+    ended: "エージェントが削除されたため、このルーティンはもう実行されません",
     once: "{date} {time} に1回",
     daily: "毎日 {time}",
     weekdays: "平日 {time}",
@@ -201,6 +229,14 @@ const COPY: Readonly<
         connector: "ワークスペースの MCP サーバー {name}",
         past_tasks: "このエージェントの過去の作業",
       },
+      someUnread:
+        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+      lacksPermission:
+        "いまは確認できません。GitHub App に読み取り権限がありません: {permissions}",
+      turnedOff:
+        "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません",
+      noneReadable:
+        "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
     },
   },
   en: {
@@ -228,6 +264,7 @@ const COPY: Readonly<
         "A new post in this channel, not this thread, only when it finds work worth doing",
     },
     started: "Started",
+    ended: "The agent was deleted, so this routine no longer runs",
     once: "Once on {date} at {time}",
     daily: "Every day at {time}",
     weekdays: "Weekdays at {time}",
@@ -249,6 +286,14 @@ const COPY: Readonly<
         connector: "Workspace MCP server {name}",
         past_tasks: "This agent's past tasks",
       },
+      someUnread:
+        "Some places cannot be read now. Once started, its runs in the console show which ones",
+      lacksPermission:
+        "It cannot be read now. The GitHub App lacks read permission: {permissions}",
+      turnedOff:
+        'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it',
+      noneReadable:
+        "None of these places can be read now. If you start it like this, it will find nothing",
     },
   },
 };
@@ -325,9 +370,17 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
+const unreadNow = (
+  source: DraftSource,
+): source is DraftSource & {
+  unread: NonNullable<Extract<DraftSource, { name: string }>["unread"]>;
+} => "unread" in source && source.unread !== undefined;
+
 /**
- * What every form of the card says: the agent's words, then the draft. All
- * of it plain text, so nothing the model wrote mentions anyone or links.
+ * What every form of the card says: the agent's words, then the draft, as
+ * plain text, so nothing the model wrote mentions anyone or links. Where a
+ * search found it is the server's own line, its channels linked.
  */
 function draftBlocks(
   locale: UserLocale,
@@ -380,17 +433,51 @@ function draftBlocks(
             text: plain(
               [
                 lookAround.sources,
-                ...draft.sources.map((source) =>
-                  fill(lookAround.source[source.kind], { ...source }),
-                ),
+                ...draft.sources.flatMap((source) => {
+                  const named = fill(lookAround.source[source.kind], {
+                    name: "name" in source ? source.name : "",
+                  });
+                  if (draft.saysWhy !== true || !unreadNow(source)) {
+                    return [named];
+                  }
+                  return [
+                    named,
+                    `  ↳ ${
+                      source.unread === "turned_off"
+                        ? lookAround.turnedOff
+                        : fill(lookAround.lacksPermission, {
+                            permissions: source.unread.lacks.join(", "),
+                          })
+                    }`,
+                  ];
+                }),
+                ...(draft.saysWhy === true && draft.sources.every(unreadNow)
+                  ? [lookAround.noneReadable]
+                  : []),
               ].join("\n"),
             ),
           },
+          ...(draft.saysWhy !== true && draft.sources.some(unreadNow)
+            ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
+            : []),
         ]),
     {
       type: "section",
       text: plain(`${copy.instructions}\n${draft.instructions}`),
     },
+    ...(draft.foundBySearch === undefined
+      ? []
+      : [
+          {
+            type: "context",
+            elements: [
+              {
+                type: "mrkdwn",
+                text: slackMadeFromSearchLine(draft.foundBySearch, locale),
+              },
+            ],
+          },
+        ]),
     { type: "context", elements: lines.map((line) => plain(line)) },
   ];
 }
@@ -431,23 +518,27 @@ export function slackRoutineProposalMessage(input: {
   };
 }
 
+type OverCard = { locale: UserLocale; text: string; draft: SlackRoutineDraft };
+
+/** The draft, and a last line of how it ended in the place of [Start]. */
+const overMessage = (
+  input: OverCard,
+  how: string,
+): { text: string; blocks: unknown[] } => ({
+  text: fallbackOf(input.locale, input.draft),
+  blocks: [
+    ...draftBlocks(input.locale, input.text, input.draft),
+    { type: "context", elements: [plain(how)] },
+  ],
+});
+
 /** The same card once its time to start passed: the draft, and no [Start]. */
-export function slackExpiredRoutineProposalMessage(input: {
-  locale: UserLocale;
-  text: string;
-  draft: SlackRoutineDraft;
-}): { text: string; blocks: unknown[] } {
-  return {
-    text: fallbackOf(input.locale, input.draft),
-    blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
-      {
-        type: "context",
-        elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
-      },
-    ],
-  };
-}
+export const slackExpiredRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, SLACK_NOTICE_MESSAGES[input.locale].proposalExpired);
+
+/** The same card once the routine ended with its deleted agent. */
+export const slackEndedRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, COPY[input.locale].ended);
 
 /**
  * The same card once someone turned the routine on: the draft, and one line

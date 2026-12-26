@@ -15,20 +15,26 @@ export const slackApprovalsKo = {
   "slackApprovals.andMore": "{names} 외 {count}개",
   "slackApprovals.feature.base": "Slack 기본 기능",
   "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
-  "slackApprovals.feature.direct_messages": "웹에서 쓴 글을 Slack DM에 남기기",
+  "slackApprovals.feature.direct_messages": "앱의 DM으로 글 보내기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
+  "slackApprovals.feature.code_channels": "긴 일을 코드 채널로 옮기기",
+  "slackApprovals.feature.channel_search": "공개 채널에서 찾기",
   "slackApprovals.feature.unknown": "새 기능",
   "slackApprovals.featureHint.base":
     "에이전트가 Slack에서 글을 읽고 답하는 데 씁니다. 승인 전에는 이 권한이 드는 일만 하지 못합니다.",
   "slackApprovals.featureHint.reactions":
     "부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.",
   "slackApprovals.featureHint.direct_messages":
-    "웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 이미 열린 DM에만 남깁니다.",
+    "알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.",
   "slackApprovals.featureHint.files":
     "사람이 글에 붙인 그림, PDF, 글 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
   "slackApprovals.featureHint.quick_asks":
     "다른 사람의 글에 🤖 같은 이모지를 붙이거나 ⋯ 메뉴를 골라 일을 맡깁니다. 승인 전에는 멘션으로만 부탁합니다.",
+  "slackApprovals.featureHint.code_channels":
+    "사람이 부탁하면 하던 일을 Slack 채널 하나로 옮겨서 합니다. 승인 전에는 스레드에서 그대로 일합니다.",
+  "slackApprovals.featureHint.channel_search":
+    "에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 승인 전에는 들어가 있는 채널만 읽습니다.",
   "slackApprovals.featureHint.unknown": "승인 전에는 꺼져 있습니다.",
 
   "slackApprovals.apps": "앱",
@@ -116,22 +122,27 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.base": "Slack basics",
   "slackApprovals.feature.reactions":
     "Showing the state of the work on the message that asked",
-  "slackApprovals.feature.direct_messages":
-    "Copying messages written on the web to a Slack DM",
+  "slackApprovals.feature.direct_messages": "Sending messages in the app's DM",
   "slackApprovals.feature.files": "Reading files attached to a message",
   "slackApprovals.feature.quick_asks":
     "Asking with an emoji or from a message's menu",
+  "slackApprovals.feature.code_channels": "Moving long work to a code channel",
+  "slackApprovals.feature.channel_search": "Searching public channels",
   "slackApprovals.feature.unknown": "New feature",
   "slackApprovals.featureHint.base":
     "Lets the agent read and answer messages in Slack. Until approved it can't do only what these permissions cover.",
   "slackApprovals.featureHint.reactions":
     "Shows where the work stands on the message that asked, with an emoji such as 👀 or ✅. Until approved it answers without them.",
   "slackApprovals.featureHint.direct_messages":
-    "Copies the message to the Slack DM of a person who wrote on the web first. Until approved it does so only in a DM that is already open.",
+    "Sends notices in this app's DM. Also copies the message to the Slack DM of a person who wrote on the web first. Until approved, notices arrive under Apps in Slack, and web messages are copied only to a DM that is already open.",
   "slackApprovals.featureHint.files":
     "Lets the agent read pictures, PDFs and text files people attach to a message. Until approved its answer says it could not read them.",
   "slackApprovals.featureHint.quick_asks":
     "Lets people hand over a message by putting an emoji such as 🤖 on it or from its ⋯ menu. Until approved they ask with a mention.",
+  "slackApprovals.featureHint.code_channels":
+    "When someone asks, moves the work to a Slack channel of its own. Until approved it goes on in the thread.",
+  "slackApprovals.featureHint.channel_search":
+    "Lets the agent also find posts in public channels it is not in. Until approved it reads only the channels it is in.",
   "slackApprovals.featureHint.unknown": "Off until approved.",
 
   "slackApprovals.apps": "Apps",
@@ -210,21 +221,26 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.andMore": "{names} ほか {count} 件",
   "slackApprovals.feature.base": "Slack の基本機能",
   "slackApprovals.feature.reactions": "依頼した投稿に状態の絵文字を付ける",
-  "slackApprovals.feature.direct_messages":
-    "Web で書いたメッセージを Slack の DM に残す",
+  "slackApprovals.feature.direct_messages": "アプリの DM でメッセージを送る",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
+  "slackApprovals.feature.code_channels": "長い作業をコードチャンネルに移す",
+  "slackApprovals.feature.channel_search": "公開チャンネルから探す",
   "slackApprovals.feature.unknown": "新しい機能",
   "slackApprovals.featureHint.base":
     "エージェントが Slack でメッセージを読んで答えるために使います。承認するまでは、この権限が必要なことだけができません。",
   "slackApprovals.featureHint.reactions":
     "依頼した投稿に 👀 や ✅ などの絵文字で作業の状態を示します。承認するまでは絵文字なしで答えます。",
   "slackApprovals.featureHint.direct_messages":
-    "Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、すでに開いている DM にだけ残します。",
+    "通知をこのアプリの DM で送ります。Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、通知は Slack の「App」の下に届き、Web で書いたメッセージはすでに開いている DM にだけ残ります。",
   "slackApprovals.featureHint.files":
     "投稿に添付した画像、PDF、テキストファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
   "slackApprovals.featureHint.quick_asks":
     "ほかの人の投稿に 🤖 などの絵文字を付けるか ⋯ メニューから選んで、作業を任せます。承認するまではメンションで依頼します。",
+  "slackApprovals.featureHint.code_channels":
+    "依頼されると、進行中の作業を専用の Slack チャンネルに移して続けます。承認するまではスレッドで続けます。",
+  "slackApprovals.featureHint.channel_search":
+    "エージェントが参加していない公開チャンネルの投稿も探して答えます。承認するまでは、参加しているチャンネルだけを読みます。",
   "slackApprovals.featureHint.unknown": "承認するまではオフです。",
 
   "slackApprovals.apps": "アプリ",

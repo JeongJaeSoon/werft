@@ -129,6 +129,7 @@ describe("HttpConversationTurnSource", () => {
           "scheduled_work_tools",
           "handoff_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",
@@ -282,6 +283,7 @@ describe("HttpConversationTurnSource", () => {
           turn_id: turn.turn_id,
           lease_id: turn.lease_id,
           args: WAIT,
+          local_until: true,
         },
       },
     ]);

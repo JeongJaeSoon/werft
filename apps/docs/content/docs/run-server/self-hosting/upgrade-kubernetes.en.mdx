@@ -225,9 +225,34 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release to delete leftover Codex records before [#남은-codex-기록을-먼저-지우는-릴리스]
+
+The migrate Job of the release after `v0.6.20` fails and says how many are left if there are releases or activation events of the retired Codex engine. The table and rows this release deletes are still there at that point. Other migrations of this release that ran first may stay applied, and you do not need to undo them. **Before you upgrade**, count them with the SQL in [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스), and delete any as it says. For the table and rows this release deletes, see [the section after it](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스).
+
 ### Release where an agent hands work to another agent [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
 
 From the release after `v0.6.20`, an agent can hand work to another agent. After a rollback to an earlier release, the answers that came back from handed work are visible to everyone who can see the session that handed it over. For what to do before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스).
+
+### Release that keeps a deleted agent's bot token for a short time [#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스]
+
+**If you deleted an agent on the release after `v0.6.20`, keep that release's servers running for 10 minutes before you roll back to `v0.6.20`.** For the reason, and for what to do if you already rolled back and changing the master key stopped, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스).
+
+### Release that puts development tools in the worker image [#worker-이미지에-개발-도구가-들어가는-릴리스]
+
+From the release after `v0.6.20`, the worker image has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.
+
+- **Check the disk of the nodes before you upgrade.** The download grows from about 490 MB to about 750 MB, and the unpacked image from about 1.1 GB to about 1.9 GB. The earlier release's image stays alongside until the node deletes it.
+- **The first session on a node without the image starts later.** On GitHub's standard runners, downloading the image took 11 to 13 seconds longer. Your nodes' network and disk change this. On a node that has the image, a session starts as fast as in the earlier release.
+- So that no first session waits, [download the image ahead of time](/run-server/self-hosting/kubernetes#4-설치와-rollout) with `worker.prePull.enabled: true`. It is still off by default.
+- **If PostgreSQL runs on the same node as workers or `conversation-runtime`, [pull the new worker image on that node yourself](/run-server/self-hosting/kubernetes#4-설치와-rollout) before you upgrade, at a time when few sessions are running.** PostgreSQL can respond slowly while the image is downloaded and unpacked. If it does not respond for more than about 18 seconds, running sessions are interrupted and resume from their last checkpoint. `worker.prePull` does not replace this step, because it downloads the image after the upgrade has started. You do not need this step if PostgreSQL runs on another node or outside the cluster.
+- **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries).
+- You can roll back to the earlier release. Before you do, read [the release where an agent hands work to another](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스). Sessions then lose these tools, and new agents are made with package downloads off again.
+- **If a session cannot start after a rollback, make the package folders left on its PVC writable.** A worker that was killed, or that had too many folders to get through before it ended, can leave folders that nothing can be deleted from, and the earlier release's worker fails to start because it cannot remove them. Any other worker that ends normally makes them writable itself, so there is nothing to do. Start the [`ws-copy` Pod that mounts the session's PVC](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기) in the namespace of the worker Pods, with both `readOnly` values set to `false`, run this once, and delete the Pod. Continue the stopped session with `start_fresh` in [recovery](/run-server/self-hosting/recover). The session's work files do not change, but the agent continues without the context of the earlier conversation.
+
+```sh
+kubectl -n <worker namespace> exec ws-copy -- \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
 
 ### The migrations of this release [#이-판의-migration]
 

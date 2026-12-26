@@ -1,5 +1,6 @@
 export * from "./channel-read-audience.ts";
 export * from "./outbox-delivery.ts";
+export { createSlackAccountAskPass } from "./slack-account-ask-pass.ts";
 export * from "./slack-ai-label.ts";
 export * from "./slack-app-approval-service.ts";
 export { createSlackAppCleanups } from "./slack-app-cleanup.ts";
@@ -22,6 +23,10 @@ export * from "./slack-channel-notice.ts";
 export * from "./slack-channel-posts.ts";
 export * from "./slack-channel-search.ts";
 export * from "./slack-channel-sharing.ts";
+export * from "./slack-code-channel-api.ts";
+export * from "./slack-code-channel-events.ts";
+export * from "./slack-code-channel-gate.ts";
+export * from "./slack-code-channel-pass.ts";
 export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
 export * from "./slack-confirmed-person.ts";

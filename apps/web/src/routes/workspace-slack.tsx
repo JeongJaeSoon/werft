@@ -64,7 +64,6 @@ import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
-import { channelSearch } from "./channel-search-open.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
@@ -142,14 +141,11 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const settingKeys = [
-    "slack-reading",
-    ...(channelSearch.open ? (["slack-search"] as const) : []),
-  ] as const;
+  const settingKeys = ["slack-reading", "slack-search"] as const;
   const settings = (
     <>
       <ChannelReading onOutcome={setOutcome} />
-      {channelSearch.open ? <ChannelSearch onOutcome={setOutcome} /> : null}
+      <ChannelSearch onOutcome={setOutcome} />
     </>
   );
   return (

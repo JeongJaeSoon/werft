@@ -79,6 +79,7 @@ const REFUSAL_REASON = {
   bad_hours: "agent.routines.refused.schedule",
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
   routine_changed: "agent.routines.refused.routine_changed",
+  agent_deleted: "agent.routines.refused.agent_deleted",
 } as const satisfies Record<string, MessageKey>;
 
 export const labelOf = (

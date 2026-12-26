@@ -4,7 +4,7 @@ import type { AgentDetail } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { RowList, Section, SettingRow, Switch, Text } from "@werft-ai/ui";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
-import { useRole } from "../../auth/guard.tsx";
+import { useMe, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
@@ -17,6 +17,7 @@ export function AgentPackages({ detail }: { readonly detail: AgentDetail }) {
   const role = useRole();
   const manages = useManagesAgent();
   const queryClient = useQueryClient();
+  const newAgentsOn = useMe()?.workspace?.settings.new_agent_packages ?? false;
   const { id, packages_enabled: on } = detail.agent;
   const toggle = useMutation<unknown, ApiError, boolean>({
     mutationFn: (next) =>
@@ -40,7 +41,11 @@ export function AgentPackages({ detail }: { readonly detail: AgentDetail }) {
         <RowList variant="joined" aria-label={title}>
           <SettingRow
             title={t("agent.packages.switch")}
-            description={t("agent.packages.newDefault")}
+            description={t(
+              newAgentsOn
+                ? "agent.packages.newDefault.on"
+                : "agent.packages.newDefault.off",
+            )}
             status={
               <Text as="span" variant="sub">
                 {t(on ? "agent.packages.on" : "agent.packages.off")}

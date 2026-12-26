@@ -15,6 +15,7 @@ export { createPostgresWaitArmStore } from "./wait-arm.ts";
 export { createPostgresWaitAuthorStore } from "./wait-authors.ts";
 export {
   endThreadWaitsOfAgent,
+  endWaitsOfAgent,
   endWaitsOfRestart,
   endWaitsOfSource,
 } from "./wait-ends.ts";

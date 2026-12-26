@@ -159,6 +159,10 @@ export type AcceptSessionInput = {
   // The chat thread's link the session is made for. Gone, no session is made
   // (`conflict`): its reservation was given up on.
   threadLinkId?: string;
+  // The question about a person's own account whose answer opens the session:
+  // it is theirs alone, attached to the thread they were asked in, in the
+  // same transaction.
+  accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
@@ -272,6 +276,9 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.agentPrivate`: only a replay goes through.
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
+  // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
+  // here on, beside any it was opened with.
+  foundBySearch?: AnswerChannelsRead;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a
