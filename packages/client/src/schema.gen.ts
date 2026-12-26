@@ -12204,10 +12204,20 @@ export interface components {
                 /** @description As its poster named it; null when Slack does not say. */
                 name: string | null;
                 /**
-                 * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
+                 * @description `no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                  * @enum {string}
                  */
-                reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";
+                reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed" | "too_many" | "outsider" | "unknown_poster";
+            }[];
+            /** @description The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field. */
+            unsent_files?: {
+                /** @description Where the agent made it, from the session's workspace. */
+                path: string;
+                /**
+                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it.
+                 * @enum {string}
+                 */
+                reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure";
             }[];
             /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
@@ -12359,10 +12369,20 @@ export interface components {
                 /** @description As its poster named it; null when Slack does not say. */
                 name: string | null;
                 /**
-                 * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
+                 * @description `no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                  * @enum {string}
                  */
-                reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";
+                reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed" | "too_many" | "outsider" | "unknown_poster";
+            }[];
+            /** @description The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field. */
+            unsent_files?: {
+                /** @description Where the agent made it, from the session's workspace. */
+                path: string;
+                /**
+                 * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it.
+                 * @enum {string}
+                 */
+                reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure";
             }[];
             /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
@@ -13296,10 +13316,20 @@ export interface components {
                         /** @description As its poster named it; null when Slack does not say. */
                         name: string | null;
                         /**
-                         * @description `no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
+                         * @description `no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.
                          * @enum {string}
                          */
-                        reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed";
+                        reason: "no_permission" | "too_large" | "unsupported" | "external" | "deleted" | "failed" | "too_many" | "outsider" | "unknown_poster";
+                    }[];
+                    /** @description The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field. */
+                    unsent_files?: {
+                        /** @description Where the agent made it, from the session's workspace. */
+                        path: string;
+                        /**
+                         * @description `secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it.
+                         * @enum {string}
+                         */
+                        reason: "secret" | "unchecked" | "too_large" | "missing" | "shared" | "no_answer" | "withheld" | "no_permission" | "refused" | "unsure";
                     }[];
                     /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
                     slack_late_answers?: string[];
@@ -16910,7 +16940,7 @@ export interface components {
             } | null;
             missing_features: {
                 /** @enum {string} */
-                feature: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                feature: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 scopes: string[];
             }[];
             warnings: ({
@@ -16977,7 +17007,7 @@ export interface components {
             } | null;
             missing_features: {
                 /** @enum {string} */
-                feature: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                feature: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 scopes: string[];
             }[];
             warnings: ({
@@ -17175,7 +17205,7 @@ export interface components {
             /** @enum {string} */
             state?: "left" | "needs_approval" | "unfinished" | "approved";
             /** @enum {string} */
-            feature?: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+            feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
             /** @default 1 */
             page: number;
         };
@@ -17193,7 +17223,7 @@ export interface components {
                 state: "needs_approval" | "unfinished" | "approved";
                 missing_features: {
                     /** @enum {string} */
-                    feature: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                    feature: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                     scopes: string[];
                 }[];
                 last_started: {
@@ -17223,7 +17253,7 @@ export interface components {
             };
             missing_features: {
                 /** @enum {string} */
-                feature: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                feature: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 scopes: string[];
                 apps: number;
             }[];
@@ -17240,7 +17270,7 @@ export interface components {
                 state: "needs_approval" | "unfinished" | "approved";
                 missing_features: {
                     /** @enum {string} */
-                    feature: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                    feature: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                     scopes: string[];
                 }[];
                 last_started: {
@@ -33050,7 +33080,7 @@ export interface operations {
             query: {
                 q?: string;
                 state?: "left" | "needs_approval" | "unfinished" | "approved";
-                feature?: "base" | "reactions" | "direct_messages" | "files" | "quick_asks" | "code_channels" | "channel_search";
+                feature?: "base" | "reactions" | "direct_messages" | "files" | "send_files" | "quick_asks" | "code_channels" | "channel_search";
                 /** @description The page of GitHub's listing, from 1. */
                 page: number;
             };
@@ -76610,7 +76640,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                     *       "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Cfiles%3Awrite%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                      *       "expires_at": "2026-10-24T09:10:00Z"
                      *     }
                      */
@@ -76940,7 +76970,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                     *       "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Cfiles%3Awrite%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                      *       "expires_at": "2026-10-24T09:10:00Z"
                      *     }
                      */
