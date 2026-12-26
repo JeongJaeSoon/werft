@@ -1,0 +1,294 @@
+import type {
+  McpAskChoice,
+  SlackMessageRef,
+  UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type AccountAskChosen,
+  type AccountAskDue,
+  type AccountAskPassStore,
+  type StoredSourceSet,
+  type SurfaceConversationScope,
+  THREAD_POST_MODES,
+  type ThreadPostMode,
+} from "@werft-ai/platform";
+import { and, eq, sql } from "drizzle-orm";
+import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
+import { lockedThreadHiding, threadHidden } from "../conversations/index.ts";
+import {
+  accountAskCarriedOut,
+  chooseAsBefore,
+  dropAccountNeed,
+  dropOldAccountNeeds,
+  openAccountAsk,
+  takesOwnAccount,
+  workspaceMcpTurnedOff,
+} from "../extensions/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  threadPersonalSessions,
+  workspaceMcpConnections,
+  workspaceMcpServers,
+} from "../schema.ts";
+import { userSubjectOf } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+import { notDeleted } from "../soft-delete.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { linkDetached } from "./detached-threads.ts";
+import { askedFootDue } from "./post-foot.ts";
+import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
+import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
+import { conversationScopeOf } from "./slack-owner-prompts.ts";
+
+const place = sql`a.id, a.workspace_id AS "workspaceId",
+  a.agent_id AS "agentId", s.name AS "serverName",
+  a.requester_user_id AS "requesterUserId",
+  a.requester_slack_user_id AS "requesterSlackUserId",
+  sa.id AS "slackAppId", i.id AS "installationId", i.team_id AS "teamId",
+  a.slack_channel_id AS "channelId", a.slack_thread_ts AS "threadTs"`;
+
+// Question `a` with its turn, its session's link to the thread it is asked
+// in, that thread's install and its server.
+const fromAsks = sql`
+  FROM mcp_account_asks a
+  JOIN workspace_mcp_servers s ON s.id = a.server_id
+  JOIN turns t ON t.session_id = a.session_id AND t.sequence = a.turn_sequence
+  JOIN session_links l ON l.session_id = a.session_id AND l.role = 'primary'
+    AND l.channel_id = a.slack_channel_id AND l.thread_id = a.slack_thread_ts
+  JOIN slack_installations i ON i.id = l.installation_id
+    AND i.team_id = a.slack_team_id
+  JOIN slack_apps sa ON sa.app_id = i.app_id`;
+
+/** Whether an admin hid the thread of question `a`. */
+const askHidden = threadHidden({
+  workspaceId: sql`i.workspace_id`,
+  teamId: sql`i.team_id`,
+  channelId: sql`a.slack_channel_id`,
+  threadTs: sql`a.slack_thread_ts`,
+});
+
+/** What the person chose last of the server in the need's thread. */
+async function chosenBefore(
+  db: Database,
+  id: string,
+): Promise<McpAskChoice | null> {
+  const [row] = rowsOf<{ chosen: McpAskChoice }>(
+    await db.execute(sql`
+      SELECT b.chosen FROM mcp_account_asks a
+      JOIN mcp_account_asks b ON b.server_id = a.server_id
+        AND b.agent_id = a.agent_id
+        AND b.requester_user_id = a.requester_user_id
+        AND b.slack_team_id = a.slack_team_id
+        AND b.slack_channel_id = a.slack_channel_id
+        AND b.slack_thread_ts = a.slack_thread_ts
+        AND b.state = 'chosen'
+      WHERE a.id = ${id}::uuid
+      ORDER BY b.chosen_at DESC LIMIT 1`),
+  );
+  return row?.chosen ?? null;
+}
+
+/** The questions about people's own accounts, for the pass that asks them. */
+export function createPostgresAccountAskPassStore(
+  db: Database,
+): AccountAskPassStore {
+  return {
+    unposted: (limit) => unpostedAttachedTurns(db, limit),
+
+    async due(limit) {
+      await dropOldAccountNeeds(db);
+      // After the turn's answer, which the thread reads first: a turn that
+      // leaves none has had a minute to.
+      return rowsOf<AccountAskDue>(
+        await db.execute(sql`
+          SELECT ${place}, a.server_id AS "serverId",
+            a.session_id AS "sessionId", l.id AS "sessionLinkId",
+            a.turn_sequence AS turn, t.sources,
+            ${conversationScopeOf(sql`a.session_id`, sql`i.id`)} AS "conversationScope",
+            (SELECT u.locale FROM users u WHERE u.id = a.requester_user_id) AS locale,
+            (extract(epoch FROM clock_timestamp() - a.opened_at) * 1000)::float8 AS "waitedMs"
+          ${fromAsks}
+          WHERE a.state = 'needed'
+            AND t.status IN ('completed', 'failed', 'interrupted', 'cancelled', 'outcome_unknown')
+            AND (t.ended_at < clock_timestamp() - interval '1 minute'
+              OR EXISTS (
+                SELECT 1 FROM slack_outbox o
+                WHERE o.session_id = a.session_id
+                  AND o.session_link_id = l.id AND o.kind = 'reply'
+                  AND o.sources_turn = a.turn_sequence))
+          ORDER BY a.opened_at, a.id
+          LIMIT ${limit}`),
+      ).map((row) => ({
+        ...row,
+        sources: row.sources as StoredSourceSet | null,
+        conversationScope:
+          row.conversationScope as SurfaceConversationScope | null,
+        locale: row.locale as UserLocale | null,
+      }));
+    },
+
+    async standing(due) {
+      const [turn] = rowsOf<{ asks: boolean }>(
+        await db.execute(sql`
+          SELECT t.status NOT IN ('interrupted', 'cancelled')
+            AND i.status <> 'revoked' AND NOT ${linkDetached()}
+            AND NOT ${askHidden} AS asks
+          ${fromAsks} WHERE a.id = ${due.id}::uuid`),
+      );
+      const [server] = await db
+        .select()
+        .from(workspaceMcpServers)
+        .where(
+          and(
+            eq(workspaceMcpServers.id, due.serverId),
+            notDeleted(workspaceMcpServers),
+          ),
+        );
+      const [account] = await db
+        .select({ state: workspaceMcpConnections.state })
+        .from(workspaceMcpConnections)
+        .where(
+          and(
+            eq(workspaceMcpConnections.serverId, due.serverId),
+            eq(
+              workspaceMcpConnections.subject,
+              userSubjectOf(due.requesterUserId),
+            ),
+          ),
+        );
+      return {
+        place: await sessionSlackPlace(db, due),
+        guests: await channelGuestsNow(db, due),
+        reviewAll: await createPostgresPersonalMcpReviewSetting(db).reviewAll(
+          due.workspaceId,
+        ),
+        askable:
+          turn?.asks === true &&
+          server !== undefined &&
+          takesOwnAccount(server) &&
+          !(await workspaceMcpTurnedOff(db, due)),
+        connected: account?.state === "active",
+        chosen: await chosenBefore(db, due.id),
+      };
+    },
+
+    opened: (id, offered) =>
+      db.transaction(async (tx) => {
+        const opened = await openAccountAsk(tx, id, offered);
+        // The thread is told its person was asked.
+        if (opened) await askedFootDue(tx, id);
+        return opened;
+      }),
+    asBefore: (id, choice) => chooseAsBefore(db, id, choice),
+    drop: (id) => dropAccountNeed(db, id),
+
+    async undone(limit) {
+      return rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT a.id ${fromAsks}
+          WHERE a.state = 'chosen' AND a.carried_out_at IS NULL
+          ORDER BY a.opened_at, a.id LIMIT ${limit}`),
+      ).map(({ id }) => id);
+    },
+
+    async chosen(id) {
+      const [row] = rowsOf<
+        Omit<AccountAskChosen, "attached"> & {
+          attachedSessionId: string | null;
+          postMode: string | null;
+        }
+      >(
+        await db.execute(sql`
+          SELECT ${place}, a.chosen AS choice, sa.app_id AS "appId",
+            (SELECT ag.active_release_id FROM agents ag
+              WHERE ag.id = a.agent_id) AS "releaseId",
+            t.slack_message AS message, ${askHidden} AS hidden,
+            (extract(epoch FROM clock_timestamp() - a.chosen_at) * 1000)::float8 AS "waitedMs",
+            p.session_id AS "attachedSessionId", p.post_mode AS "postMode"
+          ${fromAsks}
+          LEFT JOIN thread_personal_sessions p ON p.installation_id = i.id
+            AND p.channel_id = a.slack_channel_id
+            AND p.thread_ts = a.slack_thread_ts
+            AND p.requester_user_id = a.requester_user_id
+          WHERE a.id = ${id}::uuid AND a.state = 'chosen'
+            AND a.carried_out_at IS NULL`),
+      );
+      if (row === undefined) return null;
+      const { attachedSessionId, postMode, ...ask } = row;
+      return {
+        ...ask,
+        message: ask.message as SlackMessageRef,
+        attached:
+          attachedSessionId === null
+            ? null
+            : { sessionId: attachedSessionId, postMode: modeOf(postMode) },
+      };
+    },
+
+    done: (id) =>
+      db.transaction(async (tx) => {
+        await accountAskCarriedOut(tx, id);
+        // Declined, the thread's line says the work stopped there.
+        await askedFootDue(tx, id);
+        await wakeSlack(tx, "outbox");
+      }),
+  };
+}
+
+const modeOf = (stored: string | null): ThreadPostMode =>
+  THREAD_POST_MODES.find((mode) => mode === stored) ?? "review";
+
+/**
+ * Attaches the new session to the thread of the question `askId` allowed,
+ * for the person it was asked of, in the transaction that makes the session:
+ * no session of theirs is there without its thread. Throws when the question
+ * is not theirs to carry out any more, an admin hid the thread, or it has
+ * another session of theirs already, which makes no session.
+ */
+export async function attachAskedSession(
+  tx: Database,
+  input: { askId: string; sessionId: string; userId: string | null },
+): Promise<void> {
+  const [ask] = rowsOf<{
+    workspaceId: string;
+    agentId: string;
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+    requesterUserId: string;
+    choice: McpAskChoice;
+  }>(
+    await tx.execute(sql`
+      SELECT ${place}, a.chosen AS choice ${fromAsks}
+      WHERE a.id = ${input.askId}::uuid AND a.state = 'chosen'
+        AND a.chosen <> 'decline' AND a.carried_out_at IS NULL
+      FOR UPDATE OF a`),
+  );
+  if (ask === undefined || ask.requesterUserId !== input.userId) {
+    throw new Error(`Account question ${input.askId} opens no session`);
+  }
+  // The thread stays held, so a hide that follows finds the session.
+  if ((await lockedThreadHiding(tx, ask)) !== null) {
+    throw new Error(`The thread of account question ${input.askId} is hidden`);
+  }
+  const attached = await tx
+    .insert(threadPersonalSessions)
+    .values({
+      sessionId: input.sessionId,
+      workspaceId: ask.workspaceId,
+      agentId: ask.agentId,
+      installationId: ask.installationId,
+      channelId: ask.channelId,
+      threadTs: ask.threadTs,
+      requesterUserId: ask.requesterUserId,
+      postMode: ask.choice === "allow" ? "allow" : "review",
+    })
+    .onConflictDoNothing()
+    .returning({ sessionId: threadPersonalSessions.sessionId });
+  if (attached.length === 0) {
+    throw new Error(
+      `The thread of account question ${input.askId} has a session of its person already`,
+    );
+  }
+  await accountAskCarriedOut(tx, input.askId);
+}

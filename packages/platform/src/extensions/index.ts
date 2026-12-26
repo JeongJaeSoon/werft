@@ -2,7 +2,10 @@
 // only the names other domains use, not a barrel over the directory.
 
 // The built-in werft server belongs to this domain (extensions/builtin).
-export { WERFT_MCP_METHODS } from "./builtin/index.ts";
+export {
+  THREAD_POST_REQUEST_TOOL,
+  WERFT_MCP_METHODS,
+} from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
 export type { SecretScanFailure } from "./bundles/secret-scan.ts";

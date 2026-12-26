@@ -140,6 +140,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
+import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -213,6 +214,11 @@ import {
   type WorkReportRow,
   workReportsOf,
 } from "./slack-outbox-entry.ts";
+import {
+  attachedRowGoes,
+  conversationScopeOf,
+  unpromptedOwnerRequests,
+} from "./slack-owner-prompts.ts";
 import {
   cardReadsOf,
   noWaitEnded,
@@ -291,9 +297,9 @@ const workLocale = sessionNoticeLocale(
   sql`${sessionLinks.createdBy}`,
 );
 
-// The request id of a card's key: whatever follows the link id, which holds
-// no colon (slackPromptDedupeKey).
-const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
+// The request id of a card's key: whatever follows the link id, or the session
+// id, neither of which holds a colon (slackPromptDedupeKey).
+const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
@@ -356,7 +362,7 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  )))
+  )) OR (${row}.session_link_id IS NULL AND ${attachedRowGoes(row)}))
 )`;
 };
 
@@ -422,6 +428,8 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
@@ -449,23 +457,6 @@ const CARD_RELEASED = sql`
 // change, an end state is final.
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN coalesce(${rendered}, 'open') IN ${CHOICES} THEN NULL ELSE 'settled' END`;
-
-/**
- * A session's parent conversation as the outbox claim reads it; a DM
- * conversation keeps no team of its own, so its install's is it.
- */
-const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
-  sql<SurfaceConversationScope | null>`(
-    SELECT json_build_object(
-      'kind', cv.kind,
-      'teamId', COALESCE(cv.team_id, si.team_id),
-      'channelId', cv.channel_id
-    )
-    ${fromSessions("s")}
-    JOIN conversations cv ON cv.id = s.parent_conversation_id
-    JOIN slack_installations si ON si.id = ${installationId}
-    WHERE s.id = ${sessionId}
-  )`;
 
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
@@ -900,7 +891,11 @@ export function createPostgresSlackOutboxStore(
           .values({ ...values, ...place, sources, id: randomUUID() })
           .onConflictDoNothing({ target: t.dedupeKey })
           .returning({ id: t.id });
-        return row ? "enqueued" : "duplicate";
+        return row ||
+          (input.kind === "notice" &&
+            (await reopenClosedByOlderImage(tx, input.dedupeKey)) > 0)
+          ? "enqueued"
+          : "duplicate";
       });
     },
 
@@ -1711,6 +1706,8 @@ export function createPostgresSlackOutboxStore(
       return workReportsOf(db, rows);
     },
 
+    unpromptedOwnerRequests: (limit) => unpromptedOwnerRequests(db, limit),
+
     async unpromptedRequests(limit) {
       const target = {
         sessionLinkId: sessionLinks.id,
@@ -1996,6 +1993,7 @@ export function createPostgresSlackOutboxStore(
     async closeUnaddressed() {
       await detachLinks(db);
       return db.transaction(async (tx) => {
+        await reopenClosedByOlderImage(tx);
         const late = lateAnswer(
           outboxRow('"slack_outbox"'),
           expression(sql`"slack_outbox".session_id`),
@@ -2011,7 +2009,7 @@ export function createPostgresSlackOutboxStore(
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
             ) THEN ${SLACK_OUTBOX_APP_DELETED}
             WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
-            ELSE 'not_addressed' END`,
+            ELSE ${closedAs(outboxRow('"slack_outbox"'))} END`,
             // Kept on the row, as the event itself may be archived.
             body: sql`${t.body} || jsonb_strip_nulls(
               jsonb_build_object('late_event_id', ${late}::text))`,

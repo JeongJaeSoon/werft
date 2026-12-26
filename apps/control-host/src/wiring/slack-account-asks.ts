@@ -1,0 +1,118 @@
+import { DEFAULT_USER_LOCALE, slackNoticeText } from "@werft-ai/contracts";
+import {
+  agentNameOf,
+  createPostgresAccountAskPassStore,
+  createPostgresThreadPersonalSessionStore,
+  type Database,
+} from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  type AccountAskChosen,
+  createOwnAccountWork,
+  type SecretStore,
+  type SessionService,
+  type SurfaceOutboxWriter,
+} from "@werft-ai/platform";
+import {
+  authorizeSlackInput,
+  type createSlackBotApi,
+  postAgentEphemeral,
+  readOwnReply,
+  slackBotToken,
+  slackWerftNoticeEphemeral,
+} from "./chat-slack.ts";
+import { type Param, slackConnectUrl } from "./slack-shared.ts";
+
+/**
+ * What a person's answer to the question about their own account sets going,
+ * for the press that answers it and for the pass that takes up what a press
+ * left: judged as a mention of theirs in that channel is, at the time.
+ */
+export function wireOwnAccountWork(deps: {
+  db: Database;
+  secrets: () => SecretStore;
+  botApi: Pick<
+    ReturnType<typeof createSlackBotApi>,
+    "postEphemeral" | "threadReplies" | "userInfo"
+  >;
+  authorization: Param<typeof authorizeSlackInput>["authorization"];
+  agents: Param<typeof authorizeSlackInput>["agents"];
+  links: Param<typeof authorizeSlackInput>["links"];
+  bindings: Param<typeof authorizeSlackInput>["bindings"];
+  sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  outbox: Pick<SurfaceOutboxWriter, "readerLocale">;
+  consoleOrigin: string | null;
+  logger: StructuredLogger;
+}): (askId: string) => Promise<void> {
+  const { db, botApi } = deps;
+  const connectUrl = slackConnectUrl(deps.consoleOrigin);
+  const token = (ask: AccountAskChosen) =>
+    slackBotToken(deps.secrets(), ask.workspaceId, ask.slackAppId);
+  return createOwnAccountWork({
+    store: createPostgresAccountAskPassStore(db),
+    sessions: deps.sessions,
+    threadSessions: createPostgresThreadPersonalSessionStore(db),
+    logger: deps.logger,
+    async readPost(ask) {
+      const botToken = await token(ask);
+      if (botToken === null) return null;
+      return readOwnReply(botApi, botToken, {
+        channelId: ask.channelId,
+        threadTs: ask.threadTs,
+        ts: ask.message.ts,
+        slackUserId: ask.requesterSlackUserId,
+      });
+    },
+    async judge(ask) {
+      const botToken = await token(ask);
+      if (botToken === null) return { status: "dropped" };
+      const judged = await authorizeSlackInput(deps, {
+        event: { appId: ask.appId, teamId: ask.teamId, agentId: ask.agentId },
+        user: await botApi.userInfo(botToken, ask.requesterSlackUserId),
+        action: "session.submit",
+        channel: { id: ask.channelId, dm: ask.channelId.startsWith("D") },
+        resource:
+          ask.releaseId === null
+            ? { kind: "surface_binding" }
+            : { kind: "surface_binding", releaseId: ask.releaseId },
+        requestId: crypto.randomUUID(),
+        connectUrl,
+      });
+      if (judged.status === "dropped") return { status: "dropped" };
+      return judged.decision.outcome === "allow"
+        ? { status: "allowed", subject: judged.subject }
+        : { status: "refused" };
+    },
+    async tell(ask, message) {
+      try {
+        const botToken = await token(ask);
+        if (botToken === null) return;
+        const locale =
+          (await deps.outbox.readerLocale({
+            workspaceId: ask.workspaceId,
+            teamId: ask.teamId,
+            surfaceUserId: ask.requesterSlackUserId,
+            agentId: ask.agentId,
+          })) ?? DEFAULT_USER_LOCALE;
+        await postAgentEphemeral(
+          { slack: botApi, agentName: (agentId) => agentNameOf(db, agentId) },
+          { botToken, agentId: ask.agentId },
+          {
+            channelId: ask.channelId,
+            userId: ask.requesterSlackUserId,
+            threadTs: ask.threadTs,
+            ...slackWerftNoticeEphemeral(
+              { text: slackNoticeText(locale, { message }), locale },
+              ask.channelId,
+            ),
+          },
+        );
+      } catch (error) {
+        deps.logger.warn("Own-account line not sent to its requester", {
+          ask_id: ask.id,
+          error: error instanceof Error ? error.name : "error",
+        });
+      }
+    },
+  });
+}

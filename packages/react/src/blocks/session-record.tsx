@@ -163,6 +163,24 @@ export function SessionRecord({
           ...(used === "none" ? { signIn: true as const } : {}),
         });
       }
+      for (const refusal of turn.mcp_refusals ?? []) {
+        const { server, reason } = refusal;
+        notices.push({
+          kind: "notice",
+          id: `mcp-refusal:${turn.turn_id}:${server}:${reason}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            "account" in refusal
+              ? `session.record.mcpRefusal.${refusal.reason}.${refusal.account}`
+              : `session.record.mcpRefusal.${refusal.reason}`,
+            { server },
+          ),
+          ...(reason === "not_connected" ||
+          (refusal.reason === "reconnect" && refusal.account === "own")
+            ? { signIn: true as const }
+            : {}),
+        });
+      }
       if (turn.workspace_tools_skipped === undefined) continue;
       notices.push({
         kind: "notice",

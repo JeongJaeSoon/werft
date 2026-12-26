@@ -1,6 +1,33 @@
-import { and, eq, gt, inArray, max, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, max, min, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { receipts } from "../schema.ts";
+
+/**
+ * The servers the session has called with a person's own account since
+ * `since`, by name, the first called first: what a post says it was made with.
+ */
+export async function ownAccountServersOf(
+  db: Database,
+  session: { id: string; ownerId: string; since: Date },
+): Promise<string[]> {
+  const server = sql<string>`${receipts.result} ->> 'server_id'`;
+  const rows = await db
+    .select({ server })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, session.ownerId),
+        gte(receipts.createdAt, session.since),
+        eq(receipts.operation, "call_mcp"),
+        eq(receipts.status, "accepted"),
+        sql`${receipts.targetRef} ->> 'session_id' = ${session.id}`,
+        sql`${receipts.result} ->> 'connection_owner' = 'user'`,
+      ),
+    )
+    .groupBy(server)
+    .orderBy(asc(min(receipts.createdAt)));
+  return rows.map((row) => row.server);
+}
 
 /** How far back an agent's calls still order its servers. */
 const LAST_CALL_DAYS = 30;

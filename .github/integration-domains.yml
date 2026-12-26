@@ -776,6 +776,7 @@ domains:
       - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.
+      - tests/personal-result-ways.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
       - tests/routine-instruction-writes.

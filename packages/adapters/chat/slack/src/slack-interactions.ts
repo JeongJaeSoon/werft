@@ -32,7 +32,6 @@ import {
 import type {
   AgentIdentityStore,
   LinkedAccountStore,
-  McpAccountAskStore,
   PendingRequestService,
   RoutineProposalStartResult,
   SurfaceBindingLookup,
@@ -41,6 +40,7 @@ import type {
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
+  ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -49,13 +49,14 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { createMcpAskPress } from "./slack-account-ask.ts";
+import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
+import { createCloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -88,6 +89,11 @@ import {
   slackOutboxGuard,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
+import {
+  type Allowed,
+  createOwnerCardPresses,
+  isOwnerCardAction,
+} from "./slack-owner-card.ts";
 import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
@@ -157,8 +163,15 @@ export type SlackInteractionDeps = WorkPressDeps & {
   listen?: ListenChanger;
   /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
   emoji?: SlackEmojiPicker;
-  /** The MCP account questions a turn's requester alone is asked. */
-  mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
+  /** The account questions a turn's requester alone is asked. */
+  mcpAsks?: McpAsks;
+  /**
+   * Sessions attached to a thread for their requester alone, whose cards
+   * only that requester sees; without it, a press on one is refused.
+   */
+  threadSessions?: Pick<ThreadPersonalSessionStore, "forSession">;
+  /** Changes a card one person alone sees, at the address of its press. */
+  answerPress?: SlackEmojiPicker["answer"];
   /** Takes the request of whoever pressed [Ask to hide]. */
   hides?: HideAskDeps["hides"];
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -201,8 +214,6 @@ const REQUEST_GONE_CODES = new Set([
   "IDEMPOTENCY_CONFLICT",
   "PUSH_REQUEST_RESOLVED",
 ]);
-
-type Allowed = { caller: Caller; pressed: Pressed };
 
 // A card's text shown again on a press, in its session's conversation as the
 // server reads it; with none, every Slack channel is outside.
@@ -302,7 +313,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
   ]);
-  const pressMcpAsk = createMcpAskPress(pressHost, deps);
   const pressHide = createHidePress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
@@ -686,6 +696,27 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       return null;
     }
   }
+
+  const closeCard = createCloseCard(pressHost, {
+    answerPress: deps.answerPress,
+    channelLeft: (pressed) => channelLeftFor(pressed.agentId, pressed, pressed),
+  });
+  const pressMcpAsk = createMcpAskPress(pressHost, { ...deps, closeCard });
+  const owner = createOwnerCardPresses({
+    ...pressHost,
+    ...deps,
+    defer,
+    closeCard,
+    webUrl: (sessionId) =>
+      sessionUrl(new URL(deps.connectUrl).origin, sessionId),
+    admit,
+    pendingQuestions,
+    standing,
+    answer,
+    buttonValue,
+    // The session has no conversation in Slack: its text is outside it.
+    cardGuard: (pressed) => cardGuard(pressed, null),
+  });
 
   /**
    * Slack takes the answer to a press within three seconds, and a trigger
@@ -1251,14 +1282,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       locale = pressed.locale;
       // The card the form was opened from, as the form names it: checked
       // again now, whatever was checked when it opened.
-      const admitted = await admitOnCard(
-        pressed,
-        metadata.m,
-        value,
-        promptKey(metadata.r),
-        "session.approve",
-        { pendingRequestId: metadata.r },
-      );
+      // One its requester alone saw has no posted row: its session's
+      // attachment to the thread is checked again instead.
+      const owned = await owner.owns(metadata.s);
+      const admitted = owned
+        ? await owner.admit(pressed, value, undefined)
+        : await admitOnCard(
+            pressed,
+            metadata.m,
+            value,
+            promptKey(metadata.r),
+            "session.approve",
+            { pendingRequestId: metadata.r },
+          );
       if ("refused" in admitted) {
         return ok(`refused:${admitted.refused}`, CLEAR);
       }
@@ -1305,9 +1341,15 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const body = { kind: "question" as const, answers: parsed.answers };
       return async () => {
         try {
-          const result = await answer(admitted, value, body, () =>
-            settle(pressed, metadata.m, value),
-          );
+          const result = owned
+            ? await owner.answered(
+                admitted,
+                value,
+                await answer(admitted, value, body, async () => {}),
+              )
+            : await answer(admitted, value, body, () =>
+                settle(pressed, metadata.m, value),
+              );
           handled(agentId, ok(result));
         } catch (error) {
           failedQuietly(pressed, error, value);
@@ -1379,7 +1421,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             ? pressHide
             : isEmojiPick(pressed)
               ? pressEmojiPick
-              : pressMcpAsk;
+              : isOwnerCardAction(pressed)
+                ? owner.press
+                : pressMcpAsk;
         return press(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);

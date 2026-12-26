@@ -66,6 +66,7 @@ import {
   type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import {
   faultOf,
@@ -401,8 +402,9 @@ export async function drainSlackOutbox(deps: {
           code,
           retryAfterMs: slackInboundBackoffMs(input.attempts),
         };
-  // What a look-around proposed, and a line on an agent's budget, go only to a
-  // channel no other organization shares as of this try; null lets it go.
+  // What a look-around proposed, a line on an agent's budget and what a
+  // person's own session posts go only to a channel no other organization
+  // shares as of this try; null lets it go.
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
@@ -412,15 +414,16 @@ export async function drainSlackOutbox(deps: {
       return {
         kind: "failed",
         code:
-          input.row.kind === "budget_notice"
+          input.row.kind === "budget_notice" || input.row.kind === "thread_post"
             ? "channel_shared"
             : LOOK_AROUND_CHANNEL_SHARED_CODE,
       };
     }
     return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
   };
-  // What a look-around says of other channels goes only where, as of this
-  // try, nobody is a guest or of another organization; null lets it go.
+  // What a look-around says of other channels, and a post no person approved,
+  // goes only where, as of this try, nobody is a guest or of another
+  // organization; null lets it go.
   const outsidersHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
@@ -655,6 +658,7 @@ export async function drainSlackOutbox(deps: {
       case "direct":
         if (
           input.row.kind === "budget_notice" ||
+          input.row.kind === "thread_post" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {
@@ -791,6 +795,12 @@ export async function drainSlackOutbox(deps: {
       limit: deps.batchSize,
     });
     drain.enqueued += await enqueueSlackPrompts({
+      outbox: deps.outbox,
+      each,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackOwnerPrompts({
       outbox: deps.outbox,
       each,
       consoleOrigin: deps.consoleOrigin,

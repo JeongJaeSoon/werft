@@ -412,6 +412,13 @@ export const attempts = pgTable(
     // one (worker-change.ts): asked again about it, the worker stayed, and is
     // handed it. Null when none was, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When this attempt's engine was first found to hold what it read at its
+    // start past its use (attempt-relaunch.ts): the attempt ends the turn it
+    // holds and is handed no next one, which the next claim's engine runs.
+    // Null when none asked, and on attempts from before it.
+    relaunchRequestedAt: timestamp("relaunch_requested_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -1463,38 +1470,4 @@ export const settingsGeneration = pgTable(
     seedDecidedAt: timestamp("seed_decided_at", { withTimezone: true }),
   },
   (table) => [check("settings_generation_single_check", sql`${table.id} = 1`)],
-);
-
-// The commit attribution each claim of a session asked for (author, the
-// starter's co-author, the Agent-Session value), one row per distinct bundle.
-// A push passes a commit that matches any bundle of its session, so a GitHub
-// link or authoring App that changed mid-session does not fail the commits
-// made before. Only added to; no code before this table reads it.
-export const sessionCommitAttributions = pgTable(
-  "session_commit_attributions",
-  {
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id, { onDelete: "cascade" }),
-    // sha256 of the bundle's canonical JSON; the dedupe key.
-    digest: text().notNull(),
-    authorName: text("author_name").notNull(),
-    authorEmail: text("author_email").notNull(),
-    coAuthorName: text("co_author_name"),
-    coAuthorEmail: text("co_author_email"),
-    agentSession: text("agent_session"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({
-      name: "session_commit_attributions_pk",
-      columns: [table.sessionId, table.digest],
-    }),
-    check(
-      "session_commit_attributions_co_author_check",
-      sql`(${table.coAuthorName} IS NULL) = (${table.coAuthorEmail} IS NULL)`,
-    ),
-  ],
 );

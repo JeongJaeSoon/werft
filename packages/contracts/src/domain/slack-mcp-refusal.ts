@@ -1,0 +1,103 @@
+import type { UserLocale } from "../access-control/auth.ts";
+import type { McpRefusal } from "../api/turn.ts";
+
+type Said = {
+  /** Whose account the call went out on, and so who can see to it. */
+  reconnect: Record<"own" | "agent" | "workspace", string>;
+  forbidden: Record<"own" | "agent" | "workspace", string>;
+  not_connected: string;
+  no_account: string;
+  blocked: string;
+  unavailable: string;
+};
+
+const MESSAGES: Readonly<Record<UserLocale, Said>> = {
+  ko: {
+    reconnect: {
+      own: "{server} 연결이 풀려서 쓰지 못했어요. 웹에서 다시 연결한 뒤 한 번 더 부탁해 주세요.",
+      agent:
+        "{server} 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
+      workspace:
+        "{server} 연결이 풀려서 쓰지 못했어요. 워크스페이스 어드민에게 다시 연결해 달라고 해 주세요.",
+    },
+    forbidden: {
+      own: "{server}에서 이 계정으로는 할 수 없다고 했어요. {server}에서 계정의 권한을 확인해 주세요.",
+      agent:
+        "{server}에서 이 계정으로는 할 수 없다고 했어요. 에이전트 관리자에게 계정의 권한을 확인해 달라고 해 주세요.",
+      workspace:
+        "{server}에서 이 계정으로는 할 수 없다고 했어요. 워크스페이스 어드민에게 계정의 권한을 확인해 달라고 해 주세요.",
+    },
+    not_connected:
+      "{server} 계정이 연결되어 있지 않아 쓰지 못했어요. 웹에서 연결한 뒤 다시 부탁해 주세요.",
+    no_account:
+      "{server}에 연결된 계정이 없어 쓰지 못했어요. 에이전트 관리자에게 연결해 달라고 해 주세요.",
+    blocked:
+      "{server}의 이 도구는 쓰지 못하게 설정되어 있어요. 필요하면 에이전트 관리자에게 물어봐 주세요.",
+    unavailable:
+      "지금은 {server} 서버를 쓸 수 없어요. 워크스페이스 어드민에게 확인해 달라고 해 주세요.",
+  },
+  en: {
+    reconnect: {
+      own: "I couldn't use {server} because its connection has ended. Connect it again on the web, then ask me again.",
+      agent:
+        "I couldn't use {server} because its connection has ended. Ask an agent admin to connect it again.",
+      workspace:
+        "I couldn't use {server} because its connection has ended. Ask a workspace admin to connect it again.",
+    },
+    forbidden: {
+      own: "{server} said this account can't do that. Check the account's permissions in {server}.",
+      agent:
+        "{server} said this account can't do that. Ask an agent admin to check the account's permissions.",
+      workspace:
+        "{server} said this account can't do that. Ask a workspace admin to check the account's permissions.",
+    },
+    not_connected:
+      "I couldn't use {server} because your account isn't connected. Connect it on the web, then ask me again.",
+    no_account:
+      "I couldn't use {server} because no account is connected to it. Ask an agent admin to connect one.",
+    blocked:
+      "This {server} tool is set not to be used. If you need it, ask an agent admin.",
+    unavailable:
+      "{server} can't be used right now. Ask a workspace admin to check it.",
+  },
+  ja: {
+    reconnect: {
+      own: "{server}の連携が切れているため、使えませんでした。ウェブで連携し直してから、もう一度依頼してください。",
+      agent:
+        "{server}の接続が切れているため、使えませんでした。エージェント管理者に再接続を依頼してください。",
+      workspace:
+        "{server}の接続が切れているため、使えませんでした。ワークスペースの管理者に再接続を依頼してください。",
+    },
+    forbidden: {
+      own: "{server}から、このアカウントではできないと返答がありました。{server}でアカウントの権限を確認してください。",
+      agent:
+        "{server}から、このアカウントではできないと返答がありました。エージェント管理者に、アカウントの権限を確認するよう依頼してください。",
+      workspace:
+        "{server}から、このアカウントではできないと返答がありました。ワークスペースの管理者に、アカウントの権限を確認するよう依頼してください。",
+    },
+    not_connected:
+      "{server}のアカウントが連携されていないため、使えませんでした。ウェブで連携してから、もう一度依頼してください。",
+    no_account:
+      "{server}に接続されたアカウントがないため、使えませんでした。エージェント管理者に接続を依頼してください。",
+    blocked:
+      "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェント管理者に相談してください。",
+    unavailable:
+      "今は{server}を使えません。ワークスペースの管理者に確認を依頼してください。",
+  },
+};
+
+/**
+ * What the person who asked for a turn is told, alone, of an MCP server that
+ * did not take a call of it.
+ */
+export function slackMcpRefusalText(
+  locale: UserLocale,
+  refusal: McpRefusal,
+): string {
+  const said = MESSAGES[locale];
+  const line =
+    "account" in refusal
+      ? said[refusal.reason][refusal.account]
+      : said[refusal.reason];
+  return line.replaceAll("{server}", () => refusal.server);
+}

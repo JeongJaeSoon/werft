@@ -91,7 +91,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { sessionAgentsMd } from "../agents/index.ts";
 import {
   type RuntimeFingerprint,
@@ -118,7 +117,6 @@ import {
 } from "../scheduler/index.ts";
 import {
   achievementJudgments,
-  agentReleases,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -230,9 +228,9 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
+import { releaseRunOf } from "./release-run.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
-import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1389,25 +1387,6 @@ function sessionSpecOf(
     spec: verdict.record.spec_source,
     specDigest: verdict.record.spec_digest,
     model: verdict.record.spec_source.model,
-  };
-}
-
-async function releaseRunOf(
-  tx: Database,
-  session: SessionRow,
-): Promise<Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny">> {
-  const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
-  if (session.agentReleaseId === null) {
-    return { callerToolsDeny, releaseLanguage: null };
-  }
-  const [release] = await tx
-    .select({ snapshot: agentReleases.runtimeConfigSnapshot })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, session.agentReleaseId))
-    .limit(1);
-  return {
-    callerToolsDeny,
-    ...releaseLanguageOf(release?.snapshot),
   };
 }
 

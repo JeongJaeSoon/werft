@@ -204,6 +204,10 @@ const blocksRefused = (response: SlackSendResponse) => {
 // Nothing but formatting marks left: Slack would show an empty message.
 const isBlank = (text: string) => /^[\s*_~`>#|-]*$/.test(text);
 
+/** Whether Slack would show nothing of a text that says something. */
+export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
+  !isBlank(text) && isBlank(slackOutboxText({ text: guard(text) }, guard));
+
 /**
  * The row with the one guard its text goes through: on its Markdown here, and
  * again on the text Slack reads once rendered (the render can join pieces),
@@ -257,7 +261,9 @@ function guardedRow(
         foot,
       ).length;
       const rendered =
-        kind === "input_notice" && body.blocks !== undefined
+        // A card's text is escaped already, whoever sees it.
+        (kind === "input_notice" || kind === "notice") &&
+        body.blocks !== undefined
           ? body.text
           : slackOutboxText(body, guard, reserve);
       const shown = orEmpty(body, rendered) ?? body;
@@ -547,6 +553,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // Nor does a row that would stand at the top of a DM, however written.
     if (slackOutboxDmThreadRefused(claim)) {
       return { kind: "failed", code: SLACK_DM_THREAD_REQUIRED_CODE };
+    }
+    // A post is its own words or nothing: none stand in for them.
+    if (
+      claim.kind === "thread_post" &&
+      slackShowsNothing(row.body.text, guard)
+    ) {
+      return { kind: "failed", code: "empty_text" };
     }
     let botToken: string | null;
     try {

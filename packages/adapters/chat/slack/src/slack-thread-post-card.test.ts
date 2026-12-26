@@ -1,0 +1,243 @@
+import { describe, expect, test } from "bun:test";
+import {
+  THREAD_POST_REQUEST_TOOL,
+  type ThreadPostHold,
+} from "@werft-ai/platform";
+import { redactValue } from "@werft-ai/system";
+import { slackAnswerBlocks, slackOutboxGuard } from "./slack-outbox-render.ts";
+import type { SlackPrompt } from "./slack-prompts.ts";
+import {
+  slackThreadPostCard,
+  THREAD_POST_CARD_TEXT_MAX,
+} from "./slack-thread-post-card.ts";
+
+// An allow of the post tool posts that very input. So the card that carries
+// [Post to thread] shows the whole post, as the thread would; a post it
+// cannot show whole gets no such button and is answered on the web.
+
+const SESSION = crypto.randomUUID();
+const VALUE = JSON.stringify({ s: SESSION, r: "toolu_1" });
+const WEB = `https://console.example/sessions/${SESSION}`;
+const REASON = "Names a person's salary";
+const MASKED = "Wi-Fi password: ask the desk\nTwo people join in April";
+const { guard } = slackOutboxGuard({
+  kind: "notice",
+  channelId: "C0ROOM",
+  conversationScope: null,
+});
+
+const asked = (
+  input: unknown,
+  over: Partial<Extract<SlackPrompt, { kind: "permission" }>> = {},
+): SlackPrompt => ({
+  kind: "permission",
+  sessionId: SESSION,
+  requestId: "toolu_1",
+  tool: THREAD_POST_REQUEST_TOOL,
+  input,
+  context: {},
+  classifier: { verdict: "blocked", reason: REASON },
+  expiresAt: "2026-11-03T00:00:00Z",
+  ...over,
+});
+
+type Element = { action_id?: string; url?: string; value?: string };
+type Block = { type: string; elements?: Element[] };
+
+const cardOf = (
+  prompt: SlackPrompt,
+  over: Partial<Parameters<typeof slackThreadPostCard>[1]> = {},
+) => {
+  const card = slackThreadPostCard(prompt, {
+    locale: "ko",
+    hold: "sensitive",
+    linkUrl: WEB,
+    guard,
+    ...over,
+  });
+  if (card === null) throw new Error("no card");
+  const blocks = card.blocks as Block[];
+  const dividers = blocks.flatMap(({ type }, at) =>
+    type === "divider" ? [at] : [],
+  );
+  const elements = blocks
+    .filter((block) => block.type === "actions")
+    .flatMap((block) => block.elements ?? []);
+  return {
+    ...card,
+    /** The post, between the card's two lines. */
+    shown: blocks.slice((dividers[0] ?? 0) + 1, dividers[1] ?? 0),
+    elements,
+    actions: elements.map((element) => element.action_id),
+  };
+};
+
+const ANSWERED_HERE = [
+  "thread_post.allow",
+  "thread_post.deny",
+  "thread_post.open",
+];
+const ON_THE_WEB = ["thread_post.open"];
+const TOO_LONG =
+  "답이 길어서 여기에 담지 못했어요. 웹에서 모두 읽고 올릴지 정해 주세요.";
+
+describe("the card of a call of the post tool", () => {
+  test("names the tool as a request names it", () => {
+    expect(THREAD_POST_REQUEST_TOOL).toBe("mcp__werft__post_to_thread");
+  });
+
+  test("shows the post as the thread would, over the buttons that answer it", () => {
+    const text = "*Dana's offer*\n- base 180k\n- start in March";
+    const { shown, elements, actions } = cardOf(asked({ text }));
+    expect(shown).toEqual(slackAnswerBlocks({ text }, guard) as Block[]);
+    expect(actions).toEqual(ANSWERED_HERE);
+    expect(elements.map(({ value }) => value)).toEqual([
+      VALUE,
+      VALUE,
+      undefined,
+    ]);
+    expect(elements[2]?.url).toBe(WEB);
+  });
+
+  test.each([
+    ["sensitive", "민감해 보여서 먼저 보여 드려요."],
+    ["guest", "게스트가 있는 채널이라 먼저 보여 드려요."],
+    ["admin", "워크스페이스 설정에 따라 먼저 보여 드려요."],
+    ["chosen", "올리기 전에 먼저 보여 드려요."],
+  ] as [ThreadPostHold, string][])(
+    "says in a fixed line why it is shown first (%s), never in the classifier's words",
+    (hold, why) => {
+      const card = cardOf(asked({ text: "The summary." }), { hold });
+      expect(card.text).toBe(`이 답을 스레드에 올릴까요?\n${why}`);
+      expect(JSON.stringify(card)).not.toContain(REASON);
+    },
+  );
+
+  test("says who reads it once it is posted", () => {
+    expect(JSON.stringify(cardOf(asked({ text: "x" })).blocks)).toContain(
+      "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다",
+    );
+  });
+
+  test("carries a long post whole up to its limit, and past it sends its person to the web", () => {
+    const text = "글".repeat(THREAD_POST_CARD_TEXT_MAX);
+    const whole = cardOf(asked({ text }));
+    expect(JSON.stringify(whole.shown).match(/글/g)).toHaveLength(text.length);
+    expect(whole.actions).toEqual(ANSWERED_HERE);
+    const long = cardOf(asked({ text: `${text}글` }));
+    expect(long.actions).toEqual(ON_THE_WEB);
+    expect(JSON.stringify(long.blocks)).not.toContain("글글");
+  });
+
+  test.each([
+    ["ko", TOO_LONG],
+    [
+      "en",
+      "This answer is too long to show here. Read it all on the web, then choose whether to post it.",
+    ],
+    [
+      "ja",
+      "回答が長く、ここに表示できませんでした。ウェブで全文を読んでから、投稿するかどうかを決めてください。",
+    ],
+  ] as const)(
+    "says where a post too long for the card would stand that it is, and where to read it (%s)",
+    (locale, line) => {
+      const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
+      const { blocks } = cardOf(asked({ text }), { locale });
+      expect((blocks as Block[]).map(({ type }) => type)).toEqual([
+        "section",
+        "section",
+        "context",
+        "actions",
+      ]);
+      expect(blocks[1]).toEqual({
+        type: "section",
+        text: { type: "mrkdwn", text: line },
+      });
+      const short = cardOf(asked({ text: "x" }), { locale });
+      expect(JSON.stringify(short.blocks)).not.toContain(line);
+    },
+  );
+
+  test("says so too of a post under the limit with a link no block can hold", () => {
+    const text = `See https://example.com/${"a".repeat(3_100)}`;
+    expect(slackAnswerBlocks({ text }, guard)).toBeNull();
+    const { blocks, actions } = cardOf(asked({ text }));
+    expect(JSON.stringify(blocks)).toContain(TOO_LONG);
+    expect(actions).toEqual(ON_THE_WEB);
+  });
+
+  test("with no safe link to the web, a post it cannot show has no button at all", () => {
+    const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
+    expect(
+      cardOf(asked({ text }), { linkUrl: "javascript:alert(1)" }).actions,
+    ).toEqual([]);
+  });
+
+  test("a mention the post would lose is not in the card either", () => {
+    const text = "Heads up <!channel>: the numbers are in";
+    const { shown } = cardOf(asked({ text }));
+    expect(shown).toEqual(slackAnswerBlocks({ text: guard(text) }) as Block[]);
+    expect(JSON.stringify(shown)).not.toContain("<!channel>");
+  });
+
+  test.each([
+    ["with a part hidden from people", redactValue({ text: MASKED })],
+    ["Slack would show nothing of", { text: "**@channel**" }],
+  ])("a post %s gets no button to post it", (_name, input) => {
+    const { blocks, actions } = cardOf(asked(input));
+    expect(actions).toEqual(ON_THE_WEB);
+    expect(JSON.stringify(blocks)).not.toContain(TOO_LONG);
+  });
+
+  test("an input that is not one text gets no button to post it, and is not called long", () => {
+    for (const input of [
+      {},
+      { text: 7 },
+      { text: "hello", thread_ts: "1.0" },
+      "hello",
+      null,
+      { text: "  \n " },
+    ]) {
+      const { blocks, actions } = cardOf(asked(input));
+      expect(actions).toEqual(ON_THE_WEB);
+      expect(JSON.stringify(blocks)).not.toContain(TOO_LONG);
+    }
+  });
+
+  test("is never allowed for the session, whatever the run offers to keep", () => {
+    const { actions } = cardOf(
+      asked(
+        { text: "The summary." },
+        { rememberOffer: [{ toolName: THREAD_POST_REQUEST_TOOL }] },
+      ),
+    );
+    expect(actions).toEqual(ANSWERED_HERE);
+  });
+
+  test("is the post tool's alone: any other request keeps its own card", () => {
+    const options = {
+      locale: "ko",
+      hold: "sensitive",
+      linkUrl: WEB,
+      guard,
+    } as const;
+    for (const tool of ["Bash", "mcp__docs__post_to_thread"]) {
+      expect(
+        slackThreadPostCard(asked({ text: "x" }, { tool }), options),
+      ).toBeNull();
+    }
+    expect(
+      slackThreadPostCard(
+        {
+          kind: "question",
+          sessionId: SESSION,
+          requestId: "q_1",
+          questions: [],
+          expiresAt: "2026-11-03T00:00:00Z",
+        },
+        options,
+      ),
+    ).toBeNull();
+  });
+});

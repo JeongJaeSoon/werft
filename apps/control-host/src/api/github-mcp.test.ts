@@ -210,6 +210,10 @@ beforeEach(async () => {
         },
       },
       logger: { warn() {} },
+      channels: {
+        sharing: { sharingOf: async () => null },
+        guests: { guestsIn: async () => "unknown" },
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -1357,7 +1361,9 @@ describe("the built-in werft MCP server on stored rows", () => {
       werftMcpToolNames(werftParts).filter(
         (name) =>
           name !== WERFT_PROPOSE_TASK_TOOL &&
-          name !== "report_repository_commands",
+          name !== "report_repository_commands" &&
+          // This session answers in no channel's thread.
+          name !== "needs_own_account",
       ),
     );
     const called = await relay(

@@ -213,6 +213,7 @@ import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
+  werftMcpFaultLog,
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
@@ -1627,20 +1628,16 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
+  {
+    ...werftMcpStores(db, installationConfig, github, logger),
+    authorization,
+    channels: { sharing: slackChannelKinds, guests: access.channelGuests },
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
-  // No message: an exception's text can carry what a part read.
-  onInternalError: (error, { method, name, call }) =>
-    logger.error("Werft MCP call failed", {
-      session_id: call.sessionId,
-      mcp_call_id: call.requestId,
-      method,
-      name,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  onInternalError: werftMcpFaultLog(logger),
 });
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);

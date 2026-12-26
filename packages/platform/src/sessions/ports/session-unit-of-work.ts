@@ -156,6 +156,10 @@ export type AcceptSessionInput = {
   // The chat thread's link the session is made for. Gone, no session is made
   // (`conflict`): its reservation was given up on.
   threadLinkId?: string;
+  // The question about a person's own account whose answer opens the session:
+  // it is theirs alone, attached to the thread they were asked in, in the
+  // same transaction.
+  accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";

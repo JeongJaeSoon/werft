@@ -1,4 +1,4 @@
-import type { UserLocale } from "@werft-ai/contracts";
+import type { SlackInteractionValue, UserLocale } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 
 export type PressApp = {
@@ -30,6 +30,6 @@ export type PressHost = {
     botToken: string,
     message: { channelId: string; ts: string; text: string; blocks: unknown[] },
   ): Promise<unknown>;
-  failed(pressed: Pressed, error: unknown): void;
+  failed(pressed: Pressed, error: unknown, value?: SlackInteractionValue): void;
   handled(agentId: string, outcome: SlackInteractionOutcome): void;
 };

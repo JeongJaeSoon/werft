@@ -35,6 +35,7 @@ import {
   attemptTurnsOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
+import { serversAllowedInThread } from "./thread-attachment.ts";
 import type {
   SessionPlaceChannel,
   SessionPlaceParticipation,
@@ -250,10 +251,12 @@ export function nextMcpTurn(
           ? null
           : await ownAccountHolder(db, agent.workspaceId, sessionId, turns);
       if (holder === null) return [];
-      if (attemptId === undefined) return servers.map(({ id }) => id);
+      const inThread = await serversAllowedInThread(db, sessionId);
+      const allowed = servers.filter(({ id }) => inThread?.has(id) ?? true);
+      if (attemptId === undefined) return allowed.map(({ id }) => id);
       const subject = userSubjectOf(holder);
       const fits: string[] = [];
-      for (const server of servers) {
+      for (const server of allowed) {
         const at = { sessionId, attemptId, server, subject };
         if (!(await allowedBeforeConnecting(db, at))) fits.push(server.id);
       }

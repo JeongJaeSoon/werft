@@ -136,6 +136,8 @@ export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/own-account-work.ts";
+export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
@@ -143,7 +145,9 @@ export * from "./access-control/ports/managing-team-store.ts";
 export * from "./access-control/ports/agent-caller-limits-store.ts";
 export * from "./access-control/ports/agent-usage-store.ts";
 export * from "./github/ports/agent-github-store.ts";
+export * from "./extensions/ports/account-need-store.ts";
 export * from "./extensions/ports/agent-workspace-mcp-store.ts";
+export * from "./extensions/ports/thread-post-store.ts";
 export * from "./access-control/ports/agent-identity-store.ts";
 export * from "./agents/ports/agent-store.ts";
 export * from "./access-control/ports/api-key-store.ts";
@@ -154,6 +158,7 @@ export * from "./conversations/ports/channel-summary-store.ts";
 export * from "./conversations/agent-words.ts";
 export * from "./conversations/answer-words.ts";
 export * from "./conversations/context-assembler.ts";
+export { dataBlock } from "./conversations/data-block.ts";
 export * from "./conversations/conversation-call-executor.ts";
 export * from "./conversations/conversation-call-gates.ts";
 export * from "./conversations/conversation-call-limits.ts";
@@ -538,6 +543,7 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,

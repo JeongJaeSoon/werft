@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
 
 /*
  * Says in words what a request waiting for a person is, for every surface
@@ -25,6 +26,7 @@ export const TOOL_VERB_VALUES = [
   "reopenPullRequest",
   "mergePullRequest",
   "attachRepository",
+  "postToThread",
   "useTool",
   "useMcpTool",
 ] as const;
@@ -58,7 +60,8 @@ export interface ToolRequestDetail {
 
 /**
  * `target`: what the tool acts on. `excerpt`: the first lines of what a file
- * tool writes, so a person sees the content without opening the raw input.
+ * tool writes or a thread post says, so a person sees the content without
+ * opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
  */
@@ -75,6 +78,8 @@ const URL_PATH_MAX = 40;
 const EXCERPT_LINES = 3;
 const EXCERPT_MAX = 300;
 const GITHUB = `${MCP_TOOL_PREFIX}github__`;
+/** The tool that posts to a session's thread, as a request about it names it. */
+export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
 
 const clip = (value: string, max: number) => {
   const chars = [...value];
@@ -285,6 +290,8 @@ function lineOf(
       return of("readWebPage", webTarget(field(input, "url")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
+    case THREAD_POST_REQUEST_TOOL:
+      return of("postToThread", null, content(input, "text"));
   }
   const github = githubPresentation(tool, input, context);
   if (github !== null) {

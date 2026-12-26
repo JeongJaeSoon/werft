@@ -14,6 +14,7 @@ export {
   createChannelReadAudience,
   createOutboxSlackNoticeSink,
   createRowDelivery,
+  createSlackAccountAskPass,
   createSlackAppApprovalService,
   createSlackAppCleanups,
   createSlackAppHomeHandler,

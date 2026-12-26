@@ -88,21 +88,16 @@ describe("the MCP account question's button value", () => {
   const a = crypto.randomUUID();
 
   test("names the question and one of its choices, and nothing more", () => {
-    for (const c of [
-      "agent",
-      "personal",
-      "allow",
-      "review",
-      "decline",
-    ] as const) {
+    for (const c of ["allow", "review", "decline"] as const) {
       expect(slackMcpAskValueSchema.parse({ a, c })).toEqual({ a, c });
     }
     for (const value of [
-      { a, c: "workspace" },
+      { a, c: "agent" },
+      { a, c: "personal" },
       { a, c: "Allow" },
-      { a, c: "agent", r: "1" },
-      { a: "not-a-uuid", c: "agent" },
-      { c: "agent" },
+      { a, c: "allow", r: "1" },
+      { a: "not-a-uuid", c: "allow" },
+      { c: "allow" },
       { a },
     ]) {
       expect(slackMcpAskValueSchema.safeParse(value).success).toBe(false);

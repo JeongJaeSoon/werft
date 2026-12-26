@@ -107,6 +107,10 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     look: "notice",
   },
+  thread_post: {
+    text: "Three meetings tomorrow.",
+    foot: { text: "Used <@U0ADA>'s calendar account" },
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

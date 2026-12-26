@@ -1004,17 +1004,11 @@ export function createWorkerGateway(
   // one it runs now (before its model moved): the worker accepts a restored
   // checkpoint made under any of them, and runs the engine on runtime_config.
   function restoreRuntimesOf(
-    binding: Pick<
-      WorkerBinding,
-      | "legacyRuntimeConfigs"
-      | "spec"
-      | "platformPrompt"
-      | "repository"
-      | "callerToolsDeny"
-      | "workspaceMcp"
-      | "sessionId"
-      | "githubMcp"
-    >,
+    binding: Parameters<typeof sessionRuntimeConfig>[0] &
+      Pick<
+        WorkerBinding,
+        "legacyRuntimeConfigs" | "workspaceMcp" | "sessionId" | "githubMcp"
+      >,
     current: RuntimeConfig,
     providerToken: string,
     // The session's servers but a built-in one in no checkpoint fingerprint

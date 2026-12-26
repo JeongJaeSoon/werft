@@ -110,7 +110,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_links:
     "owner_id surface_ref channel_id thread_id opened_by_ts release_id report_mode",
   session_model_usage: "model",
-  thread_personal_sessions: "channel_id thread_ts",
+  thread_personal_sessions: "channel_id thread_ts unmarked_attempt_id",
   tool_call_outcomes: "name outcome",
   tool_calls: "attempt_key tool_use_id name",
   // How the engine describes the tool.

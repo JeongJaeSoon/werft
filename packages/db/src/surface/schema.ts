@@ -1413,6 +1413,13 @@ export const slackOutbox = pgTable(
     index("slack_outbox_row_error_idx")
       .on(table.status)
       .where(sql`${table.errorCode} = 'row_error'`),
+    // A post of a session attached to a thread, or a line to its requester,
+    // that did not go: told of, or sent after all (attached-outbox-rows.ts).
+    index("slack_outbox_attached_end_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.sessionLinkId} IS NULL AND ${table.kind} IN ('thread_post', 'notice') AND ${table.status} IN ('failed', 'uncertain')`,
+      ),
   ],
 );
 

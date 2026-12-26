@@ -454,6 +454,7 @@ export async function sessionLifecycle(client: PGlite) {
         askerKind: async () => "unknown",
         channelsAnsweredNow: async () => [],
         readByMembersOnly: async () => false,
+        threadPosts: async () => null,
         notices: slackSessionThreadNotices,
         stoppedOutside: surface.stoppedOutside,
         routineRunTokensDue: async () => () => false,
