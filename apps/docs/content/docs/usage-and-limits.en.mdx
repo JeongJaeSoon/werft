@@ -33,9 +33,13 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an admin raises the budget |
 
-A call is also refused before 100% when its highest expected cost is more than what is left of the budget. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
+Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent.
 
-When the agent cannot answer because its budget is short or used up, Slack gives the reason only to a member asking in a DM or in a channel your organization alone uses. A guest, a person of another organization, and anyone in a channel that is shared with another organization or whose sharing is not confirmed, sees only "I can't answer right now. Please tell whoever manages this agent." A line only a workspace admin reads (one shown to them alone, or a DM) links to the page that sets the budget. An installation with no address of its own sends it without the link.
+When only the amount held by other work is in the way, a call does not fail at once. It waits for that amount to be given back and goes on by itself. A call of work a person is waiting on waits up to 4 minutes, and a call of any other work or of an answer in a conversation up to 2 minutes. Stopping the work ends the wait at once. If the amount is not given back in time, the answer is "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends."
+
+A call is also refused before 100% when some of the budget is left, but less than the call's highest expected cost. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
+
+When the agent cannot answer because its budget is short, used up or held by other work, Slack gives the reason only to a member asking in a DM or in a channel your organization alone uses. A guest, a person of another organization, and anyone in a channel that is shared with another organization or whose sharing is not confirmed, sees only "I can't answer right now. Please tell whoever manages this agent." A line only a workspace admin reads (one shown to them alone, or a DM) links to the page that sets the budget. An installation with no address of its own sends it without the link.
 
 ### Set the budget
 
@@ -226,7 +230,7 @@ The file has one row for each call of the period, the filters and the time picke
 
 ## When a budget stops a call (`403 budget_exceeded`)
 
-Before forwarding a model call from a session, the egress proxy reserves its estimated cost. If the reservation exceeds the session limit or the agent's monthly budget, the proxy blocks the call and returns a Messages API–shaped `403` to the session engine (`error.message` begins with `BUDGET_EXCEEDED:` and `error.details.error_code` is `budget_exceeded`; calls stopped by a user interrupting a turn use `turn_stopped`).
+Before forwarding a model call from a session, the egress proxy reserves its estimated cost. If only the amount held by other calls is in the way, the call [waits for it](#set-an-agents-monthly-budget). If the reservation exceeds the session limit or the agent's monthly budget, the proxy blocks the call and returns a Messages API–shaped `403` to the session engine (`error.message` begins with `BUDGET_EXCEEDED:` and `error.details.error_code` is `budget_exceeded`; calls stopped by a user interrupting a turn use `turn_stopped`).
 
 API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
@@ -235,7 +239,7 @@ When a spent budget ends a worker that still has background commands running, it
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
 | Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Session rules** (applies on next worker assignment) |
-| Agent monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: agent` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises the agent's **Monthly budget** |
+| Agent monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: agent` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises the agent's **Monthly budget**. With `attention.budget_held: true`, other work was holding the budget: ask again once that work ends |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if the agent budget is affected, lifts 1st of next month in the budget month time zone) |
 
 On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget; `team` and `user` appear only when a reservation made before agents had accounts is read again), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).

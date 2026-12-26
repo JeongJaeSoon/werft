@@ -263,7 +263,9 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // account spent was under its line: only that call's reserved cost
   // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
   // both amounts there only for who may read the agent's budget, the second
-  // absent for an older refusal. budget_time_zone, beside budget_owner, is the
+  // absent for an older refusal. With budget_held beside it, other calls
+  // held what the call needed until its wait ended: it goes once they end.
+  // budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
   // absent for a refusal kept before it was recorded, which lifts in UTC.
   // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
@@ -275,6 +277,7 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     budget_zero: z.literal(true).optional(),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_short: z.literal(true).optional(),
+    budget_held: z.literal(true).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
     budget_left_usd: costUsdSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),

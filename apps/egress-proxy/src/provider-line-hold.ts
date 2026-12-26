@@ -81,7 +81,7 @@ type Answer =
   | { kind: "granted" }
   | { kind: "refused"; status: number }
   | Undecided;
-type HoldClock = {
+export type HoldClock = {
   now: () => number;
   /** Resolves early once the exchange has ended. */
   sleep: (ms: number) => Promise<unknown>;
@@ -358,13 +358,15 @@ export function hasReasonCode(body: unknown, reasonCode: string): boolean {
  * until it is granted or refused, `until` comes or the exchange ends: the
  * last waiting answer then. An authorizer that cannot decide meanwhile is
  * asked again a second later, inside the same hold. Past `until` only a
- * refusal is taken for an answer, as decidedWithin does.
+ * refusal is taken for an answer, as decidedWithin does. One that is
+ * `elsewhere` held is an answer too: its wait goes on there.
  */
 export async function heldInLine<A extends Answer>(
   ask: (withinMs: number) => Promise<A>,
   waiting: A & Undecided,
   until: number,
   clock: HoldClock,
+  elsewhere: (answer: A) => boolean = () => false,
 ): Promise<A> {
   let last: A & Undecided = waiting;
   let wait = waiting.askAgainMs || ASK_AGAIN_MS;
@@ -375,7 +377,7 @@ export async function heldInLine<A extends Answer>(
     const left = until - clock.now();
     if (clock.ended() || left <= 0) return last;
     const again = await ask(left);
-    if (again.kind !== "undecided") {
+    if (again.kind !== "undecided" || elsewhere(again)) {
       const refused = again.kind === "refused" && again.status !== 503;
       return refused || clock.now() < until ? again : last;
     }
@@ -403,11 +405,12 @@ export function lineWaited() {
       waiting: A & Undecided,
       until: number,
       clock: HoldClock,
+      elsewhere?: (answer: A) => boolean,
     ): Promise<A> {
       const from = clock.now();
       grade = held;
       try {
-        return await heldInLine(ask, waiting, until, clock);
+        return await heldInLine(ask, waiting, until, clock, elsewhere);
       } finally {
         ms += clock.now() - from;
       }

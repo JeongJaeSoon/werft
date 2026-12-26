@@ -257,8 +257,8 @@ export function slackTurnDedupeKey(
 
 /**
  * A budget account's refusal of a session's call: what is left being too
- * little for it when its reserve alone took the account over its line, with
- * no amount; else whose limit it is. A refusal an older image kept has no
+ * little for it when its reserve alone took the account over its line, or
+ * other calls holding it, with no amount; else whose limit it is. A refusal an older image kept has no
  * cost and reads as the limit reached.
  */
 function budgetRefusalText(
@@ -274,7 +274,9 @@ function budgetRefusalText(
   }
   if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
   return costUsdSchema.safeParse(refusal.reserveCost).success
-    ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
+    ? SLACK_NOTICE_MESSAGES[locale][
+        budgetReserveNotice(tellable, false, refusal.held)
+      ]
     : inBudgetTimeZone(
         SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
         refusal.timeZone,

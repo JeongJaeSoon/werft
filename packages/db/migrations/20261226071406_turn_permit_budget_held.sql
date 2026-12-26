@@ -1,0 +1,1 @@
+ALTER TABLE "conversation_turn_permits" ADD COLUMN "refused_budget_held" boolean;

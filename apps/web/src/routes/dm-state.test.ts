@@ -172,6 +172,15 @@ describe("웹 DM 상태 읽기", () => {
       reason: "budget",
       short: { cost: "2.871234", left: "0.990000" },
     });
+    // Held by other work: neither too little nor used up.
+    expect(
+      ended({
+        budget_short: true,
+        budget_held: true,
+        refusal_reserve_cost_usd: "2.871234",
+        budget_left_usd: "0.990000",
+      }),
+    ).toEqual({ kind: "ended", reason: "budget", held: true });
     // Not told the amounts, and a server from before budget_short.
     expect(
       ended({

@@ -692,7 +692,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * month lifts in; absent when an older image kept it, which lifts in UTC.
    * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
    * has no budget at all, told each time to the person who asked alone,
-   * except in a direct message.
+   * except in a direct message. `held`: other calls held what the call
+   * needed, `reserveCost` being its own.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -702,6 +703,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     timeZone?: string | null;
     liftsOn?: string | null;
     zero?: true;
+    held?: true;
   } | null;
   /**
    * What the person who asked is to the agent, read when `budgetRefusal`;

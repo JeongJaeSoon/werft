@@ -91,6 +91,65 @@ describe("providerExchangesOf open, refused by a budget account", () => {
     expect(error).toMatchObject({ status: 403, code: "BUDGET_EXCEEDED" });
   });
 
+  describe("because other calls hold what it needs", () => {
+    const amounts = { reserveUsd: 6, spentUsd: 1, heldUsd: 6, limitUsd: 10 };
+    const heldByOthers = () => {
+      const logged: [string, Record<string, unknown> | undefined][] = [];
+      const kept: AccountRefusal[] = [];
+      const exchanges = providerExchangesOf({
+        ledger: {
+          open: async (): Promise<ProviderExchangeOpenResult> => ({
+            outcome: "budget_exceeded",
+            by: "account",
+            accountId: randomUUID() as BudgetAccountId,
+            owner: "agent",
+            reserveCostUsd: 6,
+            budgetLeftUsd: 3,
+            budgetHeld: true,
+            amounts,
+          }),
+        } as unknown as ProviderExchangeLedger,
+        logger: {
+          info: (message: string, fields?: Record<string, unknown>) =>
+            void logged.push([message, fields]),
+          warn: () => {},
+        },
+        budgetOf: async () => ({ choice: undefined, turnId: "3" }),
+        recordAccountRefusal: async (refusal) => {
+          kept.push(refusal);
+          return "recorded";
+        },
+      });
+      return { exchanges, logged, kept };
+    };
+
+    test("one that waits is told held, with nothing logged or kept on its session", async () => {
+      const { exchanges, logged, kept } = heldByOthers();
+      expect(await exchanges.open(callOf(), false, true)).toBe("held");
+      expect(logged).toEqual([]);
+      expect(kept).toEqual([]);
+    });
+
+    test("one that waits no longer is refused: the log names what it needed, what was spent and what others held, and the session keeps why", async () => {
+      const { exchanges, logged, kept } = heldByOthers();
+      await expect(exchanges.open(callOf(), false)).rejects.toMatchObject({
+        status: 403,
+        code: "BUDGET_EXCEEDED",
+      });
+      expect(logged[0]).toEqual([
+        "Provider exchange refused for the budget",
+        expect.objectContaining({
+          budget_reason: "held",
+          reserve_usd: 6,
+          budget_spent_usd: 1,
+          budget_held_usd: 6,
+          budget_limit_usd: 10,
+        }),
+      ]);
+      expect(kept).toEqual([expect.objectContaining({ budgetHeld: true })]);
+    });
+  });
+
   test("keeps no reserve cost key when the refusal names none", async () => {
     const { call, kept } = await refusedByAccount({ owner: "user" }, null);
     expect(kept).toStrictEqual([

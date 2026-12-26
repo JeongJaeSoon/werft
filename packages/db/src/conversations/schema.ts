@@ -608,6 +608,10 @@ export const conversationTurnPermits = pgTable(
       scale: 6,
       mode: "number",
     }),
+    // Beside a refusal of the account's limit, whether other calls held what
+    // it needed. Set while its call waits for them too, and cleared when it
+    // goes. Null: no, or an older image wrote it.
+    refusedBudgetHeld: boolean("refused_budget_held"),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.

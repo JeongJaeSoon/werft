@@ -71,6 +71,7 @@ export type TurnEventMessageKey =
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
   | "session.event.error.budgetShort"
+  | "session.event.error.budgetHeld"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
@@ -959,6 +960,15 @@ function present(
           return {
             label: message("session.event.kind.error"),
             summary: [message("session.event.error.agentBudgetZero")],
+            error: true,
+          };
+        }
+        // Other calls held what it needed: raising the budget is not what
+        // lifts it, so no amount is told.
+        if (data.budget_held === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [message("session.event.error.budgetHeld")],
             error: true,
           };
         }

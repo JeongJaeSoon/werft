@@ -792,6 +792,7 @@ describe("holding a call on a budget account beside its session", () => {
       by: "account",
       accountId: null,
       owner: null,
+      amounts: { reserveUsd: COST, spentUsd: 0, heldUsd: 0, limitUsd: null },
     });
     expect(await rows()).toEqual([]);
     expect(await reservationOf(exchangeId)).toBeUndefined();

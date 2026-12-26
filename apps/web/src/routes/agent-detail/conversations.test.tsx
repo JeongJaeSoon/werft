@@ -286,6 +286,15 @@ describe("에이전트 상세의 대화 목록", () => {
               refusal: "budget",
               models: [],
             }),
+            turn(5, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: "2.867200",
+              budget_left_usd: "0.994000",
+              budget_held: true,
+              models: [],
+            }),
           ],
           next_cursor: null,
         }),
@@ -293,10 +302,11 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(4);
+      expect(found.length).toBe(5);
       return found;
     });
-    const [reserve, costOnly, spent, older] = rows as [
+    const [reserve, costOnly, spent, older, held] = rows as [
+      HTMLElement,
       HTMLElement,
       HTMLElement,
       HTMLElement,
@@ -306,8 +316,12 @@ describe("에이전트 상세의 대화 목록", () => {
       "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않음",
     );
     expect(costOnly.textContent).toContain(
-      "이번 달 예산이 모자라 모델을 부르지 않음",
+      "이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",
     );
+    expect(held.textContent).toContain(
+      "다른 작업이 이번 달 예산을 잡고 있어 모델을 부르지 못함",
+    );
+    expect(held.textContent).not.toContain("최대 예상 비용");
     expect(reserve.textContent).not.toContain("예산 한도에 닿아");
     for (const row of [spent, older]) {
       expect(row.textContent).toContain(

@@ -314,6 +314,7 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
     ...(opened.budgetLeftUsd === undefined
       ? {}
       : { budgetLeftUsd: opened.budgetLeftUsd }),
+    ...(opened.budgetHeld ? { budgetHeld: true } : {}),
   });
 }
 
@@ -500,6 +501,7 @@ describe("a budget account's refusal on its session", () => {
       owner: "agent",
       reserveCostUsd: 0.99804,
       budgetLeftUsd: 0.01,
+      amounts: { reserveUsd: 0.99804, spentUsd: 0, heldUsd: 0, limitUsd: 0.01 },
     });
     expect(await refusedFor(who)).toBe("recorded");
     const recorded = await refusalEvents(who.sessionId);
@@ -509,7 +511,7 @@ describe("a budget account's refusal on its session", () => {
         payload: {
           code: "BUDGET_EXCEEDED",
           message:
-            "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+            "This agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget",
           budget_owner: "agent",
           budget_short: "true",
           reserve_cost_usd: "0.998040",
@@ -547,6 +549,54 @@ describe("a budget account's refusal on its session", () => {
         },
       },
     ]);
+  });
+
+  test("a refusal only what other calls hold made says how much each was, tells the thread and the attention so, and raises no alert of a budget used up", async () => {
+    const who = await threaded();
+    // Room for one reserve of 0.99804, not two.
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "agent", agentId: who.agentId },
+      { costUsd: 1.5 },
+    );
+    await who.run();
+    expect((await open(who)).opened.outcome).toBe("created");
+    expect((await open(who)).opened).toEqual({
+      outcome: "budget_exceeded",
+      by: "account",
+      accountId: expect.any(String),
+      owner: "agent",
+      reserveCostUsd: 0.99804,
+      budgetLeftUsd: expect.closeTo(0.50196, 6),
+      budgetHeld: true,
+      amounts: {
+        reserveUsd: 0.99804,
+        spentUsd: 0,
+        heldUsd: 0.99804,
+        limitUsd: 1.5,
+      },
+    });
+    expect(await refusedFor(who)).toBe("recorded");
+    const [recorded] = await refusalEvents(who.sessionId);
+    expect(recorded?.payload).toMatchObject({
+      message:
+        "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends",
+      budget_held: "true",
+      budget_short: "true",
+    });
+    expect(await budgetAccountRefused(db, who.sessionId)).toMatchObject({
+      held: true,
+    });
+    await who.run();
+    expect((await owed(who.sessionId))[0]?.budgetRefusal).toMatchObject({
+      held: true,
+      reserveCost: "0.998040",
+    });
+    const { rows } = await client.query<{ line: number }>(
+      "SELECT line FROM agent_budget_alerts WHERE line >= 100",
+    );
+    expect(rows).toEqual([]);
   });
 
   test("a turn that ended after its call was chosen still holds the refusal", async () => {

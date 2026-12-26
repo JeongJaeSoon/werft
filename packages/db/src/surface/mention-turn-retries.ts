@@ -340,6 +340,7 @@ export function createPostgresMentionTurnRetries(
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
         budget_short: boolean;
+        budget_held: boolean;
         unasked_root: boolean;
         budget_zero_reader: BudgetZeroReader | null;
         budget_tellable: boolean;
@@ -382,6 +383,7 @@ export function createPostgresMentionTurnRetries(
             coalesce(p.refusal = 'budget' AND p.refused_by = 'budget'
               AND p.refused_reserve_cost_usd IS NOT NULL, false)
               AS budget_short,
+            coalesce(p.refused_budget_held, false) AS budget_held,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
             CASE WHEN p.refused_by IS NOT NULL
               AND t.requester_kind = 'user'
@@ -484,6 +486,7 @@ export function createPostgresMentionTurnRetries(
       if (toCaller && readerId === null) return "silent";
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
+      // or other calls holding what it needed,
       // else the agent's account, which every call is held on, with the
       // unknown price beside it when it refused the call too.
       const short =
@@ -526,6 +529,7 @@ export function createPostgresMentionTurnRetries(
                                     ? budgetReserveNotice(
                                         turn.budget_tellable && !turn.outsider,
                                         turn.unasked_root,
+                                        turn.budget_held,
                                       )
                                     : !turn.budget_tellable || turn.outsider
                                       ? "budgetUntold"

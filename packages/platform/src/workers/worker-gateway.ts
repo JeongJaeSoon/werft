@@ -129,6 +129,7 @@ import {
   budgetExceeded,
   chargedOn,
   chargeSettledUsage,
+  type MeteredCallHeld,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -1373,7 +1374,10 @@ export function createWorkerGateway(
     token: string,
     exchangeId: string | undefined,
     proxy: ProxyReads,
-  ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    waitsForBudget: boolean,
+  ): Promise<
+    MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+  > {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
@@ -1393,6 +1397,7 @@ export function createWorkerGateway(
     const result = await gate.authorize({
       token,
       exchangeId,
+      ...(waitsForBudget ? { waitsForBudget } : {}),
       // A call on a permit, reserved as the proxy asks for it.
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
@@ -1435,6 +1440,7 @@ export function createWorkerGateway(
       case "unavailable":
         return moved("turn's connection");
       case "refused":
+      case "budget_held":
       case "concurrency_limited":
       case "count_limited":
         return result;
@@ -2455,12 +2461,17 @@ export function createWorkerGateway(
         token: string;
         /** The proxy's exchange, which the call's token is bound to. */
         exchange_id?: string | undefined;
+        /** The proxy holds the call while other calls hold the budget. */
+        waitsForBudget?: boolean | undefined;
       } & ProxyAsks,
-    ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    ): Promise<
+      MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+    > {
       return authorizedMeteredEgress(
         request.token,
         request.exchange_id,
         proxyReads(request),
+        request.waitsForBudget === true,
       );
     },
 

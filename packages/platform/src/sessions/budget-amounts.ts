@@ -1,4 +1,5 @@
 import {
+  BUDGET_HELD_EVENT_MESSAGE,
   BUDGET_SHORT_EVENT_MESSAGE,
   type ReceiptOperation,
   type ReceiptRead,
@@ -80,7 +81,10 @@ export function withoutBudgetAmounts(event: SseEvent): SseEvent {
       ...event.data,
       data: {
         ...rest,
-        message: BUDGET_SHORT_EVENT_MESSAGE,
+        message:
+          payload.budget_held === "true"
+            ? BUDGET_HELD_EVENT_MESSAGE
+            : BUDGET_SHORT_EVENT_MESSAGE,
         budget_short: "true",
       },
     },

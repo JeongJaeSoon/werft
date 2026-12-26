@@ -196,20 +196,29 @@ export function admitsBudgetReserve(input: {
 }
 
 /**
- * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), what
- * the account spent and holds already reaches its line (`spent`), or only
- * this call's reserve on top of it does (`reserve`). The same sums; it judges
- * nothing admitsBudgetReserve does not.
+ * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), only
+ * what other calls hold is in its way (`held`), what the account spent
+ * already reaches its line (`spent`), or money is left but less than this
+ * call's reserve (`reserve`). The same sums; it judges nothing
+ * admitsBudgetReserve does not. `held` alone passes with no one's help: the
+ * calls that hold it end.
  */
-export type BudgetRefusalReason = "zero" | "spent" | "reserve";
+export type BudgetRefusalReason = "zero" | "held" | "spent" | "reserve";
 
 export function budgetRefusalReason(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
+  reserve: BudgetAmount;
 }): BudgetRefusalReason {
   if (input.limit?.costUsd === 0) return "zero";
-  return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
+  const nothing = { costUsd: 0, tokens: 0 };
+  const unheld = {
+    ...input,
+    held: input.held && { ...input.held, reserved: nothing },
+  };
+  if (admitsBudgetReserve(unheld)) return "held";
+  return admitsBudgetReserve({ ...unheld, reserve: nothing })
     ? "reserve"
     : "spent";
 }

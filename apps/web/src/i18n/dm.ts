@@ -72,7 +72,9 @@ export const dmKo = {
   "dm.ended.budgetReserve":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
   "dm.ended.budgetShort":
-    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+    "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+  "dm.ended.budgetHeld":
+    "다른 작업이 이 에이전트의 이번 달 예산을 잡고 있어 모델을 부르지 못했습니다. 그 작업이 끝나면 다시 해 보세요.",
   "dm.ended.budgetReserveAsk":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
@@ -189,7 +191,9 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetReserve":
     "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Once this agent's monthly budget is raised, you can keep using it.",
   "dm.ended.budgetShort":
-    "Not answered: what is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget.",
+    "Not answered: this agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget.",
+  "dm.ended.budgetHeld":
+    "Not answered: other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends.",
   "dm.ended.budgetReserveAsk":
     "Not answered: this call's highest expected cost ({cost}) is more than what is left of the budget ({left}), so the model was not called. Ask a workspace admin to raise its monthly budget.",
   "dm.ended.unknownPrice":
@@ -309,7 +313,9 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.budgetReserve":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。このエージェントの月間予算を上げると、続けて使えます。",
   "dm.ended.budgetShort":
-    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
+    "このエージェントの今月の予算は残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
+  "dm.ended.budgetHeld":
+    "ほかの作業がこのエージェントの今月の予算を確保しているため、モデルを呼び出せませんでした。その作業が終わったら、もう一度お試しください。",
   "dm.ended.budgetReserveAsk":
     "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください。",
   "dm.ended.unknownPrice":

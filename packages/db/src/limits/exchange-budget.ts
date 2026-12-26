@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  BUDGET_HELD_EVENT_MESSAGE,
   BUDGET_OWNER_KIND_VALUES,
   BUDGET_SHORT_EVENT_MESSAGE,
   type BudgetAccountKind,
@@ -230,6 +231,8 @@ export async function recordBudgetAccountRefusal(
     budgetLeftUsd?: number;
     /** The agent has no budget at all: no month lifts it, so none is kept. */
     budgetZero?: true;
+    /** Other calls held what the call needed until its wait ended. */
+    budgetHeld?: true;
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "agent";
@@ -251,7 +254,9 @@ export async function recordBudgetAccountRefusal(
             timeZone,
             liftsOn,
           )
-        : BUDGET_SHORT_EVENT_MESSAGE,
+        : input.budgetHeld
+          ? BUDGET_HELD_EVENT_MESSAGE
+          : BUDGET_SHORT_EVENT_MESSAGE,
     budget_owner: owner,
     budget_time_zone: timeZone,
     budget_lifts_on: liftsOn,
@@ -260,6 +265,8 @@ export async function recordBudgetAccountRefusal(
     ...(reserve === undefined
       ? {}
       : { budget_short: "true", reserve_cost_usd: reserve.toFixed(6) }),
+    // Beside `budget_short`, which an older image reads alone.
+    ...(input.budgetHeld ? { budget_held: "true" } : {}),
     ...(input.budgetLeftUsd === undefined
       ? {}
       : { budget_left_usd: input.budgetLeftUsd.toFixed(6) }),
@@ -447,6 +454,8 @@ export async function budgetAccountRefused(
   liftsOn: string | null;
   /** The agent had no budget at all. */
   zero: boolean;
+  /** Other calls held what the call needed until its wait ended. */
+  held?: true;
 } | null> {
   const [row] = await tx
     .select({
@@ -456,6 +465,7 @@ export async function budgetAccountRefused(
       timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
       liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
       zero: sql<boolean>`${events.payload}->>'budget_zero' IS NOT DISTINCT FROM 'true'`,
+      held: sql<boolean>`${events.payload}->>'budget_held' IS NOT DISTINCT FROM 'true'`,
     })
     .from(events)
     .where(
@@ -476,6 +486,7 @@ export async function budgetAccountRefused(
         timeZone: row?.timeZone ?? null,
         liftsOn: row?.liftsOn ?? null,
         zero: row?.zero ?? false,
+        ...(row?.held ? { held: true } : {}),
       }
     : null;
 }

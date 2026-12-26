@@ -23,6 +23,8 @@ export function budgetAccountAttention(
     liftsOn?: string | null;
     /** The agent has no budget at all, which no month lifts. */
     zero?: boolean;
+    /** Other calls held what the call needed, which their end lifts. */
+    held?: boolean;
   },
   seesAmounts: boolean,
 ): SessionAttention {
@@ -43,10 +45,13 @@ export function budgetAccountAttention(
     reason: `The ${whose} monthly budget account refused a model call${
       reserve === null
         ? ""
-        : ": the call's highest expected cost goes past what is left of it"
+        : refused.held
+          ? ": other calls held what is left of it"
+          : ": the call's highest expected cost goes past what is left of it"
     }`,
     budget_owner: refused.owner,
     ...(reserve === null ? {} : { budget_short: true }),
+    ...(refused.held ? { budget_held: true } : {}),
     ...(reserve === null || !seesAmounts
       ? {}
       : {

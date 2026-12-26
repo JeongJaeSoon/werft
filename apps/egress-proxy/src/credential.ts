@@ -17,6 +17,12 @@ import {
   refusedOf,
 } from "./authorizer-refusals.ts";
 import {
+  BUDGET_WAIT_HEADER,
+  budgetHeld,
+  heldForBudget,
+  stillForBudget,
+} from "./budget-hold.ts";
+import {
   arrivingBody,
   bodyReservation,
   lfsAnswer,
@@ -362,6 +368,8 @@ export type CredentialProxyOptions = {
    * exchange waits as long for its slot and its body's room.
    */
   lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
+  /** How soon a call waiting for its budget asks again (budget-hold.ts). */
+  budgetAskAgainMs?: number;
   /** Roots for https upstreams; tests name a private CA. */
   upstreamCa?: string;
 };
@@ -540,8 +548,11 @@ export function startCredentialProxy(
       const refusal = await refusalBody(response);
       if (response.status === 503 && isUndecided(refusal)) {
         const undecided = undecidedOf(refusal, response.headers);
-        // A call told to wait its turn is decided; each ask of it says so.
-        if (lineGradeOf(undecided) !== null) return undecided;
+        // A call told to wait its turn, or for its budget, is decided; each
+        // ask of it says so.
+        if (lineGradeOf(undecided) !== null || budgetHeld(undecided)) {
+          return undecided;
+        }
         const { reasonCode } = undecided;
         logger.warn("Egress authorizer could not decide", {
           purpose,
@@ -560,13 +571,13 @@ export function startCredentialProxy(
     return { kind: "granted", grant };
   }
 
-  // A billed call's open in the exchange ledger: "open" lets it go upstream, a budget's refusal comes back as its body, and
-  // anything else, an older API's 404 included, is "failed".
+  // A billed call's open in the exchange ledger: "open" lets it go upstream, "held" tells one that `waits` that other calls
+  // hold its budget, a budget's refusal comes back as its body, and anything else, an older API's 404 included, is "failed".
   async function openLedger(
     body: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
-    title: boolean,
-  ): Promise<"open" | "failed" | object> {
+    { title, waits }: { title: boolean; waits: boolean },
+  ): Promise<"open" | "held" | "failed" | object> {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -576,6 +587,7 @@ export function startCredentialProxy(
           // The API holds a title call on the account of the session's first
           // turn, not the running one's; one before this header ignores it.
           ...(title ? { "x-werft-exchange-call": "title" } : {}),
+          ...(waits ? { [BUDGET_WAIT_HEADER]: "1" } : {}),
         },
         body: JSON.stringify({ op: "open", ...body }),
         redirect: "error",
@@ -595,6 +607,7 @@ export function startCredentialProxy(
       ) {
         return "open";
       }
+      if (waits && response.status === 200 && state === "held") return "held";
       if (response.status === 403 && isBudgetRefusal(answer)) return answer;
       logger.warn("Exchange ledger did not open the call", {
         status: response.status,
@@ -827,7 +840,17 @@ export function startCredentialProxy(
               : pushBody(streamed, request.headers);
       if (body instanceof Uint8Array) sent = body;
       const refused = await ledger?.open(sent, signal);
-      if (refused) return refused;
+      if (refused instanceof Response) return refused;
+      if (refused === "waited") {
+        // Minutes may have passed since the upstream was judged.
+        const again = await dialUpstream();
+        if (again instanceof Response) {
+          ledger?.release();
+          return again;
+        }
+        first = again;
+        dialled = again;
+      }
       const headers = upstreamRequestHeaders(request.headers, grant);
       if (grant.account !== undefined) unbindSession(headers);
       if (aged !== null && aged.kind !== "download" && days !== undefined) {
@@ -1546,9 +1569,22 @@ export function startCredentialProxy(
           }
           whole = Promise.resolve(batch);
         }
-        let line = { ...lineHeaders(route), ...session };
-        const ask = (withinMs?: number) =>
-          authorize(token, route.purpose, question, exchangeId, withinMs, line);
+        let line: Record<string, string> = {
+          ...lineHeaders(route),
+          ...session,
+        };
+        const waitsForBudget =
+          isModelCall(route) && purpose === "provider"
+            ? { [BUDGET_WAIT_HEADER]: "1" }
+            : {};
+        const ask = (
+          withinMs?: number,
+          waits: Record<string, string> = waitsForBudget,
+        ) =>
+          authorize(token, route.purpose, question, exchangeId, withinMs, {
+            ...line,
+            ...waits,
+          });
         const mcpRefusal = (rpc: McpCall) => (status: 401 | 403) =>
           options.reportMcpServerRefusal?.({
             token,
@@ -1569,7 +1605,39 @@ export function startCredentialProxy(
           line = await sized;
           // One span with the wait for a slot: both count from the arrival.
           const until = place.arrivedAt + turnLine.holdMs(place)[grade];
-          return waited.hold(grade, ask, waiting, until, clock);
+          return waited.hold(grade, ask, waiting, until, clock, budgetHeld);
+        };
+        const budgetHold = {
+          clock,
+          askAgainMs: options.budgetAskAgainMs,
+          logger,
+        };
+        // Held for as long as it is told to wait, for its turn in the line
+        // or for its budget, one after the other in one span.
+        const heldWhileTold = async (told: Authorized): Promise<Authorized> => {
+          let answer = told;
+          for (;;) {
+            const grade = heldGradeOf(answer);
+            if (answer.kind === "undecided" && grade !== null) {
+              answer = await inLine(answer, grade);
+              if (!budgetHeld(answer)) return answer;
+            } else if (budgetHeld(answer)) {
+              server.timeout(request, 0);
+              // Only a conversation turn's call is told so in its grant's place.
+              turnLine.learned(place, undefined, true);
+              ({ answer } = await heldForBudget(
+                {
+                  ...budgetHold,
+                  ask: (waits) => ask(undefined, waits ? undefined : {}),
+                  held: stillForBudget,
+                  until: turnLine.waitEndsAt(place),
+                  fields: logged(),
+                },
+                answer,
+              ));
+              if (heldGradeOf(answer) === null) return answer;
+            } else return answer;
+          }
         };
         const unauthorized = (answer: Undecided | Refused): Response => {
           if (answer.kind === "undecided") {
@@ -1642,7 +1710,8 @@ export function startCredentialProxy(
         if (
           authorized.kind === "undecided" &&
           route.purpose === "provider" &&
-          lineGradeOf(authorized) === null
+          lineGradeOf(authorized) === null &&
+          !budgetHeld(authorized)
         ) {
           // Silent for the whole hold, so the idle clock is moved past it.
           server.timeout(request, idleSeconds + Math.ceil(holdMs / 1000));
@@ -1660,10 +1729,9 @@ export function startCredentialProxy(
             bodyStalled,
           ]);
         }
-        const grade = heldGradeOf(authorized);
-        if (authorized.kind === "undecided" && grade !== null) {
+        if (heldGradeOf(authorized) !== null || budgetHeld(authorized)) {
           authorized = await Promise.race([
-            inLine(authorized, grade),
+            heldWhileTold(authorized),
             bodyStalled,
           ]);
         }
@@ -1727,14 +1795,22 @@ export function startCredentialProxy(
                 };
                 entry = asked;
                 // A session's grant for one request is its title call's.
-                const answer = await openLedger(
-                  asked,
-                  signal,
-                  authorized.grant.requestLimits !== undefined,
-                );
+                const title = authorized.grant.requestLimits !== undefined;
+                const { answer, waited: budgetWaited } = await heldForBudget({
+                  ...budgetHold,
+                  ask: (waits) => openLedger(asked, signal, { title, waits }),
+                  held: (said) => said === "held",
+                  until: turnLine.waitEndsAt(place),
+                  fields: { ...authorized.grant.logFields, ...logged() },
+                });
                 if (answer === "open") {
                   opened = true;
-                  return null;
+                  return budgetWaited ? "waited" : null;
+                }
+                if (answer === "held") {
+                  // Its caller hung up while it waited: nothing was opened.
+                  entry = null;
+                  return retryLater(route.purpose, "the call ended");
                 }
                 if (typeof answer === "object") {
                   logger.warn(
@@ -1832,7 +1908,7 @@ export function startCredentialProxy(
           exchangeId = crypto.randomUUID();
           opened = false;
           entry = null;
-          const again = await inLine(lineWait(grade, waitMs), grade);
+          const again = await heldWhileTold(lineWait(grade, waitMs));
           if (again.kind !== "granted") return unauthorized(again);
           grant = again.grant;
           if (grant.reservedCall) reserved = grant;

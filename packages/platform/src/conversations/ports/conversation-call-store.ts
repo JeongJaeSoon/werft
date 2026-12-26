@@ -21,6 +21,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   BudgetAmount,
+  BudgetRefusedAmounts,
   BudgetRoot,
   CallNetwork,
   ModelRateBook,
@@ -121,6 +122,8 @@ export interface ConversationCallStore {
     exchangeId: string;
     /** The id the call takes if this exchange is a new one. */
     callId: ConversationCallId;
+    /** The asker waits while other calls hold the budget, and asks again. */
+    waitsForBudget?: boolean;
     /**
      * What one call on the permit holds; null when its connection is not
      * one this API serves, or its release a runtime this build does not run.
@@ -464,7 +467,12 @@ export type ConversationTurnCallAuthorization =
       rootKind: BudgetRootKind;
       accountId: BudgetAccountId | null;
       by: ConversationCallRefusedBy;
+      // Other calls hold what this one needs: it fits once they end.
+      held?: true;
+      amounts?: BudgetRefusedAmounts;
     }
+  // Refused so for now, to an asker that waits: it asks again.
+  | { outcome: "budget_held"; turnId: ConversationTurnId }
   | (Extract<ConversationCallIssue, { outcome: "concurrency_limited" }> & {
       turnId: ConversationTurnId;
     })

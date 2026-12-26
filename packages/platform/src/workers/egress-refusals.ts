@@ -1,9 +1,23 @@
 import type { BudgetOwnerKind, SessionRefusedLimit } from "@werft-ai/contracts";
 import type {
+  BudgetRefusedAmounts,
   MeteredCallRefused,
   ProviderExchangeOpenResult,
 } from "../limits/index.ts";
 import { WorkerGatewayError } from "./worker-gateway.ts";
+
+/** What a budget refusal was judged on, as the log names it. */
+export const refusedAmountFields = (
+  amounts: BudgetRefusedAmounts | undefined,
+): Record<string, number | undefined> =>
+  amounts === undefined
+    ? {}
+    : {
+        reserve_usd: amounts.reserveUsd,
+        budget_spent_usd: amounts.spentUsd,
+        budget_held_usd: amounts.heldUsd,
+        budget_limit_usd: amounts.limitUsd ?? undefined,
+      };
 
 /** The `reason_code` a budget refusal of an exchange's open names its refuser by. */
 export const EXCHANGE_REFUSED_BY = {
@@ -26,6 +40,7 @@ export function exchangeBudgetRefusal(
       reserveCostUsd?: number;
       budgetLeftUsd?: number;
       budgetZero?: true;
+      budgetHeld?: true;
       error: WorkerGatewayError;
     } {
   if (refused.by === "session") {
@@ -54,12 +69,15 @@ export function exchangeBudgetRefusal(
       ? {}
       : { budgetLeftUsd: refused.budgetLeftUsd }),
     ...(refused.budgetZero ? { budgetZero: true } : {}),
+    ...(refused.budgetHeld ? { budgetHeld: true } : {}),
     error: new WorkerGatewayError(
       403,
       "BUDGET_EXCEEDED",
       refused.budgetZero
         ? "The agent has no monthly budget; a workspace admin has to set one"
-        : "The budget account this call is charged to cannot hold its reserve",
+        : refused.budgetHeld
+          ? "Other calls hold what is left of the budget account this call is charged to"
+          : "The budget account this call is charged to cannot hold its reserve",
       false,
       undefined,
       EXCHANGE_REFUSED_BY.account,
@@ -104,6 +122,8 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
             : "budget",
         budget_root_kind: refused.rootKind,
         budget_account_id: refused.accountId ?? undefined,
+        ...(refused.held ? { budget_reason: "held" } : {}),
+        ...refusedAmountFields(refused.amounts),
       },
       error: new WorkerGatewayError(
         403,

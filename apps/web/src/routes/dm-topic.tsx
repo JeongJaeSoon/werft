@@ -616,7 +616,10 @@ function OutcomeNote({
         ? ["dm.handedToTask", false]
         : outcome.kind === "notStarted"
           ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
-          : [endedKey(outcome.reason), outcome.reason !== "dm_turned_off"];
+          : [
+              outcome.held ? "dm.ended.budgetHeld" : endedKey(outcome.reason),
+              outcome.reason !== "dm_turned_off",
+            ];
   const short = outcome.kind === "ended" ? outcome.short : undefined;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (

@@ -139,6 +139,11 @@ export const conversationTurnItemSchema = z
     /** Beside it: what was left of the budget; null for an older refusal. */
     budget_left_usd: costUsdSchema.nullable().optional(),
     /**
+     * Beside it: other calls held what the call needed until its wait
+     * ended. Never from an older server.
+     */
+    budget_held: z.literal(true).optional(),
+    /**
      * Why a `no_decision` turn ended: its runtime's report, the queue's own
      * end, or a call its permit refused. Null for any other turn, and for one
      * that ended before this was kept.

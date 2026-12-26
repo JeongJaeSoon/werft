@@ -53,6 +53,13 @@ const reserve = (
     unmetered: false,
   });
 
+/** A call held and settled at `costUsd`. */
+async function spend(costUsd: number) {
+  const callId = randomUUID();
+  await reserve(costUsd, "user", agent(), callId);
+  await settleBudgetIn(db, { callId, actual: { costUsd, tokens: 0 } });
+}
+
 const kept = async () =>
   (
     await client.query<{ line: number; limit_usd: number }>(
@@ -81,14 +88,29 @@ describe("the lines a reserve of an agent's account keeps", () => {
 
   test("the agent's own call refused at 80% keeps 80, kept in the refusal's transaction", async () => {
     await budgetOf(10);
-    await reserve(7);
+    await spend(7);
     expect(await reserve(1, "none")).toMatchObject({ outcome: "refused" });
     expect(await lines()).toEqual([80]);
   });
 
+  test("a call refused only for what other calls hold keeps no line: the budget did not run out", async () => {
+    await budgetOf(10);
+    await reserve(7);
+    for (const [costUsd, rootKind] of [
+      [1, "none"],
+      [4, "user"],
+    ] as const) {
+      expect(await reserve(costUsd, rootKind)).toMatchObject({
+        outcome: "refused",
+        limitBy: { reason: "held" },
+      });
+    }
+    expect(await lines()).toEqual([]);
+  });
+
   test("a person's call refused at the whole budget keeps 100 once; raising and lowering the budget keeps it no second time", async () => {
     await budgetOf(10);
-    await reserve(9.5);
+    await spend(9.5);
     expect(await reserve(1)).toMatchObject({ outcome: "refused" });
     expect(await lines()).toEqual([80, 100]);
     await budgetOf(100);

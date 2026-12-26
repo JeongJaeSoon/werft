@@ -540,7 +540,8 @@ export function createProviderExchangeLedger(
                 by: "account",
                 accountId: reserved.accountId,
                 owner: input.budget.owner?.kind ?? null,
-                ...(reserved.limitBy?.reason === "reserve" &&
+                ...((reserved.limitBy?.reason === "reserve" ||
+                  reserved.limitBy?.reason === "held") &&
                 reserved.limitBy.reserveCostUsd !== null
                   ? {
                       reserveCostUsd: reserved.limitBy.reserveCostUsd,
@@ -552,6 +553,12 @@ export function createProviderExchangeLedger(
                 ...(reserved.limitBy?.reason === "zero"
                   ? { budgetZero: true as const }
                   : {}),
+                ...(reserved.limitBy?.reason === "held"
+                  ? { budgetHeld: true as const }
+                  : {}),
+                ...(reserved.amounts === undefined
+                  ? {}
+                  : { amounts: reserved.amounts }),
               };
             case "conflict":
               return { outcome: "conflict" };

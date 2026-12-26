@@ -15,15 +15,18 @@ import type { SlackNotice, SlackNoticeMessage } from "./slack-notices.ts";
  * `budgetReserve*`: one call would cost more than is left of the budget. A
  * thread is read by others too, so it names no amount, whoever asked;
  * `Unasked` is the agent's own turn's, which a mention makes a person's.
+ * `budgetHeld`: other calls held what is left until this one's wait ended.
  * `budgetUntold` is all that is said of a budget, short or used up, to whom
  * the reason may not be told: waiting does not lift it.
  */
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
     budgetReserve:
-      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+    budgetHeld:
+      "다른 작업이 이 에이전트의 이번 달 예산을 잡고 있어 모델을 부르지 못했어요. 그 작업이 끝나면 다시 해 보세요",
     budgetReserveUnasked:
-      "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
     agentBudgetZeroAdmin:
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     agentBudgetZeroAgentAdmin:
@@ -40,9 +43,11 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
   },
   ja: {
     budgetReserve:
-      "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
+      "このエージェントの今月の予算は残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
+    budgetHeld:
+      "ほかの作業がこのエージェントの今月の予算を確保しているため、モデルを呼び出せませんでした。その作業が終わったら、もう一度お試しください",
     budgetReserveUnasked:
-      "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
+      "このエージェントの今月の予算は残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
     agentBudgetZeroAdmin:
       "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
     agentBudgetZeroAgentAdmin:
@@ -59,9 +64,11 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
   },
   en: {
     budgetReserve:
-      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+      "This agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget",
+    budgetHeld:
+      "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends",
     budgetReserveUnasked:
-      "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+      "This agent has some of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
     agentBudgetZeroAdmin:
       "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
     agentBudgetZeroAgentAdmin:
@@ -81,6 +88,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
 /** What a session's record of such a call says to who may not see amounts. */
 export const BUDGET_SHORT_EVENT_MESSAGE =
   AGENT_BUDGET_NOTICE_MESSAGES.en.budgetReserve;
+/** And of one other calls held the budget from. */
+export const BUDGET_HELD_EVENT_MESSAGE =
+  AGENT_BUDGET_NOTICE_MESSAGES.en.budgetHeld;
 
 /** Whose monthly limit a budget account's refusal names. */
 export const BUDGET_ACCOUNT_NOTICE: Readonly<
@@ -100,19 +110,22 @@ export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
 };
 
 /**
- * What a thread is told of a call larger than what is left of the budget;
- * `insider` false is a guest, a channel shared with another organization and
- * an asker nobody knows.
+ * What a thread is told of a call larger than what is left of the budget, or
+ * of what other calls leave of it (`held`); `insider` false is a guest, a
+ * channel shared with another organization and an asker nobody knows.
  */
 export const budgetReserveNotice = (
   insider: boolean,
   unasked = false,
+  held = false,
 ): SlackNoticeMessage =>
-  insider
-    ? unasked
-      ? "budgetReserveUnasked"
-      : "budgetReserve"
-    : "budgetUntold";
+  !insider
+    ? "budgetUntold"
+    : held
+      ? "budgetHeld"
+      : unasked
+        ? "budgetReserveUnasked"
+        : "budgetReserve";
 
 const BUDGET_ZERO_NOTICE = {
   admin: "agentBudgetZeroAdmin",

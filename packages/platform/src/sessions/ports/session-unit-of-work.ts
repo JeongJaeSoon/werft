@@ -384,6 +384,8 @@ export type SessionDetailRecord = Omit<
     budgetLeftUsd?: number | null;
     timeZone?: string | null;
     liftsOn?: string | null;
+    /** Other calls held what the call needed until its wait ended. */
+    held?: boolean;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.

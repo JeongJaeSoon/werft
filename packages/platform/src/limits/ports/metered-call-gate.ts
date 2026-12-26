@@ -6,7 +6,7 @@ import type {
   PricedBy,
   ProviderUsage,
 } from "../model-prices.ts";
-import type { BudgetAmount } from "./budget-ledger.ts";
+import type { BudgetAmount, BudgetRefusedAmounts } from "./budget-ledger.ts";
 
 /** What priced a metered call; no call is given `fallback`. */
 export type MeteredCallPricedBy = Exclude<PricedBy, "fallback">;
@@ -58,6 +58,8 @@ export type MeteredCallGate = {
   authorize(input: {
     token: string;
     exchangeId: string;
+    /** The asker waits while other calls hold the budget, and asks again. */
+    waitsForBudget?: boolean;
     /**
      * What one call holds when the gate reserves it at grant time; null when
      * its connection is not one this API serves, or its release a runtime
@@ -89,10 +91,17 @@ export type MeteredCallAuthorization =
       maxRequestBytes: number;
     }
   | MeteredCallRefused
+  | MeteredCallHeld
   // The permit's connection is gone from this API's catalog.
   | { outcome: "unavailable" }
   // Unknown, expired, used up, or the exchange is another call's.
   | { outcome: "invalid_token" };
+
+/**
+ * What a `waitsForBudget` asker is told while only other calls' holds are in
+ * the call's way: nothing was reserved, and it asks again.
+ */
+export type MeteredCallHeld = { outcome: "budget_held"; permitId: string };
 
 /**
  * A call refused on a permit good for several calls: nothing was reserved,
@@ -106,6 +115,10 @@ export type MeteredCallRefused =
       accountId: BudgetAccountId | null;
       // The account's limit, an agent's budget of 0, or a model of unknown price.
       by: "budget" | "budget_zero" | "unknown_price_tokens";
+      // Other calls hold what this one needs: it fits once they end.
+      held?: true;
+      // The sums the limit judged it on, for the log.
+      amounts?: BudgetRefusedAmounts;
     }
   // One of the call's keys already has its limit of calls in progress.
   | {

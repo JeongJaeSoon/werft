@@ -533,6 +533,18 @@ describe("presentTurnEvent", () => {
       ],
       error: true,
     });
+    // Held by other work: said so, with no amount though both were kept.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused({
+          budget_short: "true",
+          budget_held: "true",
+          reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        }),
+      }).summary,
+    ).toEqual([{ key: "session.event.error.budgetHeld" }]);
     // Withheld from who may not see the budget; an older image kept the cost
     // alone.
     for (const data of [

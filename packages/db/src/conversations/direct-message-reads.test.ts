@@ -721,6 +721,17 @@ describe("a DM topic's messages", () => {
         cost === null ? null : "0.010000",
       ]),
     );
+    const heldOf = async () =>
+      ((await readTopic(c, t))?.messages ?? []).map(
+        (m) => m.turns[0]?.budget_held,
+      );
+    expect(await heldOf()).toEqual(cases.map(() => undefined));
+    await client.query(
+      "UPDATE conversation_turn_permits SET refused_budget_held = true",
+    );
+    expect(await heldOf()).toEqual(
+      cases.map(([, , cost]) => (cost === null ? undefined : true)),
+    );
   });
 
   test("a turn the queue never named is a message of its own, with no input or try", async () => {

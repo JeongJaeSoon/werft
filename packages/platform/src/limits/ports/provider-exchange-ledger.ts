@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { BudgetChoice } from "../budget-accounts.ts";
 import type { CallNetwork, ModelRateBook, ProviderUsage } from "../index.ts";
+import type { BudgetRefusedAmounts } from "./budget-ledger.ts";
 
 /**
  * The ledger of provider calls the egress proxy opened before calling
@@ -92,6 +93,10 @@ export type ProviderExchangeOpenResult =
       budgetLeftUsd?: number;
       // By the account: the agent's budget is 0, so no month lifts it.
       budgetZero?: true;
+      // By the account: it fits once other calls give back what they hold.
+      budgetHeld?: true;
+      // By the account: the sums it was judged on, for the log.
+      amounts?: BudgetRefusedAmounts;
     }
   // No such attempt of that session.
   | { outcome: "unknown_attempt" }

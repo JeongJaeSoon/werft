@@ -349,10 +349,20 @@ export async function reserveBudgetIn(
     });
   };
   if (!admitted) {
-    await alert({ costUsd: 0, tokens: 0 }, true);
-    const reason = budgetRefusalReason(judged);
+    const reason = budgetRefusalReason({
+      ...judged,
+      reserve: { costUsd, tokens },
+    });
+    // What other calls hold comes back: the budget did not run out.
+    await alert({ costUsd: 0, tokens: 0 }, reason !== "held");
+    const amounts = {
+      reserveUsd: costUsd,
+      spentUsd: account?.spentCostUsd ?? 0,
+      heldUsd: account?.reservedCostUsd ?? 0,
+      limitUsd: limit?.costUsd ?? null,
+    };
     const limitBy =
-      reason === "reserve"
+      reason === "reserve" || reason === "held"
         ? // No amount to name: a model nothing prices reserves none.
           {
             reason,
@@ -361,12 +371,13 @@ export async function reserveBudgetIn(
           }
         : { reason };
     return unknownPriceAdmits
-      ? { outcome: "refused", accountId, limitBy }
+      ? { outcome: "refused", accountId, limitBy, amounts }
       : {
           outcome: "refused",
           accountId,
           alsoBy: "unknown_price_tokens",
           limitBy,
+          amounts,
         };
   }
   if (!unknownPriceAdmits) {

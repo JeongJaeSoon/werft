@@ -12231,6 +12231,8 @@ export interface components {
                 budget_owner?: "user" | "team" | "agent";
                 /** @constant */
                 budget_short?: true;
+                /** @constant */
+                budget_held?: true;
                 budget_reserve_cost_usd?: string;
                 budget_left_usd?: string;
                 budget_time_zone?: string;
@@ -24708,6 +24710,8 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                /** @constant */
+                budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -24783,6 +24787,8 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                /** @constant */
+                budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -24915,6 +24921,8 @@ export interface components {
                     refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    /** @constant */
+                    budget_held?: true;
                     end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                     end_detail: string | null;
                     requester: ({
@@ -25431,6 +25439,8 @@ export interface components {
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;
@@ -25549,6 +25559,8 @@ export interface components {
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;

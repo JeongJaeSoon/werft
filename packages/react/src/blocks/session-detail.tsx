@@ -1222,9 +1222,11 @@ function BudgetExceeded({
   const reserve = refused?.budget_reserve_cost_usd;
   const left = refused?.budget_left_usd;
   const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const held = refused?.budget_held === true;
   // An older API answers the cost alone, without budget_short.
   const short =
     !usage?.budget_exceeded &&
+    !held &&
     (refused?.budget_short === true || reserve !== undefined);
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =
@@ -1236,30 +1238,32 @@ function BudgetExceeded({
       ? budgetZeroSaid
         ? null
         : t("session.event.error.agentBudgetZero")
-      : short
-        ? reserve !== undefined && left !== undefined
-          ? t(
-              setsBudget
-                ? "session.event.error.budgetReserve"
-                : "session.usage.budgetReserveAsk",
-              { cost: usd(reserve), left: usd(left) },
-            )
-          : t("session.event.error.budgetShort")
-        : owner !== undefined &&
-            Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-          ? date !== undefined
-            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
-                date,
-                zone: zone ?? "UTC",
-              })
-            : zone === undefined
-              ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
-              : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
-          : refused?.session_limit === "spend"
-            ? t("session.event.error.sessionSpend")
-            : refused?.session_limit === "unknown_price_tokens"
-              ? t("session.event.error.sessionUnknownPriceTokens")
-              : null;
+      : held
+        ? t("session.event.error.budgetHeld")
+        : short
+          ? reserve !== undefined && left !== undefined
+            ? t(
+                setsBudget
+                  ? "session.event.error.budgetReserve"
+                  : "session.usage.budgetReserveAsk",
+                { cost: usd(reserve), left: usd(left) },
+              )
+            : t("session.event.error.budgetShort")
+          : owner !== undefined &&
+              Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+            ? date !== undefined
+              ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+                  date,
+                  zone: zone ?? "UTC",
+                })
+              : zone === undefined
+                ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+                : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+            : refused?.session_limit === "spend"
+              ? t("session.event.error.sessionSpend")
+              : refused?.session_limit === "unknown_price_tokens"
+                ? t("session.event.error.sessionUnknownPriceTokens")
+                : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

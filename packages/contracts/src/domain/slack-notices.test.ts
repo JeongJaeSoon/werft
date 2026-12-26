@@ -335,30 +335,40 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
 });
 
 describe("a refusal only the call's reserve made is told apart from a limit reached", () => {
-  const reserve = (insider: boolean, unasked?: boolean) =>
+  const reserve = (insider: boolean, unasked?: boolean, held?: boolean) =>
     Object.fromEntries(
       USER_LOCALE_VALUES.map((locale) => [
         locale,
         slackNoticeText(locale, {
-          message: budgetReserveNotice(insider, unasked),
+          message: budgetReserveNotice(insider, unasked, held),
         }),
       ]),
     );
 
-  test("a call's reserve says the budget is short and whom to ask, with no amount, in every language", () => {
+  test("a call's reserve says some is left but too little for one call, and whom to ask, with no amount, in every language", () => {
     expect(reserve(true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
-      en: "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
-      ja: "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      en: "This agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget",
+      ja: "このエージェントの今月の予算は残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。ワークスペースの管理者に月間予算を上げてもらってください",
     });
   });
 
   test("an agent's own turn's says a mention makes it a person's request", () => {
     expect(reserve(true, true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
-      en: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
-      ja: "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요",
+      en: "This agent has some of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+      ja: "このエージェントの今月の予算は残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースの管理者に月間予算を上げてもらってください",
     });
+  });
+
+  test("a budget other work holds is told as held, to try again once that work ends, with no amount, whoever's turn it was", () => {
+    const held = {
+      ko: "다른 작업이 이 에이전트의 이번 달 예산을 잡고 있어 모델을 부르지 못했어요. 그 작업이 끝나면 다시 해 보세요",
+      en: "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends",
+      ja: "ほかの作業がこのエージェントの今月の予算を確保しているため、モデルを呼び出せませんでした。その作業が終わったら、もう一度お試しください",
+    };
+    expect(reserve(true, false, true)).toEqual(held);
+    expect(reserve(true, true, true)).toEqual(held);
   });
 
   test("outside the workspace no reason is told, whoever's turn it was", () => {
@@ -369,6 +379,7 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     };
     expect(reserve(false)).toEqual(untold);
     expect(reserve(false, true)).toEqual(untold);
+    expect(reserve(false, false, true)).toEqual(untold);
   });
 
   test("a limit reached keeps its own words, and names no cost", () => {

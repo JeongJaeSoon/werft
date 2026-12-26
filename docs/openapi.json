@@ -13175,6 +13175,10 @@
                         "type": "boolean",
                         "const": true
                       },
+                      "budget_held": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "budget_reserve_cost_usd": {
                         "type": "string",
                         "pattern": "^\\d+(\\.\\d+)?$"
@@ -75662,6 +75666,10 @@
                     }
                   ]
                 },
+                "budget_held": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "end_reason": {
                   "anyOf": [
                     {
@@ -76122,6 +76130,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "budget_held": {
+                "type": "boolean",
+                "const": true
               },
               "end_reason": {
                 "anyOf": [
@@ -76974,6 +76986,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "budget_held": {
+                      "type": "boolean",
+                      "const": true
                     },
                     "end_reason": {
                       "anyOf": [
@@ -80109,6 +80125,10 @@
                         "type": "boolean",
                         "const": true
                       },
+                      "budget_held": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "refusal_reserve_cost_usd": {
                         "anyOf": [
                           {
@@ -80863,6 +80883,10 @@
                         ]
                       },
                       "budget_short": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "budget_held": {
                         "type": "boolean",
                         "const": true
                       },
