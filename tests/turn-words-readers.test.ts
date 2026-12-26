@@ -89,6 +89,8 @@ const READERS: Record<string, GoesTo> = {
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationAccess": "nobody",
   // A routine's card shows the whole draft it starts from.
+  // Which places the card said it could not read, and none of its words.
+  "packages/db/src/routines/look-around-reads.ts#toldOnCard": "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#openRoutineProposal":
     "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#start": "work",

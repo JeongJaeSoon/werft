@@ -336,7 +336,7 @@ export async function lookAroundCardStage(
   if (claim?.run == null) throw new Error("no run");
   const runId = claim.run.id;
   await db.execute(
-    sql`UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = ${runId}::uuid`,
+    sql`UPDATE routine_runs SET state = 'ended', ended_at = now(), place_reads = '[]' WHERE id = ${runId}::uuid`,
   );
   const ids = where === "alone" ? [randomUUID()] : [randomUUID(), randomUUID()];
   for (const [n, id] of ids.entries()) {

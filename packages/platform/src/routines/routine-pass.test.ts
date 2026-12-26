@@ -2544,7 +2544,7 @@ describe("lookAroundRunInput", () => {
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
-        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.",
+        "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn. Run each `gh api` as a command of its own, with no `cd`, `echo` or pipe joined to it, and keep `--jq` simple: it may pick fields or build an array, but a command with an `@` in it, such as `@tsv`, is refused.",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",

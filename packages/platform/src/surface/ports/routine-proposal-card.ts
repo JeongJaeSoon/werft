@@ -1,5 +1,10 @@
 import type { RoutineSchedule } from "@werft-ai/contracts";
-import type { RoutineDraftUnread } from "../../conversations/routine-proposal-rules.ts";
+
+/**
+ * The GitHub App lacks these permissions, by GitHub's own names, or the
+ * agent's settings do not let it read CI.
+ */
+export type RoutineDraftUnread = "turned_off" | { lacks: string[] };
 
 /**
  * A routine draft's card as its row keeps it. `thread_ts`: the thread its

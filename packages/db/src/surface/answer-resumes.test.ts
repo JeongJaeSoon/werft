@@ -1418,8 +1418,11 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     );
     const state = options.state ?? "ended";
     await client.query(
-      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
-       VALUES ($1, $2, now(), $3, CASE WHEN $3 = 'open' THEN NULL ELSE now() END)`,
+      // Judged already, so that its proposals wait for nothing but a stop.
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at,
+         place_reads)
+       VALUES ($1, $2, now(), $3, CASE WHEN $3 = 'open' THEN NULL ELSE now() END,
+         '[]')`,
       [runId, routine.id, state],
     );
     if (options.home === true) {

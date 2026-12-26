@@ -216,8 +216,10 @@ export const LOOK_AROUND_RUN_FIRST_LINE =
   "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
 // The proxy lets no POST out of the run, and those commands ask by one.
+// The workspace policy refuses `gh api *@*`; auto mode lets a line of `gh`
+// alone through and judges one that joins another program to it.
 const LOOK_AROUND_GITHUB_LINE =
-  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.";
+  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn. Run each `gh api` as a command of its own, with no `cd`, `echo` or pipe joined to it, and keep `--jq` simple: it may pick fields or build an array, but a command with an `@` in it, such as `@tsv`, is refused.";
 
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,

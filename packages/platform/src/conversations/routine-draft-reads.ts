@@ -3,10 +3,8 @@ import {
   type GitHubConversationReadKind,
   GitHubGateError,
 } from "../github/ports/github-gate.ts";
-import type {
-  RoutineDraftSource,
-  RoutineDraftUnread,
-} from "./routine-proposal-rules.ts";
+import type { RoutineDraftUnread } from "../surface/ports/routine-proposal-card.ts";
+import type { RoutineDraftSource } from "./routine-proposal-rules.ts";
 
 /** Longest a draft waits to be told whether GitHub lets its places be read. */
 const DRAFT_READS_WAIT_MS = 5_000;

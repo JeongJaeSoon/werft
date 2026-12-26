@@ -820,6 +820,10 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         .set({ status: "completed" })
         .where(eq(schema.turns.requesterId, routine.id));
       expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      // What the run read is judged already: its proposals wait for nothing.
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE id = ${run?.id ?? ""}::uuid`,
+      );
       return {
         /** Heard as internal, longer ago than that holds: Slack is asked. */
         askAgain: () =>

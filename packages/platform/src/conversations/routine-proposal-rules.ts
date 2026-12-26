@@ -10,6 +10,7 @@ import {
   readRoutineSchedule,
   routineCounts,
 } from "../routines/index.ts";
+import type { RoutineDraftUnread } from "../surface/ports/routine-proposal-card.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 
 /**
@@ -48,12 +49,6 @@ export function routineResultsIn(
   if (draft.resultsIn !== undefined) return draft.resultsIn;
   return askedAtTop && draft.schedule.kind !== "once" ? "channel" : "thread";
 }
-
-/**
- * The GitHub App lacks these permissions, by GitHub's own names, or the
- * agent's settings do not let it read CI.
- */
-export type RoutineDraftUnread = "turned_off" | { lacks: string[] };
 
 /** A place a look-around draft watches, with the name its card shows. */
 export type RoutineDraftSource =
