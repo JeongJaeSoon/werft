@@ -705,7 +705,7 @@ class Scene {
     }
     // Only a light save can hold less than `large.bin`, and only once the
     // session has left what was saved whole.
-    if (limited && light && this.start.large && !this.start.light) {
+    if (limited && light && this.start.large) {
       this.#limit = LIMIT;
     }
     this.#light = light || this.#limit !== undefined;

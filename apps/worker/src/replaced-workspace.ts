@@ -274,6 +274,12 @@ export async function mergeOntoClone(input: {
   const elsewhere = new Branches();
   const current = await entriesOf(remote);
   for (const { commit: tip, branch } of input.merged ?? []) {
+    // Left to the remote with whatever the session had pushed below it, which
+    // a branch other than HEAD's may be on.
+    if (input.needs.includes(tip)) {
+      if (!(await onRemote(tip))) lost.add(branch);
+      continue;
+    }
     // One that is not in this history is not taken at the manifest's word.
     const held = await opened.git([
       "merge-base",
@@ -282,11 +288,6 @@ export async function mergeOntoClone(input: {
       staged.head,
     ]);
     if (held.code !== 0) continue;
-    // Left to the remote with whatever the session had pushed below it.
-    if (input.needs.includes(tip)) {
-      if (!(await onRemote(tip))) lost.add(branch);
-      continue;
-    }
     theirs.push(`^${tip}`);
     const fork = await opened.git(["merge-base", base, tip]);
     // Its files are then the session's changes, which are put back.

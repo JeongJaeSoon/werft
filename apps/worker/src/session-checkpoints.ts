@@ -250,8 +250,9 @@ type BundleChain = {
   /** Oldest first; the last is the manifest's `bundle`. */
   links: readonly ObjectRef[];
   tips: readonly string[];
-  /** Set for a chain that leaves the remote's history out. */
+  /** Set for a chain that leaves the remote's history out, with its `needs`. */
   carried?: readonly string[];
+  needs?: readonly string[];
 };
 
 type PublishedCheckpoint = BundleChain & {
@@ -1874,7 +1875,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     // A whole one names none; the next light one still has to.
     if (capture.remoteBase !== undefined) {
-      bound.history = { ...bound.history, merged: capture.remoteBase.merged };
+      bound.history = { ...bound.history, merged: capture.remoteBase.history };
     }
     bound.published = {
       revision: request.revision,
@@ -1883,7 +1884,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...(bases.length === 0 ? [] : (previous?.tips ?? [])),
         ...capture.bundle.tips,
       ],
-      ...(capture.remoteBase && { carried: capture.remoteBase.carried }),
+      ...(capture.remoteBase && {
+        carried: capture.remoteBase.carried,
+        needs: capture.remoteBase.needs,
+      }),
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
       seal: async () => {

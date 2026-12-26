@@ -14,6 +14,7 @@ import {
   type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
+  MAX_CHECKPOINT_MERGED,
   OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
@@ -87,13 +88,16 @@ export type WorkspaceCapture = {
   ignored: { count: number; paths: string[] };
   /**
    * Set when the bundle leaves out the remote's history: what the manifest's
-   * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
+   * `remoteBase` names, where `commits` are no more than `needs` so that a
+   * restore asks for nothing it can do without. `carried` and `history`, the
+   * `merged` this workspace knows them by, are for the next capture.
    */
   remoteBase?: {
     carried: string[];
     commits: string[];
     needs: string[];
     merged?: CheckpointMergedCommit[];
+    history: CheckpointMergedCommit[];
   };
   /** Stash entries left behind: some held ignored files, some did not fit. */
   stashLeftOut?: { ignored: number; overLimit: number };
@@ -382,13 +386,15 @@ type WorkspaceCaptureInput = {
   writeStash?: boolean;
   /**
    * Leave out what a remote already has: `commits` are those the worker
-   * itself fetched from it, and `carried` what the bundles this one builds on
-   * hold of the remote's trees and files. A bundle then needs the remote to be
-   * opened (`light-bundle.ts`). Commits this workspace no longer holds are
-   * dropped; with none left the bundle is a whole one.
+   * itself fetched from it, `carried` what the bundles this one builds on
+   * hold of the remote's trees and files, and `needs` the commits they need.
+   * A bundle then needs the remote to be opened (`light-bundle.ts`). Commits
+   * this workspace no longer holds are dropped; with none left, or none that
+   * the history meets, the bundle is a whole one.
    */
   remoteBase?: {
     carried?: readonly string[];
+    needs?: readonly string[];
     commits: readonly string[];
     history?: SessionHistory;
   };
@@ -807,6 +813,7 @@ async function captureWorkspaceOnce(
           chain,
           covered,
           names,
+          needed: chain.length ? needed : [],
           remote,
           snapshot: gitCommit,
         },
@@ -859,7 +866,10 @@ async function captureWorkspaceOnce(
         ? undefined
         : {
             ...digest,
-            light: { carried: listing.carried, needs: listing.needs },
+            // One that meets nothing of the remote's holds all it needs.
+            ...(listing.needs.length > 0 && {
+              light: { carried: listing.carried, needs: listing.needs },
+            }),
           };
     };
     const direct = async () => {
@@ -941,9 +951,15 @@ async function captureWorkspaceOnce(
         ? { ...digest, incremental: chain.length > 0, tips: [...offer.tips] }
         : undefined;
     };
-    // A chain written under a larger limit than this one may leave nothing.
+    const needed = [...(input.remoteBase?.needs ?? [])];
+    // A chain written under a larger limit than this one may leave nothing,
+    // and one whose needed commits are gone from here cannot be gone on with.
     const chain =
-      base !== undefined && base.maxBytes > 0 ? await stillHere(base.tips) : [];
+      base !== undefined &&
+      base.maxBytes > 0 &&
+      (await stillHere(needed)).length === needed.length
+        ? await stillHere(base.tips)
+        : [];
     const build = async () => {
       const chained =
         base !== undefined && chain.length > 0
@@ -1041,6 +1057,24 @@ async function captureWorkspaceOnce(
             remote,
             input.remoteBase?.history ?? {},
           );
+    // One left to the remote is told by the commits a restore asks for: what
+    // the session may have pushed is gone with any of those below it.
+    const mergedNeeds = new Map<string, CheckpointMergedCommit>();
+    for (const one of merged) {
+      if (!remote.includes(one.commit)) {
+        mergedNeeds.set(one.commit, one);
+        continue;
+      }
+      for (const commit of light?.needs ?? []) {
+        const below = await workspace([
+          "merge-base",
+          "--is-ancestor",
+          commit,
+          one.commit,
+        ]);
+        if (below.code === 0) mergedNeeds.set(commit, { ...one, commit });
+      }
+    }
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
@@ -1067,8 +1101,16 @@ async function captureWorkspaceOnce(
           : {
               remoteBase: {
                 ...light,
-                commits: remote,
-                ...(merged.length === 0 ? {} : { merged }),
+                commits: light.needs,
+                ...(mergedNeeds.size === 0
+                  ? {}
+                  : {
+                      merged: [...mergedNeeds.values()].slice(
+                        0,
+                        MAX_CHECKPOINT_MERGED,
+                      ),
+                    }),
+                history: merged,
               },
             }),
         ...(stashes.ignored + overLimit === 0

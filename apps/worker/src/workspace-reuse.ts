@@ -30,8 +30,8 @@ import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import {
-  leftToTheRemote,
   repositoryAccess,
+  restoredRemote,
   storedChain,
 } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
@@ -258,7 +258,14 @@ export async function resumeSealedVolume(
     plan,
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
-      remote: leftToTheRemote(from.remote, commit, repository?.branch ?? ""),
+      remote: await restoredRemote({
+        root,
+        named: from.remote,
+        tip: current?.pins.fetched,
+        branch: repository?.branch ?? "",
+        head,
+        signal,
+      }),
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
