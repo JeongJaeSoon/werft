@@ -1,10 +1,8 @@
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 
-// migration-folder.ts compares schema.ts with the newest snapshot, which is
-// written by drizzle-kit and never by hand, so a SQL file that drops or loses a
-// statement still passes it. Diffing the snapshot's DDL against the SQL text
-// cannot close that:
-// a migration may split `ADD COLUMN … NOT NULL` into add, backfill and set not
+// Nothing in the migrations folder says what schema the files add up to, and
+// their SQL text cannot be compared with the DDL schema.ts would generate: a
+// migration may split `ADD COLUMN … NOT NULL` into add, backfill and set not
 // null, as 0003 and 0108 do. So the comparison is between two databases —
 // one built by the migrations, one by the DDL schema.ts generates on its own —
 // read back through the catalog, where PostgreSQL has already normalized both.

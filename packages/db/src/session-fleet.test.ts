@@ -69,7 +69,7 @@ describe("the fleet reads the sessions the list shows", () => {
     edgeOut: randomUUID(),
     other: randomUUID(),
   };
-  const windowStart = sql`date_trunc('day', now(), 'UTC') - interval '30 days'`;
+  const windowStart = sql`date_trunc('day', now(), 'UTC') - interval '29 days'`;
 
   const viewerOf = (
     userId: string,
@@ -91,7 +91,7 @@ describe("the fleet reads the sessions the list shows", () => {
       id: `exec-${sessionId}`,
       sessionId,
       backend: "local_docker",
-      generation: 0,
+      generation: 1,
       desiredState: "stopped",
       observedState: "stopped",
     });

@@ -67,7 +67,7 @@ function open(
         ...detail,
         agent: {
           ...detail.agent,
-          active_release_id: `sha256:${"a".repeat(64)}`,
+          active_settings_id: `sha256:${"a".repeat(64)}`,
         },
       }),
     "GET /v1/auth/me": () => json(200, me()),

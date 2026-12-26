@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { AnswerablePendingRequest } from "@werft-ai/contracts";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import { agentServer } from "../test-support/fake-agents.ts";
@@ -134,8 +135,8 @@ function agentItem(action: string | null, own: Partial<typeof base> = {}) {
         mcp_servers: [],
       },
       connection_id: null,
-      release_label: null,
-      release_model: null,
+      settings_label: null,
+      settings_model: null,
       admins: ["Owner"],
       needs_input_count: 0,
       running_count: 0,
@@ -657,8 +658,15 @@ describe("inbox screen", () => {
       });
       expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=settings`);
       expect(rowLinks()).toEqual([
-        `에이전트 ‘${base.name}’가 docker를 씁니다: acme/billing`,
+        `에이전트 ‘${base.name}’의 저장소가 Docker를 요청했습니다: acme/billing`,
       ]);
+      expect(panel.textContent).toContain(
+        "그 세션의 도구는 세션 자격을 읽을 수 있습니다.",
+      );
+      // Told before what to do about it.
+      expect(panel.textContent).toContain(
+        `Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면`,
+      );
     });
 
     test("someone who manages no agent has no setup tab", async () => {

@@ -36,6 +36,8 @@ API キーで呼び出せるのは、キーの確認（`GET /v1`、`/v1/auth/me`
 
 Webコンソールの **アカウント › 個人 API キー** で API キーを作成します。API キーの秘密値（`secret`）は作成直後に一度しか表示されないため、コピーして変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。他人の個人キーを代わりに発行する方法はありません。
 
+新しく発行するキーは `werft_` で始まります。以前に発行した `csp_` のキーも、期限が切れるか取り消すまでそのまま使えます。
+
 ```bash
 # 画面でコピーした秘密値を MY_KEY に入れておく
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
@@ -51,6 +53,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 ```
 
 `DELETE /v1/api-keys/{id}` で取り消したキーは次のリクエストから `401` になります。すでに取り消されたキーを再度取り消しても変更はなく `receipt_id: null` が返ります。
+
+エージェントの担当チームを変えると、残すと選ばなかったエージェントキーは取り消されます（[担当チームを変えると](/agents/permissions#change-team)）。
 
 個人キーはワークスペースの管理者も失効できます（[メンバーの個人 API キーを失効させる](/members#メンバーの個人-api-キーを失効させる)）。その場合、本人の一覧ではそのキーに `admin_revocation.reason`（管理者が入力した理由）が付きます。キーの所有者のコンソールには 14 日間お知らせが表示されます。[Werft アプリ](/integrations/slack#werft-app)をインストールしたワークスペースで Slack アカウントを連携していれば、Slack の DM も 1 回届きます。
 

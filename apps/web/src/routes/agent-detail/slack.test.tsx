@@ -5,7 +5,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
-  seedRelease,
+  seedSettings,
 } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -2282,7 +2282,7 @@ describe("Slack management", () => {
           ...detail,
           agent: {
             ...detail.agent,
-            active_release_id: `sha256:${"a".repeat(64)}`,
+            active_settings_id: `sha256:${"a".repeat(64)}`,
           },
         });
       },
@@ -2309,14 +2309,14 @@ describe("Slack management", () => {
     ).toEqual([`${PATH}/slack/app`, `${PATH}/slack/install/start`]);
   });
 
-  test("warns, with the release, that Slack cannot start a session of a repository-only agent, and still offers to connect", async () => {
+  test("warns, with the settings, that Slack cannot start a session of a repository-only agent, and still offers to connect", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
         json(
           200,
           appResponse(null, [
-            { code: "repository_required", release_id: "sha256:rel-1" },
+            { code: "repository_required", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -2745,7 +2745,7 @@ describe("Slack management", () => {
       });
       const user = await setupUser();
       await screen.findByText(
-        "승인하기 전에는 이 기능만 꺼져 있습니다: 답할 글에 👀 달기.",
+        "승인하기 전에는 이 기능만 꺼져 있습니다: 부탁한 글에 상태 이모지 달기.",
       );
       expect(
         screen.getByRole("link", { name: "모든 앱 보기" }).getAttribute("href"),
@@ -3210,14 +3210,14 @@ describe("Slack management", () => {
     expect(document.activeElement === channels).toBe(true);
   });
 
-  test("says when the active release's connection cannot run it", async () => {
+  test("says when the active settings' connection cannot run them", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
         json(
           200,
           appResponse(null, [
-            { code: "release_unavailable", release_id: "sha256:rel-1" },
+            { code: "release_unavailable", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3229,7 +3229,7 @@ describe("Slack management", () => {
     );
   });
 
-  test("says when no release is active", async () => {
+  test("says when no settings are active", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
@@ -3238,7 +3238,7 @@ describe("Slack management", () => {
     expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
 
-  test("shows no repository warning when the release has no warning", async () => {
+  test("shows no repository warning when the settings have no warning", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("button", { name: "다시 설치" });
     expect(document.body.textContent).not.toContain(
@@ -4026,7 +4026,7 @@ describe("Slack management", () => {
           ...detail,
           agent: {
             ...detail.agent,
-            active_release_id: `sha256:${"a".repeat(64)}`,
+            active_settings_id: `sha256:${"a".repeat(64)}`,
           },
         });
       },
@@ -4404,15 +4404,65 @@ describe("Slack private channel states", () => {
     expect(within(list).queryByRole("button", { name: /C2 메뉴/ })).toBeNull();
   });
 
-  test("shows a binding whose channel Slack deleted as inactive, with no invite or switch", async () => {
-    const gone: typeof BINDING = {
-      ...BINDING,
-      id: PRIVATE_ID,
-      external_surface_id: "C3",
-      home: false,
-      status: "gone",
-      revision: 5,
-    };
+  const gone: typeof BINDING = {
+    ...BINDING,
+    id: PRIVATE_ID,
+    external_surface_id: "C3",
+    home: false,
+    status: "gone",
+    revision: 5,
+  };
+
+  test("a channel Slack deleted can be taken off the list, once asked", async () => {
+    let listedNow = [BINDING, gone];
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, { items: listedNow }),
+      [`DELETE ${PATH}/slack-bindings/${PRIVATE_ID}`]: () => {
+        listedNow = [BINDING];
+        return json(200, { surface_binding_id: PRIVATE_ID, receipt_id: ID });
+      },
+    });
+    const user = await setupUser();
+    const removals = () =>
+      api.calls.filter((call) => call.method === "DELETE").length;
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    await user.click(
+      await within(list).findByRole("button", { name: "채널 ID: C3 빼기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 채널에서 답한 기록과 세션은 그대로 남습니다.",
+    );
+    expect(removals()).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    await screen.findByText("채널 ID: C3을(를) 목록에서 뺐습니다.");
+    await waitFor(() => expect(within(list).queryByText("삭제됨")).toBeNull());
+    expect(removals()).toBe(1);
+  });
+
+  test("a refused removal says why and keeps the channel", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, gone] }),
+      [`DELETE ${PATH}/slack-bindings/${PRIVATE_ID}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "no", false, {
+          reason_code: "not_gone",
+        }),
+    });
+    const user = await setupUser();
+    const list = await screen.findByRole("list", { name: "연결된 채널" });
+    await user.click(
+      await within(list).findByRole("button", { name: "채널 ID: C3 빼기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "빼기" }));
+    await within(dialog).findByRole("alert");
+    expect(within(list).queryByText("삭제됨") === null).toBe(false);
+  });
+
+  test("shows a binding whose channel Slack deleted with its removal, and no invite or switch", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -4420,7 +4470,6 @@ describe("Slack private channel states", () => {
     });
     const list = await screen.findByRole("list", { name: "연결된 채널" });
     await within(list).findByText("삭제됨");
-    expect(within(list).getByText("비활성")).toBeDefined();
     expect(
       within(list).getByText("Slack에서 삭제된 채널입니다."),
     ).toBeDefined();
@@ -4486,9 +4535,9 @@ describe("M1 judgment records behind the Slack tab", () => {
       },
     ],
   };
-  const withRelease = (
+  const withSettings = (
     snapshot: NonNullable<
-      ReturnType<ReturnType<typeof agentServer>["detail"]>["active_release"]
+      ReturnType<ReturnType<typeof agentServer>["detail"]>["active_settings"]
     >["instructions_snapshot"],
   ) => {
     const server = agentServer();
@@ -4496,8 +4545,8 @@ describe("M1 judgment records behind the Slack tab", () => {
       [`GET ${PATH}`]: () =>
         json(200, {
           ...server.detail(),
-          active_release: {
-            ...seedRelease(1),
+          active_settings: {
+            ...seedSettings(1),
             instructions_snapshot: snapshot,
           },
         }),
@@ -4508,7 +4557,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     const { services } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
-      ...withRelease({
+      ...withSettings({
         kind: "text",
         repository_id: "repo-1",
         commit: "abcdef0123456789abcdef0123456789abcdef01",
@@ -4724,8 +4773,8 @@ describe("M1 judgment records behind the Slack tab", () => {
     const user = await setupUser();
     const select = await screen.findByLabelText("이유로 거르기");
     const names = (select as HTMLSelectElement).options.length;
-    // "All reasons" and each of the 17 codes the contract lists.
-    expect(names).toBe(18);
+    // "All reasons" and each of the 18 codes the contract lists.
+    expect(names).toBe(19);
     await user.selectOptions(select, "needs_agent");
     await waitFor(() =>
       expect(history.location.search).toContain("judgment_reason=needs_agent"),
@@ -4801,10 +4850,18 @@ describe("M1 judgment records behind the Slack tab", () => {
               decision: "quiet",
               answer: null,
             },
+            {
+              ...first,
+              id: "00000000-0000-4000-8000-0000000000b3",
+              decision: "quiet",
+              answer: null,
+              answered_with_later: true,
+            },
           ],
         }),
     });
     const recent = await screen.findByRole("table", { name: "최근 판단" });
+    expect(within(recent).getByText("뒤의 글에서 함께 답함")).toBeDefined();
     expect(within(recent).getByText("답하기로 정함")).toBeDefined();
     expect(within(recent).getByText("없음")).toBeDefined();
   });
@@ -5083,12 +5140,12 @@ describe("M1 judgment records behind the Slack tab", () => {
     ).toEqual([""]);
   });
 
-  test("says there is nothing to see, and which release has no instructions", async () => {
+  test("says there is nothing to see, and which settings have no instructions", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () =>
         json(200, { ...JUDGMENTS, channels: [], recent: [] }),
-      ...withRelease({ kind: "no_repository" }),
+      ...withSettings({ kind: "no_repository" }),
     });
     expect(
       await screen.findByText("볼 수 있는 판단 기록이 없습니다"),
@@ -5117,7 +5174,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       [`GET ${PATH}/slack/instructions-head`]: () =>
         json(200, { state: "read", commit: "f".repeat(40), newer: true }),
-      ...withRelease(TEXT),
+      ...withSettings(TEXT),
     });
     expect(await screen.findByText(NEWER)).toBeDefined();
     expect(
@@ -5148,7 +5205,7 @@ describe("M1 judgment records behind the Slack tab", () => {
         ...routes(APP, true),
         [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
         [`GET ${PATH}/slack/instructions-head`]: head,
-        ...withRelease(TEXT),
+        ...withSettings(TEXT),
       });
       await screen.findByRole("table", { name: "채널별 판단" });
       await waitFor(() =>
@@ -5188,7 +5245,7 @@ describe("M1 judgment records behind the Slack tab", () => {
               details: { reason_code: reason },
             },
           }),
-        ...withRelease(TEXT),
+        ...withSettings(TEXT),
       });
       expect(await screen.findByText(line)).toBeDefined();
       expect(line).not.toContain("잠시 뒤");
@@ -5203,7 +5260,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       [`GET ${PATH}/slack/instructions-head`]: () => head(),
-      ...withRelease(TEXT),
+      ...withSettings(TEXT),
     });
     expect(await screen.findByText(NEWER)).toBeDefined();
     const heads = () =>
@@ -5228,7 +5285,7 @@ describe("M1 judgment records behind the Slack tab", () => {
   test("a snapshot with no commit asks GitHub nothing", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      ...withRelease({ kind: "no_repository" }),
+      ...withSettings({ kind: "no_repository" }),
     });
     expect(
       await screen.findByText("볼 수 있는 판단 기록이 없습니다"),

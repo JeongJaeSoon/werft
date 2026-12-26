@@ -41,7 +41,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: {
@@ -112,7 +112,7 @@ describe("a mention's conversation turn", () => {
       statuses: { releaseReset: async () => {} },
       agents: {
         get: async () => ({
-          active_release: {
+          active_settings: {
             id: RELEASE,
             connection_id: "anthropic",
             runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -200,7 +200,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -225,6 +225,7 @@ describe("a mention's conversation turn", () => {
               inputId: crypto.randomUUID(),
               attempt: 1,
             }) as never,
+          requesterRefusal: async () => null,
         },
         now: () => at,
       });
@@ -284,7 +285,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -305,6 +306,7 @@ describe("a mention's conversation turn", () => {
         retries: {
           requestOf: async () =>
             ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
+          requesterRefusal: async () => null,
         },
       });
 
@@ -317,12 +319,19 @@ describe("a mention's conversation turn", () => {
       ["set_follow_up"],
       undefined,
     ]);
+    // In a DM it is refused, with what works there instead.
+    const wait = ["wait_for"];
+    expect(queuedTurns.map((turn) => turn.wait_tools)).toEqual([
+      wait,
+      wait,
+      wait,
+    ]);
     // One who called may ask of another channel, from a channel or their DM.
-    const both = ["read_channel", "search_channels"] as const;
+    // The search is not among them while no app asks for its scope.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
-      [...both],
-      [...both],
-      [...both],
+      ["read_channel"],
+      ["read_channel"],
+      ["read_channel"],
     ]);
     // A runtime that did not say it knows the draft is handed the four alone
     // when it takes the turn.

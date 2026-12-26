@@ -8,6 +8,7 @@ import {
   putSlackBindingResponseSchema,
   reenableSlackBindingRequestSchema,
   reenableSlackBindingResponseSchema,
+  removeSlackBindingResponseSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   slackBindingParamsSchema,
@@ -126,6 +127,22 @@ export function registerSlackBindingRoutes(
       reenableSlackBindingResponseSchema,
       reenabled,
     );
+  });
+
+  apiRoute(router, "removeSlackBinding", async (context) => {
+    const params = requireParams(context, slackBindingParamsSchema);
+    const removed = await service.removeSlackBinding(
+      context.get("caller"),
+      params.id,
+      params.binding_id,
+    );
+    logger?.info("Deleted Slack channel taken off the agent's list", {
+      agent_id: params.id,
+      surface_binding_id: removed.surface_binding_id,
+      receipt_id: removed.receipt_id,
+      replayed: removed.receipt_id === null,
+    });
+    return jsonWithSchema(context, removeSlackBindingResponseSchema, removed);
   });
 
   for (const decision of ["approve", "reject"] as const) {

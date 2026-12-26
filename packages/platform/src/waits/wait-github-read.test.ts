@@ -9,6 +9,7 @@ import type {
 } from "../action/ports/github-api.ts";
 import {
   GitHubCallError,
+  type GitHubConversationRead,
   GitHubGateError,
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
@@ -62,6 +63,7 @@ function world() {
     refuse: null as Error | null,
   };
   const works: GitHubWork[] = [];
+  const agentReads: GitHubConversationRead[] = [];
   const spent: [string, number][] = [];
   const noted: unknown[] = [];
   const asked: string[] = [];
@@ -111,6 +113,11 @@ function world() {
           context: { repositoryId: work.repositoryName ? "api" : "web" },
         } as never;
       },
+      conversationRead: async (read) => {
+        agentReads.push(read);
+        if (state.refuse !== null) throw state.refuse;
+        return { api, unit: async () => "unit-1" } as never;
+      },
     },
     quota: {
       spend: async (unit, requests) => {
@@ -135,7 +142,7 @@ function world() {
     pullRequestNumber: 7,
     kind,
   });
-  return { state, reader, target, works, spent, noted, asked };
+  return { state, reader, target, works, agentReads, spent, noted, asked };
 }
 
 describe("a wait on a pull request's checks", () => {
@@ -519,6 +526,53 @@ describe("what a read passes and spends", () => {
       kind: "unread",
       againInMs: 60 * MINUTE,
     });
+  });
+});
+
+describe("a wait armed in a conversation", () => {
+  const agent = { workspaceId: randomUUID(), agentId: randomUUID() };
+  const pull = { repositoryId: "web", pullRequestNumber: 7 };
+
+  test("is read as the agent's own read-only access, never as a session's, with CI by its own switch", async () => {
+    const { state, reader, works, agentReads, spent, asked } = world();
+    state.ci.set(state.headSha, { checkRuns: [run("lint")] });
+    expect(
+      await reader.read({ ...agent, ...pull, kind: "pr_checks" }, {}),
+    ).toMatchObject({ kind: "happened", facts: { failed_count: 0 } });
+    expect(works).toEqual([]);
+    expect(agentReads).toEqual([
+      { ...agent, repositoryId: "web", kind: "ci_status" },
+      { ...agent, repositoryId: "web", kind: "pull_request" },
+    ]);
+    // The check runs and the pull request, and nothing beside them.
+    expect(asked).toEqual(["pull", "ci"]);
+    expect(spent).toEqual([["unit-1", 3]]);
+  });
+
+  test("says of a review who and what verdict, and nothing they wrote", async () => {
+    const { state, reader, asked } = world();
+    const left = { ...review(5, person("mina")), body: "the secret plan" };
+    state.reviewPages = [[left]];
+    state.permissions.mina = "write";
+    const read = await reader.read(
+      { ...agent, ...pull, kind: "pr_review" },
+      {},
+    );
+    expect(read).toMatchObject({
+      kind: "happened",
+      facts: { author: "mina", review_state: "APPROVED" },
+    });
+    expect(JSON.stringify(read)).not.toContain("the secret plan");
+    expect(asked).toEqual(["reviews 1", "permission mina"]);
+  });
+
+  test("ends once the agent's own settings refuse the read, but not when GitHub gives no answer", async () => {
+    const { state, reader } = world();
+    const merge = { ...agent, ...pull, kind: "pr_merged" as const };
+    state.refuse = new ForgeCredentialError("no App");
+    expect(await reader.read(merge, {})).toMatchObject({ kind: "unread" });
+    state.refuse = new GitHubGateError("feature_off", null);
+    expect(await reader.read(merge, {})).toEqual({ kind: "refused" });
   });
 });
 

@@ -61,6 +61,7 @@ const UNTRACED_SESSIONS: SessionAccess = {
   visibleTo: async () => true,
   originOf: async () => null,
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
 };
 const ZWSP = "​";
 const CATALOG = {
@@ -285,6 +286,12 @@ function harness(
     },
     dispatchWorkflow: unused,
     itemState: unused,
+    lastChangedItem: unused,
+    listItemTimeline: unused,
+    listItemEdits: unused,
+    listWorkflowRuns: unused,
+    checkedByActionsAlone: unused,
+    listOpenPullRequestHeads: unused,
     getWorkflowRun: unused,
     getCommitCi: unused,
     rerunWorkflow: unused,

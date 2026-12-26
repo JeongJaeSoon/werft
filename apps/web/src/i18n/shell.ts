@@ -69,6 +69,11 @@ export const shellKo = {
   "shell.slackAccount.unreadable":
     "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
+  "shell.primaryOwner.deletion":
+    "삭제를 예약한 대화가 1개 있습니다. {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
+  "shell.primaryOwner.deletions":
+    "삭제를 예약한 대화가 {count}개 있습니다. 가장 이른 것은 {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
+  "shell.primaryOwner.deletionsOpen": "숨긴 대화 열기",
   "shell.primaryOwner.close": "닫기",
   "shell.ownerGiven.password":
     "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 어드민에게 알리세요.",
@@ -81,6 +86,21 @@ export const shellKo = {
     "{when}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
   "shell.slackEnded.open": "Slack 설정 보기",
   "shell.slackEnded.close": "닫기",
+  "shell.deletionsReleased.one":
+    "예약한 대화 삭제 1개가 {when}에 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+  "shell.deletionsReleased":
+    "예약한 대화 삭제 {count}개가 {when}에 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+  "shell.deletionsReleased.close": "닫기",
+  "shell.loginMethods.linked":
+    "{when}에 내 계정에 로그인 수단이 연결되었습니다: {name}. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.unlinked":
+    "{when}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: {name}. 내가 하지 않았다면 바로 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.many":
+    "내 계정의 로그인 수단이 {count}번 바뀌었습니다: {changes}. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요.",
+  "shell.loginMethods.many.linked": "{name} 연결",
+  "shell.loginMethods.many.unlinked": "{name} 해제",
+  "shell.loginMethods.open": "내 로그인 수단 보기",
+  "shell.loginMethods.close": "닫기",
   "shell.keysRevoked.one": "어드민이 내 API 키를 폐기했습니다: {name}",
   "shell.keysRevoked.many": "어드민이 내 API 키 {count}개를 폐기했습니다.",
   "shell.keysRevoked.open": "내 API 키 보기",
@@ -162,6 +182,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.slackAccount.unreadable":
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
+  "shell.primaryOwner.deletion":
+    "1 conversation is scheduled for deletion. Deletion begins on {when}, and you can cancel it until then.",
+  "shell.primaryOwner.deletions":
+    "{count} conversations are scheduled for deletion. The first deletion begins on {when}, and you can cancel each one until it begins.",
+  "shell.primaryOwner.deletionsOpen": "Open hidden conversations",
   "shell.primaryOwner.close": "Close",
   "shell.ownerGiven.password":
     "You transferred the primary owner role to {name} on {when}. If this wasn't you, change your password now and tell another admin.",
@@ -174,6 +199,21 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "The Werft app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
   "shell.slackEnded.open": "See Slack settings",
   "shell.slackEnded.close": "Close",
+  "shell.deletionsReleased.one":
+    "1 scheduled conversation deletion was called off on {when}. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
+  "shell.deletionsReleased":
+    "{count} scheduled conversation deletions were called off on {when}. The conversations were not deleted and stay hidden. Schedule them again if you still want them deleted.",
+  "shell.deletionsReleased.close": "Close",
+  "shell.loginMethods.linked":
+    "A sign-in method was connected to your account on {when}: {name}. If this wasn't you, disconnect it now and tell a workspace admin.",
+  "shell.loginMethods.unlinked":
+    "A sign-in method was disconnected from your account on {when}: {name}. If this wasn't you, tell a workspace admin now.",
+  "shell.loginMethods.many":
+    "Your sign-in methods changed {count} times: {changes}. If any of these wasn't you, check your sign-in methods now and tell a workspace admin.",
+  "shell.loginMethods.many.linked": "{name} connected",
+  "shell.loginMethods.many.unlinked": "{name} disconnected",
+  "shell.loginMethods.open": "See my sign-in methods",
+  "shell.loginMethods.close": "Close",
   "shell.keysRevoked.one": "An admin revoked your API key: {name}",
   "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
   "shell.keysRevoked.open": "See my API keys",
@@ -255,6 +295,11 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "Slackでアカウントを確認できませんでした。ワークスペースの管理者に、Slackの接続を確認するよう伝えてください。",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
+  "shell.primaryOwner.deletion":
+    "削除を予約した会話が 1 件あります。{when}に削除を始め、それまでは取り消せます。",
+  "shell.primaryOwner.deletions":
+    "削除を予約した会話が {count} 件あります。最も早いものは{when}に削除を始め、それまでは取り消せます。",
+  "shell.primaryOwner.deletionsOpen": "非表示の会話を開く",
   "shell.primaryOwner.close": "閉じる",
   "shell.ownerGiven.password":
     "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにパスワードを変更し、別の管理者に知らせてください。",
@@ -267,6 +312,21 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "{when}に Slack の Werft アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
   "shell.slackEnded.open": "Slack 設定を見る",
   "shell.slackEnded.close": "閉じる",
+  "shell.deletionsReleased.one":
+    "予約した会話の削除 1 件が{when}に解除されました。会話は削除されず、非表示のままです。削除が必要なら、もう一度予約してください。",
+  "shell.deletionsReleased":
+    "予約した会話の削除 {count} 件が{when}に解除されました。会話は削除されず、非表示のままです。削除が必要なら、もう一度予約してください。",
+  "shell.deletionsReleased.close": "閉じる",
+  "shell.loginMethods.linked":
+    "{when}にあなたのアカウントにログイン方法が連携されました: {name}。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
+  "shell.loginMethods.unlinked":
+    "{when}にあなたのアカウントからログイン方法の連携が解除されました: {name}。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
+  "shell.loginMethods.many":
+    "あなたのアカウントのログイン方法が {count} 回変わりました: {changes}。心当たりのないものがある場合は、すぐにログイン方法を確認し、ワークスペース管理者に知らせてください。",
+  "shell.loginMethods.many.linked": "{name} の連携",
+  "shell.loginMethods.many.unlinked": "{name} の解除",
+  "shell.loginMethods.open": "自分のログイン方法を見る",
+  "shell.loginMethods.close": "閉じる",
   "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
   "shell.keysRevoked.many":
     "管理者があなたの API キー {count} 件を失効しました。",

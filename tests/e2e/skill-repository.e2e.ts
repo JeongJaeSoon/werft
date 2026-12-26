@@ -286,13 +286,7 @@ describe("a skill repository over public HTTP", () => {
       const versionId = await approveWaiting(repository, listed.id, null);
 
       // 3. require that version of the stack's agent, as the console does.
-      const { items } = await web<{
-        items: { id: string; active_release_id: string | null }[];
-      }>(200, "GET", "/v1/agents?limit=100");
-      agentId = items.find(
-        (agent) => agent.active_release_id === stack.releaseId,
-      )?.id;
-      if (agentId === undefined) throw new Error("no agent runs the release");
+      agentId = stack.agentId;
       const attached = await web<{
         attachment: { version_id: string | null; follows: boolean } | null;
       }>(200, "PUT", `/v1/agents/${agentId}/skills/${NAME}`, {

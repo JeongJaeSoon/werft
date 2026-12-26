@@ -127,7 +127,7 @@ function world(
   const agents: Pick<AgentStore, "get" | "releaseSuperseded"> = {
     get: async () =>
       ({
-        agent: { name: "재무 분석가 <!here>", active_release_id: active },
+        agent: { name: "재무 분석가 <!here>", active_settings_id: active },
       }) as AgentDetail,
     releaseSuperseded: async (_workspace, _agent, id) =>
       [...approved].some((other) => createdAt(other) > createdAt(id)),
@@ -271,7 +271,7 @@ describe("deployment welcome", () => {
     });
     // The name goes out escaped: it notifies no one.
     expect(slackOutboxText(first?.body ?? { text: "" })).toBe(
-      slackWelcomeText("재무 분석가 &lt;!here&gt;"),
+      slackWelcomeText("재무 분석가 &lt;!here&gt;", false),
     );
     expect(slackOutboxText(first?.body ?? { text: "" })).not.toContain("<!");
   });
@@ -527,7 +527,7 @@ describe("deployment welcome", () => {
       agents: {
         get: async () =>
           ({
-            agent: { name: "Analyst", active_release_id: R1.id },
+            agent: { name: "Analyst", active_settings_id: R1.id },
           }) as AgentDetail,
         releaseSuperseded: async () => false,
       },

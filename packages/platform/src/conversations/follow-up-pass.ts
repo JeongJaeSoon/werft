@@ -9,6 +9,7 @@ import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
 import type {
   DueFollowUp,
+  DueInThread,
   FollowUpBlock,
   FollowUpRecord,
   FollowUpStore,
@@ -17,7 +18,8 @@ import type {
 
 // The pass that wakes follow-ups: reads each one whose time has come, and
 // from its latest try in its thread's line waits, queues the agent's own
-// turn, ends it woken, or closes it as the server's down time.
+// turn, ends it woken, holds it for a person, or closes it as the server's
+// down time.
 
 /**
  * Whether the pass wakes turns. `record`: it reads and judges each due
@@ -27,7 +29,7 @@ export const FOLLOW_UP_WAKING: "record" | "on" = "record";
 
 /** The first line of a woken turn's input, before when it was set and its note. */
 export const FOLLOW_UP_TURN_FIRST_LINE =
-  'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". You may also propose a task.';
+  'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". If it needs work done, open a task for it, or hand it to one already open; with neither tool, propose one if you can.';
 
 /**
  * What a woken turn starts with: the fixed first line, when the follow-up
@@ -64,7 +66,7 @@ export type FollowUpWoke =
 
 export type FollowUpPassDeps = {
   store: Pick<FollowUpStore, "due" | "tryOf" | "wokenAtomic">;
-  placeOf(due: DueFollowUp): Promise<FollowUpPlaceRead>;
+  placeOf(due: DueInThread): Promise<FollowUpPlaceRead>;
   /**
    * Judges the follow-up where its conditions are judged and, when it
    * wakes, writes its turn and queues it under the follow-up's id and
@@ -91,10 +93,11 @@ export type FollowUpPassDeps = {
 };
 
 export type FollowUpPassResult = {
-  /** Turns queued, follow-ups ended woken, and follow-ups dropped. */
+  /** Turns queued, and follow-ups ended woken, dropped, or held for a person. */
   queued: number;
   woken: number;
   dropped: number;
+  held: number;
   failed: number;
 };
 
@@ -126,6 +129,7 @@ export async function runFollowUpPass(
     queued: 0,
     woken: 0,
     dropped: 0,
+    held: 0,
     failed: 0,
   };
 
@@ -154,8 +158,8 @@ export async function runFollowUpPass(
     });
     if (record) {
       const verdict =
-        woke.outcome === "dropped"
-          ? `dropped:${woke.reason}`
+        woke.outcome === "dropped" || woke.outcome === "held"
+          ? `${woke.outcome}:${woke.reason}`
           : woke.outcome === "wait"
             ? `wait:${woke.on}`
             : woke.outcome;
@@ -171,9 +175,12 @@ export async function runFollowUpPass(
         ...ids,
         turn_id: woke.turnId,
       });
-    } else if (woke.outcome === "dropped") {
-      result.dropped += 1;
-      deps.logger.info("Follow-up dropped", { ...ids, reason: woke.reason });
+    } else if (woke.outcome === "dropped" || woke.outcome === "held") {
+      result[woke.outcome] += 1;
+      deps.logger.info(`Follow-up ${woke.outcome}`, {
+        ...ids,
+        reason: woke.reason,
+      });
     }
   };
 

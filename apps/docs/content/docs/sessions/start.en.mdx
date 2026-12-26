@@ -55,7 +55,7 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 | `title` | No | Session title (derived from the first `message` if omitted) |
 | `preview` | No | Set `true` to start a pre-publish preview session (web login only) |
 
-Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.release_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
+Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
 ## Start without a repository [#without-repository]
 
@@ -79,7 +79,7 @@ Without a starting repository, no repository `CLAUDE.md` is read, and sending a 
 
 ## Preview
 
-An agent administrator can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `agent_release_id` instead of `agent_id`.
+An agent administrator can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `settings_id` instead of `agent_id`.
 
 - **Before publishing only**: A published agent uses saved settings at once, so the request is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Leave out `preview` and start a regular session.
 - **Pinned to the settings sent**: Starts on settings saved before publishing, and unlike regular sessions, does not follow changes to the current settings across turn boundaries.
@@ -154,6 +154,8 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 | `people` | Creator and users listed in `user_ids` |
 | `team` | Creator and current members of teams in `team_ids` |
 | `private_channel` | Current private Slack channel members who can use the agent |
+
+A `workspace` session the responsible team sees belongs to the team that was responsible when it was shared. After the agent changes teams, that team keeps seeing it and the new one does not ([When the responsible team changes](/agents/permissions#change-team)).
 
 Send `share_scope` (`private` or `workspace`) when creating a session to open it with that scope; omitted, it is `workspace`. Only a value sent from a web sign-in is remembered as that person's next default (`session_defaults.share_scope` in `GET /v1/auth/me`). A value sent with an API key and a later scope change leave it as it was, and the server never fills a remembered value into a request that omits it.
 

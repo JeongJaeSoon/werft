@@ -1,10 +1,21 @@
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import type { IdentityReader } from "@werft-ai/platform";
-import { and, arrayContains, eq, exists, isNull, ne, or } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  eq,
+  exists,
+  gte,
+  isNull,
+  ne,
+  notExists,
+  or,
+} from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
+  agentTeamChanges,
   apiKeys,
   linkedAccounts,
   memberships,
@@ -64,7 +75,8 @@ export async function agentAllowsSlackBot(
 
 /**
  * Whether a routine's row lets its run act now: it is on, or it is paused and
- * a run a person started is open.
+ * a run a person started is open. One started before the agent's managing team
+ * last changed acts no more, as that change stops the runs of those on.
  */
 export const routineRunsNow = (db: Database) =>
   or(
@@ -80,6 +92,17 @@ export const routineRunsNow = (db: Database) =>
               eq(routineRuns.routineId, routines.id),
               eq(routineRuns.state, "open"),
               routineRuns.manual,
+              notExists(
+                db
+                  .select({ id: agentTeamChanges.agentId })
+                  .from(agentTeamChanges)
+                  .where(
+                    and(
+                      eq(agentTeamChanges.agentId, routines.agentId),
+                      gte(agentTeamChanges.changedAt, routineRuns.createdAt),
+                    ),
+                  ),
+              ),
             ),
           ),
       ),

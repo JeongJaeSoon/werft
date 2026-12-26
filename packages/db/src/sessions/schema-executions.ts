@@ -320,9 +320,10 @@ export const executions = pgTable(
   "executions",
   {
     id: text().primaryKey(),
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id),
+    // Null only on a warm launch no session was given yet (see
+    // `worker_launches.warm`); the CHECK below ties it to generation 0, which
+    // no session's launch ever has.
+    sessionId: uuid("session_id").references(() => sessions.id),
     backend: text().notNull(),
     providerRef: text("provider_ref"),
     launchOperationId: text("launch_operation_id"),
@@ -343,6 +344,10 @@ export const executions = pgTable(
       table.sessionId,
       table.generation,
     ),
+    check(
+      "executions_session_generation_check",
+      sql`(${table.sessionId} IS NULL) = (${table.generation} = 0)`,
+    ),
   ],
 );
 
@@ -358,6 +363,9 @@ export const attempts = pgTable(
     executionId: text("execution_id").notNull(),
     leaseEpoch: integer("lease_epoch").notNull(),
     acceptsSessionEnvironment: boolean("accepts_session_environment")
+      .notNull()
+      .default(false),
+    setsAttachedEnvironment: boolean("sets_attached_environment")
       .notNull()
       .default(false),
     reportsRepositoryCommands: boolean("reports_repository_commands")
@@ -598,6 +606,17 @@ export const workerLaunches = pgTable(
       withTimezone: true,
     }),
     handoverToldAt: timestamp("handover_told_at", { withTimezone: true }),
+    // A worker started ahead of any session. Until a session is given it has
+    // no session and generation 0 (the CHECK below), and holds no execution
+    // slot. Giving it a session writes the session's generation, and moves
+    // `slot_reserved_at` and `created_at` to then: what they time is the
+    // session's launch. `warm` stays, since its resource keeps the name it
+    // was started under. Its worker's first poll writes
+    // `warm_first_polled_at`.
+    warm: boolean().notNull().default(false),
+    warmFirstPolledAt: timestamp("warm_first_polled_at", {
+      withTimezone: true,
+    }),
     slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -628,6 +647,11 @@ export const workerLaunches = pgTable(
     index("worker_launches_handover_told_idx")
       .on(table.slotReleasedAt)
       .where(sql`${table.handoverToldAt} IS NOT NULL`),
+    // The launches that ended since a given time: whose sessions saved since
+    // then, while another's saves fail (`mayLeaveUnsaved`).
+    index("worker_launches_released_idx")
+      .on(table.slotReleasedAt)
+      .where(sql`${table.slotReleasedAt} IS NOT NULL`),
     // Every reservation asks whether this session already holds a launch.
     index("worker_launches_open_session_idx")
       .on(table.sessionId)
@@ -657,6 +681,13 @@ export const workerLaunches = pgTable(
     check(
       "worker_launches_runtime_check",
       sql`${table.runtime} IS NULL OR ${table.runtime} IN ('default', 'standard', 'highest')`,
+    ),
+    // A launch for a session has a generation past 0; one reserved for no
+    // session is a warm one at generation 0, or an ordinary one from before
+    // launches were pinned to a session, which keeps the generation it had.
+    check(
+      "worker_launches_warm_generation_check",
+      sql`${table.generation} >= 0 AND ((${table.sessionId} IS NOT NULL AND ${table.generation} > 0) OR (${table.sessionId} IS NULL AND ((${table.generation} = 0) = ${table.warm})))`,
     ),
   ],
 );
@@ -732,11 +763,11 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
-// for a session whose agent release names a server). `egress_report` carries
-// no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`), held to the address its
-// worker bound: another is refused. All are issued, extended and revoked
-// together, and a token only ever works for its own purpose.
+// for a session whose agent release names a server). `egress_report` is the
+// egress trace ID, no credential: the forward proxy reads it to ask what the
+// attempt may reach and to name what it turned away (`egress_denials`), held
+// to the address its worker bound: another is refused. All are issued,
+// extended and revoked together, and a token works for its own purpose only.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -751,8 +782,8 @@ export const workerCredentials = pgTable(
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
     // When the worker's own bind (`egress_start_bind`) first held this
-    // `egress_report` token, written with its binding. A worker whose bind
-    // failed hands its engine no token, so the engine's calls go out unmarked.
+    // egress trace ID, written with its binding. A worker whose bind failed
+    // hands its engine none, so the engine's calls go out unmarked.
     startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -789,7 +820,7 @@ export const workerCredentials = pgTable(
 );
 
 // A destination the forward proxy refused an attempt's engine, reported with
-// its `egress_report` token: host and port only (no path seen in a tunnel),
+// its egress trace ID:host and port only (no path seen in a tunnel),
 // one row per turn (null outside one), host:port, method and reason, counting
 // how often that refusal came again; as many rows as the attempt meets
 // refusals, kept past the attempt and past audit retention: nothing deletes a
@@ -1123,7 +1154,8 @@ export const egressBundlePlaces = pgTable(
 
 // A request to allow a host:port the workspace's agents were refused: one
 // open request per address, whichever agents ask. Closed ones stay as the
-// record of what was allowed or returned, and why.
+// record of what was allowed or returned, and why; one is cancelled when the
+// agent that asked goes to another managing team.
 export const egressAllowRequests = pgTable(
   "egress_allow_requests",
   {
@@ -1133,7 +1165,9 @@ export const egressAllowRequests = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     host: text().notNull(),
     port: integer().notNull(),
-    state: text().$type<"open" | "allowed" | "returned">().notNull(),
+    state: text()
+      .$type<"open" | "allowed" | "returned" | "cancelled">()
+      .notNull(),
     decidedByUserId: uuid("decided_by_user_id"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     /** Where an allowed request's addresses went. */
@@ -1159,7 +1193,7 @@ export const egressAllowRequests = pgTable(
     ),
     check(
       "egress_allow_requests_value_check",
-      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned', 'cancelled') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
     ),
   ],
 );

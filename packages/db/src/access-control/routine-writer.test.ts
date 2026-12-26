@@ -154,7 +154,7 @@ const made = async (principal: Principal) => {
   const input = routineInput(world, {
     createdByUserId: principal.actor?.userId ?? null,
   });
-  const result = await store.createAudited(input, {
+  const result = await store.createAudited(input, null, {
     principal,
     receiptId: randomUUID(),
     idempotencyKey: randomUUID(),
@@ -177,6 +177,7 @@ const saved = (
       principal,
       receiptId: randomUUID(),
       operation: "save_routine_instructions",
+      teamChangedAt: null,
     },
   );
 
@@ -297,6 +298,7 @@ describe("what a routine keeps of who wrote its instructions", () => {
           principal: by(SAVER),
           receiptId: randomUUID(),
           operation: "save_routine_instructions",
+          teamChangedAt: null,
         },
       ),
     ).toBeNull();
@@ -314,6 +316,7 @@ describe("what a routine keeps of who wrote its instructions", () => {
         principal: by(SAVER, "guest"),
         receiptId: randomUUID(),
         operation: "edit_routine",
+        teamChangedAt: null,
       },
     );
     expect(await kept(id)).toEqual({ by: SAVER, kind: "guest" });

@@ -154,11 +154,15 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
 /** Whether the list says it; one that does not tells of nothing left out. */
 function says(
   words: string,
-  list: { items: unknown[]; next_cursor: string | null },
+  list: {
+    items: unknown[];
+    next_cursor: string | null;
+    people?: unknown[] | undefined;
+  },
 ) {
   if (JSON.stringify(list).includes(words)) return true;
-  const { items, next_cursor, ...counts } = list;
-  expect([items, next_cursor]).toEqual([[], null]);
+  const { items, next_cursor, people = [], ...counts } = list;
+  expect([items, next_cursor, people]).toEqual([[], null, []]);
   expect(Object.values(counts).filter((count) => count !== 0)).toEqual([]);
   return false;
 }

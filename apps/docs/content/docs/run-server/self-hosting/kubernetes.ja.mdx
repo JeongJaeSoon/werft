@@ -41,7 +41,7 @@ sidecar 注入や ambient が有効なクラスタでは、chart と scheduler �
 | 応答サーバー | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
 | 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
 | 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
-| egress proxy | proxy は worker の egress report token を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
+| egress proxy | proxy は worker の外部接続の追跡番号を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
 | migrate・アップグレード前検査・cut-turn-retry-since の Job、checkpoint-gc・session-archive・session-purge の CronJob | 従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、設置やアップグレードも失敗します。 |
 | worker イメージの事前取得 | hook ではなく常に動く DaemonSet です。sidecar の `istio-init` が `NET_ADMIN` を要求するため Pod Security に拒否されることがあり、ノードごとに sidecar の資源も付きます。 |
 
@@ -183,7 +183,7 @@ egressProxy:
 
 - **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要です。オンにすると Deployment に `replicas` を書かず HPA が数を決めるため、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減り、HPA が `minReplicas` に戻すことがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではありません。運用中の api CPU を見て調整します。
 - **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `55` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `55` を下回らないようにします。
-- **DB 接続**: api Pod 1 個は DB 接続を最大 15 個開きます。`maxReplicas` が `2` より大きい場合は、増える Pod 数 × 15 を [DB 接続の契約](/run-server/self-hosting/reference/database)の合計に足して `max_connections` と比べます。`maxReplicas: 4` なら 30 個増えます。
+- **DB 接続**: api は `maxReplicas` と DB の `max_connections` から自分のプールの大きさを決めます（[DB 接続の契約](/run-server/self-hosting/reference/database)）。DB が小さくても api Pod 1 個は最大 16 個開くことがあるため、`max_connections` は `maxReplicas` × 16 + 68 以上にします。`maxReplicas: 4` なら 132 です。足りない場合、api は起動時に警告を残します。
 - **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler のノード縮小が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
 - **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置くよう優先するだけです（`ScheduleAnyway`）。分散できなくても Pod は起動します。
 
@@ -434,7 +434,20 @@ chart は次の場合にレンダリングを拒否します。
 
 無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、chart が描かなくなっても Helm は削除しません。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
 
-- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
+#### docker セッションの分離の確認 [#docker-gate]
+
+有効にした設置では、このクラスターが docker セッションを切り離せるかを scheduler が自分で確認します。docker セッションと同じ形で、セッションの資格情報と作業領域を持たない Pod を専用 namespace に一つ起動し、終わると削除します。確認するのは次の四つです。
+
+- `worker.vm.runtimeClassName` の handler が Kata で、docker 枠がノードと別のカーネルで動く。
+- docker 枠の起動スクリプトがホストのデバイスを見ず、VM の中で動いた。
+- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。Pod Security などの別のルールが先に拒否すると、この項目は通過しない。そのルールを緩めて合わせない。
+- Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
+
+scheduler は docker の設定が変わるとすぐに、そうでなければ 1 日に 1 回確認します。起動時に、同じ設定で 1 日以内に得た結果があれば確認し直しません。確認のたびに Kata の Pod 一つとディスク（`worker.vm.docker.diskMb`、既定は約 8GiB）を作って消し、空いている Kata ノードがなければノードが新しく起動することがあります。結果を得られない項目が一つでもあれば合格ではなく、7 日を過ぎた合格も合格とみなしません。最後の結果と理由は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
+
+VM の中の root がネットワークのどこに届くかを調べる試験は、このバージョンにはまだありません。そのため今は合格する設置がなく、確認の結果にかかわらず docker セッションは起動しません。
+
+- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。scheduler の分離の確認は実際のクラスターでまだ実測しておらず、EKS と IPv6 のクラスターでも実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
 
 ## 確認 [#확인]
 
@@ -485,6 +498,10 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
+scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。今回の設置やアップグレードが実行する Job がすべて終わり、すべて遮断されていたときだけ「合格」です。一つでも届いた場所があれば「不合格」、終わっていない Job があれば「確認できず」と示します。それより前に動いた Job や、もう実行しない Job の結果は数えません。別のバージョンで得た結果は「再確認が必要」と示します。一度も確認していなければ「未確認」です。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
+
+<a id="isolation-verdict" />
+
 | 判定 | 意味 | 対応 |
 | --- | --- | --- |
 | `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かず、メタデータアドレスも応答しませんでした | なし |
@@ -514,7 +531,7 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 
 - **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
 - **Pod・Job の失敗と CNI 隔離**: Pod と Job のログから Secret キー不足、不正な `installationId`、S3 保護設定エラー、image pull 失敗を切り分けます。NetworkPolicy を強制しない CNI には worker 隔離がなく、fixture chart の render 成功は公開 chart 設置の成功と異なります。
-- **api のログに `Egress token refused: it is held to another address` が出る**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt のトークンを worker 開始時の送信元アドレスに紐づけ、別アドレスから来たリクエストはそのリクエストだけを拒否します。トークンは別のアドレスでは使えず、紐づいたアドレスの worker はそのまま使い続けます。ログの行には attempt（`attempt_id`）、紐づいたアドレス（`bound_address`）、要求元のアドレス（`asking_address`）が入り、api プロセスごとに同じ attempt と要求元アドレスは 1 度だけ記録します。NodePort や LoadBalancer で proxy を公開する際に `externalTrafficPolicy` が `Cluster` だと、SNAT で送信元アドレスが変わって worker 自身のリクエストも拒否され、複数の worker が 1 つのアドレスに見えると互いに区別できないため、`externalTrafficPolicy: Local` のみを使います。拒否されたリクエストには[許可アドレス](/agents/network-access)が開きません。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることがありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため既定設置では起きません。
+- **api のログに `Egress trace ID refused: it is held to another address` が出る**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt の外部接続の追跡番号（`egress-trace-…`）を worker 開始時の送信元アドレスに紐づけ、別アドレスから来たリクエストはそのリクエストだけを拒否します。番号は別のアドレスでは使えず、紐づいたアドレスの worker はそのまま使い続けます。ログの行には attempt（`attempt_id`）、紐づいたアドレス（`bound_address`）、要求元のアドレス（`asking_address`）が入り、api プロセスごとに同じ attempt と要求元アドレスは 1 度だけ記録します。NodePort や LoadBalancer で proxy を公開する際に `externalTrafficPolicy` が `Cluster` だと、SNAT で送信元アドレスが変わって worker 自身のリクエストも拒否され、複数の worker が 1 つのアドレスに見えると互いに区別できないため、`externalTrafficPolicy: Local` のみを使います。拒否されたリクエストには[許可アドレス](/agents/network-access)が開きません。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることがありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため既定設置では起きません。
 - **ノード再起動後の api 準備遅延**: api は起動時に object store と PostgreSQL の応答を最大 90 秒間リトライし、`Waiting for the object store before starting` または `Waiting for the database before starting` を記録します。90 秒以内に応答がなければ `Refusing to start` で終了し Kubernetes が再起動します。この間 `kubectl rollout status` は再起動前の状態を見て成功で終わることがあるため、[確認](#확인)ブロックで `/readyz` を直接確認し、30 回以内に ready にならなければ数分後に再実行しながら `kubectl -n werft get pods`（`RESTARTS` 含む）と `kubectl -n werft logs deploy/werft-api` を確認します。
 - **手順 5 のコンソール接続断**: `sudo journalctl -u werft-console.service` でログを確認します。`lost connection to pod` のあとに `Forwarding from 127.0.0.1:3000` が再び出ていれば新しい api Pod に再接続されています。
 

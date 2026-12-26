@@ -75,18 +75,19 @@ export async function startConsole(
   };
 }
 
-/** A page of its own context, in English and 1440 wide unless told, traced. */
+/** A page of its own context, in English and 1440×900 unless told, traced. */
 export async function openPage(
   console: Console,
   view: {
     readonly locale?: string;
     readonly width?: number;
+    readonly height?: number;
     readonly trace?: boolean;
   } = {},
 ): Promise<Page> {
   const context = await console.browser.newContext({
     locale: view.locale ?? "en-US",
-    viewport: { width: view.width ?? 1440, height: 900 },
+    viewport: { width: view.width ?? 1440, height: view.height ?? 900 },
   });
   if (view.trace !== false) {
     await context.tracing.start({ screenshots: true, snapshots: true });

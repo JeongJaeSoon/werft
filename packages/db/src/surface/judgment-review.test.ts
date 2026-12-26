@@ -333,6 +333,7 @@ test("the recent list is newest first, each with the last message's ts", async (
   ]);
   expect(Object.keys(items[0] ?? {}).sort()).toEqual([
     "answer",
+    "answeredWithLater",
     "channelId",
     "decision",
     "grade",

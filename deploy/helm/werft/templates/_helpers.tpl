@@ -511,6 +511,24 @@ reduced, adds no entry.
 {{- end }}
 {{- end -}}
 
+{{/*
+Which isolation checks this installation runs, for the scheduler, which stores
+their results, and the api, which shows them: the check Job's name, and the
+docker sessions' namespace while docker is on.
+*/}}
+{{- define "ap.isolationResultsEnv" -}}
+{{- if .Values.scheduler.enabled }}
+{{- if .Values.isolationCheck.enabled }}
+- name: EXECUTION_K8S_ISOLATION_CHECK_JOB
+  value: {{ include "ap.fullname" . }}-isolation-check
+{{- end }}
+{{- with (include "ap.dockerNamespaces" . | fromJson).current }}
+- name: EXECUTION_K8S_DOCKER_NAMESPACE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:
@@ -566,11 +584,10 @@ reduced, adds no entry.
 
 {{/*
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
-by the env names earlier releases read. No role reads them now: the migrate
-Job carries one an earlier release set in, once, while it has nothing saved.
-Those the contract gives a removedEnv (the eleven carried first, the worker
-idle time, the GC age and the three switches) it carries no more, only names
-as ignored, for one release more.
+by the env names earlier releases read. No role reads them now. For one
+release more the migrate Job carries TRACE_CONTENT_MODE and
+PACKAGES_MIN_RELEASE_AGE_DAYS in, once, while the key has nothing saved, and
+only names any other set one as ignored.
 */}}
 {{- define "ap.carriedSettingNames" -}}
 PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
@@ -600,10 +617,7 @@ for the rest the api's (api.extraEnv, then config.limits, then
 api.workspaceEnforce), and for the archive settings
 sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
 checkpointGc.dryRun alone, which were all their CronJobs read. Not merge:
-it takes a 0 for unset and lets a later source win. An empty TTL, GC age
-or idle time stopped the scheduler before, an empty event replay size the
-API, and an empty Slack wait the slack role; migrate reads "" as unset, so
-it goes as a blank it refuses.
+it takes a 0 for unset and lets a later source win.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -665,12 +679,8 @@ it goes as a blank it refuses.
 {{- range $source := $sources }}
 {{- if and (not $found) (hasKey $source $name) }}
 {{- $found = true }}
-{{- $value := index $source $name | toString }}
-{{- if and (or $ttl (has $name (list "SSE_REPLAY_MAX_BYTES" "SLACK_ROLE_INPUT_HOLD_SEC" "SLACK_ROLE_TASK_REPLY_WAIT_SEC"))) (eq $value "") }}
-{{- $value = " " }}
-{{- end }}
 - name: {{ $name | quote }}
-  value: {{ $value | quote }}
+  value: {{ index $source $name | toString | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -743,6 +753,7 @@ the api offer a level no worker runs under.
   "EXECUTION_K8S_DOCKER_NAMESPACE" "set worker.vm.docker"
   "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE" "leave it out: the chart carries it while docker sessions leave a namespace"
   "EXECUTION_K8S_DOCKER_POLICY_DIGEST" "leave it out: the chart hashes the docker rules it draws"
+  "EXECUTION_K8S_ISOLATION_CHECK_JOB" "set isolationCheck.enabled"
 -}}
 {{- range $name := sortAlpha $names -}}
 {{- if hasKey $keys $name -}}
@@ -779,6 +790,26 @@ waiting on a token that no longer opens anything.
 {{- define "ap.tmpMount" -}}
 - name: tmp
   mountPath: /tmp
+{{- end -}}
+
+{{- define "ap.auditExportKeyName" -}}{{ include "ap.fullname" . }}-audit-export-key{{- end -}}
+
+{{/*
+The audit export's key as a file, for migrate and the reconciler. Optional:
+without it the export alone waits, and says so.
+*/}}
+{{- define "ap.auditExportKeyVolume" -}}
+- name: audit-export-key
+  secret:
+    secretName: {{ include "ap.auditExportKeyName" . }}
+    defaultMode: 0440
+    optional: true
+{{- end -}}
+
+{{- define "ap.auditExportKeyMount" -}}
+- name: audit-export-key
+  mountPath: /run/werft/audit-export
+  readOnly: true
 {{- end -}}
 
 {{/*

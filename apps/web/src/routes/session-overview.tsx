@@ -17,6 +17,7 @@ import {
   avatarInitials,
   avatarTone,
   Badge,
+  Button,
   Code,
   cn,
   formatClockTime,
@@ -33,7 +34,9 @@ import {
   TableSum,
   TableTime,
 } from "@werft-ai/ui";
+import { EyeOff } from "lucide-react";
 import { Fragment } from "react";
+import { useHasPermission } from "../auth/guard.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
@@ -90,7 +93,8 @@ export function SessionsOverview({
             <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.id")}
             </TableHead>
-            <TableHead scope="col" variant="nowrap" ratio={0.8}>
+            {/* Never gives way to a long source beside it: a cut time says less than a cut name. */}
+            <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.started")}
             </TableHead>
             <TableHead scope="col" variant="numeric">
@@ -255,6 +259,8 @@ function Row({
       ? t("session.sourceDeleted")
       : undefined;
   const name = session.title ?? withheld ?? session.id;
+  const hides = useHasPermission("conversation.hide");
+  const hideName = t("hiddenConversations.hideOf", { name });
   const agentName =
     session.agent?.name ??
     t(session.agent_hidden ? "session.agent.hidden" : "sessionList.agentNone");
@@ -385,7 +391,21 @@ function Row({
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <AdminStopButton session={session} />
+        <span className="flex justify-end">
+          <AdminStopButton session={session} />
+          {hides ? (
+            <Button asChild variant="ghost" size="icon-sm">
+              <Link
+                to="/sessions/hidden/new"
+                search={{ conversation: session.id }}
+                aria-label={hideName}
+                title={hideName}
+              >
+                <EyeOff strokeWidth={1.5} aria-hidden="true" />
+              </Link>
+            </Button>
+          ) : null}
+        </span>
       </TableCell>
     </TableRow>
   );

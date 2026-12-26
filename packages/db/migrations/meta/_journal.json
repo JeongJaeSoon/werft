@@ -3921,34 +3921,7 @@
       "when": 1798191538242,
       "tag": "0734_session_found_by_search",
       "breakpoints": true
-    },
-    {
-      "idx": 735,
-      "version": "7",
-      "when": 1798205832450,
-      "tag": "0735_provider_usage_corrected",
-      "breakpoints": true
-    },
-    {
-      "idx": 736,
-      "version": "7",
-      "when": 1798205832451,
-      "tag": "0736_slack_app_cleanups",
-      "breakpoints": true
-    },
-    {
-      "idx": 737,
-      "version": "7",
-      "when": 1798205832452,
-      "tag": "0737_conversation_first_day_apart",
-      "breakpoints": true
-    },
-    {
-      "idx": 738,
-      "version": "7",
-      "when": 1798205832453,
-      "tag": "0738_routine_edits_and_manual_runs",
-      "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

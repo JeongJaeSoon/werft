@@ -77,6 +77,7 @@ import {
   useSlackChannels,
   useSlackNotice,
 } from "./queries.ts";
+import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
 import {
   type Binding,
@@ -896,7 +897,14 @@ export function SlackChannels({
   // A left or gone binding takes no input and sends nothing, so a switch that
   // reads "on" would be a lie.
   const actionsOf = (row: Binding, name: string) =>
-    !isLive(row) || !manages ? (
+    manages && row.status === "gone" ? (
+      <RemoveChannel
+        agentId={agentId}
+        bindingId={row.id}
+        name={name}
+        onDone={notify}
+      />
+    ) : !isLive(row) || !manages ? (
       <Text as="span" variant="sub">
         {t(
           !isLive(row)

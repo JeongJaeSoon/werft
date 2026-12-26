@@ -6,6 +6,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_PERMISSION_REVOKED_REASON,
   TURN_SOURCE_DELETED_REASON,
 } from "@werft-ai/contracts";
@@ -90,6 +91,7 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 export const REVOKE_EXECUTION = "revoke_execution";
 
@@ -169,13 +171,15 @@ type StopBy =
   | "execution revocation"
   | "source deletion"
   | "emergency stop"
-  | "agent deletion";
+  | "agent deletion"
+  | "hiding of its conversation";
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<
-  Record<StopBy | "permission revocation", string>
+  Record<StopBy | "permission revocation", CancelledTurnReason>
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
+  "hiding of its conversation": TURN_CONVERSATION_HIDDEN_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
   "source deletion": TURN_SOURCE_DELETED_REASON,
 };
@@ -198,7 +202,7 @@ export async function cancelQueuedInput(
     .set({
       status: "cancelled",
       endedAt: now,
-      terminalReason: CANCELLED_REASONS[by] ?? "terminated",
+      terminalReason: cancelledFor(CANCELLED_REASONS[by] ?? "terminated"),
     })
     .where(
       and(
@@ -252,7 +256,11 @@ export async function cancelQueuedInput(
         status: "failed",
         error: {
           code:
-            by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
+            by === "permission revocation"
+              ? "FORBIDDEN"
+              : by === "source deletion"
+                ? "SOURCE_DELETED"
+                : "SESSION_STOPPED",
           message: `input cancelled by ${by} before it ran`,
         },
         // `result` stays the acceptance response (receiptSchema.result).

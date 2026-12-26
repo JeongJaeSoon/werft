@@ -244,7 +244,11 @@ function RequestRow({
                       ? "networkAccess.requests.state.allowedAgent"
                       : "networkAccess.requests.state.allowedWorkspace",
                   )
-                : t("networkAccess.requests.state.returned")}
+                : t(
+                    request.state === "cancelled"
+                      ? "agentEgress.state.cancelled"
+                      : "networkAccess.requests.state.returned",
+                  )}
             </Badge>
           )}
         </div>

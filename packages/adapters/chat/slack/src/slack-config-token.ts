@@ -57,31 +57,34 @@ const isDeadToken = (error: unknown) =>
 export type SlackConfigTokens = ReturnType<typeof createSlackConfigTokens>;
 
 /**
- * True only when Slack itself says the app is gone: export answers a gone
- * code to the app maker's own token. Another user's token may be told an app
- * it cannot manage is not there, and a probe that fails any other way proves
- * nothing, so both leave the caller to decide. A null `maker` takes any
- * user's word for it.
+ * The manifest Slack has for the app, read with the app maker's own token.
+ * `gone` only when Slack itself says the app is: export answers a gone code.
+ * Another user's token may be told an app it cannot manage is not there, and
+ * a probe that fails any other way proves nothing, so both are neither and
+ * leave the caller to decide. A null `maker` takes any user's word for it.
  */
-export async function slackLacksApp(
+export async function makersAppRead(
   api: Pick<SlackConfigApi, "exportApp">,
   tokens: SlackConfigTokens,
   workspaceId: string,
   app: { appId: string; maker: string | null },
-): Promise<boolean> {
+): Promise<{ gone: boolean; exported?: unknown }> {
   try {
     // The token in hand, not the one described before, must be the maker's.
     return await tokens.withToken(workspaceId, async (token, issuer) => {
-      if (app.maker !== null && issuer !== app.maker) return false;
-      await api.exportApp(token, app.appId);
-      return false;
+      if (app.maker !== null && issuer !== app.maker) return { gone: false };
+      return {
+        gone: false,
+        exported: await api.exportApp(token, app.appId),
+      };
     });
   } catch (error) {
-    return (
-      error instanceof SlackApiError &&
-      error.answered &&
-      SLACK_APP_GONE_CODES.has(error.code)
-    );
+    return {
+      gone:
+        error instanceof SlackApiError &&
+        error.answered &&
+        SLACK_APP_GONE_CODES.has(error.code),
+    };
   }
 }
 

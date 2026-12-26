@@ -1,6 +1,6 @@
-// Migrate runs this after the schema migration and before any role starts,
-// so every role reads the same installation settings: none of them reads the
-// old env variables. With --before-migrate, run before the schema migration,
+// Migrate runs this after the schema migration and before any role starts, to
+// carry in the old env variables still carried and name the rest: no role
+// reads any of them. With --before-migrate, run before the schema migration,
 // it only checks the installation may take this release's schema.
 //
 //   bun run apps/control-host/src/wiring/installation-config-carry.ts [--before-migrate]
@@ -47,12 +47,11 @@ export async function migrateStep(
     await requireSnapshotCarry(() => snapshotCarryBeforeMigrate(db));
     return [];
   }
-  const { warnings } = await carryInstallationConfig(
+  await requireSnapshotCarry(() => markSnapshotCarry(db));
+  return carryInstallationConfig(
     env,
     createPostgresInstallationConfigStore(db),
   );
-  await requireSnapshotCarry(() => markSnapshotCarry(db));
-  return warnings;
 }
 
 async function main(): Promise<void> {

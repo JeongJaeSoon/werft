@@ -356,6 +356,7 @@ describe("a private agent's usage", () => {
           creatorApiKeyId: null,
         }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     });
     expect(

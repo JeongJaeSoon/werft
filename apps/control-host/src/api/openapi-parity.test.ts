@@ -32,6 +32,7 @@ import type {
   AuthorizationPolicy,
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
+  ConversationHidingService,
   ConversationTurnListService,
   DirectMessageReadService,
   DirectMessageWriteService,
@@ -57,6 +58,7 @@ import type {
   JudgmentReviewService,
   LaunchRecordReadService,
   LinkedAccountService,
+  ManagingTeamService,
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
@@ -70,6 +72,7 @@ import type {
   SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
+  SessionRestartService,
   SessionService,
   SessionShareService,
   SessionStops,
@@ -189,6 +192,7 @@ import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
+import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
@@ -231,6 +235,9 @@ const NON_API_ROUTES = new Set([
   "GET /docs",
   "GET /docs/style-nonce.js",
   "GET /docs/scalar.js",
+  // The former path of POST /v1/agents/{id}/settings, kept for one release for
+  // a console tab opened before the rename. agents.test.ts covers it.
+  "POST /v1/agents/{id}/releases",
 ]);
 
 function apiApp() {
@@ -301,10 +308,12 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
+      registerConversationHidingRoutes(router, {} as ConversationHidingService);
       registerWatchRoutes(
         router,
         {} as WatchService,
         {} as StoppedWaitService,
+        {} as SessionRestartService,
         {} as EndingNoticeService,
       );
       registerTaskProposalStartRoutes(
@@ -351,6 +360,7 @@ function apiApp() {
         router,
         {} as TeamService,
         {} as AgentAdminService,
+        {} as ManagingTeamService,
         {} as SlackChannelSearchService,
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
@@ -486,7 +496,7 @@ test("every Hono handler is declared in the OpenAPI route table", () => {
   }
 });
 
-test("only the documentation UI routes are excluded from OpenAPI", () => {
+test("only the documentation UI routes and a former path are excluded from OpenAPI", () => {
   const served = registeredHonoRoutes();
   for (const route of NON_API_ROUTES) {
     expect(served).toContain(route);

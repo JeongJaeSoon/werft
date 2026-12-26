@@ -13,6 +13,8 @@ import type {
 export type JudgmentBufferPlace = {
   rollout: ConversationRollout;
   agentActive: boolean;
+  /** Which stop paused it: another value once it is on and paused again. */
+  agentStop?: string;
   /** Not active because it was deleted. */
   agentDeleted?: boolean;
   channelState: ConversationChannelState;
@@ -34,11 +36,11 @@ export const ENGAGED_THREAD_WINDOW_MS = 14 * 24 * 60 * 60_000;
 export interface JudgmentBufferStore {
   place(key: ChannelConversationKey): Promise<JudgmentBufferPlace>;
   /**
-   * Whether the agent's engagement records hold a message of the thread,
-   * the last within `ENGAGED_THREAD_WINDOW_MS`.
+   * Whether the agent's engagement records hold a message of the thread
+   * before the post `ts`, the last within `ENGAGED_THREAD_WINDOW_MS`.
    */
   engagedThread(
-    key: ChannelConversationKey & { threadTs: string },
+    key: ChannelConversationKey & { threadTs: string; ts: string },
   ): Promise<boolean>;
 }
 

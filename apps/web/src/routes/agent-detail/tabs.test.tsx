@@ -15,7 +15,6 @@ import {
   json,
   me,
   memberMe,
-  memberPage,
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
@@ -34,10 +33,10 @@ const AGENT_SESSIONS_SEARCH = `?agent_id=${AGENT_ID}&limit=5`;
 const selected = () =>
   screen.getByRole("tab", { selected: true }).textContent ?? "";
 const visiblePanel = () => screen.getByRole("tabpanel");
-const releaseSection = () =>
+const historySection = () =>
   document.getElementById("set-release") as HTMLElement;
 
-const releaseCells = (row: HTMLElement) =>
+const historyCells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
     .slice(0, 2)
@@ -73,6 +72,15 @@ const agentUsage = (cost: string) => {
     },
   };
 };
+/** What the agent cost with its conversations, and its sessions' summary. */
+const costed = (micros: number, summary: object = agentUsage("0.500000")) => ({
+  "GET /v1/usage/agent-costs": () =>
+    json(200, {
+      since: usagePeriod(30).since,
+      items: [{ agent_id: AGENT_ID, cost_micros: micros }],
+    }),
+  "GET /v1/usage/summary": () => json(200, summary),
+});
 /** A GET /v1/sessions/counts answer. */
 const sessionCounts = (running: number, needs_input: number) => ({
   counts: {
@@ -104,7 +112,7 @@ describe("에이전트 상세 탭", () => {
       "설정",
       "권한",
       "기억",
-      "정해진 시간 실행",
+      "루틴",
       "연결",
       "Slack",
       "GitHub",
@@ -196,14 +204,14 @@ describe("에이전트 상세 탭", () => {
 
   test("게시한 에이전트의 머리에는 마지막 변경이 있고, 누르면 설정 탭의 변경 이력으로 간다", async () => {
     const server = agentServer();
-    await released(server);
+    await published(server);
     const { history } = renderAt(DETAIL, { ...meOk, ...server.routes });
     const link = await screen.findByRole("link", { name: /^마지막 변경/ });
     await (await setupUser()).click(link);
     await waitFor(() => expect(selected()).toBe("설정"));
     expect(tabIn(history)).toBe("settings");
     // The keyboard lands on the history itself.
-    expect(document.activeElement === releaseSection()).toBe(true);
+    expect(document.activeElement === historySection()).toBe(true);
     // The history can hold nothing newer, so the head never says "release".
     expect(link.textContent).not.toContain("릴리스");
   });
@@ -240,7 +248,7 @@ describe("에이전트 상세 탭", () => {
 
   test("설정, 권한, 연결 탭은 구역을 시안 순서로 그린다", async () => {
     const server = agentServer();
-    await released(server);
+    await published(server);
     renderAt(`${DETAIL}?tab=settings`, {
       ...meOk,
       ...server.routes,
@@ -447,8 +455,8 @@ describe("에이전트 상세 탭", () => {
       agent: {
         id: AGENT_ID,
         name: "agent",
-        release_version_no: 2,
-        release_label: "2026-10-30_14:30:28",
+        settings_version_no: 2,
+        settings_label: "2026-10-30_14:30:28",
       },
       created_by: null,
       channel: "web",
@@ -476,10 +484,10 @@ describe("에이전트 상세 탭", () => {
               status: "running",
               last_event_at: "2026-10-02T00:00:00.000Z",
             }),
-            // A server from before release labels: no version number stands in.
+            // A server from before settings labels: no version number stands in.
             session("1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02", {
               admission_state: "paused",
-              agent: { id: AGENT_ID, name: "agent", release_version_no: 2 },
+              agent: { id: AGENT_ID, name: "agent", settings_version_no: 2 },
             }),
             // Its last turn a lost lease cut off, and nothing since.
             session("2b3c4d5e-3d1e-4c7a-9b2f-5e6d7c8a9b03", {
@@ -578,20 +586,25 @@ describe("에이전트 상세 탭", () => {
     ).toBe(2);
   });
 
-  test("셋째 칸은 이 에이전트의 사용량 합계(scope=agent)에서 최근 30일 추정 비용을 읽는다", async () => {
+  test("셋째 칸은 에이전트 목록과 같은 최근 30일 추정 비용(세션과 대화)과 세션 수를 보인다", async () => {
     const { api } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage("0.960000")),
+      ...costed(960_000),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await waitFor(() =>
       expect(figureTexts(glance)[2]).toEqual([
         "30일 비용추정",
         "$0.96",
-        "세션 3개",
+        "세션 3개와 대화",
       ]),
     );
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/agent-costs")
+        .map((call) => call.search),
+    ).toEqual([`?ids=${AGENT_ID}`]);
     expect(
       within(glance)
         .getByRole("link", { name: /^30일 비용/ })
@@ -616,11 +629,11 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("기간 안에 이 에이전트의 세션이 없으면 비용은 $0.00이다", async () => {
+  test("기간 안에 이 에이전트가 쓴 것이 없으면 비용은 $0.00이다", async () => {
     renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage("0.000000")),
+      ...costed(0, agentUsage("0.000000")),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await within(glance).findByText("$0.00");
@@ -631,6 +644,7 @@ describe("에이전트 상세 탭", () => {
     const { services } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
+      ...costed(1_250_000),
       "GET /v1/usage/summary": () =>
         json(200, { ...agentUsage("1.250000"), cost_complete: complete }),
     });
@@ -643,15 +657,24 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(figureTexts(glance)[2]?.[1]).toBe("$1.25"));
   });
 
-  for (const [status, code, reason] of [
-    [403, "FORBIDDEN", "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음"],
-    [500, "INTERNAL_ERROR", "불러오지 못함"],
+  for (const [name, answer, reason] of [
+    [
+      "답에 이 에이전트가 없으면",
+      () => json(200, { since: usagePeriod(30).since, items: [] }),
+      "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음",
+    ],
+    [
+      "비용 읽기가 실패하면",
+      () => apiError(500, "INTERNAL_ERROR", "no"),
+      "불러오지 못함",
+    ],
   ] as const) {
-    test(`비용 읽기가 ${status}이면 $0이 아니라 —와 이유(${reason})를 보인다`, async () => {
+    test(`${name} $0이 아니라 —와 이유(${reason})를 보인다`, async () => {
       const { api } = renderAt(DETAIL, {
         ...meOk,
         ...agentServer().routes,
-        "GET /v1/usage/summary": () => apiError(status, code, "no"),
+        "GET /v1/usage/summary": () => apiError(403, "FORBIDDEN", "no"),
+        "GET /v1/usage/agent-costs": answer,
       });
       const glance = await screen.findByRole("list", { name: "에이전트 현황" });
       await waitFor(() =>
@@ -662,20 +685,22 @@ describe("에이전트 상세 탭", () => {
       expect(within(glance).queryByRole("link", { name: /비용/ })).toBeNull();
       // Not retried: the reason is shown at once.
       expect(
-        api.calls.filter((call) => call.path === "/v1/usage/summary"),
+        api.calls.filter((call) => call.path === "/v1/usage/agent-costs"),
       ).toHaveLength(1);
     });
   }
 
   test("다시 읽기가 실패하면 앞서 읽은 비용을 두지 않고 —와 이유를 보인다", async () => {
     let fail = false;
+    const answers = costed(2_000_000);
     const { services } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () =>
+      ...answers,
+      "GET /v1/usage/agent-costs": () =>
         fail
           ? apiError(500, "INTERNAL_ERROR", "boom")
-          : json(200, agentUsage("2.000000")),
+          : answers["GET /v1/usage/agent-costs"](),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await within(glance).findByText("$2.00");
@@ -784,7 +809,7 @@ describe("에이전트 상세 탭", () => {
         {
           "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
           ...agentServer().routes,
-          "GET /v1/usage/summary": () => json(200, answer),
+          ...costed(Number(answer.cost_usd) * 1_000_000, answer),
         },
         "ko",
         validate,
@@ -796,7 +821,7 @@ describe("에이전트 상세 탭", () => {
 
   test("머리 태그는 지금 설정이 있는 에이전트를 목록과 같은 상태 이름으로 부른다", async () => {
     const server = agentServer();
-    await released(server);
+    await published(server);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
@@ -804,13 +829,13 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("일시 정지된 에이전트는 최신 release가 켜져 있어도 켜짐이라 하지 않는다", async () => {
+  test("일시 정지된 에이전트는 최신 설정이 켜져 있어도 켜짐이라 하지 않는다", async () => {
     const server = agentServer();
     const path = `/v1/agents/${AGENT_ID}`;
-    await released(server);
-    const release = server.detail().releases[0];
+    await published(server);
+    const settings = server.detail().settings_history[0];
     const live = server.detail();
-    expect(live.agent.active_release_id).toBe(release?.id ?? "");
+    expect(live.agent.active_settings_id).toBe(settings?.id ?? "");
     renderAt(DETAIL, {
       ...meOk,
       ...server.routes,
@@ -846,8 +871,8 @@ describe("에이전트 상세 탭", () => {
       const path = `/v1/agents/${AGENT_ID}`;
       const card = server.versions[0]?.card;
       if (!card) throw new Error("fake agent has no version");
-      await released(server);
-      await released(server, { ...card, language: "en" });
+      await published(server);
+      await published(server, { ...card, language: "en" });
       await backTo(server, 1);
       const live = server.detail();
       renderAt(DETAIL, {
@@ -874,7 +899,7 @@ describe("에이전트 상세 탭", () => {
       const server = agentServer({
         emergencyStop: { stopped_at: AT, stopped_by: null, reason: "" },
       });
-      await released(server);
+      await published(server);
       const live = server.detail();
       renderAt(DETAIL, {
         ...meOk,
@@ -1004,7 +1029,7 @@ describe("에이전트 상세 탭", () => {
     [`GET ${PATH}/github`]: () =>
       json(200, {
         enabled,
-        active_release_id: null,
+        active_settings_id: null,
         github: null,
         settings_revision: 0,
         selected_repositories: ["docs", "web"].map((id) => ({
@@ -1126,8 +1151,8 @@ describe("에이전트 상세 탭", () => {
     const server = agentServer();
     const card = server.versions[0]?.card;
     if (!card) throw new Error("fake agent has no version");
-    await released(server);
-    await released(server, { ...card, language: "en" });
+    await published(server);
+    await published(server, { ...card, language: "en" });
     await backTo(server, 1);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     await screen.findByRole("list", { name: "에이전트 현황" });
@@ -1228,7 +1253,7 @@ describe("에이전트 상세 탭", () => {
       "Settings",
       "Access",
       "Memory",
-      "Scheduled runs",
+      "Routines",
       "Connections",
       "Slack",
       "GitHub",
@@ -1238,7 +1263,7 @@ describe("에이전트 상세 탭", () => {
 
   test("변경은 만든 시각으로 불리고, 지금 쓰는 설정 하나에만 표시가 붙는다", async () => {
     const server = agentServer();
-    await released(server);
+    await published(server);
     const first = server.versions[0] as (typeof server.versions)[number];
     server.versions.push({
       ...first,
@@ -1247,7 +1272,7 @@ describe("에이전트 상세 탭", () => {
       content_sha256: "f".repeat(64),
       card: { ...first.card, language: "en" },
     });
-    await released(server, server.versions[1]?.card);
+    await published(server, server.versions[1]?.card);
     renderAt(`${DETAIL}?tab=release`, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
@@ -1255,7 +1280,7 @@ describe("에이전트 상세 탭", () => {
     );
     const table = await screen.findByRole("table");
     expect(
-      within(table).getAllByRole("row").slice(1).map(releaseCells),
+      within(table).getAllByRole("row").slice(1).map(historyCells),
     ).toEqual([
       ["10월 11일 10:01지금 쓰는 설정", "구성원"],
       ["10월 11일 10:00", "구성원"],
@@ -1264,11 +1289,11 @@ describe("에이전트 상세 탭", () => {
 
   test("이름·활성화 시각이 없는 예전 API 응답이면 지금 설정을 만든 시각과 —로 보이고 깨지지 않는다", async () => {
     const server = agentServer();
-    await released(server);
-    for (const release of server.releases as Record<string, unknown>[]) {
-      delete release.label;
-      delete release.activated_at;
-      delete release.deactivated_at;
+    await published(server);
+    for (const settings of server.history as Record<string, unknown>[]) {
+      delete settings.label;
+      delete settings.activated_at;
+      delete settings.deactivated_at;
     }
     renderAt(
       `${DETAIL}?tab=release`,
@@ -1282,33 +1307,22 @@ describe("에이전트 상세 탭", () => {
     );
     const table = await screen.findByRole("table");
     expect(
-      within(table).getAllByRole("row").slice(1).map(releaseCells),
+      within(table).getAllByRole("row").slice(1).map(historyCells),
     ).toEqual([["2026-10-11T01:00:00.000Z지금 쓰는 설정", "구성원"]]);
   });
 
   test("변경 이력 구역은 기록 표만 두고 자격 연결은 권한 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
     const server = agentServer();
-    await released(server);
+    await published(server);
     renderAt(`${DETAIL}?tab=release`, {
       ...meOk,
       ...server.routes,
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [
-              {
-                user_id: USER_ID,
-                email: "minho@acme.test",
-                display_name: "이민호",
-                role: "admin",
-                disabled_at: null,
-                created_at: "2026-10-01T00:00:00.000Z",
-              },
-            ],
-            next_cursor: null,
-          }),
-        ),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, display_name: "이민호", active: true }],
+        }),
     });
     const table = await screen.findByRole("table");
     expect(
@@ -1319,7 +1333,7 @@ describe("에이전트 상세 탭", () => {
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     // Its own column, and the line a phone shows instead.
     await within(row).findAllByText(/이민호/);
-    expect(releaseCells(row)).toEqual([
+    expect(historyCells(row)).toEqual([
       "10월 11일 10:00지금 쓰는 설정",
       "이민호",
     ]);
@@ -1339,44 +1353,33 @@ describe("에이전트 상세 탭", () => {
       "10월 11일 10:00지금 쓰는 설정이민호",
     );
     expect(
-      within(releaseSection())
+      within(historySection())
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["변경 이력"]);
   });
 
-  test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
+  test.each([
+    [{ display_name: "이민호", active: false }, "이민호 (비활성)"],
+    [{ display_name: null, active: true }, "이름 없는 구성원"],
+  ])("변경 이력의 만든 사람 %o는 %s로 보인다", async (person, shown) => {
     const server = agentServer();
-    await released(server);
-    const { api } = renderAt(DETAIL, {
-      ...meOk,
-      ...server.routes,
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [], next_cursor: null })),
-    });
-    const user = await setupUser();
-    const memberReads = () =>
-      api.calls.filter((c) => c.path === "/v1/members").length;
-    await user.click(await screen.findByRole("tab", { name: "권한" }));
-    expect(memberReads()).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "설정" }));
-    await waitFor(() => expect(memberReads()).toBe(1));
-  });
-
-  test("구성원 목록을 못 읽으면 만든 사람을 '구성원'으로 쓴다", async () => {
-    const server = agentServer();
-    await released(server);
+    await published(server);
     renderAt(`${DETAIL}?tab=release`, {
       ...meOk,
       ...server.routes,
-      "GET /v1/members": () => apiError(500, "INTERNAL_ERROR", "boom"),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, ...person }],
+        }),
     });
     const table = await screen.findByRole("table");
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    await waitFor(() => expect(row.textContent).toContain("구성원"));
+    expect(historyCells(row)[1]).toBe(shown);
   });
 
-  test("release가 없으면 빈 상태만 보이고 릴리스를 만드는 단추는 없다", async () => {
+  test("저장한 설정이 없으면 빈 상태만 보이고 설정을 만드는 단추는 없다", async () => {
     renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
     expect(await screen.findByText("아직 쓴 설정이 없습니다.")).toBeDefined();
     expect(screen.queryByRole("table")).toBeNull();
@@ -1385,15 +1388,15 @@ describe("에이전트 상세 탭", () => {
   });
 });
 
-/** Goes back to the release of version `no`, as the change history does. */
+/** Goes back to the settings of version `no`, as the change history does. */
 async function backTo(server: ReturnType<typeof agentServer>, no: number) {
   const versionId = server.versions.find((v) => v.version_no === no)?.id;
-  const release = server.releases.find((r) => r.version_id === versionId);
+  const settings = server.history.find((s) => s.version_id === versionId);
   const response = await server.routes[`POST /v1/agents/${AGENT_ID}/activate`](
     new Request("https://console.test/", {
       method: "POST",
       body: JSON.stringify({
-        release_id: release?.id,
+        settings_id: settings?.id,
         expected_revision: server.detail().agent.activation_revision,
       }),
     }),
@@ -1426,8 +1429,8 @@ const termsOf = (section: HTMLElement) =>
 const stepText = (step: HTMLElement) =>
   step.querySelector("div")?.children[1]?.textContent ?? "";
 
-/** One release of version 1, activated, as the server would hold it. */
-async function released(
+/** One save of version 1, activated, as the server would hold it. */
+async function published(
   server: ReturnType<typeof agentServer>,
   card = server.versions.at(-1)?.card,
 ) {

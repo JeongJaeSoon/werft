@@ -186,6 +186,7 @@ beforeEach(async () => {
         openForMs: async () => 86_400_000,
       }),
       lookAroundTargets: async () => "unchecked",
+      lookAroundChanges: async () => ({ at: 0, undated: null }),
       waitReader: {
         readToArm: async () => {
           throw new Error("not used");

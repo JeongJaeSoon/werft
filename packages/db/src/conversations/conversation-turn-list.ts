@@ -13,7 +13,7 @@ import {
   taskProposalView,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { conversationSeenBy } from "../access-control/index.ts";
+import { conversationSeenBy, namedPeople } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -21,13 +21,18 @@ import {
 } from "../cursors.ts";
 import { closedCallCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { auditSlackTextHidden, sessionCleanedUp } from "../sessions/index.ts";
+import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cameInLate,
   mentionOf,
   retryLineWritten,
 } from "../surface/ports/mentions-waiting.ts";
+import {
+  sessionHiddenAt,
+  topicHiddenAt,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
 import { turnChannelReads } from "./turn-channel-reads.ts";
@@ -55,10 +60,18 @@ export const listedTurns = (workspaceId: string) => sql`
     AND ct.decision IS DISTINCT FROM 'reply'
     AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
 
+/**
+ * When an admin hid what row `t` of the audit list names, its session or its
+ * thread or topic; null while it is not hidden, and for what is in none.
+ */
+export const auditRowHiddenAt = sql`CASE WHEN t.conversation_kind IS NULL
+  THEN ${sessionHiddenAt(sql`t.id`)} ELSE ${topicHiddenAt(sql`t.topic_id`)} END`;
+
 const agentTurns = (workspaceId: string, agentId: string) => sql`
   ${listedTurns(workspaceId)}
   AND ct.agent_id = ${agentId}::uuid
-  AND c.agent_id = ${agentId}::uuid`;
+  AND c.agent_id = ${agentId}::uuid
+  AND NOT ${topicIdHidden(sql`ct.topic_id`)}`;
 
 const olderThan = (cursor: string | undefined) => {
   if (cursor === undefined) return sql``;
@@ -306,7 +319,8 @@ export function createPostgresConversationTurnListStore(
           WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
             AND ct.routed_session_id IS NOT NULL
         ) found
-        WHERE NOT ${sessionCleanedUp(sql`found.session_id`)}
+        -- The audit view alone reads this, one an admin hid as well.
+        WHERE NOT ${sessionCleanupHid(sql`found.session_id`)}
         ORDER BY found.turn_id, found.session_id`),
     );
     for (const row of rows) {
@@ -425,7 +439,17 @@ export function createPostgresConversationTurnListStore(
           ${olderThan(input.cursor)}`,
         input.limit,
       );
-      return { items: rows.map(storedOf), nextCursor };
+      return {
+        items: rows.map(storedOf),
+        nextCursor,
+        people: await namedPeople(
+          db,
+          input.workspaceId,
+          rows.map((row) =>
+            row.requester_kind === "user" ? row.requester_id : null,
+          ),
+        ),
+      };
     },
 
     async turn(input) {
@@ -457,6 +481,7 @@ export function createPostgresConversationTurnListStore(
         sql`${listedTurns(input.workspaceId)}
           AND ct.conversation_id = ${conversation.id}::uuid
           AND ct.agent_id = c.agent_id
+          AND ct.topic_id IS NOT DISTINCT FROM ${input.topicId}::uuid
           ${olderThan(input.cursor)}`,
         input.limit,
       );

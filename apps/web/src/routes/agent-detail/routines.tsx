@@ -7,7 +7,6 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import { memberSummariesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
@@ -29,7 +28,7 @@ import {
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
-import { useMe, useRole } from "../../auth/guard.tsx";
+import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -423,29 +422,4 @@ function RoutineTable({
       </Table>
     </TableContainer>
   );
-}
-
-/** Werft people by name where the reader may read them; the rest by id. */
-export function usePeopleNames(rows: readonly Routine[]) {
-  const { client } = useWerft();
-  const userIds = [
-    ...new Set(
-      rows.flatMap((row) =>
-        row.created_by_user_id === null ? [] : [row.created_by_user_id],
-      ),
-    ),
-  ].sort();
-  const people = useQuery({
-    ...memberSummariesQuery(client, userIds),
-    enabled: userIds.length > 0,
-  });
-  const nameOf = new Map(
-    (people.data?.items ?? []).map((member) => [
-      member.user_id,
-      member.display_name,
-    ]),
-  );
-  const self = useMe()?.user;
-  if (self && !nameOf.has(self.id)) nameOf.set(self.id, self.display_name);
-  return nameOf;
 }

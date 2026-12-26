@@ -39,7 +39,7 @@ const page = (line: Routine, runs: Run[] = []) => ({
   [`GET ${routinePath(line.id)}`]: () => detailOf(line, runs),
 });
 
-describe("정해진 시간 실행 한 줄의 쪽", () => {
+describe("루틴 한 줄의 쪽", () => {
   test("shows the way up, the name with its state and kind beside it, what it does and when it runs next under it, and the facts left aligned, with its runs under them", async () => {
     const line = routine({ run_token_max: 2_000_000, kind: "look_around" });
     renderAt(detailAt(line.id), page(line, [run()]));
@@ -48,9 +48,9 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       name: "어제 실패한 배포",
     });
     const way = within(screen.getByRole("navigation", { name: "위치" }));
-    expect(
-      way.getByRole("link", { name: "정해진 시간 실행" }).getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=routines`);
+    expect(way.getByRole("link", { name: "루틴" }).getAttribute("href")).toBe(
+      `/agents/${AGENT_ID}?tab=routines`,
+    );
     expect(
       way.getByRole("link", { name: "결제 담당" }).getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}`);
@@ -576,7 +576,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
   });
 });
 
-describe("멈춤, 다시 켜기, 지우기", () => {
+describe("멈춤, 다시 켜기, 삭제", () => {
   test("a routine that is on has a pause button; pressing it posts, reads the routine again and says it is paused", async () => {
     const line = routine();
     let paused = false;
@@ -672,18 +672,16 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     });
     const zone = await screen.findByRole("region", { name: "위험 구역" });
     const user = await setupUser();
-    expect(within(zone).getByText("이 루틴 지우기")).toBeDefined();
+    expect(within(zone).getByText("이 루틴 삭제")).toBeDefined();
     await user.click(
-      within(zone).getByRole("button", { name: "이 루틴 지우기" }),
+      within(zone).getByRole("button", { name: "이 루틴 삭제" }),
     );
     const confirm = await screen.findByRole("alertdialog", {
-      name: "어제 실패한 배포 지우기",
+      name: "어제 실패한 배포 삭제",
     });
     expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
-    await user.click(within(confirm).getByRole("button", { name: "지우기" }));
-    expect(
-      await screen.findByText("정해진 시간 실행이 없습니다"),
-    ).toBeDefined();
+    await user.click(within(confirm).getByRole("button", { name: "삭제" }));
+    expect(await screen.findByText("루틴이 없습니다")).toBeDefined();
     expect(
       api.calls.filter((c) => c.method === "DELETE").map((c) => c.path),
     ).toEqual([routinePath(line.id)]);
@@ -696,7 +694,7 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     await user.click(
       within(
         await screen.findByRole("region", { name: "위험 구역" }),
-      ).getByRole("button", { name: "이 루틴 지우기" }),
+      ).getByRole("button", { name: "이 루틴 삭제" }),
     );
     const confirm = await screen.findByRole("alertdialog");
     await user.click(within(confirm).getByRole("button", { name: "취소" }));
@@ -770,7 +768,7 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     const refusal =
       "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.";
     expect(await screen.findByText(refusal)).toBeDefined();
-    await user.click(screen.getByRole("link", { name: "정해진 시간 실행" }));
+    await user.click(screen.getByRole("link", { name: "루틴" }));
     await user.click(await screen.findByRole("link", { name: "둘째 열기" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "둘째" }),
@@ -844,7 +842,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
             unposted_refused: 3,
           }),
         }),
-        run({ proposals: made({ started: 1 }) }),
+        run({ proposals: made({ started: 1, unread: 2 }) }),
         run({
           state: "failed",
           reason: "failed",
@@ -873,7 +871,11 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         "제안 10건 · 열림 1 · 시작됨 2 · 만료됨 3 · 거둠 4",
         "채널에 올라가지 못한 제안 7건 · 다른 조직에 공유했거나 초대 중인 채널 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1 · Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 3",
       ],
-      ["done", "제안 1건 · 시작됨 1"],
+      [
+        "done",
+        "제안 1건 · 시작됨 1",
+        "바뀌었는지 GitHub에서 읽지 못해 다음 회차에 다시 볼 대상 2",
+      ],
       [
         "failed",
         "실패",
@@ -952,6 +954,42 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       { ...month, cost_usd: null },
       "회차 1,214 · 제안 6 · 시작됨 4",
     ],
+    ...(
+      [
+        ["ko", "이번 달", "회차 0 · 제안 0 · 시작됨 0", "담당 팀이 바뀐", "셈"],
+        [
+          "en",
+          "This month",
+          "Runs 0 · Proposals 0 · Started 0",
+          "Counted from",
+          "when the responsible team changed",
+        ],
+        [
+          "ja",
+          "今月",
+          "実行 0 · 提案 0 · 開始済み 0",
+          "担当チームが変わった",
+          "から集計",
+        ],
+      ] as const
+    ).map(
+      ([locale, term, counts, before, after]) =>
+        [
+          `says in ${locale} from when it counts after a change of team`,
+          locale,
+          term,
+          {
+            runs: 0,
+            proposals: 0,
+            started: 0,
+            cost_usd: null,
+            team_since: "2026-12-10T00:00:00.000Z",
+          },
+          expect.stringMatching(
+            new RegExp(`^${counts} · ${before}.+${after}$`),
+          ),
+        ] as const,
+    ),
     [
       "has no line from a server without it",
       "ko",
@@ -980,7 +1018,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       const label = [...document.querySelectorAll("dl dt")].find(
         ({ textContent }) => textContent === term,
       );
-      expect(label?.nextElementSibling?.textContent).toBe(said);
+      expect(label?.nextElementSibling?.textContent).toEqual(said);
     });
   }
 });
@@ -1315,7 +1353,7 @@ describe("둘러보기가 보는 채널", () => {
       });
       const user = await setupUser();
       const why =
-        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.";
+        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 삭제만 할 수 있습니다.";
       const reasonOf = (element: HTMLElement) =>
         document.getElementById(element.getAttribute("aria-describedby") ?? "")
           ?.textContent;
@@ -1343,7 +1381,7 @@ describe("둘러보기가 보는 채널", () => {
       );
       expect(
         screen
-          .getByRole("button", { name: "이 루틴 지우기" })
+          .getByRole("button", { name: "이 루틴 삭제" })
           .getAttribute("aria-disabled"),
       ).toBeNull();
     },
@@ -1716,8 +1754,8 @@ describe("둘러보기의 열린 제안", () => {
 
 describe("speaks other languages", () => {
   for (const [locale, crumb, pause] of [
-    ["en", "Scheduled runs", "Pause"],
-    ["ja", "定期実行", "停止"],
+    ["en", "Routines", "Pause"],
+    ["ja", "ルーティン", "停止"],
   ] as const) {
     test(locale, async () => {
       const line = routine();

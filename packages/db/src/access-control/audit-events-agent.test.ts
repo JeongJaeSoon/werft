@@ -627,14 +627,14 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       world.workspaceId,
       routine.id,
       { instructions: words, name: words },
-      { ...audit(), operation: "edit_routine" },
+      { ...audit(), operation: "edit_routine", teamChangedAt: null },
     );
     for (const block of [null, null]) {
       await store.runNowAudited(
         world.workspaceId,
         routine.id,
         { block },
-        audit(),
+        { ...audit(), teamChangedAt: null },
       );
     }
     const page = await reader().page(world.workspaceId, {}, undefined, 50);

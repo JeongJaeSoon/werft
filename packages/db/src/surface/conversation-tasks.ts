@@ -7,7 +7,6 @@ import {
   asWerftNotice,
   type ConversationTaskDraft,
   type ConversationTaskStore,
-  type ConversationTurnSurfaceSubject,
   type PendingConversationTask,
   type SecretKey,
   type SettledConversationTask,
@@ -16,21 +15,35 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  type AskRow,
+  askOfTurn,
+  askSubjectOf,
   conversationKindOf,
   countTaskOpenFailure,
-  keptTurnRequest,
+  handSpawnTo,
+  keptTurnWords,
   lockedDeletedSource,
+  lockedTopicHidden,
   recordOpenedSession,
   recordTaskEffect,
   releaseKeptTurnRequest,
+  taskOpenerOf,
   withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { condition, joinOn, sessionOfRequestInput } from "../sessions/index.ts";
+import {
+  condition,
+  holdSessionKey,
+  joinOn,
+  sessionMadeUnderKey,
+  sessionOfRequestInput,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
+import { emojiAboutTs } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -45,32 +58,30 @@ export function createPostgresConversationTasks(
   return {
     async pending(turnId) {
       const kind = conversationKindOf(sql.raw("t.conversation_id"));
-      const [turn] = rowsOf<{
-        workspace_id: string;
-        agent_id: string;
-        conversation_id: string;
-        topic_id: string | null;
-        requester_kind: string;
-        requester_id: string;
-        task_draft: ConversationTaskDraft | null;
-        slack_subject: ConversationTurnSurfaceSubject | null;
-        sources: StoredSourceSet | null;
-        trace_context: string | null;
-        release_id: string | null;
-        installation_id: string | null;
-        slack_app_id: string | null;
-        binding_id: string | null;
-        surface_kind: SurfaceChannelKind | null;
-        conversation_kind: string;
-        thread_ts: string | null;
-        team_id: string | null;
-        channel_id: string | null;
-        ts: string | null;
-      }>(
+      const [turn] = rowsOf<
+        AskRow & {
+          workspace_id: string;
+          agent_id: string;
+          conversation_id: string;
+          topic_id: string | null;
+          task_draft: ConversationTaskDraft | null;
+          sources: StoredSourceSet | null;
+          trace_context: string | null;
+          release_id: string | null;
+          installation_id: string | null;
+          slack_app_id: string | null;
+          binding_id: string | null;
+          surface_kind: SurfaceChannelKind | null;
+          conversation_kind: string;
+          thread_ts: string | null;
+          stopped: boolean;
+          about_ts: string | null;
+        }
+      >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
-            t.requester_kind, t.requester_id, t.task_draft, t.slack_subject,
-            t.sources, t.trace_context, t.release_id,
+            t.task_draft, t.sources, t.trace_context, t.release_id,
+            t.given_up_at IS NOT NULL AS stopped,
             t.slack_installation_id AS installation_id,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
@@ -79,12 +90,11 @@ export function createPostgresConversationTasks(
             b.id AS binding_id, b.surface_kind,
             ${kind} AS conversation_kind,
             tp.slack_thread_ts AS thread_ts,
-            e.team_id, e.channel_id, e.ts
+            e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
-          -- A person's mention alone opens a task (G2), never unsolicited talk.
-          JOIN conversation_engagements e ON e.conversation_turn_id = t.id
-            AND e.kind = 'mention'
+          -- A person's ask alone opens a task, never unsolicited talk.
+          JOIN LATERAL ${askOfTurn()} e ON true
           LEFT JOIN LATERAL (
             SELECT sb.id, sb.surface_kind FROM surface_bindings sb
             WHERE sb.installation_id = t.slack_installation_id
@@ -104,11 +114,7 @@ export function createPostgresConversationTasks(
         turn.task_draft === null ||
         turn.topic_id === null ||
         turn.installation_id === null ||
-        turn.team_id === null ||
-        turn.channel_id === null ||
-        turn.ts === null ||
-        !turn.thread_ts ||
-        turn.requester_kind !== "user"
+        !turn.thread_ts
       ) {
         return null;
       }
@@ -126,6 +132,7 @@ export function createPostgresConversationTasks(
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
+          aboutTs: turn.about_ts,
         },
         shareScope:
           shareScopeOf({
@@ -134,11 +141,14 @@ export function createPostgresConversationTasks(
           }) ?? null,
         dm: turn.conversation_kind === "dm",
         releaseId: turn.release_id,
-        requesterUserId: turn.requester_id,
+        openedByTs: taskOpenerOf(turnId, turn),
+        wokenBy: turn.woken_by,
+        requesterUserId: turn.person_id,
         draft: turn.task_draft,
-        subject: turn.slack_subject,
+        subject: askSubjectOf(turn, turn.installation_id),
         sources: turn.sources,
         traceContext: turn.trace_context,
+        stopped: turn.stopped,
       } as PendingConversationTask;
     },
 
@@ -150,13 +160,25 @@ export function createPostgresConversationTasks(
             sessionId: null,
             sources: task.sources,
             throughTurn: null,
-          })) !== null,
+          })) !== null || (await lockedTopicHidden(tx, task.topicId)),
       );
     },
 
-    requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
+    request: (turnId) => keptTurnWords(db, secretKey, turnId),
+
+    handToSession: (task, sessionId) => handSpawnTo(db, task.turnId, sessionId),
 
     async madeSession(task: PendingConversationTask) {
+      if (task.wokenBy !== null) {
+        // Its first turn takes no post: the link it opened tells.
+        const link = await openedLink(db, task);
+        return link === undefined
+          ? null
+          : sessionMadeUnderKey(db, {
+              principal: link.workspace_id,
+              key: link.id,
+            });
+      }
       // Turn 1 took the mention as its input, and the request names it.
       return sessionOfRequestInput(db, task.conversationId, {
         join: (requestInputId) =>
@@ -198,28 +220,36 @@ async function releaseTaskLink(
   tx: Database,
   task: PendingConversationTask,
 ): Promise<boolean> {
-  const { thread } = task;
   // Held against a session create for the task, which shares it.
   await tx.execute(sql`
     SELECT 1 FROM conversation_turns
     WHERE id = ${task.turnId}::uuid FOR UPDATE`);
   // Linked or not: a session made since the caller looked is found by it.
-  const [link] = rowsOf<{ id: string; workspace_id: string }>(
-    await tx.execute(sql`
-      SELECT id, workspace_id FROM session_links
-      WHERE installation_id = ${thread.installationId}::uuid
-        AND channel_id = ${thread.channelId}
-        AND thread_id = ${thread.threadTs}
-        AND opened_by_ts = ${thread.messageTs}`),
-  );
+  const link = await openedLink(tx, task);
   return (
     link === undefined ||
     releaseReservation(tx, {
       id: link.id,
       workspaceId: link.workspace_id,
-      openedByTs: thread.messageTs,
+      openedByTs: task.openedByTs,
     })
   );
+}
+
+/** The link the task opened of its thread, whatever became of it since. */
+async function openedLink(
+  executor: Database,
+  { thread, openedByTs }: PendingConversationTask,
+) {
+  const [link] = rowsOf<{ id: string; workspace_id: string }>(
+    await executor.execute(sql`
+      SELECT id, workspace_id FROM session_links
+      WHERE installation_id = ${thread.installationId}::uuid
+        AND channel_id = ${thread.channelId}
+        AND thread_id = ${thread.threadTs}
+        AND opened_by_ts = ${openedByTs}`),
+  );
+  return link;
 }
 
 /**
@@ -232,25 +262,39 @@ async function settleIn(
   settled: SettledConversationTask,
   line: SlackNotice | null,
 ): Promise<boolean> {
-  if (settled.effect !== "opened" && !(await releaseTaskLink(tx, task))) {
+  if (settled.effect === "opened") {
+    // Before the turn, as an emergency stop takes the two.
+    await holdSessionKey(tx, settled.sessionId);
+  } else if (!(await releaseTaskLink(tx, task))) {
     return false;
   }
-  const written = await recordTaskEffect(tx, task.turnId, settled.effect);
+  const [written] = await recordTaskEffect(tx, task.turnId, settled.effect);
   await releaseKeptTurnRequest(tx, task.turnId);
-  if (written.length === 0) return false;
+  if (written === undefined) return false;
   if (settled.effect === "opened") {
     await recordOpenedSession(tx, task.turnId, settled.sessionId);
     await withdrawForThreadWork(tx, task);
   }
-  if (line === null || task.thread.appId === null) return true;
-  const { message, count: _count, ...link } = line;
+  const stopped = stoppedTaskLine(settled.effect, written.stopped_by);
+  const told = stopped === null ? line : { message: stopped };
+  if (told === null || task.thread.appId === null) return true;
+  if (
+    stopped !== null &&
+    !(await threadOwedStopLine(tx, task.turnId, {
+      ...task.thread,
+      agentId: task.agentId,
+    }))
+  ) {
+    return true;
+  }
+  const { message, count: _count, ...link } = told;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: task.workspaceId,
     agentId: task.agentId,
     appId: task.thread.appId,
     installationId: task.thread.installationId,
-    kind: "conversation_reply",
+    kind: stopped === null ? "conversation_reply" : "emergency_stop_notice",
     channelId: task.thread.channelId,
     threadTs: task.thread.threadTs,
     surfaceUserId: null,
@@ -263,8 +307,9 @@ async function settleIn(
     }),
     // One line per turn, as its answer would be.
     dedupeKey: conversationReplyDedupeKey(task.turnId),
-    sources: task.sources,
-    conversationTurnId: task.turnId,
+    sources: stopped === null ? task.sources : null,
+    // The stop's line is the server's own: a given-up turn's rows are not sent.
+    conversationTurnId: stopped === null ? task.turnId : null,
   });
   return true;
 }

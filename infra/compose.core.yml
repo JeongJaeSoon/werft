@@ -26,8 +26,7 @@ x-logging: &logging
 # start without them, and read them with one parser, so both services take
 # this one block. This is a local default, not a recommendation: size it
 # per installation. The session limits, the turn time and the provider
-# retries are the owner's, in Settings > System > Session rules;
-# migrate carries a value set the old way in (below).
+# retries are the owner's, in Settings > System > Session rules.
 x-installation-limits: &installation-limits
   EXECUTION_SLOT_LIMIT: ${EXECUTION_SLOT_LIMIT:-10}
 
@@ -162,6 +161,9 @@ services:
         if [ -n "$$SETTINGS_DOCUMENT" ]; then
           bun run apps/control-host/src/cli/settings.ts seed --document "$$SETTINGS_DOCUMENT"
         fi
+        # The audit export's key: made in its volume where there is none,
+        # and put in the database.
+        bun run packages/db/src/sessions/audit-export-key.ts --create
     environment:
       # Always the compose postgres, never an ambient DATABASE_URL: `up`
       # runs migrate, and a production DSN sitting in someone's shell or
@@ -173,8 +175,10 @@ services:
       # else, after every migration.
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
-      # Read by no role any more. A value set the old way is carried into
-      # the console once, while that key has nothing saved; blank is unset.
+      # Nor read by any role: the console holds them. Passed one release more
+      # for migrate, which carries TRACE_CONTENT_MODE and
+      # PACKAGES_MIN_RELEASE_AGE_DAYS into the console once, while the key has
+      # nothing saved, and names any other as ignored; blank is unset.
       TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
       TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
@@ -183,8 +187,6 @@ services:
       SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
-      # Carried no more, nor read by any role: the console holds them.
-      # Passed one release more so migrate names a set one as ignored.
       PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
       STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
       SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
@@ -205,10 +207,15 @@ services:
       # names it as ignored.
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
     volumes:
-      # From the checkout, over the image's own copy: an upgrade applies this
-      # file first and the images role by role, so the role step must run in
-      # the control-host image of the release before, which has no such file.
+      # From the checkout, over the image's own copies: an upgrade applies this
+      # file first and the images role by role, so the role and export key
+      # steps must run in the control-host image of the release before, which
+      # has no such files.
       - ../packages/db/src/app-role.ts:/app/packages/db/src/app-role.ts:ro
+      - ../packages/db/src/sessions/audit-export-key.ts:/app/packages/db/src/sessions/audit-export-key.ts:ro
+      # Writable here alone; empty, it takes the owner of the image's own
+      # directory (apps/control-host/Dockerfile).
+      - audit-export-key:/run/werft/audit-export
     depends_on:
       postgres:
         condition: service_healthy
@@ -401,9 +408,6 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
-      # Read by this release's API no more: migrate carries it into the
-      # console once. Kept for the release before, which a rollback starts.
-      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
       # Read by this release's API only as it starts, to keep a connection,
       # repository or MCP server from before its network was written down
       # as private when its host:port is named here; it opens nothing. The
@@ -450,6 +454,9 @@ services:
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: "3000"
+      # This one container, which sizes its database pool to its share of
+      # max_connections. Not a value to set.
+      API_MAX_REPLICAS: "1"
       INTERNAL_API_PORT: *internal-api-port
       PLATFORM_SECRET_KEY:
       # The console's public origin, the one source of the addresses people
@@ -500,14 +507,6 @@ services:
       TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
       TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
       TRACE_INGEST_PORT: ${TRACE_INGEST_PORT:-}
-      # Read by this release's API no more: migrate carries them into the
-      # console once. Kept for an API of the release before, which a
-      # rollback starts.
-      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
-      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
-      TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
-      TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
-      TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
       interval: 5s
@@ -724,7 +723,8 @@ services:
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds
-  # the copies. It reads, copies and places holds; it never deletes a version
+  # the copies. While an admin has the audit export on, a pass also writes and
+  # holds its objects under audit-log/. It never deletes a version
   # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
   # endpoint and credentials are the layer's, as for api.
   #
@@ -761,6 +761,9 @@ services:
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
+    volumes:
+      # The audit export's key, read at each pass. No other app is given it.
+      - audit-export-key:/run/werft/audit-export:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -771,13 +774,12 @@ services:
       api:
         condition: service_healthy
 
-  # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's, then the purge of sessions deleted as
-  # long unused, which so runs up to a week after their restore days, never
-  # before.
-  # It sleeps to the next multiple of a
-  # week (604800s) since the Unix epoch, so restarts neither run them at once nor
-  # push them back; `docker compose exec maintenance bun run <job>` runs one
+  # Every day the purge of deleted sessions, so what a console says is deleted
+  # on a day is gone within one more; every seventh day before it checkpoint
+  # GC, then the session event archive, whose days and dry run are the
+  # console's. It sleeps to the next multiple of a day (86400s) since the Unix
+  # epoch, so restarts neither run them at once nor push them back;
+  # `docker compose exec maintenance bun run <job>` runs one
   # now. A writer: backup.sh refuses to start while it runs. Its object store
   # endpoint and credentials are the layer's, as for api.
   maintenance:
@@ -789,9 +791,11 @@ services:
       - sh
       - -c
       - >-
-        while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
+        while sleep "$$(( 86400 - $$(date +%s) % 86400 ))"; do
+        if [ "$$(( $$(date +%s) / 86400 % 7 ))" = 0 ]; then
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        fi;
         bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped
@@ -823,11 +827,6 @@ services:
       start_period: 30s
     environment:
       DATABASE_URL: *app-database-url
-      # Read by this release's slack role no more: migrate carries them into
-      # the console once. Kept for the release before, which a rollback
-      # starts.
-      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
-      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
@@ -874,4 +873,6 @@ networks:
     internal: true
 
 volumes:
+  # Made again by migrate when lost: nothing to back up.
+  audit-export-key:
   postgres-data:

@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -62,6 +63,8 @@ export type ThreadOpening = {
   origin?: SessionOrigin;
   /** What other turns read to write the message, which `origin` does not carry. */
   readBefore?: ReadBefore;
+  /** As `AcceptSessionInput.wokenBy`. */
+  wokenBy?: WokenBy;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -273,6 +276,7 @@ export function createThreadSessionRouter(deps: {
             }),
         ...(opening.origin === undefined ? {} : { origin: opening.origin }),
         ...(opening.readBefore && { readBefore: opening.readBefore }),
+        ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}

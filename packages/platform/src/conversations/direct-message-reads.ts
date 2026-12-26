@@ -168,7 +168,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
     record: AgentRecord | null,
     rollout: ConversationRollout | null,
   ): Omit<WebInputTurnStanding, "tooLong"> {
-    const release = record?.active_release ?? null;
+    const release = record?.active_settings ?? null;
     return {
       agent:
         record === null || rollout === null
@@ -325,6 +325,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
       );
       return {
         next_cursor: read.nextCursor,
+        hidden_topics: read.hiddenTopics,
         open: read.open,
         ...(await described(workspaceId, agentId, posts, seesAmounts)),
       };

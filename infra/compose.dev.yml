@@ -14,7 +14,7 @@
 #
 # Not here: dependencies (bun.lock), the worker, the egress proxy and
 # migrations still come from the images `scripts/local.sh dev` builds.
-# Off here: slack and maintenance (weekly jobs); work on the Slack role
+# Off here: slack and maintenance (periodic jobs); work on the Slack role
 # starts with `scripts/local.sh up` instead.
 x-source: &source
   - ./apps/control-host:/app/apps/control-host:ro

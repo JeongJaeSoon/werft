@@ -162,7 +162,12 @@ export async function lockLaunchForExit(
   | Settled
   | {
       launch:
-        | { claimedAttemptId: string | null; replacementReason: string | null }
+        | {
+            claimedAttemptId: string | null;
+            replacementReason: string | null;
+            sessionId: string | null;
+            warm: boolean;
+          }
         | undefined;
     }
 > {
@@ -172,6 +177,8 @@ export async function lockLaunchForExit(
       claimedAttemptId: workerLaunches.claimedAttemptId,
       nonceHash: workerLaunches.nonceHash,
       replacementReason: workerLaunches.replacementReason,
+      sessionId: workerLaunches.sessionId,
+      warm: workerLaunches.warm,
     })
     .from(workerLaunches)
     .where(eq(workerLaunches.executionId, executionId))

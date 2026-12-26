@@ -368,6 +368,52 @@ describe("모델 호출 탭", () => {
     ]);
   });
 
+  test("목록에 보이는 짧은 번호로도 찾고, 없으면 이름에서 찾은 뒤 그 번호가 없다고 한다", async () => {
+    const [only] = CALLS;
+    if (only === undefined) throw new Error("no call");
+    const found = (items: readonly ModelCall[]) => ({
+      [`${BASE}/find`]: () =>
+        json(200, { found: items.length > 0 ? "call" : null, ...page(items) }),
+    });
+    const number = only.id.slice(0, 8);
+    // Quoted, as the app writes one that would read as a figure (1234e567).
+    const shown = at(`?q=${encodeURIComponent(`"${number}"`)}`, found([only]));
+    expect(
+      await screen.findByText(/기간과 필터에 상관없이 찾았습니다/),
+    ).toBeTruthy();
+    expect(asked(shown, "/find").map((query) => query.get("number"))).toEqual([
+      number,
+    ]);
+    cleanup();
+
+    // A date is as long as a short number.
+    const dated = at("?q=20261225", found([]));
+    await list();
+    expect(asked(dated, "").map((query) => query.get("q"))).toEqual([
+      "20261225",
+    ]);
+    cleanup();
+
+    at("?q=00000000", {
+      ...found([]),
+      [BASE]: () => json(200, page([])),
+      [`${BASE}/summary`]: () => json(200, EMPTY),
+    });
+    expect(
+      await screen.findByText("이 번호의 호출을 찾지 못했습니다."),
+    ).toBeTruthy();
+    cleanup();
+
+    at("?q=없는 말", {
+      [BASE]: () => json(200, page([])),
+      [`${BASE}/summary`]: () => json(200, EMPTY),
+    });
+    expect(
+      await screen.findByRole("button", { name: "필터 지우기" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/부른 일이 없습니다/)).toBeNull();
+  });
+
   test("호출을 열면 주소에 남고, J와 K가 목록의 앞뒤로 옮기며, 볼 수 있는 번호만 있다", async () => {
     const shown = at();
     const user = await setupUser();
@@ -497,7 +543,7 @@ describe("모델 호출 탭", () => {
                 managing_team_id: crypto.randomUUID(),
                 managing_team_name: "플랫폼 팀",
                 status: "active",
-                active_release_id: null,
+                active_settings_id: null,
                 activation_revision: -1,
                 auto_model_migration: false,
                 packages_enabled: false,

@@ -135,7 +135,7 @@ function address(text: string): EgressClientAddress {
   return parsed;
 }
 
-/** The hash of the attempt's `egress_report` token. */
+/** The hash of the attempt's egress trace ID. */
 async function reportToken(attemptId: string): Promise<Uint8Array> {
   const [credential] = await db
     .select({ tokenHash: workerCredentials.tokenHash })

@@ -1,6 +1,8 @@
 import { z } from "zod";
 
+import { userLocaleSchema } from "../../access-control/auth.ts";
 import { agentIdSchema } from "../../shared/index.ts";
+import { REARM_TYPE_VALUES } from "../../waits/wait-words.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
 export const SLACK_INTERACTIONS_BODY_MAX_BYTES = 256 * 1024;
@@ -30,7 +32,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    * session with no committed checkpoint (start_fresh); `r` is the turn id.
    */
   turnStartFresh: "turn.start_fresh",
-  /** Closes the task of a progress message; `r` is its session link. */
+  /** Stops the work of a progress message; `r` is its session link. */
+  workStop: "work.stop",
+  /**
+   * Retired: closed the task of a progress message. A press on one posted
+   * before still does; `r` is its session link.
+   */
   taskComplete: "task.complete",
   taskCancel: "task.cancel",
   /**
@@ -60,6 +67,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   waitTurnOff: "wait.turn_off",
   /**
+   * [Wait again] beside what a restart ended, in the thread's line of it. Its
+   * value is a {@link slackRearmValueSchema}.
+   */
+  waitRearm: "wait.rearm",
+  /**
    * The second button of a task proposal's post: the presser asks that the
    * channel answer only when mentioned. Its value is a
    * {@link slackProposalValueSchema}.
@@ -88,6 +100,18 @@ export const SLACK_INTERACTION_ACTIONS = {
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
    */
   routineProposalStart: "routine_proposal.start",
+  /**
+   * [Ask to hide] on the card its asker alone sees. Its value is a
+   * {@link slackHideRequestValueSchema}; the reason is read off its press,
+   * the select's own presses are ignored.
+   */
+  hideRequest: "hide.request",
+  hideReason: "hide.reason",
+  /**
+   * An agent's name on the question whoever put an emoji on a message alone
+   * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
+   */
+  emojiPick: "emoji.pick",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -122,10 +146,26 @@ export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
 
+/**
+ * [Wait again]'s value: the session, what its restart ended there, and the
+ * language the line was written in, which a press redraws it in.
+ */
+export const slackRearmValueSchema = z
+  .object({
+    s: z.uuid(),
+    t: z.enum(REARM_TYPE_VALUES),
+    i: z.uuid(),
+    l: userLocaleSchema,
+  })
+  .strict();
+
 export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
+
+/** [Ask to hide]'s value: the thread, in the channel it was pressed in. */
+export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless
@@ -195,6 +235,8 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     thread_ts: slackTs.optional(),
   }),
   actions: slackBlockActionsPayloadSchema.shape.actions,
+  /** Where Slack takes a change to the message, which has no ts to edit. */
+  response_url: z.string().max(512).optional(),
   state: z
     .looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),
@@ -252,6 +294,7 @@ export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
+export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;

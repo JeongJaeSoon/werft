@@ -683,6 +683,9 @@ describe("searching an agent's Slack channels", () => {
         reenableSlackBinding: async () => {
           throw new Error("not asked");
         },
+        removeSlackBinding: async () => {
+          throw new Error("not asked");
+        },
         listSlackBindings: async () => ({ items: [] }),
         watchSlackChannel: async () => {
           throw new Error("not asked");

@@ -41,6 +41,7 @@ import {
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { writeTaskRequest } from "./task-open.ts";
 
 // A restart of a session's context: the mark a person's request writes, what
 // the next claim retires on it, and the checkpoint kept for its workspace
@@ -213,6 +214,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -234,6 +236,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -295,6 +298,7 @@ describe("asking for a restart", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -306,6 +310,7 @@ describe("asking for a restart", () => {
     expect(restarted).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -436,6 +441,37 @@ describe("the claim's part of a restart", () => {
       contextResetCheckpointRevision: 0,
       checkpointRevision: 0,
       workspaceRestoreRevision: 0,
+    });
+  });
+
+  test("a task session's first request is not done again: nothing waits until a person writes, and the next worker is handed that alone", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await writeTaskRequest(db, {
+      sessionId: worker.sessionId,
+      inputId: crypto.randomUUID(),
+      text: "write the notes",
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    await restart(session);
+    await gone(worker);
+    expect(
+      await db
+        .select()
+        .from(queueMessages)
+        .where(eq(queueMessages.sessionId, session.id)),
+    ).toEqual([]);
+
+    await send(session.id, session.ownerId, "only this");
+    const next = await launched(session.id);
+    const fresh = workerOf(await next.claim(CARRIES), next.executionId);
+    expect(
+      (await gateway.nextInput(fresh.principal, fresh.scope)).input,
+    ).toMatchObject({
+      turn_id: "2",
+      message: `${NEW_WORKER_LINE}\n\nonly this`,
     });
   });
 
@@ -676,7 +712,7 @@ describe("the checkpoint kept for its workspace", () => {
     const launch = await launched(session.id);
 
     await expect(launch.claim()).rejects.toThrow(
-      "does not bring a workspace back without its conversation yet",
+      "does not bring its workspace back, or start it over, without one yet",
     );
     const passed = await sessionRow(session.id);
     expect(passed).toMatchObject({

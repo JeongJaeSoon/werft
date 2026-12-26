@@ -21,6 +21,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/workspace-stamp": "finishing",
   "/memory-files": "other",
   "/memory-harvest": "other",
+  "/session-file": "other",
   "/restore-plan": "other",
   "/ready": "other",
   "/session-allow": "finishing",
@@ -34,6 +35,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/release": "finishing",
   "/image-packages": "other",
   "/startup": "other",
+  "/attached-environment": "other",
 };
 
 const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
@@ -47,6 +49,7 @@ const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
   "/read-tool": "other",
   "/decision-tool": "other",
   "/follow-up-tool": "other",
+  "/wait-tool": "other",
 };
 
 /**

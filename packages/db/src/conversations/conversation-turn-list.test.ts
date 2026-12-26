@@ -26,7 +26,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
@@ -157,7 +156,7 @@ async function topic(
 /** A turn that ran, written as its rows end up; `at` is its start. */
 async function turn(row: {
   conversationId: string;
-  topicId: string;
+  topicId: string | null;
   at: string;
   agentId?: string;
   rootKind?: string;
@@ -229,12 +228,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
     });
     const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const calls = createPostgresConversationCalls(db);
@@ -550,58 +543,69 @@ describe("an agent's conversation turns, for its admins", () => {
     expect((await firstTry(PUBLIC, "channel")).outcome).toBe("issued");
   });
 
-  test("with one-to-one conversations turned off since, a DM mention's next try is let go with nothing written", async () => {
-    const teamId = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
-    await fixtureAgent(db, {
-      id: AGENT,
-      workspaceId: WORKSPACE,
-      managingTeamId: teamId,
-      slug: "agent",
-      name: "agent",
-      conversationRollout: "on",
-    });
-    const conversationId = await conversation(AGENT, null);
-    const place = await topic(AGENT, conversationId, "D0DM", "dm");
-    const issue = (turnId: ConversationTurnId, retryOf?: ConversationTurnId) =>
-      createPostgresConversationCalls(db).issueMentionTurnAtomic({
-        turnId,
-        tokenHash: hashConversationCallToken(
-          CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
-        ),
+  test.each([
+    [
+      "one-to-one conversations turned off",
+      "dm_enabled = false",
+      "rollout_off",
+    ],
+    ["its agent paused", "status = 'paused'", "agent_inactive"],
+  ])(
+    "with %s since, a DM mention's next try is let go with nothing written",
+    async (_name, change, outcome) => {
+      const teamId = randomUUID();
+      await db
+        .insert(memberTeams)
+        .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+      await fixtureAgent(db, {
+        id: AGENT,
         workspaceId: WORKSPACE,
-        agentId: AGENT,
-        conversationId,
-        topicId: place.id,
-        requesterUserId: USER,
-        written: [],
-        installationId: randomUUID(),
-        message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
-        releaseId: null,
-        connectionId: "conn-messages",
-        path: "/v1/messages",
-        ...LIMITS,
-        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-        ttlMs: 180_000,
-        ...(retryOf === undefined ? {} : { retryOf }),
+        managingTeamId: teamId,
+        slug: "agent",
+        name: "agent",
+        conversationRollout: "on",
       });
-    const first = conversationTurnIdSchema.parse(randomUUID());
-    expect((await issue(first)).outcome).toBe("issued");
-    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
-      AGENT,
-    ]);
-    const next = conversationTurnIdSchema.parse(randomUUID());
-    expect((await issue(next, first)).outcome).toBe("rollout_off");
-    expect(
-      (
-        await db
-          .select({ id: schema.conversationTurns.id })
-          .from(schema.conversationTurns)
-      ).map((row) => row.id),
-    ).toEqual([first]);
-  });
+      const conversationId = await conversation(AGENT, null);
+      const place = await topic(AGENT, conversationId, "D0DM", "dm");
+      const issue = (
+        turnId: ConversationTurnId,
+        retryOf?: ConversationTurnId,
+      ) =>
+        createPostgresConversationCalls(db).issueMentionTurnAtomic({
+          turnId,
+          tokenHash: hashConversationCallToken(
+            CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + randomUUID(),
+          ),
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          conversationId,
+          topicId: place.id,
+          requesterUserId: USER,
+          written: [],
+          installationId: randomUUID(),
+          message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
+          releaseId: null,
+          connectionId: "conn-messages",
+          path: "/v1/messages",
+          ...LIMITS,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+          ...(retryOf === undefined ? {} : { retryOf }),
+        });
+      const first = conversationTurnIdSchema.parse(randomUUID());
+      expect((await issue(first)).outcome).toBe("issued");
+      await client.query(`UPDATE agents SET ${change} WHERE id = $1`, [AGENT]);
+      const next = conversationTurnIdSchema.parse(randomUUID());
+      expect((await issue(next, first)).outcome).toBe(outcome as never);
+      expect(
+        (
+          await db
+            .select({ id: schema.conversationTurns.id })
+            .from(schema.conversationTurns)
+        ).map((row) => row.id),
+      ).toEqual([first]);
+    },
+  );
 
   test("a mention cannot be retried after its answer is in the outbox; a retry inherits the trace of the attempt it follows", async () => {
     const teamId = randomUUID();
@@ -979,6 +983,87 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(JSON.stringify(page)).not.toContain("SECRET ANSWER");
     expect(JSON.stringify(page)).not.toContain("SECRET INPUT");
     expect(JSON.stringify(page)).not.toContain("U0SECRET");
+  });
+
+  test("[보안] a page names the people of its own turns alone: none of a turn the reader may not see, of an agent or of a Slack user", async () => {
+    await publicChannel(PUBLIC);
+    const places = {
+      public: await conversation(AGENT, PUBLIC),
+      private: await conversation(AGENT, "G0PRIVATE"),
+      dm: await conversation(AGENT, null),
+    };
+    const topics = {
+      public: await topic(AGENT, places.public, PUBLIC),
+      private: await topic(AGENT, places.private, "G0PRIVATE"),
+      dm: await topic(AGENT, places.dm, "D0DIRECT", "dm"),
+    };
+    const inPublic = randomUUID();
+    const inPrivate = randomUUID();
+    const asked = async (
+      place: keyof typeof places,
+      requester: { kind: string; id: string },
+      second: number,
+    ) =>
+      turn({
+        conversationId: places[place],
+        topicId: topics[place].id,
+        at: `2026-11-25 10:00:0${second}+00`,
+        requester,
+      });
+    // An agent whose id is also a member's names no person.
+    const agentRequester = randomUUID();
+    for (const [id, name] of [
+      [inPublic, "Public"],
+      [inPrivate, "Private"],
+      [USER, "Direct"],
+      [agentRequester, "NOT A PERSON"],
+    ] as const) {
+      await client.query(
+        "INSERT INTO users (id, email, display_name, password_hash) VALUES ($1::uuid, $1::text || '@example.invalid', $2, 'argon2id$placeholder')",
+        [id, name],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [WORKSPACE, id],
+      );
+    }
+    await asked("public", { kind: "user", id: inPublic }, 1);
+    await asked("public", { kind: "agent", id: agentRequester }, 2);
+    await asked("public", { kind: "slack_user", id: "U0SECRET" }, 3);
+    await asked("private", { kind: "user", id: inPrivate }, 4);
+    await asked("dm", { kind: "user", id: USER }, 5);
+
+    const namesFor = async (viewer: ConversationViewer) =>
+      (
+        await store().page({
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          viewer,
+          rootKinds: null,
+          cursor: undefined,
+          limit: 10,
+        })
+      ).people
+        .map((one) => one.display_name)
+        .sort();
+    const stranger = randomUUID();
+    // An admin, or the agent's, in no private channel.
+    expect(
+      await namesFor({ userId: stranger, agentIds: [AGENT], presentIn: [] }),
+    ).toEqual(["Public"]);
+    expect(
+      await namesFor({
+        userId: stranger,
+        agentIds: [AGENT],
+        presentIn: [places.private],
+      }),
+    ).toEqual(["Private", "Public"]);
+    expect(
+      await namesFor({ userId: USER, agentIds: [AGENT], presentIn: [] }),
+    ).toEqual(["Direct", "Public"]);
+    expect(
+      await namesFor({ userId: stranger, agentIds: [], presentIn: [] }),
+    ).toEqual([]);
   });
 
   test("a turn whose requester kind this release does not know still lists, its kind as stored and no id", async () => {
@@ -1398,7 +1483,7 @@ describe("an agent's conversation turns, for its admins", () => {
     ).toBeNull();
   });
 
-  test("an audit page holds one conversation's turns, a DM's or a private channel's, with the sessions each thread opened, and none for another workspace", async () => {
+  test("an audit page holds the turns of the one thread or topic asked for, or those in none, with the sessions the thread opened, and none for another workspace", async () => {
     const dm = await conversation(AGENT, null);
     const privately = await conversation(AGENT, "G0PRIVATE");
     const dmTopic = await topic(AGENT, dm, "D0DIRECT", "dm");
@@ -1411,8 +1496,18 @@ describe("an agent's conversation turns, for its admins", () => {
     });
     const newer = await turn({
       conversationId: dm,
-      topicId: otherDmTopic.id,
+      topicId: dmTopic.id,
       at: "2026-11-25 10:00:02+00",
+    });
+    const beside = await turn({
+      conversationId: dm,
+      topicId: otherDmTopic.id,
+      at: "2026-11-25 10:00:04+00",
+    });
+    const inNone = await turn({
+      conversationId: dm,
+      topicId: null,
+      at: "2026-11-25 10:00:05+00",
     });
     const inChannel = await turn({
       conversationId: privately,
@@ -1446,41 +1541,51 @@ describe("an agent's conversation turns, for its admins", () => {
     );
     const page = (
       conversationId: string,
-      workspaceId = WORKSPACE,
-      limit = 10,
+      topicId: ConversationTopicId | null,
+      more: { workspaceId?: string; limit?: number; cursor?: string } = {},
     ) =>
       store().conversationPage({
-        workspaceId,
+        workspaceId: WORKSPACE,
         conversationId,
+        topicId,
         cursor: undefined,
-        limit,
+        limit: 10,
+        ...more,
       });
-    const rows = async (conversationId: string) =>
-      (await page(conversationId))?.items.map((row) => [
+    const rows = async (
+      conversationId: string,
+      topicId: ConversationTopicId | null,
+    ) =>
+      (await page(conversationId, topicId))?.items.map((row) => [
         String(row.item.id),
         row.sessionIds,
       ]);
 
-    expect(await rows(dm)).toEqual([
-      [newer, []],
+    expect(await rows(dm, dmTopic.id)).toEqual([
+      [newer, [linked]],
       [older, [linked]],
     ]);
-    expect(await rows(privately)).toEqual([[inChannel, [routed]]]);
-    expect((await page(dm))?.conversation).toEqual({
+    expect(await rows(dm, otherDmTopic.id)).toEqual([[beside, []]]);
+    expect(await rows(dm, null)).toEqual([[inNone, []]]);
+    expect(await rows(privately, privateTopic.id)).toEqual([
+      [inChannel, [routed]],
+    ]);
+    expect(await rows(privately, dmTopic.id)).toEqual([]);
+    expect((await page(dm, dmTopic.id))?.conversation).toEqual({
       id: dm,
       kind: "dm",
       agent_id: AGENT,
     });
-    const first = await page(dm, WORKSPACE, 1);
-    const second = await store().conversationPage({
-      workspaceId: WORKSPACE,
-      conversationId: dm,
-      cursor: first?.nextCursor ?? undefined,
+    const first = await page(dm, dmTopic.id, { limit: 1 });
+    const second = await page(dm, dmTopic.id, {
       limit: 1,
+      cursor: first?.nextCursor ?? "",
     });
     expect(second?.items.map((row) => String(row.item.id))).toEqual([older]);
     expect(second?.nextCursor).toBeNull();
-    expect(await page(dm, randomUUID())).toBeNull();
+    expect(
+      await page(dm, dmTopic.id, { workspaceId: randomUUID() }),
+    ).toBeNull();
 
     expect(first?.slackTextHidden).toBe(false);
     await db.insert(schema.workspaces).values({
@@ -1489,7 +1594,7 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "ws",
       settings: { audit_slack_text_hidden: true },
     });
-    expect((await page(dm))?.slackTextHidden).toBe(true);
+    expect((await page(dm, null))?.slackTextHidden).toBe(true);
   });
 
   test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {

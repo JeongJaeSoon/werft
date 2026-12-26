@@ -98,6 +98,24 @@ function app(
     itemState: async () => {
       throw new Error("not used");
     },
+    lastChangedItem: async () => {
+      throw new Error("not used");
+    },
+    listItemTimeline: async () => {
+      throw new Error("not used");
+    },
+    listItemEdits: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
+    checkedByActionsAlone: async () => {
+      throw new Error("not used");
+    },
+    listOpenPullRequestHeads: async () => {
+      throw new Error("not used");
+    },
     hasBranch: async () => {
       throw new Error("not used");
     },
@@ -258,6 +276,7 @@ function app(
             creatorApiKeyId: null,
           }),
           cleanedUp: async () => null,
+          hiddenByAdmin: async () => false,
           frozen: async () => options.frozen ?? false,
         },
       }),

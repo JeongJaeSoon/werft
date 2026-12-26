@@ -1,5 +1,6 @@
 import type {
   LookAroundSource,
+  NamedPerson,
   RoutineHold,
   RoutineKind,
   RoutineRunReason,
@@ -26,7 +27,11 @@ export type RoutineState = "on" | "paused" | "ended" | "deleted";
  * A person stopped it, or it stopped itself after runs missed in a row, or
  * (a look-around one) after runs in a row whose proposals were all ignored.
  */
-export type RoutinePausedReason = "person" | "misses" | "ignored";
+export type RoutinePausedReason =
+  | "person"
+  | "misses"
+  | "ignored"
+  | "managing_team_changed";
 /**
  * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
  * `skipped` when the server was down past its time.
@@ -140,10 +145,12 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel and those Slack did not take; all 0 on a `task` one's.
+   * the channel and those Slack did not take; and beside them, how many
+   * targets it left to the next run as `unread`. All 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
+    | "unread"
     | "unposted"
     | "unposted_channel_shared"
     | "unposted_sharing_unconfirmed"
@@ -157,12 +164,20 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   >[];
 };
 
-/** A look-around routine's runs since a time, summed. */
+/**
+ * A look-around routine's runs since a time, summed, of the time its agent's
+ * present managing team has had it.
+ */
 export type RoutineRunSums = {
+  /** When that team came to it, if after the time asked for. */
+  teamSince: Date | null;
   runs: number;
   proposals: number;
   started: number;
-  /** What the runs' own sessions cost, as a decimal string. */
+  /**
+   * What the runs' own sessions cost in that time, as a decimal string: one
+   * of a run before the team came may have gone on under it.
+   */
   costUsd: string;
 };
 
@@ -186,7 +201,15 @@ export type RoutineCreateResult =
       routine: RoutineRecord;
       receiptId: string;
     }
-  | { outcome: "conflict" };
+  | { outcome: "conflict" }
+  | { outcome: "team_changed" };
+
+export type RoutineTurnOn = {
+  to: "on";
+  nextRunAt: number | null;
+  makerChecked: boolean;
+  teamChangedAt: string | null;
+};
 
 /** What a person saves of a routine; what is left out stays as it is. */
 export type RoutineSave = {
@@ -204,6 +227,14 @@ export type RoutineMoveResult = {
   receiptId: string | null;
 };
 
+/** The routine beside the last change of its agent's managing team. */
+export type RoutineTeam = {
+  /** When that change was; null when there was none. */
+  changedAt: string | null;
+  /** It was made before that change: whoever made it may stop it, not start. */
+  madeForEarlier: boolean;
+};
+
 export type ClaimedRoutine = {
   routine: RoutineRecord;
   nowMs: number;
@@ -211,7 +242,7 @@ export type ClaimedRoutine = {
   previousRunOpen: boolean;
 };
 
-/** A watched place's mark of change, as a look-around run keeps it. */
+/** A mark `lookAroundShouldOpen` compares, as a look-around run keeps it. */
 export type LookAroundRunMark = { sourceId: string; mark: string | null };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
@@ -299,6 +330,9 @@ export interface RoutineStore {
    * null when one may.
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
+  teamOf(routineId: string): Promise<RoutineTeam>;
+  /** When the agent's managing team last changed; null when it never did. */
+  teamChangedAt(agentId: string): Promise<string | null>;
   /**
    * The `on` routines whose next run time has come, earliest first, `limit`
    * at most. Nothing is held: `claim` reads each again.
@@ -308,7 +342,8 @@ export interface RoutineStore {
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
-   * of that latest run: nobody saw it, so the next run looks again.
+   * of that latest run: nobody saw it, so the next run looks again. Null too
+   * when that run left a target to the next one.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
@@ -384,6 +419,10 @@ export interface RoutineStore {
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */
   list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
+  /** Who made the routine, by name; none for no member of its workspace. */
+  makerOf(
+    routine: Pick<RoutineRecord, "workspaceId" | "createdByUserId">,
+  ): Promise<NamedPerson[]>;
   /**
    * A page of the routine's runs, `size` at most. A run whose session `viewer`
    * may not see is there, its `sessionId` null.
@@ -392,29 +431,31 @@ export interface RoutineStore {
     routineId: string,
     page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
-  /** The routine's runs scheduled at `since` or after, summed. */
+  /** The routine's runs scheduled at `since` or after: see the type. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;
   /**
    * `create` with a `create_routine` receipt, once per idempotency key: the
-   * key again with the same payload answers the routine it made.
+   * key again with the same payload answers the routine it made. It was judged
+   * as of `teamChangedAt`: `team_changed` when the agent's managing team
+   * changed since, nothing made.
    */
   createAudited(
     input: RoutineCreateInput,
+    teamChangedAt: string | null,
     audit: RoutineCreateAudit,
   ): Promise<RoutineCreateResult>;
   /**
    * `pause` (by a person), `resume` or `remove` of a routine of the
    * workspace, with its receipt. Null when the workspace has no such routine.
+   * Turning it on was judged as of `teamChangedAt` (`RoutineTeam.changedAt`):
+   * `team_changed` when its agent's managing team changed since, nothing done.
    */
   moveAudited(
     workspaceId: string,
     routineId: string,
-    move:
-      | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
-      | { to: "deleted" },
+    move: { to: "paused" } | RoutineTurnOn | { to: "deleted" },
     audit: RoutineAudit,
-  ): Promise<RoutineMoveResult | null>;
+  ): Promise<RoutineMoveResult | "team_changed" | null>;
   /**
    * Makes these the channels a look-around routine watches, its other places
    * as they are; one it watched already keeps its id. Writes a
@@ -431,7 +472,8 @@ export interface RoutineStore {
    * The one way a routine's instructions are saved: they are the word of
    * whoever saves them from then on, changed or not, and whatever else is
    * saved with them. Its receipt names what changed and none of the words.
-   * Null when the workspace has no such routine that may still run.
+   * Null when the workspace has no such routine that may still run. Judged as
+   * of `teamChangedAt`, as turning one on is.
    */
   saveAudited(
     workspaceId: string,
@@ -439,17 +481,26 @@ export interface RoutineStore {
     save: RoutineSave,
     audit: RoutineAudit & {
       operation: "save_routine_instructions" | "edit_routine";
+      teamChangedAt: string | null;
     },
-  ): Promise<{ routine: RoutineRecord; receiptId: string } | "moved" | null>;
+  ): Promise<
+    | { routine: RoutineRecord; receiptId: string }
+    | "moved"
+    | "team_changed"
+    | null
+  >;
   /**
    * Opens a run now, its next time as it was, unless one is open or `block`
    * is in the way: that is answered, with a failed receipt and no run. Null
-   * when the workspace has no such routine that may still run.
+   * when the workspace has no such routine that may still run. Judged as of
+   * `teamChangedAt`, as turning one on is.
    */
   runNowAudited(
     workspaceId: string,
     routineId: string,
     way: { block: RoutineSkipReason | null; marks?: LookAroundRunMark[] },
-    audit: RoutineAudit,
-  ): Promise<{ runId: string } | { block: RoutineSkipReason } | null>;
+    audit: RoutineAudit & { teamChangedAt: string | null },
+  ): Promise<
+    { runId: string } | { block: RoutineSkipReason } | "team_changed" | null
+  >;
 }

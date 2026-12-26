@@ -128,7 +128,7 @@ Whether a program running inside the session can read tokens was also checked. V
 | Engine memory | Readable: `wep_…` (provider egress token) | When the host `kernel.yama.ptrace_scope` is `0`. The engine is not non-dumpable |
 | `~/.config/git/config` | Readable: `wer_…` (repository route token) | Stored in plain text as `extraHeader` |
 | `.npmrc`, `.bundle/config`, `pip.conf`, `go/env` | Readable: `wek_…` (package route token) | By design |
-| Environment of the engine and tool processes | Readable: `wed_…` (report token) | A lookup token that no route permits |
+| Environment of the engine and tool processes | Readable: the egress trace ID (`wed_…` at the time of the test, `egress-trace-…` now) | An ID that grants nothing. It cannot be used from another address |
 | Environment and memory of the first process (pid 1) | Readable: `wln_…` (launch nonce) | A value used once by the claim. Whether it can be reused was not tested |
 | Worker process | Refused | Non-dumpable |
 | Engine fd `3` | Not readable | Already closed and pointing to `/dev/null` |

@@ -64,6 +64,9 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
         error.message,
         error.retryable,
         error.retryAfterSeconds,
+        error.reasonCode === undefined
+          ? null
+          : { reason_code: error.reasonCode },
       );
       // Left out of the answer; the app's error hook logs it.
       answer.cause = error.cause;
@@ -253,6 +256,9 @@ export function registerWorkerRoutes(
   call("/repository-pins", (principal, body) =>
     gateway.repositoryPins(principal, body),
   );
+  call("/attached-environment", (principal, body) =>
+    gateway.attachedEnvironment(principal, body),
+  );
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );
@@ -265,6 +271,9 @@ export function registerWorkerRoutes(
   );
   call("/memory-harvest", (principal, body) =>
     gateway.memoryHarvest(principal, body),
+  );
+  call("/session-file", (principal, body) =>
+    gateway.sessionFile(principal, body),
   );
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),

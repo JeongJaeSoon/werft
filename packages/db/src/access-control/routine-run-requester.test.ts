@@ -221,6 +221,33 @@ describe("the policy's reader, for a routine's run", () => {
     expect((await reread(subjectOf(s, routine.id))).status).toBe("ok");
   });
 
+  test("[보안] a run a person started before the agent's managing team changed reads as no one after it; one started since does as its agent", async () => {
+    const s = await slackAcceptanceStage(db);
+    const before = await stoppedWithRun(s, { manual: true, state: "open" });
+    const teamId = randomUUID();
+    await db
+      .insert(schema.memberTeams)
+      .values({ id: teamId, workspaceId: s.workspaceId, name: "next" });
+    // Apart from each other whatever the clock's grain.
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await db
+      .update(schema.routineRuns)
+      .set({ createdAt: ago(2) })
+      .where(eq(schema.routineRuns.routineId, before.id));
+    await db.insert(schema.agentTeamChanges).values({
+      agentId: s.agentId,
+      workspaceId: s.workspaceId,
+      fromTeamId: teamId,
+      toTeamId: teamId,
+      changedAt: ago(1),
+    });
+    const since = await stoppedWithRun(s, { manual: true, state: "open" });
+    expect([
+      (await reread(subjectOf(s, before.id))).status,
+      (await reread(subjectOf(s, since.id))).status,
+    ]).toEqual(["unlinked", "ok"]);
+  });
+
   test("the channel read is the routine row's, whatever channel the run's subject names", async () => {
     const s = await slackAcceptanceStage(db);
     const routine = await store().create(

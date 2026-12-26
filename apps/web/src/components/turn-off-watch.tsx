@@ -5,7 +5,7 @@ import { ConfirmDialog, FieldError } from "@werft-ai/ui";
 import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
-import { type Watch, waitTitle } from "./watched-wait.tsx";
+import { onReply, type Watch, waitTitle } from "./watched-wait.tsx";
 
 /**
  * Asks once before one thing an agent watches is turned off. It stays open
@@ -29,7 +29,10 @@ export function TurnOffWatchDialog({
   const { client } = useWerft();
   const role = useRole();
   const isWait = watch.type === "wait";
-  const turnOff = useMutation<{ receipt_id: string | null }, ApiError>({
+  const turnOff = useMutation<
+    { receipt_id: string | null; turn_goes_on?: true },
+    ApiError
+  >({
     mutationFn: () =>
       watch.type === "wait"
         ? unwrap(
@@ -40,18 +43,24 @@ export function TurnOffWatchDialog({
         : unwrap(
             client.POST("/v1/agents/{id}/follow-ups/{follow_up_id}/cancel", {
               params: {
-                path: { id: watch.agent_id, follow_up_id: watch.follow_up.id },
+                path: {
+                  // No button opens this for a line without its agent.
+                  id: watch.agent_id ?? "",
+                  follow_up_id: watch.follow_up.id,
+                },
               },
             }),
           ),
-    onSuccess: async ({ receipt_id }) => {
+    onSuccess: async ({ receipt_id, turn_goes_on }) => {
       const ended = receipt_id === null;
       await onDone(
         t(
           isWait
             ? ended
               ? "waits.off.alreadyEnded"
-              : "waits.off.done"
+              : turn_goes_on
+                ? "waits.off.doneAtWork"
+                : "waits.off.done"
             : ended
               ? "agent.followUps.alreadyEnded"
               : "agent.followUps.cancelled",
@@ -68,7 +77,13 @@ export function TurnOffWatchDialog({
       }}
       title={t("waits.off.title")}
       target={isWait ? waitTitle(t, watch.wait) : watch.follow_up.note}
-      consequence={t(isWait ? "waits.off.body" : "agent.followUps.cancelBody")}
+      consequence={t(
+        !isWait
+          ? "agent.followUps.cancelBody"
+          : onReply(watch.wait)
+            ? "waits.off.bodyReply"
+            : "waits.off.body",
+      )}
       confirmLabel={t("waits.off")}
       cancelLabel={t("common.cancel")}
       busy={turnOff.isPending}

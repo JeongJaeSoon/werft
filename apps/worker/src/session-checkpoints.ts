@@ -63,6 +63,7 @@ import {
   InstructionsPins,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
+import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
 import type {
   CheckpointCaptureContext,
   RuntimeResumePlan,
@@ -77,16 +78,25 @@ import {
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
+import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   captureOntoChain,
   type RemoteBaseOptions,
+  type RemoteCommits,
   repositoryAccess,
   restoredRemote,
+  type storedChain,
 } from "./light-checkpoint.ts";
 import { messageOf as describe } from "./message-of.ts";
-import { isObjectStoreOutage } from "./object-store.ts";
 import {
+  isObjectStoreOutage,
+  LONGEST_RETRY_WAIT_MS,
+  retryAfterMs,
+} from "./object-store.ts";
+import {
+  fetchBesideTree,
   fetchRemoteBase,
+  notCloned,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
   remoteHolds,
@@ -109,10 +119,11 @@ import {
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
+  unavailableAs,
   versionsOf,
-  workspaceIsGone,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
+import { clearStaleVolume, workspaceToRestore } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -123,6 +134,7 @@ import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
+  type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
   workspaceRefusal,
@@ -143,7 +155,6 @@ const PART_READ_BYTES = 1024 * 1024;
  * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
  */
 const STORE_RETRY_FIRST_MS = 1_000;
-const LONGEST_RETRY_WAIT_MS = 30_000;
 const UNSETTLED =
   "a transcript batch failed to mirror and has not been written since";
 
@@ -159,8 +170,8 @@ export type SessionCheckpointsOptions = {
   logger: WorkerLogger;
   /** Scoped to the session: every key it takes starts with `objectPrefix`. */
   objects: CheckpointObjectStore;
-  /** `sessions/<id>/`, as the launcher configured the store. */
-  objectPrefix: string;
+  /** `sessions/<id>/`; known once the claim is in. */
+  objectPrefix: () => string;
   /** What this worker runs, recomputed from the claim. */
   fingerprint: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
   /**
@@ -228,8 +239,8 @@ type Bound = {
   /** The last one this run published, until the next shows it committed. */
   published?: PublishedCheckpoint | undefined;
   judgedTip?: string | undefined;
-  /** Commits this worker fetched from the remote, which a bundle may leave out. */
-  remote?: readonly string[];
+  remote?: RemoteCommits;
+  history?: SessionHistory;
 };
 
 /** A checkpoint's workspace bundles as its manifest names them. */
@@ -247,6 +258,8 @@ type PublishedCheckpoint = BundleChain & {
   outputs: readonly StoredOutput[];
   /** Set on one this run published; see `workspaceSeal`. */
   seal?: WorkerCheckpointPort["workspaceSeal"];
+  /** Set on a whole one a volume was taken for: its chain, read when asked. */
+  stored?: () => ReturnType<typeof storedChain>;
 };
 
 export { RestoreRefused };
@@ -336,26 +349,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
-    if (!options.objectPrefix.endsWith("/")) {
-      throw new Error(
-        `Object prefix ${options.objectPrefix} must end in "/"; it is a key prefix`,
-      );
-    }
     this.#options = options;
     this.#codec = options.runtime.checkpointCodec;
   }
 
-  /**
-   * The claim's `workspace_restore` when the volume holds no workspace to
-   * keep: a restarted session's checkpoint, restored without its conversation.
-   * With a workspace there, that one is kept as it is and nothing is restored.
-   */
-  async workspaceRestore(
-    claim: BootstrapClaimResponse,
-  ): Promise<CheckpointRef | null> {
-    const kept = claim.restore === null ? claim.workspace_restore : undefined;
-    if (kept === undefined) return null;
-    return (await workspaceIsGone(this.#options.workspaceRoot)) ? kept : null;
+  workspaceRestore(claim: BootstrapClaimResponse) {
+    return workspaceToRestore(claim, this.#options.workspaceRoot);
+  }
+
+  clearStale(claim: BootstrapClaimResponse, signal: AbortSignal) {
+    return clearStaleVolume(claim, this.#options, signal);
   }
 
   async restorePlan(
@@ -424,7 +427,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           const error =
             caught instanceof ObjectIntegrityError ||
             caught instanceof CheckpointBundleRefused
-              ? new RestoreRefused("CHECKPOINT_UNAVAILABLE", caught.message)
+              ? damaged(caught.message)
               : caught instanceof RemoteBaseRefused
                 ? new RestoreRefused("REMOTE_BASE_REFUSED", caught.message)
                 : caught;
@@ -449,7 +452,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       instructions: InstructionsPins.of(cloned),
       runtime,
       store,
-      ...(cloned ? { remote: [cloned] } : {}),
+      ...(cloned ? { remote: { commits: [cloned] } } : {}),
     };
     return {
       mode: "new",
@@ -557,8 +560,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifestBytes === undefined ||
       sha256Hex(manifestBytes) !== restoring.manifest_sha256
     ) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
+      throw damaged(
         `manifest ${restoring.manifest_ref} is not the one ${restoring === pointer ? "the claim" : "the fallback plan"} pinned`,
       );
     }
@@ -600,14 +602,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     if (!workspaceOnly) await store.verifyInherited(signal);
 
     // On the workspace volume, the only disk a worker has, and so only once the
-    // tree it replaces is gone: the volume's quota must not have to hold both.
-    // Nothing reads that tree after a restore has a plan — this one replaces
-    // it, and so does any restore after one that fails from here. The restore
-    // moves the spool into the new `.git`, where its staged repository outlives
-    // it: later captures take the instructions commit's objects from it.
+    // tree it replaces is gone: the volume's quota must not have to hold both
+    // that tree and the checkpoint. The restore moves the spool into the new
+    // `.git`, where its staged repository outlives it: later captures take the
+    // instructions commit's objects from it.
     signal.throwIfAborted();
-    // A light checkpoint needs the remote, asked before the tree goes: one
-    // that refuses or does not answer leaves the workspace as it is.
+    // What a light checkpoint takes from the remote comes before the tree goes:
+    // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
     const remote = light && this.#remoteOptions(claim);
     const access = remote && repositoryAccess(remote, claim);
@@ -651,12 +652,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // Sealed for a checkpoint this restore does not end up on.
       reportReuseDeclined(this.#options.logger, "other_checkpoint");
     }
-    await clearWorkspace(workspaceRoot, signal);
-    if (replaced) await remote?.clone(claim.workspace, signal);
+    const inRoot = (at: string) =>
+      join(workspaceRoot, at, RESTORE_SPOOL_PREFIX);
+    const fetched =
+      access === undefined || light === undefined || replaced
+        ? undefined
+        : await fetchBesideTree(access, inRoot(""), light.commits, signal);
+    if (replaced) await remote?.clone(claim.workspace, signal).catch(notCloned);
+    else await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
-    let spool = await mkdtemp(
-      join(workspaceRoot, replaced ? ".git" : "", RESTORE_SPOOL_PREFIX),
-    );
+    let spool = fetched ?? (await mkdtemp(inRoot(replaced ? ".git" : "")));
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -673,13 +678,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     ];
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal, unavailable);
+      await downloadAll(objects, artifacts, spool, signal, damaged);
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
         join(spool, `workspace-base-${index}.bundle`),
       );
-      const files = restoredFiles(manifest.workspace.untracked, unavailable);
+      const files = restoredFiles(manifest.workspace.untracked, damaged);
       let replacedBase: ReplacedWorkspace | undefined;
       let tree: Awaited<ReturnType<typeof restoreCheckpointTree>> | undefined;
       if (replaced && light !== undefined) {
@@ -688,6 +693,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           scratch: spool,
           bundles: [...baseFiles, join(spool, "workspace.bundle")],
           needs: light.needs,
+          ...(light.merged && { merged: light.merged }),
           gitCommit: manifest.workspace.gitCommit,
           untracked: files.map(({ path, executable, parts }) => ({
             path,
@@ -703,10 +709,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           gitCommit: manifest.workspace.gitCommit,
           repository: join(spool, "checkpoint.git"),
           signal,
-          ...(access && {
-            prerequisites: (into: string) =>
-              fetchRemoteBase(access, into, light?.commits ?? [], signal),
-          }),
+          ...(access &&
+            fetched === undefined && {
+              prerequisites: (into: string) =>
+                fetchRemoteBase(access, into, light?.commits ?? [], signal),
+            }),
         });
         // Staged, so their disk is free before the workspace fetches a copy.
         await Promise.all(
@@ -742,9 +749,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             path: file.path,
             workspaceRoot,
           });
-          if (refusal !== undefined) {
-            throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", refusal.reason);
-          }
+          if (refusal !== undefined) throw unavailableAs(refusal);
           for (const part of file.parts) {
             const left = (uses.get(part.key) ?? 1) - 1;
             uses.set(part.key, left);
@@ -782,13 +787,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : undefined;
       const known =
         tree === undefined || current === undefined || repository === null
-          ? cloned
-            ? [cloned]
-            : []
+          ? { commits: cloned ? [cloned] : [] }
           : await restoredRemote({
               root: workspaceRoot,
               named: light?.commits ?? [],
               tip: current.pins.fetched,
+              branch: repository.branch,
               head: tree.staged.head,
               signal,
             });
@@ -798,6 +802,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
+        history: { merged: light?.merged, restored: tree?.staged.head },
         committed: {
           revision: restoring.revision,
           // What a light chain holds of the remote's objects is not in its
@@ -940,9 +945,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
     const files = untrackedFiles(manifest.workspace.untracked);
-    if ("problem" in files) throw refuse(`untracked files: ${files.problem}`);
+    if ("problem" in files) throw damaged(`untracked files: ${files.problem}`);
     const paths = workspacePathsProblem(files.files.map(({ path }) => path));
-    if (paths !== undefined) throw refuse(`untracked files: ${paths}`);
+    if (paths !== undefined) throw damaged(`untracked files: ${paths}`);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
     const oversized = workspaceOnly
@@ -957,7 +962,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifest.workspace.bundle,
       ...manifest.workspace.untracked,
     ]) {
-      if (!ref.key.startsWith(this.#options.objectPrefix)) {
+      if (!ref.key.startsWith(this.#options.objectPrefix())) {
         throw refuse(`${ref.key} is outside this session's objects`);
       }
     }
@@ -977,7 +982,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   #transcriptPrefix(): string {
-    return `${this.#options.objectPrefix}${TRANSCRIPT_MIRROR_DIRECTORY}`;
+    return `${this.#options.objectPrefix()}${TRANSCRIPT_MIRROR_DIRECTORY}`;
   }
 
   mirror(): { persistedAt: Date | null } | undefined {
@@ -1328,12 +1333,14 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   async #checkpointBefore(
     bound: Bound,
     revision: number,
+    light: boolean,
   ): Promise<PublishedCheckpoint | undefined> {
     if (bound.published?.revision === revision - 1) {
       bound.committed = bound.published;
     }
     bound.published = undefined;
-    const chain = bound.committed;
+    const stored = light ? await bound.committed?.stored?.() : undefined;
+    const chain = bound.committed && { ...bound.committed, ...stored };
     if (
       chain === undefined ||
       chain.revision !== revision - 1 ||
@@ -1400,7 +1407,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   ): Promise<CheckpointRef> {
     const manifestRef = request.manifest_ref;
     if (
-      !manifestRef.startsWith(this.#options.objectPrefix) ||
+      !manifestRef.startsWith(this.#options.objectPrefix()) ||
       !manifestRef.endsWith("/manifest.json")
     ) {
       throw new PublishFailure(
@@ -1461,8 +1468,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...("reason" in repaired ? { reason: repaired.reason } : {}),
       });
     }
+    const light = request.light_checkpoint === true;
     const previous = await timer.time("chain", () =>
-      this.#checkpointBefore(bound, request.revision),
+      this.#checkpointBefore(bound, request.revision, light),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
     const maxBundleBytes = limits.maxBundleBytes;
@@ -1472,6 +1480,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT;
     const previousChainBytes =
       previous?.links.reduce((total, link) => total + link.bytes, 0) ?? 0;
+    // What finalize holds the checkpoint to.
+    const pinnedBy = ({ bundle, untracked }: WorkspaceCapture) =>
+      (bundle.incremental ? previousChainBytes : 0) +
+      bundle.bytes +
+      distinctUntrackedBytes(untracked);
     let captured: WorkspaceCaptureResult;
     let bundle: ObjectRef;
     // Whether the workspace still reads as this capture took it.
@@ -1501,13 +1514,17 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             : {}),
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
+          // The server asks for all of the light checkpoint or none of it.
+          ...(light && { writeIndex: true, writeStash: true }),
           ...extra,
         });
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
-          commits: request.remote_base ? bound.remote : undefined,
+          remote: light ? bound.remote : undefined,
+          history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
+          fits: (capture) => pinnedBy(capture) <= workspaceLimit,
         }),
       );
       if (captured.status === "refused") {
@@ -1531,11 +1548,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         );
       };
       const { bytes, path, sha256: digest } = captured.capture.bundle;
-      // Before anything is uploaded: what finalize holds the checkpoint to.
-      const pinned =
-        (captured.capture.bundle.incremental ? previousChainBytes : 0) +
-        bytes +
-        distinctUntrackedBytes(captured.capture.untracked);
+      // Before anything is uploaded.
+      const pinned = pinnedBy(captured.capture);
       if (pinned > workspaceLimit) {
         throw new WorkspaceLimitReached(
           `the checkpoint would pin ${pinned} bytes of the workspace, over the ${workspaceLimit} one checkpoint may`,
@@ -1794,6 +1808,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               remoteBase: {
                 commits: capture.remoteBase.commits,
                 needs: capture.remoteBase.needs,
+                ...(capture.remoteBase.merged && {
+                  merged: capture.remoteBase.merged,
+                }),
               },
             }),
         ...(capture.sources.length === 0
@@ -1854,6 +1871,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         "manifest",
         `${manifestRef} already holds another manifest`,
       );
+    }
+    // A whole one names none; the next light one still has to.
+    if (capture.remoteBase !== undefined) {
+      bound.history = { ...bound.history, merged: capture.remoteBase.merged };
     }
     bound.published = {
       revision: request.revision,
@@ -1941,32 +1962,8 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
-/**
- * A 503's retry-after in whole seconds and up to a second more that `draw`
- * picks, never past the longest wait, since the store's own value may be a
- * day. The Node handler lowercases header names. A 0 takes the backoff instead.
- */
-function retryAfterMs(error: unknown, draw: () => number) {
-  const value = (error as { $response?: { headers?: Record<string, string> } })
-    .$response?.headers?.["retry-after"];
-  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
-  const spread = Math.floor(draw() * 1000);
-  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
-}
-
-const unavailable = (reason: string) =>
-  new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason);
-
-/** What the captured untracked files store, one part's digest counted once. */
-function distinctUntrackedBytes(files: readonly UntrackedCapture[]): number {
-  const parts = new Map<string, number>();
-  for (const file of files) {
-    for (const part of file.parts) parts.set(part.sha256, part.bytes);
-  }
-  let total = 0;
-  for (const bytes of parts.values()) total += bytes;
-  return total;
-}
+const damaged = (reason: string) =>
+  new RestoreRefused("CHECKPOINT_DAMAGED", reason);
 
 /**
  * `bytes` of the untracked file at `offset`, read again through the

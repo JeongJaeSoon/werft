@@ -45,72 +45,40 @@ import { rowsOf } from "../statement-rows.ts";
 import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
-/** What a budget limit row is for. */
-export type BudgetLimitTarget =
-  | { kind: "team"; teamId: string }
-  | { kind: "agent"; agentId: string };
+/** Whose budget a limit row is: an agent's. */
+export type BudgetLimitTarget = Extract<BudgetOwner, { kind: "agent" }>;
 
-function subjectOf(target: BudgetLimitTarget) {
-  return { subject: target.kind, subjectId: subjectIdOf(target) };
-}
-
-function subjectIdOf(target: BudgetLimitTarget): string {
-  switch (target.kind) {
-    case "team":
-      return target.teamId;
-    case "agent":
-      return target.agentId;
-  }
-  throw new Error(
-    `budget limit of unknown subject: ${(target as BudgetLimitTarget).kind}`,
-  );
-}
-
-function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
-  const { subject, subjectId } = subjectOf(target);
-  return and(
+const agentLimitIs = (workspaceId: string, target: BudgetLimitTarget) =>
+  and(
     eq(budgetLimits.workspaceId, workspaceId),
-    eq(budgetLimits.subject, subject),
-    eq(budgetLimits.subjectId, subjectId),
+    eq(budgetLimits.subject, "agent"),
+    eq(budgetLimits.subjectId, target.agentId),
   );
-}
 
-/**
- * Sets one limit row; null removes it, which is no limit. An agent's has no
- * tokens: the row keeps whatever an older image stored there.
- */
+// Never null on an agent's row (budget_limits_agent_cost_check).
+const agentCostUsd = sql`${budgetLimits.costUsd}`.mapWith(budgetLimits.costUsd);
+
+/** Sets an agent's limit row. */
 export async function saveBudgetLimit(
   db: Database,
   workspaceId: string,
   target: BudgetLimitTarget,
-  limit: (Pick<BudgetLimit, "costUsd"> & Partial<BudgetLimit>) | null,
+  limit: BudgetLimit,
 ): Promise<void> {
-  if (limit !== null) assertBudgetAmount({ tokens: null, ...limit });
-  if (limit === null) {
-    await db.delete(budgetLimits).where(subjectIs(workspaceId, target));
-    return;
-  }
-  await db
-    .insert(budgetLimits)
-    .values({
-      workspaceId,
-      ...subjectOf(target),
-      ...limit,
-      updatedAt: DB_NOW,
-    })
-    .onConflictDoUpdate({
-      target: [
-        budgetLimits.workspaceId,
-        budgetLimits.subject,
-        budgetLimits.subjectId,
-      ],
-      set: { ...limit, updatedAt: DB_NOW },
-    });
+  assertBudgetAmount({ costUsd: limit.costUsd, tokens: 0 });
+  // Named columns, not a drizzle insert: that names every column of the
+  // table, `tokens` too, which the next release drops under this one.
+  await db.execute(sql`
+    INSERT INTO ${budgetLimits} (workspace_id, subject, subject_id, cost_usd, updated_at)
+    VALUES (${workspaceId}, 'agent', ${target.agentId}, ${limit.costUsd}, ${DB_NOW})
+    ON CONFLICT (workspace_id, subject, subject_id)
+    DO UPDATE SET cost_usd = excluded.cost_usd, updated_at = excluded.updated_at`);
 }
 
 /**
- * One limit row and its revision, null when there is none. The revision is
- * updated_at in epoch microseconds: a Date would cut it to milliseconds.
+ * An agent's limit row and its revision, null when there is none. The
+ * revision is updated_at in epoch microseconds: a Date would cut it to
+ * milliseconds.
  */
 export async function budgetLimitRowOf(
   db: Database,
@@ -119,17 +87,13 @@ export async function budgetLimitRowOf(
 ): Promise<{ limit: BudgetLimit; revision: string } | null> {
   const [row] = await db
     .select({
-      costUsd: budgetLimits.costUsd,
-      tokens: budgetLimits.tokens,
+      costUsd: agentCostUsd,
       revision: sql<string>`(extract(epoch from ${budgetLimits.updatedAt}) * 1000000)::bigint::text`,
     })
     .from(budgetLimits)
-    .where(subjectIs(workspaceId, target));
+    .where(agentLimitIs(workspaceId, target));
   return row
-    ? {
-        limit: { costUsd: row.costUsd, tokens: row.tokens },
-        revision: row.revision,
-      }
+    ? { limit: { costUsd: row.costUsd }, revision: row.revision }
     : null;
 }
 
@@ -194,14 +158,23 @@ export async function budgetLimitOf(
   workspaceId: string,
   owner: BudgetOwner,
 ): Promise<BudgetLimit | null> {
-  // A person's account is only read back from a reservation made before
-  // agents had accounts; no limit row holds it.
-  if (owner.kind === "user") return null;
-  const [row] = await db
-    .select({ costUsd: budgetLimits.costUsd, tokens: budgetLimits.tokens })
-    .from(budgetLimits)
-    .where(subjectIs(workspaceId, owner));
-  return owner.kind === "agent" ? agentBudgetOf(row ?? null) : (row ?? null);
+  switch (owner.kind) {
+    // Only read back from a reservation made before agents had accounts; no
+    // limit row holds it.
+    case "user":
+    case "team":
+      return null;
+    case "agent": {
+      const [row] = await db
+        .select({ costUsd: agentCostUsd })
+        .from(budgetLimits)
+        .where(agentLimitIs(workspaceId, owner));
+      return agentBudgetOf(row ?? null);
+    }
+  }
+  throw new Error(
+    `budget limit of unknown subject: ${(owner as BudgetOwner).kind}`,
+  );
 }
 
 // The month an account period covers, in the installation's budget zone.
@@ -799,15 +772,8 @@ export async function unknownBudgetByAccount(
   };
 }
 
-/** One part of an account's month: what it spent and holds. */
-export type BudgetPartUsage = {
-  spent: number;
-  reserved: number;
-  /** The agent's own work is refused now; null: this part has no limit. */
-  agentStopped: boolean | null;
-  /** Every call is refused now; null: this part has no limit. */
-  stopped: boolean | null;
-};
+/** What an account's month spent and holds, in dollars or in tokens. */
+type BudgetPartUsage = { spent: number; reserved: number };
 
 /** An owner's account this month, as the reserve reads it. */
 export type BudgetUsage = {
@@ -821,7 +787,12 @@ export type BudgetUsage = {
   convertedCostUsd: number;
   /** Any agent of the workspace has such a part this month. */
   convertedInWorkspace: boolean;
-  costUsd: BudgetPartUsage;
+  costUsd: BudgetPartUsage & {
+    /** The agent's own work is refused now. */
+    agentStopped: boolean;
+    /** Every call is refused now. */
+    stopped: boolean;
+  };
   tokens: BudgetPartUsage;
 };
 
@@ -845,18 +816,17 @@ const chargedFromEstimate = (usageEstimated: EstimatedUsageOf) => sql`(
       AND (${conversationCalls.usage} ->> 'estimated')::boolean))`;
 
 /**
- * What an owner's account of this month has spent and holds, read from its
- * row (none yet: nothing), the month cut as a reserve cuts it. Whether the
- * agent's own work stops is the reserve's own judgment of a call of nothing,
- * each part against its own limit.
- */
-/**
  * Whether a session call's recorded usage was an estimate. Its table belongs
  * to sessions, which imports this folder, so the caller passes sessions'
  * entrance in.
  */
 export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
 
+/**
+ * What an owner's account of this month has spent and holds, read from its
+ * row (none yet: nothing), the month cut as a reserve cuts it. Whether the
+ * agent's own work stops is the reserve's own judgment of a call of nothing.
+ */
 export async function budgetUsageOf(
   db: Database,
   workspaceId: string,
@@ -904,22 +874,13 @@ export async function budgetUsageOf(
     },
   };
   // A person's call (root `user`) is held to the whole limit.
-  const stopped = (part: BudgetLimit, rootKind: "none" | "user") =>
+  const stopped = (rootKind: "none" | "user") =>
     !admitsBudgetReserve({
       rootKind,
-      limit: part,
+      limit,
       held,
       reserve: { costUsd: 0, tokens: 0 },
     });
-  const partOf = (
-    pick: (amount: BudgetAmount) => number,
-    part: BudgetLimit | null,
-  ): BudgetPartUsage => ({
-    spent: pick(held.spent),
-    reserved: pick(held.reserved),
-    agentStopped: part === null ? null : stopped(part, "none"),
-    stopped: part === null ? null : stopped(part, "user"),
-  });
   return {
     periodStart: row.periodStart,
     timeZone: row.timeZone,
@@ -927,14 +888,13 @@ export async function budgetUsageOf(
     estimatedCallCount: row.estimated ?? 0,
     convertedCostUsd: row.spentConvertedUsd ?? 0,
     convertedInWorkspace: row.convertedInWorkspace,
-    costUsd: partOf(
-      (amount) => amount.costUsd,
-      limit.costUsd === null ? null : { costUsd: limit.costUsd, tokens: null },
-    ),
-    tokens: partOf(
-      (amount) => amount.tokens,
-      limit.tokens === null ? null : { costUsd: null, tokens: limit.tokens },
-    ),
+    costUsd: {
+      spent: held.spent.costUsd,
+      reserved: held.reserved.costUsd,
+      agentStopped: stopped("none"),
+      stopped: stopped("user"),
+    },
+    tokens: { spent: held.spent.tokens, reserved: held.reserved.tokens },
   };
 }
 

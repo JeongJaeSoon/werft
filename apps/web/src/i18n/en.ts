@@ -18,13 +18,14 @@ import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
 import { agentPackagesEn } from "./agent-packages.ts";
 import { agentProposalsEn } from "./agent-proposals.ts";
-import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
+import { agentSettingsHistoryEn } from "./agent-settings-history.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
@@ -37,6 +38,7 @@ import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
+import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
 import { inboxEn } from "./inbox.ts";
@@ -45,6 +47,7 @@ import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
+import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
@@ -160,15 +163,15 @@ export const slackEn = {
     "Slack did not answer the update of this app's settings. It may not receive newly added events. Press Recheck; otherwise the server tries again when it next starts.",
   "slack.repositoryRequired.title": "Sessions can't start from Slack",
   "slack.repositoryRequired.body":
-    "Slack sessions can't start on the current settings ({release}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
+    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
-  "slack.releaseUnavailable.title": "Sessions can't start from Slack",
-  "slack.releaseUnavailable.body":
-    "The current settings' model connection ({release}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
-  "slack.noActiveRelease.title": "No current settings",
-  "slack.noActiveRelease.body":
+  "slack.settingsUnavailable.title": "Sessions can't start from Slack",
+  "slack.settingsUnavailable.body":
+    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
+  "slack.noActiveSettings.title": "No current settings",
+  "slack.noActiveSettings.body":
     "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first settings are made.",
   "slack.state.error": "Error",
   "slack.createInstall": "Create and install Slack app",
@@ -316,6 +319,7 @@ export const slackEn = {
   "slack.judgments.answerAll": "All outcomes",
   "slack.judgments.answer": "Outcome",
   "slack.judgments.answerNone": "None",
+  "slack.judgments.answeredWithLater": "Answered with a later message",
   "slack.judgments.answer.replied": "Decided to reply",
   "slack.judgments.answer.no_reply": "Decided not to reply",
   "slack.judgments.answer.no_decision": "Ended with no decision",
@@ -328,16 +332,16 @@ export const slackEn = {
   "slack.judgments.quiet": "Stay quiet",
   "slack.judgments.open": "View in Slack",
   "slack.judgments.openOf": "View the message in {channel} in Slack",
-  "slack.judgments.noRelease":
+  "slack.judgments.noSettings":
     "There are no current settings, so judgments have no agent instructions.",
   "slack.judgments.noSnapshot":
     "The current settings were made before instructions were kept, so judgments use the fixed criteria only. Saving a change to the settings picks up the repository's instructions.",
   "slack.judgments.noRepository":
     "Judgment instructions come from the repository's AGENTS.md. Connect a repository to use them.",
   "slack.judgments.instructions":
-    "M1 instructions: settings {release}, commit {commit}",
+    "M1 instructions: settings {settings}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 instructions: settings {release}, commit {commit} has no instruction file, so judgments use the fixed criteria only.",
+    "M1 instructions: settings {settings}, commit {commit} has no instruction file, so judgments use the fixed criteria only.",
   "slack.judgments.instructionsNewer":
     "The repository has newer instructions. Saving a change to the settings picks them up.",
   "slack.judgments.headRefused":
@@ -345,6 +349,7 @@ export const slackEn = {
   "slack.judgments.headApiBase":
     "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",
+  "slack.judgments.reason.addressed_to_other_agent": "Calls another agent",
   "slack.judgments.reason.human_conversation": "People talking",
   "slack.judgments.reason.already_handled": "Already handled",
   "slack.judgments.reason.out_of_scope": "Out of scope",
@@ -481,12 +486,13 @@ export const en: Record<MessageKey, string> = {
   ...homeEn,
   ...homeTimelineEn,
   ...inboxEn,
+  ...managingTeamChangeEn,
   ...membersEn,
   ...teamsEn,
   ...agentListEn,
   ...agentNewEn,
   ...agentSettingsEn,
-  ...agentReleasesEn,
+  ...agentSettingsHistoryEn,
   ...agentDockerEn,
   ...agentIsolationEn,
   ...agentPackagesEn,
@@ -512,12 +518,14 @@ export const en: Record<MessageKey, string> = {
   ...executionLimitsEn,
   ...budgetZeroEn,
   ...slackApprovalsEn,
+  ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionCleanupsEn,
+  ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,

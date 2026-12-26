@@ -22,13 +22,18 @@ import {
   type Caller,
   conversationViewerFor,
 } from "./policy.ts";
+import type { ConversationViewer } from "./ports/conversation-access.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 /** One agent's follow-ups, or with null those the caller asked for. */
 type FollowUpScope = {
   agentId: string | null;
-  sessionId?: SessionId | undefined;
+  /**
+   * Those of one session, which the asker was found to read. `viewer` is who
+   * they were to it, so the agent itself need not be theirs to see.
+   */
+  session?: { id: SessionId; viewer: ConversationViewer } | undefined;
 };
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
@@ -75,7 +80,8 @@ function itemOf(row: FollowUpListed): FollowUpItem {
       thread_ts: row.thread.ts,
       url: slackMessageUrl(row.thread.channelId, row.thread.ts),
     },
-    note: row.note,
+    // One a restart ended has its note yet, for whoever sets it again.
+    note: row.endedAt === null ? row.note : null,
     // Stays for a console older than this server.
     withheld: false,
   };
@@ -149,18 +155,20 @@ export function createConversationFollowUpService(deps: {
    */
   async function rowsFor(
     caller: Caller,
-    { agentId, sessionId }: FollowUpScope,
+    { agentId, session }: FollowUpScope,
     page: Page,
   ) {
-    const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
-    if (agentId !== null) await seenAgent(caller, agentId);
+    const person = watchReaderOf(caller);
+    if (agentId !== null && !session) await seenAgent(caller, agentId);
     const agentIds = agentId === null ? await askedAgents(caller) : [agentId];
     const seen = {
       workspaceId: caller.ownerId,
       agentIds,
-      viewer: await conversationViewerFor(authorization, caller, agentIds),
-      askedBy,
-      sessionId,
+      viewer:
+        session?.viewer ??
+        (await conversationViewerFor(authorization, caller, agentIds)),
+      askedBy: agentId === null ? person : undefined,
+      sessionId: session?.id,
     };
     return {
       rows: await store.page({ ...page, ...seen }),

@@ -7,12 +7,17 @@ import type {
   JudgmentBufferStore,
 } from "@werft-ai/platform";
 import {
+  ANSWER_RESUME_MS,
   ENGAGED_THREAD_WINDOW_MS,
   JUDGMENT_BUFFER_DISK_BYTES_DEFAULT,
   M1_CHANNEL_WINDOW_MS,
+  OVERHEARD_FRESH_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { workspaceStoppedOf } from "../access-control/index.ts";
+import {
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -24,6 +29,8 @@ import {
   awaitingReplyJudgment,
   heldForReply,
 } from "./conversation-judgments.ts";
+import { threadEngagedBefore } from "./engaged-thread.ts";
+import { topicIdHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 import { noteProposalReply } from "./task-proposals.ts";
 
@@ -49,8 +56,9 @@ type SlackMessage = SlackChannelOf<{ ts: string }>;
  * active with its switch `shadow` or `on`, the channel is bound in use
  * (`ready`, mode `on`, hearing `free`, or `mention` for a reply held for
  * its own judgment, `heldForReply`, as `heardListen` reads them) and not
- * shared with another organization, and its conversation is not archived or deleted. The receive path asks the same through the
- * handling table; this is its database side, for what changes afterwards.
+ * shared with another organization, its conversation is not archived or
+ * deleted, and no admin hid the topic. The receive path asks the same through
+ * the handling table; this is its database side, for what changes afterwards.
  */
 export function stillListened(row: {
   agentId: SQL;
@@ -76,7 +84,8 @@ export function stillListened(row: {
   AND NOT EXISTS (
     SELECT 1 FROM conversation_topics t
     JOIN conversations c ON c.id = t.conversation_id
-    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active'))`;
+    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active')
+  AND NOT ${topicIdHidden(row.topicId)})`;
 }
 
 export const rowColumns = {
@@ -91,12 +100,8 @@ export const rowColumns = {
  * topics they leave with no input. A topic another transaction holds is
  * left: it is taking an input. Returns how many rows went.
  */
-async function dropBuffered(
-  tx: Database,
-  where: SQL,
-  keepTopicOf?: string,
-): Promise<number> {
-  return (await dropBufferedRows(tx, where, keepTopicOf)).length;
+async function dropBuffered(tx: Database, where: SQL): Promise<number> {
+  return (await dropBufferedRows(tx, where)).length;
 }
 
 type DroppedRow = SlackChannelOf<{
@@ -109,9 +114,19 @@ type DroppedRow = SlackChannelOf<{
 async function dropBufferedRows(
   tx: Database,
   where: SQL,
-  keepTopicOf?: string,
 ): Promise<DroppedRow[]> {
-  const gone = rowsOf<DroppedRow>(
+  const gone = await deleteBufferedRows(tx, where);
+  // In one order, so two removals never wait on each other.
+  const topics = [...new Set(gone.map((row) => row.topic_id))].sort();
+  for (const topicId of topics) await dropTopicIfEmpty(tx, topicId);
+  return gone;
+}
+
+async function deleteBufferedRows(
+  tx: Database,
+  where: SQL,
+): Promise<DroppedRow[]> {
+  return rowsOf<DroppedRow>(
     await tx.execute(sql`
       DELETE FROM conversation_inputs i
       WHERE i.buffer_expires_at IS NOT NULL AND ${where}
@@ -123,14 +138,6 @@ async function dropBufferedRows(
           WHERE b.id = i.judgment_batch_id AND b.state = 'judged'
             AND b.model_called) AS judged`),
   );
-  if (gone.length === 0) return gone;
-  const kept = gone.find((row) => row.id === keepTopicOf)?.topic_id;
-  // In one order, so two removals never wait on each other.
-  const topics = [...new Set(gone.map((row) => row.topic_id))].sort();
-  for (const topicId of topics) {
-    if (topicId !== kept) await dropTopicIfEmpty(tx, topicId);
-  }
-  return gone;
 }
 
 /** Why removed messages went unread, as the tally column that counts them. */
@@ -260,14 +267,36 @@ export async function dropUnlistenedBuffer(
 }
 
 /**
- * Removes the buffered rows named, with the topics they leave empty but
- * the topic of `keepTopicOf`: the post a judgment's unasked turn is to
- * answer, whose turn is written after this.
+ * Removes the overheard posts `covered` picks (over alias `i`), in an
+ * emergency stop's transaction: none is judged during the stop or after it.
+ * They stay in Slack, where a turn asked for later reads them. The caller
+ * holds what a hold takes shared, so none is held behind it. A whole
+ * workspace's may be many: their topics go in one statement, with no lock of
+ * their own each, and one emptied by two removals at once may stay.
  */
+export async function dropOverheard(tx: Database, covered: SQL): Promise<void> {
+  const gone = await deleteBufferedRows(
+    tx,
+    sql`${covered} AND NOT ${heldForReply()}`,
+  );
+  if (gone.length === 0) return;
+  await tx.execute(sql`
+    DELETE FROM conversation_topics
+    WHERE id IN (
+      SELECT t.id FROM conversation_topics t
+      WHERE t.id = ANY(${`{${gone.map((row) => row.topic_id).join(",")}}`}::uuid[])
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_inputs o WHERE o.topic_id = t.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_turns ct WHERE ct.topic_id = t.id)
+      FOR UPDATE SKIP LOCKED)`);
+  await tallyUnjudged(tx, gone, false, "unlistened_count");
+}
+
+/** Removes the buffered rows named, with the topics they leave empty. */
 export function dropBufferedInputs(
   tx: Database,
   ids: readonly string[],
-  keepTopicOf?: string,
 ): Promise<number> {
   if (ids.length === 0) return Promise.resolve(0);
   return dropBuffered(
@@ -276,8 +305,22 @@ export function dropBufferedInputs(
       ids.map((id) => sql`${id}::uuid`),
       sql`, `,
     )})`,
-    keepTopicOf,
   );
+}
+
+/**
+ * Puts an overheard post back for the channel's next batch, as the answer its
+ * judgment decided on never started: as if just heard, but fresh no longer
+ * than ANSWER_RESUME_MS from the post.
+ */
+export async function holdOverheardAgain(tx: Database, id: string) {
+  await tx.execute(sql`
+    UPDATE conversation_inputs
+    SET judgment_batch_id = NULL,
+      received_at = least(now(), to_timestamp(slack_ts::float8)
+        + make_interval(secs => ${(ANSWER_RESUME_MS - OVERHEARD_FRESH_MS) / 1000})),
+      buffer_expires_at = now() + make_interval(secs => ${JUDGMENT_BUFFER_TTL_MS / 1000})
+    WHERE id = ${id}::uuid AND buffer_expires_at IS NOT NULL`);
 }
 
 /**
@@ -389,6 +432,10 @@ export async function holdBufferedInput(
   // What stops the listening updates one of these rows: shared, they make
   // that change wait for this hold, or this hold see it once committed, so
   // its removal of the channel's buffer never misses the row held here.
+  if (await workspaceStopHolds(tx, row.workspaceId, "share")) {
+    await dropEmptyTopic();
+    return { outcome: "not_held" };
+  }
   await tx.execute(sql`
     SELECT 1 FROM agents WHERE id = ${row.agentId}::uuid FOR SHARE`);
   await tx.execute(sql`
@@ -647,11 +694,13 @@ export function createPostgresJudgmentBufferStore(
         workspace_stopped: boolean;
         shadow_since: unknown;
         awaits_invite: boolean;
+        agent_stop: string | null;
       }>(
         await db.execute(sql`
           SELECT a.conversation_rollout AS rollout, a.status,
             a.conversation_shadow_since AS shadow_since,
             a.conversation_shadow_awaits_invite AS awaits_invite,
+            extract(epoch FROM a.emergency_stopped_at)::text AS agent_stop,
             ${workspaceStoppedOf(sql`a.workspace_id`)} AS workspace_stopped,
             (SELECT c.channel_state FROM conversations c
               WHERE c.agent_id = a.id AND c.kind = 'channel'
@@ -671,6 +720,7 @@ export function createPostgresJudgmentBufferStore(
       return {
         rollout: row.rollout,
         agentActive: row.status === "active",
+        ...(row.agent_stop === null ? {} : { agentStop: row.agent_stop }),
         ...(row.status === "archived" ? { agentDeleted: true } : {}),
         channelState: row.channel_state ?? "active",
         ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
@@ -685,18 +735,17 @@ export function createPostgresJudgmentBufferStore(
     async engagedThread(key) {
       const rows = rowsOf(
         await db.execute(sql`
-          SELECT 1 FROM conversation_engagements e
-          WHERE e.agent_id = ${key.agentId}::uuid
-            AND e.workspace_id = ${key.workspaceId}::uuid
-            AND e.team_id = ${key.teamId} AND e.channel_id = ${key.channelId}
-            AND e.created_at > now() - make_interval(secs => ${ENGAGED_THREAD_WINDOW_MS / 1000})
-            AND (e.ts = ${key.threadTs} OR EXISTS (
-              SELECT 1 FROM conversation_inputs i
-              JOIN conversation_topics t ON t.id = i.topic_id
-              WHERE i.agent_id = e.agent_id AND i.slack_team_id = e.team_id
-                AND i.slack_channel_id = e.channel_id AND i.slack_ts = e.ts
-                AND t.slack_thread_ts = ${key.threadTs}))
-          LIMIT 1`),
+          SELECT 1 WHERE ${threadEngagedBefore(
+            {
+              workspaceId: sql`${key.workspaceId}::uuid`,
+              agentId: sql`${key.agentId}::uuid`,
+              teamId: sql`${key.teamId}`,
+              channelId: sql`${key.channelId}`,
+              threadTs: sql`${key.threadTs}`,
+              ts: sql`${key.ts}`,
+            },
+            sql`e.created_at > now() - make_interval(secs => ${ENGAGED_THREAD_WINDOW_MS / 1000})`,
+          )}`),
       );
       return rows.length > 0;
     },

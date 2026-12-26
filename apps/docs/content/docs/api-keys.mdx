@@ -36,6 +36,8 @@ API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 �
 
 웹 콘솔의 **내 계정 › 개인 API 키**에서 API 키를 발급한다. API 키의 비밀값(`secret`)은 발급 직후 한 번만 보이므로 복사해 변수에 담고 출력하지 않는다. 발급자의 권한을 넘는 scope를 요청하면 `403 SCOPE_NOT_GRANTABLE`이다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다. 남의 개인 키를 대신 발급하는 길은 없다.
 
+새로 발급하는 키는 `werft_`로 시작한다. 전에 발급한 `csp_` 키도 만료되거나 폐기될 때까지 그대로 쓸 수 있다.
+
 ```bash
 # MY_KEY에는 화면에서 복사한 비밀값을 담아 둔다
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
@@ -51,6 +53,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 ```
 
 `DELETE /v1/api-keys/{id}`로 폐기한 키는 다음 요청부터 `401`이다. 이미 폐기된 키를 다시 폐기하면 변경 없이 `receipt_id: null`이 돌아온다.
+
+에이전트의 담당 팀을 바꾸면 남기기로 고르지 않은 에이전트 키는 폐기된다([담당 팀을 바꾸면](/agents/permissions#change-team)).
 
 개인 키는 워크스페이스 어드민도 폐기할 수 있다([구성원의 개인 API 키 폐기](/members#구성원의-개인-api-키-폐기)). 그렇게 폐기된 키는 본인 목록에 `admin_revocation.reason`(어드민이 적은 까닭)이 함께 온다. 키 주인의 콘솔에는 14일 동안 안내 띠가 보이고, [Werft 앱](/integrations/slack#werft-app)을 설치한 워크스페이스에서 Slack 계정을 연결했으면 Slack DM도 한 번 간다.
 

@@ -79,7 +79,7 @@ describe("the transition a deleted source makes", () => {
       into: "recovery_required",
       pauseReceipt: null,
     },
-    { from: "closing", bound: true, into: null },
+    { from: "closing", bound: true, into: "closing", pauseReceipt: null },
     { from: "closed", into: null },
   ];
 
@@ -261,15 +261,25 @@ describe("a deleted source stops the session", () => {
     ).toBe("recorded");
 
     const after = await row(sessionId);
-    // Nothing bound: paused here, with its queued input left as it was.
+    // Nothing bound: paused here, and what waited to run is cancelled.
     expect(after.admissionState).toBe("paused");
+    expect(after.status).toBe("idle");
     expect(after.sourceDeletedAt).not.toBeNull();
     expect(await attention(sessionId)).toEqual({ code: "SOURCE_DELETED" });
-    const queued = await db
-      .select({ status: turns.status })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    expect(queued).toEqual([{ status: "queued" }]);
+    expect(
+      await db
+        .select({ status: turns.status, reason: turns.terminalReason })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId)),
+    ).toEqual([{ status: "cancelled", reason: "source_deleted" }]);
+    expect(
+      await db
+        .select({ status: receipts.status, error: receipts.error })
+        .from(receipts)
+        .where(
+          sql`${receipts.operation} = 'create_session' AND ${receipts.targetRef}->>'session_id' = ${sessionId}`,
+        ),
+    ).toMatchObject([{ status: "failed", error: { code: "SOURCE_DELETED" } }]);
     const [pause] = await db
       .select({ status: receipts.status, actor: receipts.actor })
       .from(receipts)

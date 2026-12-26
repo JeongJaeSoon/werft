@@ -67,32 +67,32 @@ const deferredOf = (channel: {
     ?.count ?? 0;
 
 /**
- * The instruction file M1 judges with: the active release's snapshot, and
+ * The instruction file M1 judges with: the active settings' snapshot, and
  * whether the repository's branch has moved past it (`newer`; false when
  * GitHub was not read). A refusal no retry mends (`headRefusal`, the read's
  * reason code) says where to fix it; one that may mend says nothing.
  */
 function InstructionsLine({
-  release,
+  settings,
   newer,
   headRefusal,
 }: {
-  readonly release: AgentDetail["active_release"];
+  readonly settings: AgentDetail["active_settings"];
   readonly newer: boolean;
   readonly headRefusal: unknown;
 }) {
   const { t, locale } = useI18n();
-  const snapshot = release?.instructions_snapshot;
+  const snapshot = settings?.instructions_snapshot;
   const lines: string[] = [];
-  if (!release) lines.push(t("slack.judgments.noRelease"));
+  if (!settings) lines.push(t("slack.judgments.noSettings"));
   else if (snapshot == null) lines.push(t("slack.judgments.noSnapshot"));
   else if (snapshot.kind === "no_repository")
     lines.push(t("slack.judgments.noRepository"));
   else if (snapshot.kind === "read_failed")
-    lines.push(t("agent.releases.instructionsReadFailed"));
+    lines.push(t("agent.settingsHistory.instructionsReadFailed"));
   else {
     const vars = {
-      release: formatSettingLabel(release.label, locale),
+      settings: formatSettingLabel(settings.label, locale),
       commit: snapshot.commit.slice(0, 7),
     };
     lines.push(
@@ -110,12 +110,12 @@ function InstructionsLine({
       lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
       lines.push(
-        t("agent.releases.instructionsRefused", {
+        t("agent.settingsHistory.instructionsRefused", {
           size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
         }),
       );
     if (snapshot.kind === "text" && snapshot.truncated)
-      lines.push(t("agent.releases.instructionsTruncated"));
+      lines.push(t("agent.settingsHistory.instructionsTruncated"));
   }
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -315,7 +315,9 @@ function RecentJudgments({
                     ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
                     : item.answer
                       ? t(ANSWER_LABEL[item.answer])
-                      : t("slack.judgments.answerNone")}
+                      : item.answered_with_later
+                        ? t("slack.judgments.answeredWithLater")
+                        : t("slack.judgments.answerNone")}
                 </TableCell>
               ) : null}
               <TableCell
@@ -351,11 +353,11 @@ function RecentJudgments({
  */
 export function SlackAllJudgments({
   agentId,
-  activeRelease,
+  activeSettings,
   manages,
 }: {
   readonly agentId: string;
-  readonly activeRelease: AgentDetail["active_release"];
+  readonly activeSettings: AgentDetail["active_settings"];
   readonly manages: boolean;
 }) {
   const { t } = useI18n();
@@ -370,10 +372,10 @@ export function SlackAllJudgments({
   const reasonId = useId();
   const answerId = useId();
   const judgments = useSlackJudgments(agentId, manages, { reason, answer });
-  const snapshot = activeRelease?.instructions_snapshot;
+  const snapshot = activeSettings?.instructions_snapshot;
   const head = useSlackInstructionsHead(
     agentId,
-    activeRelease?.id ?? null,
+    activeSettings?.id ?? null,
     manages && snapshot != null && "commit" in snapshot,
   );
   const speaksFirst = useSlackProactive(agentId).data?.state;
@@ -421,7 +423,7 @@ export function SlackAllJudgments({
       >
         <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
           <InstructionsLine
-            release={activeRelease}
+            settings={activeSettings}
             newer={
               !head.isError && head.data?.state === "read" && head.data.newer
             }

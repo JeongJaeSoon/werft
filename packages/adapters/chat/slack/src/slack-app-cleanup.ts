@@ -14,7 +14,7 @@ import {
   type SlackConfigApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
-import { type SlackConfigTokens, slackLacksApp } from "./slack-config-token.ts";
+import { makersAppRead, type SlackConfigTokens } from "./slack-config-token.ts";
 import { isTokenGone } from "./slack-token-gone.ts";
 
 /** The wait after the first failed try, the second and so on. */
@@ -130,10 +130,12 @@ export function createSlackAppCleanups(deps: {
       const gone =
         error.code === "no_permission" &&
         (asked || maker !== null) &&
-        (await slackLacksApp(api, tokens, workspaceId, {
+        (await makersAppRead(api, tokens, workspaceId, {
           appId,
           maker: asked ? null : maker,
-        }).catch(() => false));
+        })
+          .then((read) => read.gone)
+          .catch(() => false));
       return gone ? null : error;
     }
   }

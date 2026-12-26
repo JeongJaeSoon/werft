@@ -136,7 +136,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 해당 어드민이 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 기존 세션이 모두 끊기고 그 어드민이 비상 어드민이 된다.
+4. 해당 어드민이 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 기존 세션이 모두 끊기고 그 어드민이 비상 어드민이 된다. 비상 어드민은 비밀번호 로그인을 닫아도 비밀번호로 로그인할 수 있는 한 사람이고, 다른 어드민으로 바꾸기 전에는 비활성화하거나 역할을 내리거나 비밀번호를 끊을 수 없다. 전에 비상 어드민이었던 사람은 비밀번호 로그인을 닫은 동안 비밀번호로 로그인하지 못한다.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -150,7 +150,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### 프라이머리 오너가 사라졌을 때
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 또는 비밀번호 없이 SSO로만 로그인하는 프라이머리 오너가 역할을 넘기려면, 운영자가 살아 있는 다른 어드민을 프라이머리 오너로 지정한다. 앞 사람은 어드민으로 남는다. 대상이 아직 어드민이 아니면 먼저 어드민으로 만든다. (`bootstrap-owner`는 살아 있는 어드민이 없을 때 첫 어드민을 만드는 명령이고, 이 명령과 다르다.)
+[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 또는 콘솔에서 넘기려 했지만 [로그인 서비스가 다시 로그인한 것을 확인해 주지 않으면](/run-server/self-hosting/reference/sso-providers#reauth), 운영자가 살아 있는 다른 어드민을 프라이머리 오너로 지정한다. 앞 사람은 어드민으로 남는다. 대상이 아직 어드민이 아니면 먼저 어드민으로 만든다. (`bootstrap-owner`는 살아 있는 어드민이 없을 때 첫 어드민을 만드는 명령이고, 이 명령과 다르다.)
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

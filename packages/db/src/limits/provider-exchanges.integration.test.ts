@@ -481,10 +481,7 @@ integration("a budgeted open under concurrent writers", () => {
     const agentId = crypto.randomUUID();
     const owner = { kind: "agent", agentId } as const;
     const budget: BudgetChoice = { rootKind: "user", owner };
-    await saveBudgetLimit(asDb(), workspaceId, owner, {
-      costUsd,
-      tokens: null,
-    });
+    await saveBudgetLimit(asDb(), workspaceId, owner, { costUsd });
     const warm = await createBudgetLedger(asDb()).reserve({
       callId: `warm-${agentId}`,
       workspaceId,

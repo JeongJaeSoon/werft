@@ -236,7 +236,7 @@ export const networkAccessKo = {
   "networkAccess.denied.reason.keyless":
     "Werft가 준 키를 실은 요청만 여는 주소",
   "networkAccess.denied.reason.look_around":
-    "둘러보기 실행에서는 키를 쓰지 않음",
+    "둘러보기 실행에서는 읽기만 하고 키를 쓰지 않음",
   "networkAccess.denied.reason.two_connections":
     "한 요청에 두 연결의 키가 있었음",
   "networkAccess.denied.reason.place":
@@ -257,7 +257,7 @@ export const networkAccessKo = {
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
   "networkAccess.docsNewTab": "(새 탭에서 열림)",
   "networkAccess.error.request_closed":
-    "이미 허용했거나 거절한 요청입니다. 목록을 새로 읽었습니다.",
+    "이미 허용, 거절 또는 취소된 요청입니다. 목록을 새로 읽었습니다.",
   "networkAccess.error.requesters_archived":
     "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 거절하세요. 요청은 열린 채 남았습니다.",
   "networkAccess.tab.requests": "요청",
@@ -582,7 +582,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.reason.keyless":
     "this address opens only to requests carrying the key Werft gave",
   "networkAccess.denied.reason.look_around":
-    "no key is used in a look-around run",
+    "a look-around run only reads and uses no key",
   "networkAccess.denied.reason.two_connections":
     "one request carried the keys of two connections",
   "networkAccess.denied.reason.place":
@@ -603,7 +603,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
   "networkAccess.docsNewTab": "(opens in a new tab)",
   "networkAccess.error.request_closed":
-    "This request was already allowed or declined. The list has been read again.",
+    "This request was already allowed, declined or cancelled. The list has been read again.",
   "networkAccess.error.requesters_archived":
     "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or decline it. The request is still open.",
   "networkAccess.tab.requests": "Requests",
@@ -932,7 +932,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "キーの欄に、Werft がこのセッションに渡した値ではない値があった",
   "networkAccess.denied.reason.keyless":
     "Werft が渡したキーを載せたリクエストだけに開くアドレス",
-  "networkAccess.denied.reason.look_around": "見回りの実行ではキーを使わない",
+  "networkAccess.denied.reason.look_around":
+    "見回りの実行では読み取りだけを行い、キーを使わない",
   "networkAccess.denied.reason.two_connections":
     "1 つのリクエストに 2 つの接続のキーがあった",
   "networkAccess.denied.reason.place":
@@ -953,7 +954,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",
   "networkAccess.docsNewTab": "（新しいタブで開きます）",
   "networkAccess.error.request_closed":
-    "この申請はすでに許可または却下されています。一覧を読み直しました。",
+    "この申請はすでに許可、却下、または取り消しされています。一覧を読み直しました。",
   "networkAccess.error.requesters_archived":
     "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、却下してください。申請は未処理のまま残っています。",
   "networkAccess.tab.requests": "申請",

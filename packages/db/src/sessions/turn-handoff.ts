@@ -8,7 +8,11 @@ import { agentReleases, turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  workLeftUnsaved,
+} from "./cut-off-input.ts";
 import {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -36,7 +40,9 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
-  if (auth?.method !== "wait") return { turn, judged: turn };
+  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+    return { turn, judged: turn };
+  }
   const now = await askerNow(tx, workspaceId, auth.root, sources);
   if (now.root === auth.root) return { turn, judged: turn };
   const requesterAuth: RequesterAuth = { ...auth, root: now.root };
@@ -104,6 +110,7 @@ export async function prepareTurnHandoff(
       attemptId: attempt.id,
       workspaceId: session.workspaceId,
       redelivery,
+      unsaved: await workLeftUnsaved(tx, session),
     },
     sources,
   );

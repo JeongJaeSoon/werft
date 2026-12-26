@@ -36,6 +36,8 @@ import {
   parseM1Answer,
 } from "./m1-judge.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
+import type { TeamBots } from "./named-in-post.ts";
+import type { OpenQuestion } from "./open-question.ts";
 
 const callId = () => conversationCallIdSchema.parse(randomUUID());
 const ready: M1Release = {
@@ -72,6 +74,14 @@ function subjectOf(...posts: ReturnType<typeof post>[]): M1Subject {
   };
 }
 
+/** U0BOT is the agent, U0NEXT another agent, U0APP another app's bot. */
+const teamBots: TeamBots = {
+  own: ["U0BOT"],
+  known: ["U0BOT", "U0NEXT"],
+  accountOf: async (id) => (id === "U0ANN" ? "person" : "bot"),
+  questionBefore: async () => null,
+};
+
 type Run = Parameters<
   Parameters<typeof createM1Judge>[0]["executor"]["run"]
 >[0];
@@ -87,6 +97,7 @@ function judgeWith(
     clock?: () => number;
     sleep?: (ms: number) => Promise<void>;
     onRun?: () => void;
+    bots?: () => Promise<TeamBots>;
     /** Runs each call after the results are recorded, in place of them. */
     executor?: ConversationCallExecutor;
   } = {},
@@ -95,6 +106,7 @@ function judgeWith(
   const judge = createM1Judge({
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+    bots: options.bots ?? (async () => teamBots),
     gate: async () => options.gate?.() ?? true,
     release: async () => options.release ?? ready,
     context: {
@@ -128,12 +140,14 @@ function judgeWith(
     // and whose posts never go stale.
     judge: {
       catchUp: judge.catchUp,
+      namingBots: judge.namingBots,
       judge: (
         subject: M1Subject,
         options: {
           rejudge?: boolean;
           wait?: M1Wait;
           firstAttempt?: number;
+          questionTo?: () => Promise<OpenQuestion | null>;
         } = {},
       ) =>
         judge.judge(subject, {
@@ -593,6 +607,168 @@ describe("the request", () => {
   });
 });
 
+describe("a post that names others and not the agent", () => {
+  const TAG = "; mentions someone else, not the agent]";
+  const GRADES = ["buffer_m1", "m1_engaged", "m1", "m1_to_task"] as const;
+  const contentOf = (run: Run | undefined) => String(run?.messages[0]?.content);
+
+  test.each(GRADES)(
+    "other agents or bots alone (%s): quiet by rule, no call",
+    async (grade) => {
+      for (const body of ["<@U0NEXT> and you?", "<@U0NEXT> <@U0APP> go"]) {
+        const { judge, runs } = judgeWith([]);
+        const judged = await judge.judge({
+          ...subjectOf(post(body, "1.1")),
+          grade,
+        });
+        expect(runs).toEqual([]);
+        expect(judged).toMatchObject({
+          modelCalled: false,
+          record: {
+            verdict: {
+              outcome: "not_called",
+              decision: "quiet",
+              reason: "addressed_to_other_agent",
+            },
+            refs: ["1.1"],
+            attempts: 0,
+            target: null,
+          },
+        });
+      }
+    },
+  );
+
+  test.each(GRADES)(
+    "a person (%s): judged, told of it as a fact, in the rules and on the post's own tag",
+    async (grade) => {
+      const { judge, runs } = judgeWith([quietAnswer()]);
+      await judge.judge({
+        ...subjectOf(post("<@U0ANN> what do you think?", "1.1")),
+        grade,
+      });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.system).toBe(m1System("", grade, ["others"]));
+      expect(runs[0]?.system).not.toBe(m1System("", grade));
+      expect(contentOf(runs[0])).toContain(
+        `| [now ts=1.1${TAG} <@U0ANN> what do you think?`,
+      );
+    },
+  );
+
+  test.each(GRADES)(
+    "another agent alone right after the agent's own question (%s): judged, shown the question",
+    async (grade) => {
+      // The question on one line, its end alone.
+      const shown = JSON.stringify(`${"x".repeat(287)} Which "bot"?`);
+      for (const [body, names, fact] of [
+        ["<@U0NEXT>", "bare_answer", "a mention and nothing else"],
+        ["<@U0NEXT> please", "answer", "mentions someone else, not the agent"],
+      ] as const) {
+        const asked: string[] = [];
+        const { judge, runs } = judgeWith([quietAnswer()], {
+          bots: async () => ({
+            ...teamBots,
+            questionBefore: async (ts) => {
+              asked.push(ts);
+              return `${"x".repeat(400)}\nWhich "bot"?`;
+            },
+          }),
+        });
+        await judge.judge({ ...subjectOf(post(body, "1.1")), grade });
+        expect(asked).toEqual(["1.1"]);
+        expect(runs[0]?.system).toBe(m1System("", grade, [names]));
+        expect(contentOf(runs[0])).toContain(
+          `| [now ts=1.1; ${fact}, right after the agent asked: ${shown}] ${body}`,
+        );
+      }
+    },
+  );
+
+  test("the rules say what each tag says, and no other", () => {
+    const rules = {
+      others: "mentions someone else, not the agent",
+      answer: "right after the agent asked",
+      bare_answer: "a mention and nothing else, right after the agent asked",
+    };
+    const has = (names: Parameters<typeof m1System>[2]) =>
+      Object.values(rules).map((rule) =>
+        m1System("", "m1", names).includes(`"${rule}"`),
+      );
+    expect(has(["none"])).toEqual([false, false, false]);
+    expect(has(["none", "others"])).toEqual([true, false, false]);
+    expect(has(["bots"])).toEqual([true, false, false]);
+    expect(has(["answer"])).toEqual([true, true, false]);
+    expect(has(["bare_answer"])).toEqual([false, false, true]);
+  });
+
+  test("in a batch the posts that name others alone are tagged, one that names the agent too or no one is not", async () => {
+    const { judge, runs } = judgeWith([quietAnswer()]);
+    await judge.judge(
+      subjectOf(
+        post("<@U0ANN> look", "1.1"),
+        post("<@U0NEXT> look", "1.2"),
+        post("<@U0ANN> <@U0BOT> look", "1.3"),
+        post("anyone?", "1.4"),
+      ),
+    );
+    const content = contentOf(runs[0]);
+    expect(content).toContain(`[now ts=1.1${TAG}`);
+    expect(content).toContain(`[now ts=1.2${TAG}`);
+    expect(content).toContain("[now ts=1.3] ");
+    expect(content).toContain("[now ts=1.4] ");
+  });
+
+  test("the rules and tags of a post that names no one, or the agent too, are as before", async () => {
+    for (const body of ["anyone?", "<@U0NEXT> <@U0BOT> look"]) {
+      const { judge, runs } = judgeWith([quietAnswer()]);
+      await judge.judge(subjectOf(post(body, "1.1")));
+      expect(runs[0]?.system).toBe(m1System(""));
+      expect(contentOf(runs[0])).toContain(`| [now ts=1.1] ${body}`);
+    }
+  });
+
+  test("who is a bot is not looked up for a post that names no one", async () => {
+    const { judge, runs } = judgeWith([quietAnswer()], {
+      bots: async () => {
+        throw new Error("asked");
+      },
+    });
+    await judge.judge(subjectOf(post("anyone?", "1.1")));
+    expect(runs).toHaveLength(1);
+  });
+
+  test("the closed gate and a release that cannot answer come first", async () => {
+    const named = () => subjectOf(post("<@U0NEXT> look", "1.1"));
+    const closed = judgeWith([], { gate: () => false });
+    expect((await closed.judge.judge(named())).record).toBeNull();
+    expect(await closed.judge.namingBots(named())).toBeNull();
+    const none = judgeWith([], { release: { outcome: "no_active_release" } });
+    expect((await none.judge.judge(named())).record?.verdict.reason).toBe(
+      "no_active_release",
+    );
+    expect(await none.judge.namingBots(named())).toBeNull();
+  });
+
+  test("a batch's posts that name bots alone are told apart with their record, none when there is none", async () => {
+    const { judge, runs } = judgeWith([]);
+    const [first, second, third] = [
+      post("<@U0NEXT> look", "1.1"),
+      post("<@U0ANN> look", "1.2"),
+      post("anyone?", "1.3"),
+    ];
+    const naming = await judge.namingBots(subjectOf(first, second, third));
+    expect(naming?.posts).toEqual([first]);
+    expect(naming?.record).toMatchObject({
+      verdict: { outcome: "not_called", reason: "addressed_to_other_agent" },
+      refs: ["1.1"],
+      releaseId: "release-1",
+    });
+    expect(await judge.namingBots(subjectOf(second, third))).toBeNull();
+    expect(runs).toEqual([]);
+  });
+});
+
 describe("createM1Judge", () => {
   test("records a judged answer with the posts' ts", async () => {
     const subject = subjectOf(post("a", "1.1"), post("b", "1.2"));
@@ -933,6 +1109,125 @@ describe("createM1Judge", () => {
       ]);
       const judged = await judge.judge(subjectOf(post("a", "1.1")));
       expect(judged.unread).toBeUndefined();
+    });
+  });
+
+  describe("a reply whose writer the agent asked back", () => {
+    const question: OpenQuestion = {
+      text: "저장소 이름을 알려 주세요.\n그러면 초안을 냅니다.",
+      answered: async () => {},
+    };
+    const judgedWith = async (
+      value: Record<string, unknown>,
+      options: {
+        grade?: M1Subject["grade"];
+        body?: string;
+        asked?: OpenQuestion | null;
+        release?: M1Release;
+      } = {},
+    ) => {
+      let reads = 0;
+      const { judge, runs } = judgeWith(
+        [{ outcome: "answered", callId: callId(), value }],
+        options.release === undefined ? {} : { release: options.release },
+      );
+      const { record, saidKind } = await judge.judge(
+        {
+          ...subjectOf(post(options.body ?? "acme/web", "1.1")),
+          grade: options.grade ?? "m1_engaged",
+        },
+        {
+          questionTo: async () => {
+            reads += 1;
+            return options.asked === undefined ? question : options.asked;
+          },
+        },
+      );
+      return { record, saidKind, run: runs[0], reads };
+    };
+    const answer = { decision: "speak", reason: "needs_agent", kind: "answer" };
+
+    test.each(["m1_engaged", "m1"] as const)(
+      "is shown the question and asked whether it answers; one that does carries it (%s)",
+      async (grade) => {
+        const { record, run } = await judgedWith(answer, { grade });
+        expect(record?.answers).toBe(question);
+        expect(record?.target).toBe("1.1");
+        expect(run?.system).toBe(m1System("", grade, [], true));
+        expect(String(run?.messages[0]?.content)).toContain(
+          `| [now ts=1.1; the agent's last message here, to this writer: "저장소 이름을 알려 주세요. 그러면 초안을 냅니다."] acme/web`,
+        );
+      },
+    );
+
+    test.each([
+      ["answer", "answer"],
+      ["other", "other"],
+      [null, null],
+      [undefined, null],
+      ["acme/web", "unknown"],
+    ])("the kind the model gave (%s) is told as %s", async (kind, said) => {
+      expect((await judgedWith({ ...answer, kind })).saidKind).toBe(said);
+    });
+
+    test("one that speaks but does not answer, or stays quiet, does not", async () => {
+      for (const value of [
+        { ...answer, kind: "other" },
+        { ...answer, kind: null },
+        { decision: "speak", reason: "needs_agent" },
+        { ...answer, decision: "quiet" },
+      ]) {
+        const { record } = await judgedWith(value);
+        expect(record?.verdict.outcome).toBe("judged");
+        expect(record?.answers).toBeUndefined();
+      }
+    });
+
+    test("one taken as the answer before is still it, whatever word it is given now", async () => {
+      const taken = { ...question, taken: true as const };
+      const again = await judgedWith(
+        { ...answer, kind: "other" },
+        { asked: taken },
+      );
+      expect(again.record?.answers).toBe(taken);
+      const quiet = await judgedWith(
+        { ...answer, decision: "quiet" },
+        { asked: taken },
+      );
+      expect(quiet.record?.answers).toBeUndefined();
+    });
+
+    test("with no question it is judged as before, and no word makes it an answer", async () => {
+      const { record, run } = await judgedWith(answer, { asked: null });
+      expect(run?.system).toBe(m1System("", "m1_engaged"));
+      expect(record?.answers).toBeUndefined();
+    });
+
+    test("a reply that calls another agent alone is quiet by rule, the question not even read", async () => {
+      const { record, run, reads } = await judgedWith(answer, {
+        body: "<@U0NEXT> acme/web",
+      });
+      expect(run).toBeUndefined();
+      expect(reads).toBe(0);
+      expect(record?.verdict.reason).toBe("addressed_to_other_agent");
+    });
+
+    test("the word it may be given joins the grade's own in the schema", async () => {
+      for (const [grade, words] of [
+        ["m1", ["answer", "other"]],
+        ["m1_engaged", ["answer", "start", "other"]],
+      ] as const) {
+        const { run } = await judgedWith(answer, {
+          grade,
+          release: { ...ready, jsonAnswers: true },
+        });
+        const schema = run?.answerSchema as
+          | { properties: Record<string, unknown> }
+          | undefined;
+        expect(schema?.properties.kind).toEqual({
+          anyOf: [{ type: "string", enum: words }, { type: "null" }],
+        });
+      }
     });
   });
 

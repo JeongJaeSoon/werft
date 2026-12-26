@@ -36,6 +36,8 @@ Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets i
 
 Create an API key in the web console under **My account › Personal API keys**. The API key `secret` is shown once right after issuing; copy it into a variable and never print it. Requesting scopes beyond your own returns `403 SCOPE_NOT_GRANTABLE`. Issue agent keys in the web console or with `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions. Nothing issues another person's personal key for them.
 
+A new key starts with `werft_`. A `csp_` key issued earlier keeps working until it expires or is revoked.
+
 ```bash
 # Keep the secret you copied from the screen in MY_KEY
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
@@ -51,6 +53,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 ```
 
 A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next request. Revoking an already revoked key makes no change and returns `receipt_id: null`.
+
+Changing an agent's responsible team revokes every agent key that was not picked to stay ([When the responsible team changes](/agents/permissions#change-team)).
 
 A workspace admin can revoke a personal key too ([Revoke a member's personal API key](/members#revoke-a-members-personal-api-key)). Your own list then returns that key with `admin_revocation.reason`, the reason the admin gave. The owner's console shows a notice for 14 days. If the workspace has the [Werft app](/integrations/slack#werft-app) installed and the owner linked their Slack account, they also get one Slack DM.
 

@@ -26,6 +26,8 @@ import {
 import {
   type FollowUpToolCall,
   registerFollowUpToolRoute,
+  registerWaitToolRoute,
+  type WaitToolCall,
 } from "../../conversation-follow-up-route.ts";
 import type { RuntimeEnrollmentService } from "../../conversation-runtime-enrollment.ts";
 import type { RuntimeTokenCheck } from "../../kubernetes-enrollment.ts";
@@ -67,6 +69,7 @@ export function registerConversationRuntimeRoutes(
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool?: FollowUpToolCall;
+    waitTool?: WaitToolCall;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeBearer | null>;
@@ -386,10 +389,8 @@ export function registerConversationRuntimeRoutes(
     },
   );
 
-  registerFollowUpToolRoute(router, deps.followUpTool, {
-    ownProcess,
-    caller,
-  });
+  registerFollowUpToolRoute(router, deps.followUpTool, { ownProcess, caller });
+  registerWaitToolRoute(router, deps.waitTool, { ownProcess, caller });
 }
 
 /**

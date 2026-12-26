@@ -17,15 +17,17 @@ export type EgressAllowRequestStore = {
   /**
    * The agent's ask for host:port, on the open request for that address or
    * a new one, with its receipt. Refused, writing nothing, when the agent is
-   * no live agent of the workspace, when an allowed address of the workspace
-   * or that agent already covers host:port, or when the agent has no
-   * recorded refusal of it.
+   * no live agent of the workspace the person manages, when an allowed
+   * address of the workspace or that agent already covers host:port, or when
+   * the agent has no recorded refusal of it; `presentTeamOnly` reads no
+   * refusal of before its managing team came to it.
    */
   create(input: {
     principal: EgressDestinationChange["principal"];
     actorUserId: string;
     workspaceId: string;
     agentId: string;
+    presentTeamOnly?: boolean;
     host: string;
     port: number;
     note: string | null;
@@ -46,11 +48,13 @@ export type EgressAllowRequestStore = {
    * The workspace's open requests, or its closed ones, and how many are
    * open. With `agentId`, the requests that agent asked, every state, and
    * only that agent's ask on each; null when it is no live agent.
+   * `presentTeamOnly` leaves out those of before its managing team came to it.
    */
   list(input: {
     workspaceId: string;
     state?: "open" | "closed";
     agentId?: string;
+    presentTeamOnly?: boolean;
     cursor?: string;
     limit: number;
   }): Promise<(EgressAllowRequestPage & { openCount: number }) | null>;

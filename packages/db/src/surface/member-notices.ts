@@ -12,6 +12,7 @@ import {
   type MemberNoticeStore,
 } from "@werft-ai/platform";
 import { and, eq, lt, type SQL, sql } from "drizzle-orm";
+import { agentUsable, namedLoginMethod } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
@@ -243,12 +244,25 @@ const owedByReceipt = sql`
                         THEN 'self' ELSE 'operator' END)
     WHERE r.operation = 'transfer_primary_owner'
       OR (r.operation = 'set_primary_owner' AND r.result ->> 'via' = 'operator_cli')
+    UNION ALL
+    SELECT CASE r.operation WHEN 'link_login_method' THEN 'login_method_linked'
+                            ELSE 'login_method_unlinked' END,
+           r.actor ->> 'actor_user_id',
+           jsonb_build_object('method', ${namedLoginMethod(sql`r.result`)})
+    WHERE r.operation IN ('link_login_method', 'unlink_login_method')
   ) owed`;
 
 /** The notices of the workspaces' own Slack apps, and their one-time sends. */
 export function createPostgresMemberNoticeStore(
   db: Database,
 ): MemberNoticeStore {
+  // Whether person `u` sees the agent notice `n` names, as it is sent.
+  const agentShown = agentUsable(
+    db,
+    sql`n.workspace_id`,
+    { userId: sql`n.user_id`, keyAgentId: null },
+    sql`(n.facts ->> 'agent_id')::uuid`,
+  );
   return {
     async collect(limit) {
       const owed = rowsOf<{
@@ -334,7 +348,11 @@ export function createPostgresMemberNoticeStore(
             await tx.execute(sql`
               SELECT n.id, n.workspace_id, w.name AS workspace_name,
                      n.slack_app_id, n.slack_user_id, u.locale,
-                     jsonb_build_object('kind', n.kind, 'facts', n.facts) AS notice,
+                     jsonb_build_object('kind', n.kind, 'facts',
+                       CASE WHEN n.facts ? 'agent_name'
+                           AND ${agentShown} IS NOT TRUE
+                         THEN n.facts || '{"agent_name": null}'::jsonb
+                         ELSE n.facts END) AS notice,
                      (a.state = 'created' AND i.status = 'verified'
                        AND i.connected_at <= n.created_at) IS TRUE AS connected,
                      ${memberNoticeRecipient}

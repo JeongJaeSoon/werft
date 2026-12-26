@@ -95,7 +95,7 @@ function impactOf(body: unknown): ConnectionImpact {
 
 /**
  * Read each time the disable confirmation opens, never reused: the counts
- * move with every session and release, and the answer to a write is too late.
+ * move with every session and settings save, and the answer to a write is too late.
  */
 function settingsConnectionImpactQuery(
   client: ApiClient,

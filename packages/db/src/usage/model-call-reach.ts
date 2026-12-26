@@ -3,7 +3,9 @@ import { eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   conversationVisibleTo,
   sessionVisibleTo,
+  withinSpans,
 } from "../access-control/index.ts";
+import { hiddenExchanges } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { modelCalls, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
@@ -14,14 +16,37 @@ export type Calls = { from: SQL; where: SQL };
 
 const at = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
-/** The calls the enclosing query reads as `c`, before who may see each. */
+/**
+ * The calls of the threads an admin hid. A conversation is hidden a thread at
+ * a time, so who may see it does not tell them apart from its others.
+ */
+export const hiddenCalls = async (
+  db: Database,
+  { workspaceId }: ModelCallReader,
+): Promise<string[]> =>
+  rowsOf<{ exchange_id: string }>(
+    await db.execute(hiddenExchanges(workspaceId)),
+  ).map((row) => row.exchange_id);
+
+/**
+ * The calls the enclosing query reads as `c`, before who may see each: none
+ * of a hidden thread.
+ */
 export async function inReach(
   db: Database,
-  { workspaceId, viewer, agentIds, own }: ModelCallReader,
+  reader: ModelCallReader,
 ): Promise<SQL> {
-  const every = sql`c.workspace_id = ${workspaceId}::uuid`;
+  const { workspaceId, viewer, agentIds, spans, own } = reader;
+  const hidden = await hiddenCalls(db, reader);
+  const every = sql`c.workspace_id = ${workspaceId}::uuid
+    AND c.exchange_id <> ALL(${sql.param(hidden)}::text[])`;
   if (agentIds === null) return every;
   const reached = [inArray(sql`c.agent_id`, [...agentIds])];
+  // A call is of when it was made, whichever team its session is of: so is
+  // what it cost.
+  if (spans !== undefined) {
+    reached.push(withinSpans(sql`c.agent_id`, sql`c.ended_at`, spans));
+  }
   if (own && viewer.userId !== null) {
     // Listed first: only then are they found by an index and not among a
     // period's calls.

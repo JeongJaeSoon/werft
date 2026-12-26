@@ -76,7 +76,7 @@ function waitItem(wait: WaitListed): WaitItem {
   return {
     id: wait.id,
     agent_id: wait.agentId,
-    session_id: wait.sessionId,
+    session_id: "sessionId" in wait.place ? wait.place.sessionId : null,
     state: wait.state,
     held_reason: wait.heldReason,
     ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
@@ -103,7 +103,8 @@ function waitItem(wait: WaitListed): WaitItem {
       thread_ts: thread.ts,
       url: slackMessageUrl(thread.channelId, thread.ts),
     },
-    note: wait.note,
+    // One a restart ended has its note yet, for whoever arms it again.
+    note: wait.state === "ended" ? null : wait.note,
     events: wait.events.map(eventItem),
   };
 }
@@ -182,6 +183,8 @@ export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
  * Turns a wait off as `caller`: a signed-in person, or the one linked to the
  * Slack account that pressed [Turn off]. For the person who asked, and for
  * those with `routine.manage` on the agent, which no one has in Slack.
+ * `inThread`: they pressed it in the wait's own thread and may write there.
+ * No one views a conversation as Slack's caller, so that says they see it.
  */
 export function createWaitCancel({
   authorization,
@@ -190,22 +193,31 @@ export function createWaitCancel({
   authorization: AuthorizationPolicy;
   waits: Pick<WaitListStore, "find" | "cancelAudited">;
 }) {
-  return async (caller: Caller, id: WaitId): Promise<CancelWaitResponse> => {
+  return async (
+    caller: Caller,
+    id: WaitId,
+    { inThread = false } = {},
+  ): Promise<CancelWaitResponse> => {
     const person =
       (caller.actor?.linkedAccount && caller.actor.userId) ||
       watchReaderOf(caller);
     const workspaceId = caller.ownerId as WorkspaceId;
     const wait = await waits.find(workspaceId, id);
+    if (wait === null) throw NOT_FOUND();
     // A line the list would not show this person is not theirs to end.
-    if (
-      wait === null ||
-      !(await wouldAllow(authorization, caller, "session.read", {
-        kind: "session",
-        id: wait.sessionId,
-      }))
-    ) {
-      throw NOT_FOUND();
-    }
+    const { place } = wait;
+    const seen =
+      "sessionId" in place
+        ? await wouldAllow(authorization, caller, "session.read", {
+            kind: "session",
+            id: place.sessionId,
+          })
+        : inThread ||
+          (await wouldAllow(authorization, caller, "conversation.view", {
+            kind: "conversation",
+            id: place.conversationId,
+          }));
+    if (!seen) throw NOT_FOUND();
     const asker =
       wait.askedBy.kind === "user" &&
       wait.askedBy.id.toLowerCase() === person.toLowerCase();
@@ -229,17 +241,23 @@ export function createWaitCancel({
       { principal: caller, receiptId: randomUUID() },
     );
     if (result === null) throw NOT_FOUND();
-    return { wait: waitItem(result.wait), receipt_id: result.receiptId };
+    return {
+      wait: waitItem(result.wait),
+      receipt_id: result.receiptId,
+      ...(result.turnGoesOn && { turn_goes_on: true as const }),
+    };
   };
 }
 
 /**
  * What agents watch, in one list: the follow-ups set for a time, as their own
  * list shows them, and the waits set for something to happen. Those inside an
- * agent read all its waits; anyone else those they asked for. A line of a DM
- * is its person's alone, and one of a private channel its members': to anyone
- * else, admins included, no row, count or page tells of it. Turning one off is
- * for those with `routine.manage` on the agent and for the person who asked.
+ * agent read all its waits; anyone else those they asked for. A named
+ * session's are read by whoever reads the session, also without the agent
+ * being theirs to see. A line of a DM is its person's alone, and one of a
+ * private channel its members': to anyone else, admins included, no row, count
+ * or page tells of it. Turning one off is for those with `routine.manage` on
+ * the agent and for the person who asked.
  */
 export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
@@ -275,21 +293,31 @@ export function createWatchService(deps: {
           : await agentOfRead(caller, sessionId);
       // One more than the page, from each, says whether another follows.
       const limit = query.limit + 1;
+      const person = watchReaderOf(caller);
+      const viewer = await watchViewerOf(authorization, caller);
+      const { privateChannels = [], ...who } = viewer;
       const timed = await followUps.rows(
         caller,
-        { agentId, sessionId },
+        {
+          agentId,
+          session: sessionId && {
+            id: sessionId,
+            viewer: { ...who, presentIn: privateChannels },
+          },
+        },
         { state: state === "open" ? "pending" : "ended", cursor, limit },
       );
-      const person = watchReaderOf(caller);
       const scope = {
         workspaceId: caller.ownerId as WorkspaceId,
         agentId,
         sessionId: sessionId ?? null,
+        // Reading the session, asked above, is reading what it waits for.
         askedBy:
-          agentId !== null && (await followUps.isInside(caller, agentId))
+          sessionId !== undefined ||
+          (agentId !== null && (await followUps.isInside(caller, agentId)))
             ? null
             : person,
-        viewer: await watchViewerOf(authorization, caller),
+        viewer,
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

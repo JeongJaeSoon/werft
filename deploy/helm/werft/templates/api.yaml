@@ -72,6 +72,10 @@ spec:
               value: {{ .Values.api.metrics.port | quote }}
             {{- end }}
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
+            # The most api Pods there may be: each sizes its database pool to
+            # its share of max_connections. Not a value.
+            - name: API_MAX_REPLICAS
+              value: {{ ternary .Values.api.autoscaling.maxReplicas .Values.api.replicas .Values.api.autoscaling.enabled | int | quote }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
             - name: PLATFORM_SECRET_KEY
               valueFrom:
@@ -80,6 +84,7 @@ spec:
                   key: PLATFORM_SECRET_KEY
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- with include "ap.isolationResultsEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             # Read only as the API starts, to keep what it names as private;
             # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST

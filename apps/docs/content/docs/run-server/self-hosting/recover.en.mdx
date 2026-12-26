@@ -136,7 +136,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin.
+4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin. The emergency admin is the one person who can still sign in with a password while password sign-in is closed, and cannot be disabled, demoted or have their password unlinked until another admin takes the role. Whoever held it before can no longer sign in with a password while password sign-in is closed.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -150,7 +150,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or signs in only with SSO, without a password, and wants to transfer the role, the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, or cannot transfer the role in the console because [the sign-in service does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

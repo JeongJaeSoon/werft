@@ -4,7 +4,7 @@ export const agentOverviewKo = {
   "agent.tabs.settings": "설정",
   "agent.tabs.permissions": "권한",
   "agent.tabs.connect": "연결",
-  "agent.tabs.toRelease": "변경 이력으로",
+  "agent.tabs.toHistory": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
@@ -48,12 +48,13 @@ export const agentOverviewKo = {
     "보관된 에이전트라 세션을 시작할 수 없습니다.",
   "agent.newSession.blocked.paused":
     "일시 정지된 에이전트라 세션을 시작할 수 없습니다.",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "게시하기 전에는 세션을 시작할 수 없습니다. 시험해 본 뒤 게시하면 시작할 수 있습니다.",
   "agent.glance.label": "에이전트 현황",
   "agent.lastChanged": "마지막 변경 {at}",
   "agent.glance.cost": "30일 비용",
-  "agent.glance.costNote": "세션 {count}개",
+  "agent.glance.costNote": "세션 {count}개와 대화",
+  "agent.glance.costOf": "세션과 대화",
   "agent.glance.waiting": "대기",
   "agent.glance.waitingNote": "답을 기다리는 세션",
   "agent.glance.running": "진행 중",
@@ -73,9 +74,9 @@ export const agentOverviewKo = {
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
   "agent.ready.stepTodo": "(할 일)",
-  "agent.ready.release": "저장한 설정",
-  "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "저장한 설정",
+  "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
+  "agent.ready.settingsTodo":
     "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
@@ -95,7 +96,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.settings": "Settings",
   "agent.tabs.permissions": "Access",
   "agent.tabs.connect": "Connections",
-  "agent.tabs.toRelease": "Go to Change history",
+  "agent.tabs.toHistory": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
@@ -140,12 +141,13 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "This agent is archived, so no session can start.",
   "agent.newSession.blocked.paused":
     "This agent is paused, so no session can start.",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "No session can start before the agent is published. Test it, then publish it to start one.",
   "agent.glance.label": "Agent at a glance",
   "agent.lastChanged": "Last changed {at}",
   "agent.glance.cost": "30-day cost",
-  "agent.glance.costNote": "Sessions: {count}",
+  "agent.glance.costNote": "Conversations and sessions ({count})",
+  "agent.glance.costOf": "Conversations and sessions",
   "agent.glance.waiting": "Waiting",
   "agent.glance.waitingNote": "Sessions waiting for an answer",
   "agent.glance.running": "In progress",
@@ -165,9 +167,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
   "agent.ready.stepTodo": "(to do)",
-  "agent.ready.release": "Saved settings",
-  "agent.ready.releaseDone": "Saved settings: {count}.",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "Saved settings",
+  "agent.ready.settingsDone": "Saved settings: {count}.",
+  "agent.ready.settingsTodo":
     "On the Settings tab, pick a model connection and model and save to make the first settings.",
   "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
@@ -186,7 +188,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.settings": "設定",
   "agent.tabs.permissions": "権限",
   "agent.tabs.connect": "接続",
-  "agent.tabs.toRelease": "「変更履歴」へ移動",
+  "agent.tabs.toHistory": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.newSession": "このエージェントで新しいセッション",
@@ -217,12 +219,13 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "アーカイブ済みのエージェントのため、セッションを開始できません。",
   "agent.newSession.blocked.paused":
     "一時停止中のエージェントのため、セッションを開始できません。",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "公開する前はセッションを開始できません。テストしてから公開すると開始できます。",
   "agent.glance.label": "エージェントの状況",
   "agent.lastChanged": "最終変更 {at}",
   "agent.glance.cost": "30日間の費用",
-  "agent.glance.costNote": "セッション {count}件",
+  "agent.glance.costNote": "セッション {count}件と会話",
+  "agent.glance.costOf": "セッションと会話",
   "agent.glance.waiting": "待ち",
   "agent.glance.waitingNote": "回答を待っているセッション",
   "agent.glance.running": "進行中",
@@ -242,9 +245,9 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
   "agent.ready.stepTodo": "(未完了)",
-  "agent.ready.release": "保存した設定",
-  "agent.ready.releaseDone": "保存した設定が{count}件あります。",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "保存した設定",
+  "agent.ready.settingsDone": "保存した設定が{count}件あります。",
+  "agent.ready.settingsTodo":
     "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":

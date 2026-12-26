@@ -42,7 +42,7 @@ export default function SlackTab({
   slug,
   name,
   active,
-  activeRelease,
+  activeSettings,
   dmEnabled,
 }: {
   readonly agentId: string;
@@ -52,7 +52,7 @@ export default function SlackTab({
   readonly name: string;
   readonly active: boolean;
   /** Whose instruction snapshot M1 judges with. */
-  readonly activeRelease: AgentDetail["active_release"];
+  readonly activeSettings: AgentDetail["active_settings"];
   /** Set on the Conversations tab; the card only reports it. */
   readonly dmEnabled: boolean;
 }) {
@@ -104,7 +104,7 @@ export default function SlackTab({
     return (
       <SlackAllJudgments
         agentId={agentId}
-        activeRelease={activeRelease}
+        activeSettings={activeSettings}
         manages={manages}
       />
     );

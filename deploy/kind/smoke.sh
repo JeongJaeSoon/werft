@@ -267,10 +267,10 @@ worker_namespace="$(kind_worker_namespace)"
 kw() { kubectl -n "$worker_namespace" "$@"; }
 
 if [ "$KIND_MODEL" = fake ]; then
-  body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
+  body="$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
     message: ("GATE-SPEC " + ({id: "kind-smoke", steps: [], final: "kind smoke done"} | tojson))}')"
 else
-  body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
+  body="$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
     message: "Reply with the single word ok. Use no tools."}')"
 fi
 created_session="$(post /v1/sessions "$body")"
@@ -320,6 +320,24 @@ echo "$usage" | jq -e '.token_count > 0 and .cost.reported_turn_count >= 1' >/de
   fail "no usage recorded"
 pass
 
+# The scheduler read the install's isolation-check Pod, and the console's
+# settings answer with what it found. The installation's settings are the
+# owner's, so their session cookie reads them.
+step isolation-result
+found=""
+for _ in $(seq 1 90); do
+  settings="$(curl -sS --fail-with-body "$API/v1/installation-config" -H @"${auth}.approve")"
+  found="$(jq -c '{worker_isolation_check, docker_gate}' <<<"$settings")"
+  jq -e '.worker_isolation_check.state == "passed"' <<<"$found" >/dev/null && break
+  sleep 1
+done
+echo "$found"
+jq -e '.worker_isolation_check | .state == "passed" and .checked_at != null and .reached == []' \
+  <<<"$found" >/dev/null || fail "the settings do not say the worker check passed"
+# Docker is off in this release, so there is no gate to speak of.
+jq -e '.docker_gate == null' <<<"$found" >/dev/null || fail "a release without Docker answers a Docker gate"
+pass
+
 # After terminate, the session's worker Pod, nonce Secret and workspace PVC
 # are gone.
 step reclaim
@@ -345,6 +363,29 @@ echo "after terminate:"
 session_resources 2>&1
 [ -z "$left" ] || fail "still there after 180s: $(echo "$left" | tr '\n' ' ')"
 get "/v1/sessions/${sid}" | jq -c '{status, admission_state}'
+pass
+
+# With the audit log's copy on, the reconciler uploads rows under the key the
+# install's hook made and migrate put in the database.
+step audit-export
+as_owner() { curl -sS --fail-with-body "$API$1" -H @"$auth.approve" "${@:2}"; }
+audit_export() { as_owner /v1/installation-config | jq -c .audit_export; }
+# Waits for an upload after the one noted in $1; each read of the audit log
+# writes a row to upload.
+audit_uploaded_after() {
+  local status=""
+  for _ in $(seq 1 120); do
+    as_owner "/v1/audit/events?limit=1" >/dev/null
+    status="$(audit_export)"
+    jq -e --arg last "$1" '.state == "running" and (.last_uploaded_at // "") > $last' \
+      <<<"$status" >/dev/null && { echo "$status"; return; }
+    sleep 2
+  done
+  fail "no audit rows were uploaded after '$1': ${status}"
+}
+as_owner /v1/installation-config -X PATCH -H 'Content-Type: application/json' \
+  -d '{"audit_export_enabled":true}' >/dev/null
+audit_uploaded_after ""
 pass
 
 # A Pod with the worker labels reaches the egress proxy (3128, 3129) and
@@ -480,8 +521,11 @@ echo "isolation-control took $((SECONDS - began))s"
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes
-# upgrade-check and the api stays ready.
+# upgrade-check and the api stays ready. The audit export's key is a new one
+# after it, and the reconciler already running reads it.
 step upgrade
+export_key_uid() { k get secret "${fullname}-audit-export-key" -o jsonpath='{.metadata.uid}'; }
+export_key="$(export_key_uid)"
 helm get values "$RELEASE" --namespace "$NAMESPACE" -o json >"$STATE_DIR/smoke-release-values.json"
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   --namespace "$NAMESPACE" -f "$STATE_DIR/smoke-release-values.json" --timeout 10m
@@ -491,6 +535,8 @@ isolation_verdict isolated
 k rollout status "deploy/${fullname}-api" --timeout=300s
 # The values did not change, so no Pod did and the forward still holds.
 curl -sS --fail-with-body "$API/readyz" | jq -c .
+[ "$(export_key_uid)" != "$export_key" ] || fail "the upgrade kept the audit export's key"
+audit_uploaded_after "$(audit_export | jq -r '.last_uploaded_at // ""')"
 pass
 
 # The KubernetesBackend contract and integration suites (K8S_BACKEND_TEST=1)
@@ -559,8 +605,9 @@ pass
 
 # The docker namespace's admission rules on a real API server (docker_rules),
 # after the step above since it needs that RuntimeClass by name: kind has no
-# Kata, so nothing starts. The Pod is the scheduler's, printed by
-# docker-pod-shape.ts from the scheduler's own env.
+# Kata, so no session starts. The Pod is the scheduler's, printed by
+# docker-pod-shape.ts from the scheduler's own env. The scheduler's own check of
+# this cluster, which runs a Pod of that shape, must then find it unfit.
 step docker-rules
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true --timeout 10m
@@ -579,6 +626,18 @@ start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namesp
 # shellcheck disable=SC2086 # two words and a name, all from the shape
 kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
+# The check gives up after 240 seconds; the loop before it takes up to 30.
+found=""
+for _ in $(seq 1 300); do
+  found="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+    "SELECT verdict, reason_codes, details FROM isolation_checks WHERE kind = 'docker' ORDER BY checked_at DESC LIMIT 1")"
+  [ -z "$found" ] || break
+  sleep 1
+done
+echo "the scheduler's Docker check: ${found}"
+# On a runc class it is either refused by its start script or never ran.
+grep -Eq '^(failed|unproven)\|.*(not_a_vm_runtime|no_kata_node)' <<<"$found" ||
+  fail "the scheduler's Docker check did not close the gate for the missing VM runtime: ${found:-no result}"
 pass
 
 fi # levels

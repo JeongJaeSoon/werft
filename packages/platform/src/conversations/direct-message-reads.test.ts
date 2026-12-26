@@ -227,6 +227,7 @@ function world(
           session_ids: [],
         })),
         nextCursor: null,
+        hiddenTopics: [],
         open: true,
       };
     },
@@ -582,6 +583,7 @@ const NO_MESSAGES = {
   places: new Map(),
   messages: [],
   nextCursor: null,
+  hiddenTopics: [],
   open: false,
 };
 
@@ -734,7 +736,7 @@ describe("a web message no turn answered", () => {
               status: state.status ?? "active",
               dm_enabled: state.dmEnabled ?? true,
             },
-            active_release:
+            active_settings:
               release === null
                 ? null
                 : {
@@ -1190,6 +1192,7 @@ describe("a Slack message's text in a topic's read", () => {
             session_ids: [],
           })),
           nextCursor: null,
+          hiddenTopics: [],
           open: false,
         }),
         rollout: async () => "on",

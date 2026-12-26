@@ -7,11 +7,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { taskProposals, users } from "../schema.ts";
+import { providerUsage, taskProposals, users } from "../schema.ts";
 import {
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "../surface/look-around-posts.ts";
+import { cameToItsTeam } from "../testing/fixture-team.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -361,6 +362,7 @@ describe("look-around runs as the console reads them", () => {
     );
     const store = createPostgresRoutineStore(db);
     expect(await store.runSums(routine.id, since)).toEqual({
+      teamSince: null,
       runs: 2,
       proposals: 3,
       started: 1,
@@ -372,6 +374,72 @@ describe("look-around runs as the console reads them", () => {
     );
     const { costUsd } = await store.runSums(routine.id, since);
     expect(Number(costUsd)).toBe(0.42);
+  });
+
+  test("the sums begin with the time of the agent's managing team, and say when that was", async () => {
+    const routine = await lookAround();
+    const [before, after] = [await run(routine.id), await run(routine.id)];
+    await propose(before, "started");
+    await propose(after, "open");
+    const hour = 3_600_000;
+    const now = Date.now();
+    const [first, changed] = [now - 5 * hour, new Date(now - 3 * hour)];
+    const at = (id: string, when: number | Date) =>
+      client.query("UPDATE routine_runs SET scheduled_at = $2 WHERE id = $1", [
+        id,
+        new Date(when),
+      ]);
+    await at(before, now - 4 * hour);
+    // Of the very moment of the change, the present team's.
+    await at(after, changed);
+    await client.query(
+      "UPDATE routine_runs SET session_id = $1 WHERE id = $2",
+      [world.sessionId, before],
+    );
+    await client.query(
+      "UPDATE sessions SET cost_usd = 5, created_at = $2 WHERE id = $1",
+      [world.sessionId, new Date(now - 4 * hour)],
+    );
+    // The session went on after the change: 3 of its 5.
+    await client.exec("SET session_replication_role = replica");
+    for (const [costUsd, recordedAt] of [
+      [2, now - 4 * hour],
+      [3, now - hour],
+    ] as const) {
+      await db.insert(providerUsage).values({
+        exchangeId: crypto.randomUUID(),
+        sessionId: world.sessionId as never,
+        attemptId: crypto.randomUUID(),
+        model: "model-a",
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        estimated: false,
+        costUsd,
+        pricedBy: "table",
+        recordedAt: new Date(recordedAt),
+      });
+    }
+    await client.exec("SET session_replication_role = origin");
+    const store = createPostgresRoutineStore(db);
+    const sums = async (since: number) => {
+      const { costUsd, ...counts } = await store.runSums(routine.id, since);
+      return { ...counts, cost: Number(costUsd) };
+    };
+    const all = { runs: 2, proposals: 2, started: 1, cost: 5 };
+    expect(await sums(first)).toEqual({ teamSince: null, ...all });
+
+    await cameToItsTeam(db, world.agentId, changed);
+    const own = { runs: 1, proposals: 1, started: 0, cost: 3 };
+    expect(await sums(first)).toEqual({ teamSince: changed, ...own });
+    // A month that begins with the change is whole, and its runs' alone.
+    expect(await sums(changed.getTime())).toEqual({
+      teamSince: null,
+      ...own,
+      cost: 0,
+    });
   });
 
   test("a run page says what a run's own session cost to who is told that session's cost, and nothing for one it shares", async () => {
@@ -454,9 +522,11 @@ describe("look-around standings", () => {
       {
         principal: { ownerId: world.workspaceId },
         receiptId: crypto.randomUUID(),
+        teamChangedAt: null,
       },
     );
-    if (own === null || "block" in own) throw new Error("no run");
+    if (own === null || typeof own === "string" || "block" in own)
+      throw new Error("no run");
     await store.finishRun(own.runId, "ended");
     await propose(own.runId, "expired");
     await propose(first, "expired");

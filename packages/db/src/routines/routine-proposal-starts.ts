@@ -16,9 +16,11 @@ import type {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { agentTeamChanges } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
+import { lockedTeamStands } from "./team-change-routines.ts";
 
 export async function openRoutineProposal(
   tx: Database,
@@ -105,13 +107,16 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             card_thread_ts: string | null;
             external_shared: boolean | null;
             external_shared_at: Date | string | null;
+            team_changed_at: string | null;
           }
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
             p.draft, o.thread_ts AS card_thread_ts,
-            b.external_shared, b.external_shared_at
+            b.external_shared, b.external_shared_at,
+            c.changed_at::text AS team_changed_at
           FROM routine_proposals p
+          LEFT JOIN ${agentTeamChanges} c ON c.agent_id = p.agent_id
           LEFT JOIN surface_bindings b ON b.installation_id = p.installation_id
             AND b.external_surface_id = p.channel_id AND b.revoked_at IS NULL
           LEFT JOIN slack_outbox o ON o.conversation_turn_id = p.turn_id
@@ -133,6 +138,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             ? null
             : new Date(row.external_shared_at),
         draft: row.draft,
+        teamChangedAt: row.team_changed_at,
       };
     },
 
@@ -155,6 +161,11 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             UPDATE routine_proposals SET state = 'expired'
             WHERE id = ${proposal.id}::uuid`);
           return "expired";
+        }
+        if (
+          !(await lockedTeamStands(tx, proposal.agent_id, input.teamChangedAt))
+        ) {
+          return "team_changed";
         }
         const { draft } = proposal;
         const made = {

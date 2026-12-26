@@ -15,6 +15,7 @@ settings.ts
 checkpoint-gc.ts
 cut-turn-retry-since.ts
 forget-lost-checkpoints.ts
+isolation-check-due.ts
 isolation-check-targets.ts
 isolation-check-vm.ts
 session-archive.ts

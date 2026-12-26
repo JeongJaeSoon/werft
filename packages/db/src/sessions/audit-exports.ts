@@ -1,5 +1,5 @@
-import { type SQL, sql } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
+import { randomUUID } from "node:crypto";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import { receiptRowShown } from "../extensions/index.ts";
@@ -13,6 +13,7 @@ import {
   toolCallAudits,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { auditExportProof } from "./audit-export-key.ts";
 
 /**
  * Audit rows on their way to the bucket. The database stays the record: once
@@ -38,11 +39,12 @@ export const AUDIT_EXPORT_TABLES = [
   "egress_denials",
   "egress_accesses",
   "launch_plans",
+  "inbound_events",
 ] as const;
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
 type AuditSource = {
-  readonly table: PgTable;
+  readonly table: SQLWrapper;
   /** The column that dates a row. */
   readonly at: string;
   /** More keys of a line, before `row`, read off the row `t`. */
@@ -69,6 +71,9 @@ function sourceOf(table: AuditExportTable): AuditSource {
     // operator's.
     case "launch_plans":
       return { table: launchPlans, at: "created_at" };
+    // By its name alone: sessions read nothing of what the agent hears.
+    case "inbound_events":
+      return { table: sql.identifier(table), at: "received_at" };
   }
 }
 
@@ -181,15 +186,31 @@ export async function pickAuditExportBundle(
   return { table, workspaceId: first.workspace_id, rows: bundle };
 }
 
+/** Whether the database would take a confirmation made with this key. */
+export async function auditExportKeyMatches(
+  db: Database,
+  key: string,
+): Promise<boolean> {
+  const text = randomUUID();
+  const [row] = rowsOf<{ matches: boolean }>(
+    await db.execute(
+      sql`SELECT audit_export_key_matches(${text}, ${auditExportProof(key, "match", text)}) AS matches`,
+    ),
+  );
+  return row?.matches ?? false;
+}
+
 /**
  * Records a bundle's object and takes down the marks of its rows, in one
  * statement of audit_export_confirm, the only way a mark comes down while
  * its row stays. Only marks still at the version the bundle holds go. The
  * number taken down; null, with nothing changed, when the object is already
- * recorded.
+ * recorded; "key_differs", with nothing changed, when `key` is not the
+ * database's.
  */
 export async function confirmAuditExportBundle(
   db: Database,
+  key: string,
   input: {
     table: AuditExportTable;
     workspaceId: string | null;
@@ -199,23 +220,33 @@ export async function confirmAuditExportBundle(
     sha256: string;
     rows: readonly Pick<AuditExportRow, "id" | "version" | "at">[];
   },
-): Promise<number | null> {
+): Promise<number | null | "key_differs"> {
   const first = input.rows[0];
   const last = input.rows.at(-1);
   if (first === undefined || last === undefined) {
     throw new Error("An audit export bundle holds at least one row");
   }
-  const marks = JSON.stringify(
-    input.rows.map(({ id, version }) => ({ id, version })),
-  );
-  const [row] = rowsOf<{ cleared: number | null }>(
-    await db.execute(sql`
-      SELECT audit_export_confirm(${input.objectKey}, ${input.versionId},
-        ${input.sha256}, ${input.table}, ${input.workspaceId}::uuid,
-        ${first.at}::timestamptz, ${last.at}::timestamptz,
-        ${marks}::jsonb) AS cleared`),
-  );
-  return row?.cleared ?? null;
+  const bundle = JSON.stringify({
+    object_key: input.objectKey,
+    version_id: input.versionId,
+    sha256: input.sha256,
+    table: input.table,
+    workspace_id: input.workspaceId,
+    first_at: first.at,
+    last_at: last.at,
+    rows: input.rows.map(({ id, version }) => ({ id, version })),
+  });
+  try {
+    const [row] = rowsOf<{ cleared: number | null }>(
+      await db.execute(
+        sql`SELECT audit_export_confirm(${bundle}, ${auditExportProof(key, "confirm", bundle)}) AS cleared`,
+      ),
+    );
+    return row?.cleared ?? null;
+  } catch (error) {
+    if (findPgError(error, "WX001")) return "key_differs";
+    throw error;
+  }
 }
 
 /**

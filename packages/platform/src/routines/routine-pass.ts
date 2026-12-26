@@ -20,6 +20,7 @@ import {
   dataBlock,
   RETRYABLE_SESSION_CODES,
   type ReadBefore,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   shareScopeOf,
   type ThreadSessionRouter,
@@ -41,6 +42,7 @@ import {
 } from "./look-around-channels.ts";
 import {
   type LookAroundSourceMark,
+  lookAroundRoutineMark,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
@@ -627,8 +629,9 @@ export async function runRoutinePass(
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
-    const marks = await deps.watched(routine);
-    if (marks === "unreadable") return { block: "source_unreadable" };
+    const watched = await deps.watched(routine);
+    if (watched === "unreadable") return { block: "source_unreadable" };
+    const marks = [...watched, lookAroundRoutineMark(routine)];
     const open = lookAroundShouldOpen({
       marks,
       previous: await deps.store.lastMarks(routine.id),
@@ -742,12 +745,15 @@ export async function runRoutinePass(
           idempotencyKey: run.id,
           body: {
             agent_release_id: place.releaseId,
-            message: lookAroundRunInput(
-              routine,
-              await deps.store.skipsBefore(run),
-              handed.channels,
-              handed.leftOut,
-            ),
+            message: [
+              lookAroundRunInput(
+                routine,
+                await deps.store.skipsBefore(run),
+                handed.channels,
+                handed.leftOut,
+              ),
+              ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
+            ].join("\n\n"),
             title: routine.name,
           },
           ...(shareScope === undefined ? {} : { shareScope }),

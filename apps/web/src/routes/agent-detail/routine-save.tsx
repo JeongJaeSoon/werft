@@ -4,6 +4,7 @@ import { useWerft } from "@werft-ai/react";
 import { Alert, AlertDescription, AlertTitle, FieldError } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
+import { reasonCode } from "../../components/refusal.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   type Routine,
@@ -12,6 +13,10 @@ import {
   runsKey,
   scheduleText,
 } from "./routines.tsx";
+
+/** Not a managing team that changed meanwhile, which has the same code. */
+const savedMeanwhile = (error: ApiError) =>
+  error.code === "REVISION_CONFLICT" && reasonCode(error) === "routine_changed";
 
 /**
  * Saves over the routine as it read when its dialog opened, not as the page
@@ -42,7 +47,7 @@ export function useRoutineSave<Written>(
       onSaved();
     },
     onError: async (error) => {
-      if (error.code !== "REVISION_CONFLICT") return;
+      if (!savedMeanwhile(error)) return;
       const read = await unwrap(
         client.GET("/v1/routines/{id}", {
           params: { path: { id: routine.id }, query: { limit: 1 } },
@@ -54,7 +59,7 @@ export function useRoutineSave<Written>(
   const refusal: ReactNode = save.error ? (
     <>
       <FieldError>{routineRefusal(t, save.error, role)}</FieldError>
-      {save.error.code === "REVISION_CONFLICT" && now ? (
+      {savedMeanwhile(save.error) && now ? (
         <Alert>
           <AlertTitle>{t("agent.routines.form.now")}</AlertTitle>
           <AlertDescription className="whitespace-pre-wrap">

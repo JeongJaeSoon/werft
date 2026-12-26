@@ -44,6 +44,7 @@ import {
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
@@ -466,36 +467,6 @@ export function createGitHubConnection(
           throw onceFailure(logger, "pull request read", error);
         }
       },
-      async itemState(number) {
-        try {
-          const { status, data } = await once.request(
-            "GET /repos/{owner}/{repo}/issues/{issue_number}",
-            {
-              ...target,
-              issue_number: number,
-              headers,
-              request: { redirect: "manual" },
-            },
-          );
-          if ((status as number) === 301) {
-            // A renamed repository's issues answer so too.
-            const repository = await once.request("GET /repos/{owner}/{repo}", {
-              ...target,
-              headers,
-              request: { redirect: "manual" },
-            });
-            if (repository.status === 200) return "transferred";
-            if ((repository.status as number) === 301) return "renamed";
-          } else if (data.state === "open" || data.state === "closed") {
-            return data.state;
-          }
-          throw new Error("no state in the issue");
-        } catch (error) {
-          // 410: deleted, or its repository keeps no issues.
-          if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
-          throw onceFailure(logger, "issue read", error);
-        }
-      },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
         let rateLimit = rateLimitOf(undefined);
@@ -709,6 +680,13 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
+      ...itemReadsOf({
+        once,
+        failed: (what, error) => onceFailure(logger, what, error),
+        apiBase,
+        target,
+        headers,
+      }),
       ...ciReadsOf({
         client,
         once,

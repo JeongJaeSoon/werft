@@ -101,6 +101,7 @@ const sessions: SessionAccess = {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -367,6 +368,8 @@ const ROUTES: Record<string, Call> = {
   closeSession: { body: REVISION },
   terminateSession: { body: REVISION },
   restartSession: {},
+  listSessionRestarts: {},
+  rearmSessionWait: { body: { type: "wait", id: crypto.randomUUID() } },
   resumeSession: { body: REVISION },
   decideSessionRecovery: {
     body: {

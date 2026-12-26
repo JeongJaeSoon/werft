@@ -56,6 +56,7 @@ always_with:
       - packages/db/src/action/pull-request-schedule-barriers.integration.test.ts
       - packages/db/src/claim-replay.integration.test.ts
       - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
+      - packages/db/src/managing-team-overlap.integration.test.ts
       - packages/db/src/retire-catalog-mcp-locks.integration.test.ts
       - packages/db/src/scheduler/launch-plans.integration.test.ts
       - packages/db/src/scheduler/scheduler-store.integration.test.ts
@@ -84,18 +85,21 @@ domains:
       - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
-    # times of twelve PR runs, so each shard's tests take about eight
-    # minutes at most: ~2530s of tests over six shards, the slowest ~450s.
+    # times of nine PR runs, so each shard's tests take about eight
+    # minutes at most: ~3170s of tests over seven shards.
     # Files of 15s or more are named; every other file counts as 1s. A stale
     # weight only unbalances the shards.
-    shards: 6
+    shards: 7
     weights:
+      packages/db/src/surface/answer-resumes.test.ts: 318
+      packages/db/src/usage/model-call-month.test.ts: 119
       packages/db/src/conversations/conversation-turn-queue.test.ts: 64
-      packages/db/scripts/restack-migration.test.ts: 62
+      packages/db/src/migration-order.integration.test.ts: 60
       packages/db/src/waits/wait-store.test.ts: 53
       packages/db/src/conversations/unasked-turns.test.ts: 47
       packages/db/src/app-role-audit.test.ts: 46
       packages/db/src/conversations/judgment-batches.test.ts: 40
+      packages/db/src/access-control/session-door.test.ts: 41
       packages/db/src/waits/wait-wakes.test.ts: 39
       packages/db/src/surface/wait-notices.test.ts: 38
       packages/db/src/routines/routine-store.test.ts: 35
@@ -109,12 +113,14 @@ domains:
       packages/db/src/allow-check.test.ts: 30
       packages/db/src/conversations/follow-up-wake.test.ts: 29
       packages/db/src/conversations/follow-ups.test.ts: 27
+      packages/db/src/conversations/ended-turns-cost.test.ts: 27
       packages/db/src/waits/asker-kind.test.ts: 26
       packages/db/src/surface/deletions-after-restore.test.ts: 26
       packages/db/src/waits/woken-turn-ends.test.ts: 25
       packages/db/src/parked-input.test.ts: 25
       packages/db/src/model-cut-notices.test.ts: 25
       packages/db/src/budget-account-refusal.test.ts: 23
+      packages/db/src/surface/look-around-posts.test.ts: 23
       packages/db/src/conversation-calls-unknown-price.test.ts: 22
       packages/db/src/limits/budget-month.test.ts: 22
       packages/db/src/limits/provider-line.test.ts: 22
@@ -132,7 +138,10 @@ domains:
       packages/db/src/memory/memory-store.test.ts: 16
       packages/db/src/app-role-operator.test.ts: 16
       packages/db/src/pool.integration.test.ts: 16
-      packages/db/src/access-control/session-door.test.ts: 16
+      packages/db/src/surface/turn-post-authors.test.ts: 16
+      packages/db/src/conversations/look-around-proposals.test.ts: 16
+      packages/db/src/inbound/schema.test.ts: 16
+      packages/db/src/migrate.integration.test.ts: 15
       packages/db/src/waits/wait-arm.test.ts: 15
     paths:
       - packages/db/
@@ -539,6 +548,7 @@ domains:
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
       - tests/fake-servers
+      - tests/hiding-words.
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
@@ -570,6 +580,7 @@ domains:
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.
+      - tests/migration-recheck.
       - tests/pages-target.
       - tests/pages-workflow.
       - tests/prepare-xfs.
@@ -733,6 +744,7 @@ domains:
       - packages/core/src/bundle-budget.test.ts
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
+      - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
       - tests/codex-purge-setting.
@@ -748,6 +760,7 @@ domains:
       - tests/docs-self-hosting-facts.
       - tests/docs-self-hosting-urls.
       - tests/docs-site-links.
+      - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
@@ -764,6 +777,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

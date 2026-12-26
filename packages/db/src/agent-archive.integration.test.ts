@@ -157,10 +157,14 @@ integration("deleting an agent on PostgreSQL", () => {
     const agentId = created.agent.id;
     const v1 = created.versions[0];
     if (!v1) throw new Error("no version 1");
-    const { release } = await agentsService.createRelease(owner, agentId, {
-      version_id: v1.id,
-      connection_id: TEST_CONNECTION_ID,
-    });
+    const { settings: release } = await agentsService.createRelease(
+      owner,
+      agentId,
+      {
+        version_id: v1.id,
+        connection_id: TEST_CONNECTION_ID,
+      },
+    );
 
     const installationId = randomUUID();
     await db.insert(slackInstallations).values({
@@ -593,10 +597,14 @@ integration("deleting an agent on PostgreSQL", () => {
     const agentId = await newAgent(owner, teamId, "late");
     const { versions } = await agentsService.getAgent(owner, agentId);
     if (!versions[0]) throw new Error("no version 1");
-    const { release } = await agentsService.createRelease(owner, agentId, {
-      version_id: versions[0].id,
-      connection_id: TEST_CONNECTION_ID,
-    });
+    const { settings: release } = await agentsService.createRelease(
+      owner,
+      agentId,
+      {
+        version_id: versions[0].id,
+        connection_id: TEST_CONNECTION_ID,
+      },
+    );
     const start = await pool.connect();
     let archived: ReturnType<AgentService["deleteAgent"]> | undefined;
     try {

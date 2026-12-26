@@ -21,11 +21,13 @@ import {
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
+import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
   RoutineSave,
   RoutineStore,
+  RoutineTeam,
 } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
@@ -209,6 +211,10 @@ function world(
     watched: Awaited<ReturnType<RoutinePassDeps["watched"]>>;
   } = { block: null, watched: [] };
   const holds = new Map<string, RoutineHold>();
+  // What a routine, or an agent's next one, is judged under, and the change the
+  // store finds as it writes.
+  const teams = new Map<string, RoutineTeam>();
+  const stored = new Map<string, string>();
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -240,21 +246,40 @@ function world(
           r.agentId === agentId &&
           r.state !== "deleted",
       ),
+    makerOf: async ({ createdByUserId }) =>
+      createdByUserId === null
+        ? []
+        : [{ user_id: createdByUserId, display_name: "Mina", active: true }],
     runPage: async (_routineId, { viewer }) => {
       runViewers.push(viewer.userId);
       return { runs, nextCursor: null };
     },
     runSums: async (_routineId, since) => {
       summedSince.push(new Date(since).toISOString());
-      return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
+      return {
+        teamSince: new Date(NOW),
+        runs: 9,
+        proposals: 3,
+        started: 1,
+        costUsd: "0.42",
+      };
     },
-    createAudited: async (input, audit) => {
+    teamChangedAt: async (id) => teams.get(id)?.changedAt ?? null,
+    createAudited: async (input, teamChangedAt, audit) => {
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
+      if (teamChangedAt !== (stored.get(input.agentId) ?? null)) {
+        return { outcome: "team_changed" };
+      }
       const made = routine({ ...input, createdAt: NOW });
       created.push(made);
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
     },
+    teamOf: async (id) =>
+      teams.get(id) ?? { changedAt: null, madeForEarlier: false },
     moveAudited: async (_workspaceId, id, move, audit) => {
+      if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
       moves.push(`${id} ${move.to}`);
       if (move.to === "on") checks.push(move.makerChecked);
       const found = routines.find((r) => r.id === id);
@@ -285,6 +310,9 @@ function world(
       if (save.revision !== undefined && save.revision !== found.revision) {
         return "moved";
       }
+      if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
       saves.push(`${id} ${audit.principal.actor?.userId} ${save.instructions}`);
       saved.push({ operation: audit.operation, ...save });
       holds.delete(id);
@@ -295,7 +323,10 @@ function world(
         receiptId: audit.receiptId,
       };
     },
-    runNowAudited: async (_workspaceId, id, way) => {
+    runNowAudited: async (_workspaceId, id, way, audit) => {
+      if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
       ways.push(way);
       if (!routines.some((r) => r.id === id)) return null;
       return way.block === null
@@ -387,6 +418,8 @@ function world(
     ways,
     judged,
     holds,
+    teams,
+    stored,
     runs,
     runViewers,
     summedSince,
@@ -454,6 +487,38 @@ describe("who sees a routine's instructions", () => {
     ]);
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(detail.routine.instructions).toBe("sum up yesterday's failures");
+  });
+
+  test("[보안] who made it is named to a reader of the agent, and neither to who no longer reads it nor to a guest", async () => {
+    const made = routine();
+    const { service, authorization } = world([readAgent(READER)], [made]);
+    const named = async () =>
+      (await service.get(person(READER), made.id, { limit: 1 })).people;
+    expect(await named()).toEqual([
+      { user_id: MAKER, display_name: "Mina", active: true },
+    ]);
+    // Taken out of the agent after the detail was let through: no guest, and
+    // the name is judged again.
+    const { authorize } = authorization;
+    let reads = 0;
+    authorization.authorize = async (request) =>
+      request.action === "agent.read" && ++reads > 1
+        ? ({
+            outcome: "deny",
+            reason_code: "not_found",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : authorize(request);
+    expect(await named()).toEqual([]);
+    expect(reads).toBeGreaterThan(1);
+    authorization.authorize = authorize;
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await named()).toEqual([]);
   });
 
   test("someone who may start work in its channel but not read the agent gets no instructions back from stopping it", async () => {
@@ -586,6 +651,20 @@ describe("making a routine", () => {
       ),
     ).toBe("FORBIDDEN role");
     expect(asked).toEqual([startIn(BINDING, READER)]);
+    expect(created).toEqual([]);
+  });
+
+  test("[보안] the managing team changing between the judging and the making makes nothing", async () => {
+    const { service, created, stored } = world([startIn(BINDING, MAKER)]);
+    stored.set(AGENT, "2026-12-14 00:00:00.000001+00");
+    expect(
+      await outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: createBody(),
+        }),
+      ),
+    ).toBe("REVISION_CONFLICT");
     expect(created).toEqual([]);
   });
 
@@ -1374,6 +1453,81 @@ describe("stopping, turning on again and deleting", () => {
     ]);
   });
 
+  test("[보안] its maker from before the agent's managing team changed stops and deletes it but does not turn it on; those who manage it do", async () => {
+    const made = routine({
+      state: "paused",
+      pausedReason: "managing_team_changed",
+    });
+    const { service, moves, teams, stored } = world(
+      [
+        startIn(BINDING, MAKER),
+        readAgent(MAKER),
+        manageAgent(MANAGER),
+        resumeAgent(MANAGER),
+      ],
+      [made],
+    );
+    const changedAt = "2026-12-14 00:00:00.000001+00";
+    teams.set(made.id, { changedAt, madeForEarlier: true });
+    stored.set(made.id, changedAt);
+    const [shown] = (await service.list(person(MAKER), AGENT)).items;
+    expect(shown?.allowed).toMatchObject({
+      pause: true,
+      resume: false,
+      delete: true,
+      save_instructions: false,
+      edit: false,
+    });
+    expect([
+      await outcome(service.edit(person(MAKER), made.id, editBody(made))),
+      await outcome(service.runNow(person(MAKER), made.id)),
+    ]).toEqual(["FORBIDDEN role", "FORBIDDEN role"]);
+    expect([
+      await outcome(service.resume(person(MAKER), made.id)),
+      await outcome(
+        service.saveInstructions(person(MAKER), made.id, {
+          instructions: "sum up",
+        }),
+      ),
+      await outcome(service.pause(person(MAKER), made.id)),
+      await outcome(service.resume(person(MANAGER), made.id)),
+      await outcome(service.remove(person(MAKER), made.id)),
+    ]).toEqual(["FORBIDDEN role", "FORBIDDEN role", "ok", "ok", "ok"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} on`,
+      `${made.id} deleted`,
+    ]);
+  });
+
+  test("[보안] the managing team changing between the judging and the turning on turns nothing on", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const { service, moves, stored } = world([startIn(BINDING, MAKER)], [made]);
+    stored.set(made.id, "2026-12-14 00:00:00.000001+00");
+    expect(await outcome(service.resume(person(MAKER), made.id))).toBe(
+      "REVISION_CONFLICT",
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("[보안] nor does it save an edit or the instructions, or open a run now", async () => {
+    const made = routine();
+    const { service, saved, ways, stored } = world(
+      [manageAgent(MANAGER), readAgent(MANAGER), resumeAgent(MANAGER)],
+      [made],
+    );
+    stored.set(made.id, "2026-12-14 00:00:00.000001+00");
+    const caller = person(MANAGER);
+    expect([
+      await outcome(service.edit(caller, made.id, editBody(made))),
+      await outcome(
+        service.saveInstructions(caller, made.id, { instructions: "sum" }),
+      ),
+      await outcome(service.runNow(caller, made.id)),
+    ]).toEqual(Array(3).fill("REVISION_CONFLICT"));
+    expect([saved, ways]).toEqual([[], []]);
+  });
+
   test("on Slack the maker is the member the press's linked account names: turned on as a start in the channel; a press naming them with no linked account, or a pause, is not the maker's", async () => {
     const made = routine({ state: "paused", pausedReason: "person" });
     const slack = (linked: boolean) => {
@@ -1901,7 +2055,15 @@ describe("editing a routine and running it now", () => {
       "AGENT_NOT_RUNNABLE source_unreadable",
     );
     expect(ways).toEqual([
-      { block: null, marks: [{ sourceId: "s-code", mark: "abc" }] },
+      {
+        block: null,
+        // The routine's own beside its places': the next one at its time does
+        // not look again for a run that already did.
+        marks: [
+          { sourceId: "s-code", mark: "abc" },
+          { sourceId: "routine", mark: lookAroundRoutineMark(made).mark },
+        ],
+      },
       { block: "source_unreadable" },
     ]);
   });
@@ -2194,6 +2356,7 @@ describe("a routine's runs", () => {
       unposted_channel_shared: 0,
       unposted_sharing_unconfirmed: 0,
       unposted_refused: 0,
+      unread: 0,
     },
     channels: [],
     endedAt: NOW,
@@ -2219,12 +2382,14 @@ describe("a routine's runs", () => {
       unposted_channel_shared: 2,
       unposted_sharing_unconfirmed: 1,
       unposted_refused: 1,
+      unread: 2,
     };
     runs.push(run({ proposals }));
     const read = (id: string) => service.get(person(READER), id, { limit: 20 });
     const seen = await read(watching.id);
     expect(seen.runs.map((r) => r.proposals)).toEqual([proposals]);
     expect(seen.this_month).toMatchObject({
+      team_since: new Date(NOW).toISOString(),
       runs: 9,
       proposals: 3,
       started: 1,

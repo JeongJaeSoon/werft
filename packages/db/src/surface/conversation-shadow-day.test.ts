@@ -112,7 +112,7 @@ describe("a new agent's shadow day", () => {
 
   const turns = () =>
     createPostgresChannelIntroductionTurns(db, {
-      noticeText: "notice",
+      noticeText: () => "notice",
       openForMs: async () => 60_000,
       greetingText: () => "greeting",
     });
@@ -464,7 +464,7 @@ describe("a new agent's shadow day", () => {
     expect(await w.invite("C0QUIET", INVITED_AT)).toBe("queued");
     const intro = await w.due("C0QUIET");
     expect(intro.quiet).toBe(true);
-    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await turns().greetAtomic(intro, "en")).toBe("greeted");
     expect(await w.agent()).toEqual({
       rollout: "on",
       awaitsInvite: false,

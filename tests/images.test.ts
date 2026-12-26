@@ -1015,7 +1015,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     // it. Neither a mount nor a DOCKER_HOST gives it the daemon.
     expect(reconcilerBlock).not.toContain("docker.sock");
     expect(reconcilerBlock).not.toContain("DOCKER_HOST");
-    expect(reconcilerBlock).not.toMatch(/^ {4}volumes:/m);
+    expect(localStack().reconciler?.volumes).toEqual([
+      "audit-export-key:/run/werft/audit-export:ro",
+    ]);
   });
 
   test("the reconciler runs by default as a supervised loop in the apps profile", () => {
@@ -1044,12 +1046,14 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const script = maintenance?.command?.join(" ") ?? "";
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
-    // After both: the purge lets go of objects the other two may still list.
+    // Every day, and after both on theirs: the purge lets go of objects the
+    // other two may still list.
     expect(script).toEndWith(
-      "bun run apps/control-host/src/cli/session-purge.ts; done",
+      "fi; bun run apps/control-host/src/cli/session-purge.ts; done",
     );
-    // A restart keeps the weekly slot instead of starting a fresh week.
-    expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
+    // A restart keeps the slot instead of starting a fresh day or week.
+    expect(script).toContain("$$(( 86400 - $$(date +%s) % 86400 ))");
+    expect(script).toContain('if [ "$$(( $$(date +%s) / 86400 % 7 ))" = 0 ];');
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
     // The archive's days and dry run are the console's; migrate only names
     // a value set the old way as ignored.
@@ -1106,15 +1110,20 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the Slack waits and the package age; the roles keep their lines for a rollback", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key, old] of [
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    for (const [role, key] of [
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
+      ["api", "TRACE_CONTENT_MODE"],
+      ["api", "TRACE_CONTENT_MAX_BYTES"],
+      ["api", "TRACE_INGEST_MAX_REQUEST_BYTES"],
+      ["api", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
+      ["api", "TRACE_MAX_BYTES_PER_TRACE"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+      expect(services[role]?.environment).not.toHaveProperty(key);
     }
   });
 
@@ -1177,8 +1186,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ComposeService & {
         logging?: { driver?: string; options?: Record<string, string> };
       }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
+    >([CORE, DATADOG_OVERLAY]);
+    expect(services["datadog-agent"]).toBeDefined();
+    expect(Object.keys(services).length).toBeGreaterThan(9);
     for (const [name, service] of Object.entries(services)) {
       expect({ name, logging: service.logging }).toEqual({
         name,
@@ -4929,6 +4939,7 @@ describe("compose layers", () => {
       // The local S3 server and its encryption seed survive container
       // replacement, and so does the fake GitHub App's key.
       expect(Object.keys(model?.volumes ?? {}).sort()).toEqual([
+        "audit-export-key",
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
@@ -5190,25 +5201,53 @@ describe("compose layers", () => {
       expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
         "dev-app",
       );
-      // The role step is a file of the checkout, mounted over the image's
-      // own: the control-host image of the release before has none.
-      // The snapshot carry is checked before the schema migration.
+      // The role and export key steps are files of the checkout, mounted over
+      // the image's own: the control-host image of the release before has
+      // none. The snapshot carry is checked before the schema migration.
       expect((services.migrate?.command ?? []).join("\n")).toMatch(
         /set -e\n\s*bun run apps\/control-host\/src\/wiring\/installation-config-carry\.ts --before-migrate\n\s*bun run --cwd packages\/db db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
       );
-      expect(
-        services.migrate?.volumes?.map((volume) => ({
-          source: volume.source,
-          target: volume.target,
-          read_only: volume.read_only,
-        })),
-      ).toContainEqual({
-        source: join(root, "packages/db/src/app-role.ts"),
-        target: "/app/packages/db/src/app-role.ts",
-        read_only: true,
-      });
+      for (const file of ["app-role.ts", "sessions/audit-export-key.ts"])
+        expect(
+          services.migrate?.volumes?.map((volume) => ({
+            source: volume.source,
+            target: volume.target,
+            read_only: volume.read_only,
+          })),
+        ).toContainEqual({
+          source: join(root, "packages/db/src", file),
+          target: `/app/packages/db/src/${file}`,
+          read_only: true,
+        });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test.each([
+    ["local", LOCAL_LAYERS],
+    ["test-ops", TEST_OPS_LAYERS],
+  ] as const)(
+    "[보안] the audit export's key of the %s stack is in one volume, which migrate writes last and the reconciler alone reads",
+    (_, layers) => {
+      const services = layeredServices<{ command?: string[] }>([...layers]);
+      // Compose adds the layers' volumes up; `layeredServices` does not.
+      expect(
+        layers.flatMap((layer) =>
+          Object.entries(servicesOf(layer)).flatMap(([name, { volumes }]) =>
+            ((volumes ?? []) as unknown[])
+              .map(String)
+              .filter((volume) => volume.includes("audit-export-key:/"))
+              .map((volume) => [name, volume]),
+          ),
+        ),
+      ).toEqual([
+        ["migrate", "audit-export-key:/run/werft/audit-export"],
+        ["reconciler", "audit-export-key:/run/werft/audit-export:ro"],
+      ]);
+      expect((services.migrate?.command ?? []).join("\n").trimEnd()).toEndWith(
+        "bun run packages/db/src/sessions/audit-export-key.ts --create",
+      );
+    },
   );
 
   // The first owner comes from a setup link now; an env file left over from

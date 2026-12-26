@@ -152,6 +152,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 1,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.wakes).toEqual([
@@ -169,7 +170,7 @@ describe("the pass that wakes follow-ups", () => {
       }),
     ).toBe(
       [
-        'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". You may also propose a task.',
+        'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". If it needs work done, open a task for it, or hand it to one already open; with neither tool, propose one if you can.',
         "You set it at 2026-12-15T08:30:00.000Z. Your note:",
         dataBlock("check whether the pull request merged"),
       ].join("\n"),
@@ -214,6 +215,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 2,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.woken).toEqual(
@@ -237,9 +239,31 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 2,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.wakes.map((wake) => wake.late)).toEqual([true, true]);
+  });
+
+  test("one held for a person counts as held, and a recording pass logs why", async () => {
+    const due = dueOf();
+    const wake = (): FollowUpWoke => ({
+      outcome: "held",
+      reason: "thread_quiet",
+      line: null,
+    });
+    expect(await passOver([due], { wake }).run()).toEqual({
+      queued: 0,
+      woken: 0,
+      dropped: 0,
+      held: 1,
+      failed: 0,
+    });
+    const recording = passOver([due], { wake, waking: "record" });
+    expect(await recording.run()).toMatchObject({ held: 0 });
+    expect(recording.calls.logs[0]?.[1]).toMatchObject({
+      verdict: "held:thread_quiet",
+    });
   });
 
   test("a follow-up that waits, or is gone, counts as nothing", async () => {
@@ -256,6 +280,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
   });
@@ -283,6 +308,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 1,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 1,
     });
     const over = passOver(due, { deadline: DUE_AT });
@@ -306,6 +332,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(first.calls.wakes).toEqual([
@@ -380,7 +407,7 @@ describe("what is read of a due follow-up's place", () => {
             ? null
             : ({
                 agent: { ...agent, managing_team_id: "team" },
-                active_release: release,
+                active_settings: release,
               } as never),
       },
       budgets: {

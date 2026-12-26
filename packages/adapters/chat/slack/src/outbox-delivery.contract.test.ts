@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { RoutineLocalTime, TaskProposalId } from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
 import { describeApprovableContract } from "@werft-ai/platform/testing/approvable";
@@ -57,12 +57,16 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     binding_id: crypto.randomUUID(),
   },
   publish_dm: { text: "Your agent is published: Ops" },
+  finish_dm: {
+    text: "The work asked for is done.",
+    finished: { channel_id: "C0OPS" },
+  },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
   },
   routine_notice: {
-    text: "Scheduled run · Nightly report · Ada",
+    text: "Routine · Nightly report · Ada",
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
@@ -92,6 +96,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     ...publishNoticeBody({
       agentName: "Ops",
       agentSummary: "Triages incoming issues",
+      emoji: false,
       publisherName: "Ada",
       teamName: "Platform",
       locale: "en",
@@ -122,6 +127,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
       kind === "channel_introduction" ||
       kind === "publish_notice" ||
       kind === "publish_dm" ||
+      kind === "finish_dm" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",
@@ -274,6 +280,29 @@ function overInMemorySender() {
 describe("over the fake Slack Web API", () => {
   describeNotifiableContract(async () => overFakeSlack());
   describeApprovableContract(async () => overFakeSlack());
+});
+
+test("a row whose begin gives other words goes out with those", async () => {
+  overFakeSlack();
+  const delivery = createRowDelivery({
+    slack: createSlackBotApi({ apiUrl: fakeSlack.url }),
+    botToken: async () => TOKEN,
+    consoleOrigin: null,
+  });
+  const row = rowOf("emergency_stop_notice");
+  const outcome = await delivery.direct({
+    row,
+    attempts: row.attempts,
+    begin: async () => ({
+      agentName: "Ops",
+      taskTitle: null,
+      text: "It is available again now.",
+    }),
+  });
+  expect(outcome.kind).toBe("sent");
+  const [message] = fakeSlack.messages;
+  expect(JSON.stringify(message)).toContain("It is available again now.");
+  expect(JSON.stringify(message)).not.toContain(row.body.text);
 });
 
 describe("over an in-memory sender", () => {

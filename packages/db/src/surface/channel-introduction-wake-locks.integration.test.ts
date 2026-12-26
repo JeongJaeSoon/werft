@@ -73,7 +73,7 @@ integration("two wakes of one introduction on PostgreSQL", () => {
 
   const turns = () =>
     createPostgresChannelIntroductionTurns(db, {
-      noticeText: "notice",
+      noticeText: () => "notice",
       openForMs: async () => 60_000,
       greetingText: () => "greeting",
     });

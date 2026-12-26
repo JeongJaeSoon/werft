@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { presentTeamSince } from "../access-control/index.ts";
 import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -52,7 +53,7 @@ export function storedEgressHost(host: string): {
 
 export type EgressDenialReport = {
   /**
-   * sha256 of the `egress_report` token the proxy read off the request; of
+   * sha256 of the egress trace ID the proxy read off the request; of
    * the attempt's `provider` token for a `web_search_off` refusal.
    */
   tokenHash: Uint8Array;
@@ -378,6 +379,7 @@ async function summaries(
   input: {
     workspaceId: string;
     agentId?: string;
+    presentTeamOnly?: boolean;
     address?: { host: string; port: number };
     cursor?: string;
     limit: number;
@@ -394,6 +396,10 @@ async function summaries(
   const cursor = input.cursor
     ? decodeEgressDenialSummaryCursor(input.cursor)
     : null;
+  const since =
+    agentId !== undefined && input.presentTeamOnly
+      ? presentTeamSince(sql`${agentId}::uuid`)
+      : sql`'-infinity'`;
   const rows = rowsOf<SummaryRow>(
     await db
       .execute(
@@ -408,12 +414,14 @@ async function summaries(
         FROM (
           SELECT ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
             d.host, d.port, d.attempt_id, d.turn_id,
-            coalesce(d.first_at, d.created_at) AS first_at,
+            -- Of a turn that went on through the change, from the change.
+            greatest(coalesce(d.first_at, d.created_at), ${since}) AS first_at,
             coalesce(d.last_at, d.created_at) AS last_at,
             d.reason, d.connection_reason, d.method, d.hint
           FROM ${egressDenials} d
           JOIN ${sessions} ON ${sessions.id} = d.session_id
           WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
+            AND coalesce(d.last_at, d.created_at) >= ${since}
           ${input.address === undefined ? sql`` : sql`AND d.host = ${input.address.host} AND d.port = ${input.address.port}`}
         ) r
         ${agentId === undefined ? sql`` : sql`WHERE r.agent_id = ${agentId}::uuid`}

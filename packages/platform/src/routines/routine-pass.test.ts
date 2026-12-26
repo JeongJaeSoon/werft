@@ -11,6 +11,7 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
   type ReadBefore,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -21,7 +22,10 @@ import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
-import type { LookAroundSourceMark } from "./look-around-rules.ts";
+import {
+  type LookAroundSourceMark,
+  lookAroundRoutineMark,
+} from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
   LookAroundRunMark,
@@ -2696,6 +2700,21 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
         inherited: [],
       },
     });
+    expect(world.created[0]?.[1].body.message).not.toContain(
+      SESSION_READ_TOO_MUCH,
+    );
+  });
+
+  test("its session is told why its tools are off when more was read than a source set holds", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.read = { direct: [], inherited: [], overflow: true };
+    world.standings = [];
+    await pass();
+    expect(world.created[0]?.[1].body.message).toEndWith(
+      `\n\n${SESSION_READ_TOO_MUCH}`,
+    );
   });
 
   test("[보안] its session is given no finding past 255 posts, which leaves room for the reply that starts a task of it, and is told how many were left out", async () => {
@@ -2858,6 +2877,7 @@ describe("runRoutinePass, a look-around routine", () => {
       [
         { sourceId: "s-code", mark: "abc" },
         { sourceId: "s-past", mark: "2026-12-20" },
+        { sourceId: "routine", mark: expect.stringMatching(/^[0-9a-f]{64}$/) },
       ],
     ]);
     expect(world.created.length).toBe(1);
@@ -2882,11 +2902,43 @@ describe("runRoutinePass, a look-around routine", () => {
     expect(world.created.length).toBe(1);
   });
 
+  test("the first time after its instructions or its places were saved as others opens a run though no place changed; its name or its times saved as others opens none", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["completed"];
+    await pass();
+    let day = 0;
+    const next = () => {
+      world.lastMarks = world.keptMarks.filter((marks) => marks).at(-1) ?? null;
+      day += 1;
+      world.nowMs = DUE + day * DAY;
+      return pass();
+    };
+    const skips = { ...NOTHING, skipped: 1 };
+    expect(await next()).toEqual(skips);
+    Object.assign(world.routine, {
+      name: "another name",
+      schedule: { kind: "daily", time: parseRoutineLocalTime("08:59") },
+    });
+    expect(await next()).toEqual(skips);
+    for (const saved of [
+      { instructions: "Look for flaky tests alone" },
+      { sources: [...(world.routine.sources ?? [])].slice(0, 1) },
+    ]) {
+      Object.assign(world.routine, saved);
+      expect(await next()).toMatchObject({ opened: 1, skipped: 0 });
+      await pass();
+      expect(await next()).toEqual(skips);
+    }
+  });
+
   test("when every place shows the marks of its last run that went through, no run opens and no miss is counted; a changed mark opens one", async () => {
     const { world, pass } = lookAround();
     world.lastMarks = [
       { sourceId: "s-code", mark: "abc" },
       { sourceId: "s-past", mark: "2026-12-20" },
+      lookAroundRoutineMark(world.routine),
     ];
     world.watched = marked("abc");
     for (const day of [0, 1, 2, 3]) {

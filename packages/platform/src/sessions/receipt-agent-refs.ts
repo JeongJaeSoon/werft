@@ -136,6 +136,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     },
     delete_agent: ON_AGENT,
     set_agent_managing_team: ON_AGENT,
+    keep_agent_api_keys: ON_AGENT,
     set_agent_usage: ON_AGENT,
     set_agent_caller_limits: ON_AGENT,
     add_agent_admin: ON_AGENT,

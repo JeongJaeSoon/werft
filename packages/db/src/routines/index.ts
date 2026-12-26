@@ -6,6 +6,7 @@ import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
 export { recordChannelFindings } from "./look-around-channels.ts";
+export { noteUnreadTarget } from "./look-around-marks.ts";
 export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,

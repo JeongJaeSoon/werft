@@ -428,7 +428,9 @@ export type ConversationMentionTurnIssue =
   // The message is marked deleted.
   | { outcome: "source_deleted" }
   // A try again whose agent's rollout is no longer on.
-  | { outcome: "rollout_off" };
+  | { outcome: "rollout_off" }
+  // A try again whose agent is paused now.
+  | { outcome: "agent_inactive" };
 
 export type ConversationTurnPermitIssue =
   // `place`: the conversation's kind, which says what the turn may decide.

@@ -120,7 +120,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/memory/memory-access.ts -> packages/contracts/src/api/memory-access.ts",
     "apps/control-host/src/api/routes/memory/memory-refusals.ts -> packages/contracts/src/api/memory-refusals.ts",
     "packages/contracts/src/access-control/linked-accounts.ts -> packages/contracts/src/api/receipt.ts",
-    "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/direct-message-writes.ts",
+    "packages/contracts/src/access-control/session-share-requests.ts -> packages/contracts/src/api/direct-message-writes.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/event.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/session.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/turn.ts",
@@ -168,12 +168,8 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/installation-settings.ts",
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/limits/budget-accounts.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/limits/index.ts",
     "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/index.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/provider-usage.ts",
     "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/platform/src/limits/budget-accounts.ts",
     "packages/db/src/access-control/members.ts -> packages/contracts/src/api/admission-sets.ts",
     "packages/db/src/access-control/members.ts -> packages/contracts/src/api/session.ts",
     "packages/db/src/access-control/members.ts -> packages/db/src/sessions/departed-turns.ts",
@@ -232,8 +228,6 @@ export const baseline: Baseline = {
     "packages/db/src/agents/agent-deletion.ts -> packages/db/src/surface/index.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/platform/src/sessions/ports/pending-requests.ts",
     "packages/db/src/agents/agent-emergency-stop.ts -> packages/contracts/src/api/admission-sets.ts",
-    "packages/db/src/agents/agent-emergency-stop.ts -> packages/db/src/conversations/channel-turn-stops.ts",
-    "packages/db/src/agents/agent-emergency-stop.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/agents/agent-emergency-stop.ts -> packages/db/src/sessions/emergency-stop.ts",
     "packages/db/src/agents/agent-emergency-stop.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/agents/agent-emergency-stop.ts -> packages/db/src/surface/channel-stop.ts",
@@ -268,8 +262,6 @@ export const baseline: Baseline = {
     "packages/db/src/agents/dm-enabled.ts -> packages/db/src/surface/index.ts",
     "packages/db/src/agents/release-mcp.ts -> packages/platform/src/sessions/mcp-settings.ts",
     "packages/db/src/agents/schema.ts -> packages/db/src/sessions/schema.ts",
-    "packages/db/src/agents/workspace-emergency-stop.ts -> packages/db/src/conversations/channel-turn-stops.ts",
-    "packages/db/src/agents/workspace-emergency-stop.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/agents/workspace-emergency-stop.ts -> packages/db/src/sessions/emergency-stop.ts",
     "packages/db/src/agents/workspace-emergency-stop.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/agents/workspace-emergency-stop.ts -> packages/db/src/surface/channel-stop.ts",
@@ -581,7 +573,6 @@ export const baseline: Baseline = {
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
     // installs db would carry it.
-    "packages/db/src/migration-folder.ts -> drizzle-kit/api",
     "packages/db/src/schema-drift.ts -> drizzle-kit/api",
     // The `bun test` preload, a test-only file whose path is fixed (below).
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
@@ -664,6 +655,7 @@ export const dbRootFiles: readonly string[] = [
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
+  "packages/contracts/src/agents/docker-not-yet.ts",
   "packages/contracts/src/api/admission-sets.ts",
   "packages/contracts/src/api/egress-presets.ts",
   "packages/contracts/src/api/execution-queue.ts",
@@ -672,6 +664,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/conversations/repository-reads.ts",
   "packages/contracts/src/conversations/task-proposals-api.ts",
   "packages/contracts/src/waits/watches-api.ts",
+  "packages/contracts/src/domain/conversation-waits.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",
@@ -688,6 +681,8 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/empty-admin-team.ts",
   "packages/db/src/testing/fixture-agent.ts",
   "packages/db/src/testing/fixture-team.ts",
+  "packages/db/src/testing/follow-ups.ts",
+  "packages/db/src/testing/gateway.ts",
   "packages/db/src/testing/launches.ts",
   "packages/db/src/testing/linked-slack.ts",
   "packages/db/src/testing/login-provider.ts",

@@ -11,6 +11,7 @@ import {
   type RegisterPendingRequest,
   type RegisterPendingResponse,
   type SessionEventPayload,
+  type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -44,6 +45,8 @@ async function waitFor(check: () => boolean, what: string) {
     await Bun.sleep(1);
   }
 }
+
+const LOG = { id: "F1", name: "error.log", this_turn: true as const };
 
 function registry(
   options: Partial<PendingRequestsOptions> & { timeoutMs?: number } = {},
@@ -123,9 +126,9 @@ function registry(
       );
     },
     // Answers the callback the engine knows as `request_id`.
-    async answer(answer: PostSessionAnswerRequest) {
+    async answer(answer: PostSessionAnswerRequest, files?: TurnFile[]) {
       const requestId = await idFor(answer.request_id);
-      gateway.answer({ ...answer, request_id: requestId });
+      gateway.answer({ ...answer, request_id: requestId }, undefined, files);
       return requestId;
     },
   };
@@ -501,6 +504,7 @@ describe("PendingRequestRegistry", () => {
           platform_tool_trust: true,
           permission_rules: true,
           response_language: true,
+          follow_user_language: true,
           web_fetch_preflight: true,
           answer_surface: true,
           repository_pins: true,
@@ -512,6 +516,7 @@ describe("PendingRequestRegistry", () => {
           renamed_extension_plugins: true,
           werft_mcp: true,
           session_allow_check: true,
+          session_allow_rules: true,
           repository_instructions: true,
           agent_memory: true,
           boundary_stop: true,
@@ -520,7 +525,9 @@ describe("PendingRequestRegistry", () => {
           agents_md: true,
           session_environment: true,
           session_shell_environment: true,
+          attached_environment: true,
           workspace_restore: true,
+          workspace_stale: true,
           remote_base_restore: true,
           workspace_reuse: true,
         });
@@ -587,6 +594,40 @@ describe("PendingRequestRegistry", () => {
         },
       ],
     });
+  });
+
+  test("lays out the files an answer came with, and tells the engine beside its words", async () => {
+    const given: unknown[] = [];
+    for (const [filesOf, told] of [
+      [async () => "Files: F1", "it broke\n\nFiles: F1"],
+      [async () => undefined, "it broke"],
+      [
+        () => Promise.reject(new Error("no room left")),
+        expect.stringMatching(/^it broke\n\nThe files .* could not be read/),
+      ],
+    ] as const) {
+      const harness = registry({
+        filesOf: (files) => {
+          given.push(files);
+          return filesOf();
+        },
+      });
+      const decision = harness.ask(question("req-files"));
+      const words = {
+        question_id: "q0",
+        selected_option_ids: [],
+        free_text: "it broke",
+      };
+      await harness.answer(
+        { request_id: "req-files", kind: "question", answers: [words] },
+        [LOG],
+      );
+      expect(await decision).toEqual({
+        kind: "answered",
+        answers: [{ ...words, free_text: told }],
+      });
+    }
+    expect(given).toEqual([[LOG], [LOG], [LOG]]);
   });
 
   test.each([
@@ -781,6 +822,48 @@ describe("PendingRequestRegistry", () => {
       kind: "cancelled",
       reason: "refused",
       message: "The answer was given for different tool arguments",
+    });
+  });
+
+  test("denies the request the gateway cancelled and leaves the others waiting", async () => {
+    const gateway = new FakeWorkerGateway();
+    const poll = gateway.pendingControl.bind(gateway);
+    const cancelled: string[] = [];
+    gateway.pendingControl = async (request) => ({
+      ...(await poll(request)),
+      // Handed out again until the worker settles it, as the real one does.
+      cancelled: cancelled
+        .filter((id) => !gateway.settled.some((s) => s.request_id === id))
+        .map((request_id) => ({ request_id, message: "The team changed" })),
+    });
+    const harness = registry({ gateway });
+    const first = harness.ask(permission("req-cancelled"));
+    const second = harness.ask(permission("req-kept", "pwd"));
+    const requestId = await harness.idFor("req-cancelled");
+    const keptId = await harness.idFor("req-kept");
+
+    cancelled.push(requestId);
+
+    expect(await first).toEqual({
+      kind: "cancelled",
+      reason: "refused",
+      message: "The team changed",
+    });
+    await waitFor(() => gateway.settled.length === 1, "settlement");
+    expect(gateway.settled).toEqual([
+      { request_id: requestId, outcome: "cancelled", reason: "refused" },
+    ]);
+    expect(harness.registry.outstanding).toBe(1);
+    expect(harness.lost).toHaveLength(0);
+
+    gateway.answer({
+      request_id: keptId,
+      kind: "permission",
+      decision: "allow",
+    });
+    expect(await second).toEqual({
+      kind: "selected",
+      optionKind: "allow_once",
     });
   });
 
@@ -1527,10 +1610,14 @@ describe("attachments", () => {
   test("keeps the request id a run's local id was registered under after the entry is gone", async () => {
     const harness = registry();
     const request = permission("req-audit");
-    expect(harness.registry.requestIdOf(request.localId)).toBeUndefined();
+    expect(
+      harness.registry.requestOf(request.localId)?.requestId,
+    ).toBeUndefined();
     const decision = harness.ask(request);
     const requestId = await harness.idFor("req-audit");
-    expect(harness.registry.requestIdOf(request.localId)).toBe(requestId);
+    expect(harness.registry.requestOf(request.localId)?.requestId).toBe(
+      requestId,
+    );
 
     await harness.answer({
       kind: "permission",
@@ -1539,19 +1626,25 @@ describe("attachments", () => {
     } as PostSessionAnswerRequest);
     await decision;
     await waitFor(() => harness.registry.outstanding === 0, "the entry to go");
-    expect(harness.registry.requestIdOf(request.localId)).toBe(requestId);
+    expect(harness.registry.requestOf(request.localId)?.requestId).toBe(
+      requestId,
+    );
     harness.registry.stop();
   });
 
   test("binds a grant's request id, and forgets the oldest binding past the bound", () => {
     const harness = registry();
     harness.registry.bind("local_grant", "req_granted");
-    expect(harness.registry.requestIdOf("local_grant")).toBe("req_granted");
+    expect(harness.registry.requestOf("local_grant")?.requestId).toBe(
+      "req_granted",
+    );
     for (let index = 0; index < 1_000; index += 1) {
       harness.registry.bind(`local_${index}`, `req_${index}`);
     }
-    expect(harness.registry.requestIdOf("local_grant")).toBeUndefined();
-    expect(harness.registry.requestIdOf("local_999")).toBe("req_999");
+    expect(
+      harness.registry.requestOf("local_grant")?.requestId,
+    ).toBeUndefined();
+    expect(harness.registry.requestOf("local_999")?.requestId).toBe("req_999");
     harness.registry.stop();
   });
 });

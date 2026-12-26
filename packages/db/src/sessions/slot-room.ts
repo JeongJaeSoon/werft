@@ -14,6 +14,7 @@ import {
   type BackgroundWaits,
   type DrainState,
   type ExecutionRef,
+  LEAVES_UNSAVED,
   type PersonWait,
   type PersonWaits,
   type ReplacementDrainFacts,
@@ -22,6 +23,7 @@ import {
   SEAT_RULES,
   type SeatHandoverOutcome,
   type SlotTurn,
+  UNSAVED_RULES,
 } from "@werft-ai/platform";
 import {
   and,
@@ -102,6 +104,40 @@ function backgroundWork(): SQL {
     AND ${sessions.checkpointPendingAttemptId} = ${workerLaunches.claimedAttemptId})`;
 }
 
+/**
+ * Over a launch row joined to the session bound to it: its worker may go
+ * without what it cannot save, at once for a person who waits for its seat.
+ * The session's thread was told `UNSAVED_RULES.toldMs` ago and its last turn
+ * ended `UNSAVED_RULES.waitedMs` ago, and another session saved since the
+ * thread was told: with nothing saved anywhere the store itself is in
+ * trouble, and every worker would lose its work to it. `unsaved_told_at` is
+ * set only once a save has failed, for a reason that holds no work back
+ * (unsaved-leave.ts), so a save from before the store went down is no sign
+ * that it is up.
+ */
+export function mayLeaveUnsaved(): SQL {
+  return sql`COALESCE(${sessions.admissionState} = 'active'
+    AND ${sessions.restoreAttemptId} IS DISTINCT FROM ${workerLaunches.claimedAttemptId}
+    AND ${sessions.unsavedToldAt} <= ${fromDbNow(-UNSAVED_RULES.toldMs)}
+    AND ${idleSince()} <= ${fromDbNow(-UNSAVED_RULES.waitedMs)}
+    AND EXISTS (
+      SELECT 1 FROM ${workerLaunches} other
+      JOIN ${executions} ran ON ran.id = other.execution_id
+      JOIN ${sessions} saved ON saved.id = ran.session_id
+      WHERE (other.slot_released_at IS NULL OR other.slot_released_at > ${sessions.unsavedToldAt})
+        AND saved.id <> ${sessions.id}
+        AND saved.checkpoint_committed_at > ${sessions.unsavedToldAt}
+    ), false)`;
+}
+
+/** Told to go so (`mayLeaveUnsaved`) once it could, and still here. */
+function stayedUnsaved(): SQL {
+  return sql`COALESCE(${workerLaunches.handoverToldAt} >= GREATEST(
+    ${idleSince()} + ${UNSAVED_RULES.waitedMs}::double precision * interval '1 ms',
+    ${sessions.unsavedToldAt} + ${UNSAVED_RULES.toldMs}::double precision * interval '1 ms'
+  ), false)`;
+}
+
 /** A turn of the session a launch row is joined to is open or queued. */
 function turnUnfinished(): SQL {
   return sql`EXISTS (
@@ -112,11 +148,11 @@ function turnUnfinished(): SQL {
 }
 
 /** Told of a handover since its last turn ended, and still here. */
-function stayedSinceLastTurn(): SQL {
+export function stayedSinceLastTurn(): SQL {
   return sql`COALESCE(${workerLaunches.handoverToldAt} >= ${idleSince()}, false)`;
 }
 
-const idleForSec = () =>
+export const idleForSec = () =>
   sql<number>`extract(epoch FROM ${DB_NOW} - ${idleSince()})`;
 
 /**
@@ -176,11 +212,13 @@ export async function replacementLeavesUnasked(
 
 /**
  * The scheduler store's part that hands an idle worker's seat to a waiting
- * person: the workers whose session left background work running, and the
- * ask to stop it.
+ * person: the workers whose session left background work running, those that
+ * may go without what they cannot save (none unless `leaves`), and the ask
+ * to do so.
  */
 export function seatHandoverStore(
   db: Database,
+  leaves: boolean = LEAVES_UNSAVED,
 ): Pick<
   SchedulerStore,
   | "backgroundWaits"
@@ -194,6 +232,7 @@ export function seatHandoverStore(
       eq(workerLaunches.generation, ref.generation),
       isNull(workerLaunches.slotReleasedAt),
     );
+  const goesUnsaved = () => (leaves ? mayLeaveUnsaved() : sql`false`);
   return {
     async backgroundWaits(backend): Promise<BackgroundWaits> {
       const rows = await db
@@ -204,6 +243,8 @@ export function seatHandoverStore(
           background: sql<boolean>`${backgroundWork()}`,
           busy: sql<boolean>`${turnUnfinished()}`,
           stayed: sql<boolean>`${stayedSinceLastTurn()}`,
+          unsaved: sql<boolean>`${goesUnsaved()}`,
+          stayedUnsaved: sql<boolean>`${stayedUnsaved()}`,
           idleForSec: idleForSec(),
           asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
           told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
@@ -238,15 +279,26 @@ export function seatHandoverStore(
       // Told longer ago than a handover counts, it goes as any worker does.
       const handing = (row: (typeof rows)[number]) =>
         row.asked && row.told === true && row.coming === true;
+      // Background work not stopped yet is stopped first: its capture may
+      // still save everything.
+      const stops = (row: (typeof rows)[number]) =>
+        row.background && !row.stayed;
       return {
         workers: rows
-          .filter((row) => row.background && !row.asked && !row.leaving)
-          .map((row) => ({
-            ...worker(row),
-            idleForMs: ms(row.idleForSec),
-            busy: row.busy === true,
-            stayed: row.stayed === true,
-          })),
+          .filter(
+            (row) =>
+              (row.background || row.unsaved) && !row.asked && !row.leaving,
+          )
+          .map((row) => {
+            const unsaved = row.unsaved && !stops(row);
+            return {
+              ...worker(row),
+              idleForMs: ms(row.idleForSec),
+              busy: row.busy === true,
+              stayed: unsaved ? row.stayedUnsaved : row.stayed,
+              unsaved,
+            };
+          }),
         asked: rows
           .filter((row) => row.asked && (!row.leaving || handing(row)))
           .map((row) => ({
@@ -323,10 +375,11 @@ export function seatHandoverStore(
         if (session === undefined) return "moved_on";
         const [waits] = await tx
           .select({
-            waits: sql<boolean>`${backgroundWork()}
-              AND NOT ${turnUnfinished()}
-              AND NOT ${stayedSinceLastTurn()}
-              AND ${idleForSec()} >= ${idleSec}::double precision`,
+            waits: sql<boolean>`NOT ${turnUnfinished()} AND ((
+                ${backgroundWork()}
+                AND NOT ${stayedSinceLastTurn()}
+                AND ${idleForSec()} >= ${idleSec}::double precision
+              ) OR (${goesUnsaved()} AND NOT ${stayedUnsaved()}))`,
           })
           .from(workerLaunches)
           .innerJoin(

@@ -21,6 +21,7 @@ export {
   type AgentUsageReader,
   type AuthorizationPolicy,
   type Caller,
+  callerFor,
   conversationViewerFor,
   deciderKeyOf,
   MANAGEMENT_ROLES,
@@ -32,10 +33,12 @@ export {
   agentPrivateError,
   isAgentPrivate,
   permitted,
+  readsPresentTeamOnly,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
   requireSessionRead,
+  unlessUnseen,
   wouldAllow,
 } from "./require-permitted.ts";
 export {
