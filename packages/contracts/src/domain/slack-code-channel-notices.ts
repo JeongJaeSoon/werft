@@ -24,6 +24,10 @@ const ko = {
   // To someone who writes in the channel of work that is over, alone.
   codeChannelOver:
     "이 채널에서 하던 작업은 끝났어요. 더 맡기려면 원래 스레드에서 저를 불러 주세요.",
+  // Once, in a channel whose conversation an admin hid. It says neither why nor
+  // which channel the work came from.
+  codeChannelHidden:
+    "이 채널에서는 더 답하지 않아요. 다른 채널의 새 스레드에서 저를 멘션해 주세요",
   // To whoever asked for the move, alone.
   codeChannelNotApproved:
     "이 에이전트의 Slack 앱에 코드 채널 권한이 아직 승인되지 않았어요. 이 스레드에서 이어서 할게요.",
@@ -74,6 +78,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelArchived: "コードチャンネルがアーカイブされたため、止まりました",
     codeChannelOver:
       "このチャンネルで行っていた作業は終わりました。続きを頼むには、元のスレッドで私を呼んでください。",
+    codeChannelHidden:
+      "このチャンネルではこれ以上お答えしません。別のチャンネルの新しいスレッドで私をメンションしてください",
     codeChannelNotApproved:
       "このエージェントの Slack アプリには、コードチャンネルの権限がまだ承認されていません。このスレッドで続けます。",
     codeChannelDisabled:
@@ -120,6 +126,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelArchived: "Stopped because the code channel was archived",
     codeChannelOver:
       "The work in this channel is over. To ask for more, call me in the original thread.",
+    codeChannelHidden:
+      "I no longer answer in this channel. Mention me in a new thread in another channel",
     codeChannelNotApproved:
       "This agent's Slack app does not have its code channel permission approved yet. I will go on in this thread.",
     codeChannelDisabled:

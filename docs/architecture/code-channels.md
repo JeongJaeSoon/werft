@@ -68,7 +68,6 @@
 | `packages/adapters/chat/slack/src/slack-emoji-ask.ts` | 이모지로 시킨 일의 거절 | 그 사람에게만 보이고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-member-notice.ts` | 자기 계정에 대한 안내 | 그 사람의 DM에 가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-thread-commands.ts` | 에이전트의 앱 설정 값 | 세션의 내용이 없다 |
-| `packages/adapters/chat/slack/src/slack-fold-trial.ts` | 시험용 보기 글 | 세션의 내용이 없다 |
 | `apps/control-host/src/slack/main.ts` | 쓴 사람에게 하는 안내 | 그 사람에게만 보인다 |
 | `apps/control-host/src/wiring/slack-proposal-start.ts` | 시작한 제안 카드 | 세션이 생기기 전의 글이다 |
 | `apps/control-host/src/wiring/slack-routine-pause.ts` | 멈춘 루틴의 줄 | 세션의 내용이 없다 |
@@ -83,7 +82,7 @@
 | `renameCodeChannel` | 일의 제목 | 원래 채널이 비공개일 때, 코드 채널이 비공개인 것을 확인한 뒤에만 부른다. Slack이 잠깐 답하지 못하면 두 번까지 다시 하고, 그래도 실패하면 이름 없이 일을 옮긴다 |
 | `invite` | 없음 | 원래 채널이 비공개일 때 부탁한 사람만 부른다. 부탁한 사람은 그 채널에 있다 |
 | `showPullRequest` | PR의 주소와 상태. 코드 변경은 보내지 않는다 | 원래 채널이 비공개면 위의 판정. 아니면 1분 뒤에 다시 묻는다. PR을 알리는 글도 같다 |
-| `archiveCodeChannel` | 없음 | 원래 스레드에 끝을 알린 뒤에 보관한다. Slack이 받았는지 모르는 줄은 그 사실을 알리는 줄까지만 기다리고, 하루가 지나도 알리지 못했으면 알리지 못한 채 보관한다 |
+| `archiveCodeChannel` | 없음 | 원래 스레드에 끝을 알린 뒤에 보관한다. Slack이 받았는지 모르는 줄은 그 사실을 알리는 줄까지만 기다리고, 하루가 지나도 알리지 못했으면 알리지 못한 채 보관한다. 대화를 숨긴 동안에는 부르지 않는다. 삭제한 대화의 채널은 삭제가 끝난 뒤에 알리는 글 없이 보관하고, 열 번 해도 안 되면 그대로 두고 영수증 `archive_deleted_code_channel`에 코드만 남긴다 |
 <!-- api:end -->
 
 Slack이 새 채널에 옮겨 적는 첫 글(원래 스레드의 글)은 Slack이 정한다. 채널에 처음 있는 사람은 원래 글을 쓴 사람, 부탁한 사람, 앱뿐이다.
@@ -100,3 +99,5 @@ Slack이 새 채널에 옮겨 적는 첫 글(원래 스레드의 글)은 Slack�
 | 끝난 코드 채널에서 쓴 글과 이모지 부탁 | 일을 시작하지 않고, 쓰거나 붙인 사람에게만 끝났다고 알린다. 열었다가 쓰지 않은 채널도 같다 |
 | Slack에서 채널을 보관하거나 삭제하기 | 누가 했든 일을 멈추고 원래 스레드로 돌린다. 볼 자리가 없는 채로 일이 돌지 않게 하는 예외다. 멈출 수 있는 사람이면 그 사람이 멈춘 것으로 적고, 아니거나 누구인지 모르면 멈춘 사람 없이 "코드 채널이 보관됨"으로 적는다. 영수증 `stop_archived_code_channel`의 `archived_by_slack_user_id`에 보관한 사람이 남는다. 원래 스레드의 줄에는 이름을 적지 않는다 |
 | 콘솔에서 공유를 좁힌 세션 | 코드 채널에도 더 올리지 않는다 |
+| 어드민이 숨긴 대화 | 원래 스레드와 코드 채널이 한 대화다. 어느 쪽으로 찾든 원래 스레드로 숨기고, 코드 채널에서 한 말은 어느 스레드의 것이든, 다른 에이전트의 것이든 모두 숨긴다(`hidden-conversations.ts`). 숨긴 동안 채널은 열지도, 보관하지도, 알리지도 않는다. 코드 채널에서 부른 사람에게는 채널마다 한 번 `codeChannelHidden`으로 답하고, 원래 채널의 이름과 링크를 적지 않는다 |
+| 삭제한 대화 | 코드 채널로 보낸 글의 본문과 거기서 한 말도 함께 지운다. 채널은 그 뒤에 보관한다 |

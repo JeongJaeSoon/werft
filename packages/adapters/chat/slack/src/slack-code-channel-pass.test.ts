@@ -12,6 +12,7 @@ import {
   type CodeChannelPullRequest,
   type CodeChannelToEnd,
   type CodeChannelToOpen,
+  type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
   type SurfaceOutboxEntry,
@@ -61,7 +62,10 @@ let fails: Record<string, Error>;
 let told: CodeChannelEndTold;
 let result: boolean;
 let mayShow: "yes" | "no" | "unknown";
-let moves: "moved" | "gone";
+let moves: "moved" | "gone" | "hidden";
+let toShut: CodeChannelToShut[];
+let warned: unknown[][];
+let token: string | null;
 /** What was done, in order: the store's steps and the calls to Slack. */
 let did: unknown[][];
 let queued: SurfaceOutboxEntry[];
@@ -78,6 +82,9 @@ beforeEach(() => {
   result = true;
   mayShow = "yes";
   moves = "moved";
+  toShut = [];
+  warned = [];
+  token = "token";
   did = [];
   queued = [];
   notices = [];
@@ -114,6 +121,8 @@ const run = () =>
       retry: step("retry", undefined),
       told: step("told", undefined),
       archived: step("archived", undefined),
+      toShut: () => Promise.resolve(toShut),
+      shut: step("shut", undefined),
       pullRequestShown: step("shown", undefined),
     } as unknown as Parameters<typeof createSlackCodeChannelPass>[0]["store"],
     slack: {
@@ -147,9 +156,14 @@ const run = () =>
         notices.push(notice);
       },
     },
-    botToken: async () => "token",
+    botToken: async () => token,
     consoleOrigin: "https://werft.example",
-    logger: { info() {}, warn() {} },
+    logger: {
+      info() {},
+      warn: (...args: unknown[]) => {
+        warned.push(args);
+      },
+    },
     leaseMs: 60_000,
     now: () => 1_000,
   })({ limit: 10, deadline: 2_000 });
@@ -327,6 +341,82 @@ describe("opening what was asked for", () => {
       ["refuse", ID, "ended"],
     ]);
   });
+});
+
+test("work an admin hid as its channel opened is left where it is, the channel too", async () => {
+  moves = "hidden";
+  toOpen = [opening()];
+  await run();
+  expect(steps()).toEqual(["create", "opened", "move"]);
+});
+
+describe("the code channel of a conversation deleted for good", () => {
+  const shutting = (attempts = 1): CodeChannelToShut => ({
+    id: ID,
+    workspaceId: PLACE.workspaceId,
+    slackAppId: PLACE.slackAppId,
+    channelId: "C0CODE",
+    attempts,
+  });
+
+  test("is archived, with no word in either place", async () => {
+    toShut = [shutting()];
+    await run();
+    expect(did).toEqual([
+      ["archive", "C0CODE"],
+      ["shut", ID],
+    ]);
+    expect([queued, notices, warned]).toEqual([[], [], []]);
+  });
+
+  test.each([
+    "already_archived",
+    "is_archived",
+    "channel_not_found",
+    "not_in_channel",
+  ])("%s: there is nothing left to do", async (code) => {
+    toShut = [shutting()];
+    fails.archive = refused("agents.conversations.archive", code);
+    await run();
+    expect(did.slice(1)).toEqual([["shut", ID]]);
+    expect(warned).toEqual([]);
+  });
+
+  test.each([
+    ["Slack refuses", refused("archive", "restricted_action"), "token"],
+    ["Slack does not answer", new Error("C0CODE timed out"), "token"],
+    ["the app has no token", undefined, null],
+  ] as const)(
+    "%s: it is tried again ever later, then left open with that alone on record",
+    async (_name, failure, has) => {
+      token = has;
+      if (failure !== undefined) fails.archive = failure;
+      const waits: number[] = [];
+      for (let attempt = 1; attempt < 10; attempt += 1) {
+        did = [];
+        toShut = [shutting(attempt)];
+        await run();
+        const [name, id, ms] = did.at(-1) ?? [];
+        expect([name, id]).toEqual(["retry", ID]);
+        waits.push(Number(ms));
+      }
+      expect(waits).toEqual([...waits].sort((a, b) => a - b));
+      expect(warned).toEqual([]);
+      did = [];
+      toShut = [shutting(10)];
+      await run();
+      const reason =
+        failure === undefined
+          ? "no_token"
+          : failure instanceof SlackApiError
+            ? "restricted_action"
+            : "no_answer";
+      expect(did.at(-1)).toEqual(["shut", ID, reason]);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]?.[1]).toEqual({ code_channel_id: ID, code: reason });
+      expect(JSON.stringify(warned)).not.toContain("C0CODE");
+    },
+  );
 });
 
 describe("telling what became of it", () => {

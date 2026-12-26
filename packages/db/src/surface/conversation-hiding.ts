@@ -88,6 +88,7 @@ import {
   type SeenPlace,
   sessionsOfPlace,
   topicsAt,
+  topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 
@@ -253,7 +254,7 @@ async function withdraw(
     readonly { id: string; relation: HiddenSessionRelation }[]
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
-  const topics = topicsAt(place);
+  const topics = topicsWithCodeChannelsAt(place);
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the

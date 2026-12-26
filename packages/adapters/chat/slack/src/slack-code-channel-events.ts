@@ -309,7 +309,7 @@ export function createSlackCodeChannelEvents(
     if (reacted.success) {
       const { user, item } = reacted.data;
       const at = await deps.codeChannels.channelOf(claim, item.channel);
-      return at === null || at === "opening" || at.open
+      return at === null || at === "opening" || at.open || at.hidden
         ? deps.next(claim)
         : tellOver(claim, item.channel, user);
     }
@@ -346,7 +346,8 @@ export function createSlackCodeChannelEvents(
     const said = saidSchema.safeParse(event);
     if (!said.success) return deps.next(claim);
     if (Number(said.data.ts) * 1000 <= at.openedAt.getTime()) return;
-    if (at.open) return deps.next(claim);
+    // Of hidden work the next one says so, over or not.
+    if (at.open || at.hidden) return deps.next(claim);
     // The work is over: a channel being archived, or opened again since,
     // starts none.
     if (said.data.bot_id !== undefined) return;

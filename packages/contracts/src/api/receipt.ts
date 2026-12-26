@@ -521,6 +521,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // cut, how much went with it, and the Slack user who archived the channel,
   // null where Slack named no one.
   "stop_archived_code_channel",
+  // Slack never archived the code channel of a deleted conversation, which
+  // stays as it is: the row's id and Slack's code. One it did leaves none.
+  "archive_deleted_code_channel",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

@@ -132,6 +132,7 @@ export {
   settleHideRequests,
 } from "./hidden-conversation-rows.ts";
 export {
+  codeChannelHidingOf,
   hiddenExchanges,
   judgmentHidden,
   lockedThreadHiding,

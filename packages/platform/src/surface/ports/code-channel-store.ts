@@ -67,6 +67,15 @@ export type CodeChannelToEnd = CodeChannelPlace & {
   attempts: number;
 };
 
+/** A channel of a conversation deleted for good. */
+export type CodeChannelToShut = {
+  id: CodeChannelId;
+  workspaceId: string;
+  slackAppId: string;
+  channelId: string;
+  attempts: number;
+};
+
 /**
  * How far the origin thread is told of the end. `told`: Slack has the line, or
  * the thread is no longer the session's to be told, or a day went by without
@@ -114,12 +123,14 @@ export interface CodeChannelStore {
    * Moves the work to the channel, in one transaction: its thread's link
    * closes, the channel is the agent's and approved as the origin was, and the
    * work's new link is of the channel. `gone`: the work ended, or left its
-   * thread, while Slack was asked. `kinds` is what Slack says of the two now.
+   * thread, while Slack was asked. `hidden`: an admin hid it meanwhile, and the
+   * ask waits with the channel as it is. `kinds` is what Slack says of the two
+   * now.
    */
   move(
     id: CodeChannelId,
     kinds: { originPrivate: boolean; isPrivate: boolean },
-  ): Promise<"moved" | "gone">;
+  ): Promise<"moved" | "gone" | "hidden">;
   refuse(id: CodeChannelId, reason: CodeChannelRefusal): Promise<void>;
   /** Looks at the ask, the end or the pull request again after `delayMs`. */
   retry(id: CodeChannelId, delayMs: number): Promise<void>;
@@ -147,17 +158,34 @@ export interface CodeChannelStore {
   queueResult(id: CodeChannelId): Promise<boolean>;
   archived(id: CodeChannelId): Promise<void>;
   /**
+   * Channels whose conversation an admin hid and the primary owner deleted,
+   * once the deletion is carried out: to archive, with nothing told. While it
+   * is only hidden, no step above takes its channel.
+   */
+  toShut(limit: number, leaseMs: number): Promise<CodeChannelToShut[]>;
+  /**
+   * Done with a channel of `toShut`. `failed` is the code of why Slack never
+   * archived it: it stays as it is, and a receipt says only that.
+   */
+  shut(id: CodeChannelId, failed?: string): Promise<void>;
+  /**
    * What a channel is to an event from it: a code channel, when it opened, or
-   * was given up without, and whether its work goes on; `opening` while an ask of the app's waits for
-   * Slack, whose channel may be this one; else null.
+   * was given up without, whether its work goes on, and whether an admin hid
+   * that; `opening` while an ask of the app's waits for Slack, whose channel
+   * may be this one; else null.
    */
   channelOf(
     app: CodeChannelApp,
     channelId: string,
-  ): Promise<{ openedAt: Date; open: boolean } | "opening" | null>;
+  ): Promise<
+    { openedAt: Date; open: boolean; hidden: boolean } | "opening" | null
+  >;
   /** Whether the channel is one with work in it now. */
   isOpen(app: CodeChannelApp, channelId: string): Promise<boolean>;
-  /** The link the work of a thread went on under in a code channel, if any. */
+  /**
+   * The link the work of a thread went on under in a code channel, if any;
+   * none for hidden work, which takes nothing more.
+   */
   movedLink(
     app: CodeChannelApp,
     channelId: string,

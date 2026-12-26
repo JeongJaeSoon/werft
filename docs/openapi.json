@@ -26764,7 +26764,8 @@
               "cancel_wait",
               "rearm_wait",
               "interject_look_around",
-              "stop_archived_code_channel"
+              "stop_archived_code_channel",
+              "archive_deleted_code_channel"
             ]
           },
           "target_ref": {

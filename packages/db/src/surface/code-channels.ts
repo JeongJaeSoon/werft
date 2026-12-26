@@ -17,6 +17,7 @@ import {
   type CodeChannelStore,
   type CodeChannelToEnd,
   type CodeChannelToOpen,
+  type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
 } from "@werft-ai/platform";
@@ -29,9 +30,12 @@ import {
 import type { Database } from "../queries.ts";
 import {
   fromSessions,
+  insertSystemReceipt,
   joinLatestPullRequest,
   linkedSessionNarrowed,
   sessionAdmission,
+  sessionHiddenByAdmin,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -72,10 +76,19 @@ const secondsOf = (ms: number) =>
 /** How long the origin thread is told of an end that does not get there. */
 const END_TELL_MS = 24 * 60 * 60_000;
 
-/** Holds `limit` due rows in `state` from other passes for `leaseMs`. */
+// While an admin hid the work nothing is done with its channel, which stays as
+// it is: restored, the work goes on there.
+const shown = sql`NOT ${sessionHiddenByAdmin(sql`cc.session_id`)}`;
+
+/** Whether the conversation the work was of is deleted for good. */
+const conversationDeleted = sql`EXISTS (SELECT 1 FROM hidden_sessions hs
+  JOIN hidden_conversations hc ON hc.id = hs.hidden_id
+  WHERE hs.session_id = cc.session_id AND hc.state = 'deleted')`;
+
+/** Holds `limit` due rows that `which` says from other passes for `leaseMs`. */
 const claimed = async (
   db: Database,
-  state: "asked" | "ended",
+  which: SQL,
   limit: number,
   leaseMs: number,
 ): Promise<string[]> =>
@@ -84,11 +97,38 @@ const claimed = async (
       UPDATE code_channels SET attempts = attempts + 1,
         next_attempt_at = now() + ${secondsOf(leaseMs)}
       WHERE id IN (
-        SELECT id FROM code_channels
-        WHERE state = ${state} AND next_attempt_at <= now()
-        ORDER BY next_attempt_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+        SELECT cc.id FROM code_channels cc
+        WHERE ${which} AND cc.next_attempt_at <= now()
+        ORDER BY cc.next_attempt_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
       RETURNING id`),
   ).map((row) => row.id);
+
+/**
+ * Leaves the code channels of a conversation just deleted to the Slack pass,
+ * which archives them (`toShut`): Slack is not asked as the deletion runs, so
+ * nothing it answers holds that back. An ask that has no channel yet is over.
+ */
+export async function shutDeletedCodeChannels(
+  tx: Database,
+  hiddenId: string,
+): Promise<void> {
+  const left = rowsOf(
+    await tx.execute(sql`
+      UPDATE code_channels cc SET
+        state = CASE WHEN cc.channel_id IS NULL THEN 'refused'
+          WHEN cc.state = 'open' THEN 'ended' ELSE cc.state END,
+        refusal = CASE WHEN cc.channel_id IS NULL THEN 'ended' END,
+        ended_at = CASE WHEN cc.state = 'asked' THEN NULL
+          ELSE coalesce(cc.ended_at, now()) END,
+        attempts = 0, next_attempt_at = now(),
+        told_at = coalesce(cc.told_at, now())
+      WHERE cc.state IN ('asked', 'open', 'ended') AND cc.session_id IN (
+        SELECT session_id FROM hidden_sessions
+        WHERE hidden_id = ${hiddenId}::uuid)
+      RETURNING cc.id`),
+  );
+  if (left.length > 0) await wakeSlack(tx, "outbox");
+}
 
 const idsIn = (ids: readonly string[]) =>
   sql`cc.id IN (${sql.join(
@@ -218,7 +258,10 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
               AND l.closed_at IS NULL AND l.revoked_at IS NULL
             FOR UPDATE OF l`),
         );
-        if ((await sessionAdmission(tx, input.sessionId)) === "closed") {
+        if (
+          (await sessionAdmission(tx, input.sessionId)) === "closed" ||
+          (await sessionHidingOf(tx, input.sessionId)) !== null
+        ) {
           return refused("ended");
         }
         if (link === undefined) return refused("no_thread");
@@ -247,7 +290,12 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     },
 
     async toOpen(limit, leaseMs) {
-      const ids = await claimed(db, "asked", limit, leaseMs);
+      const ids = await claimed(
+        db,
+        sql`cc.state = 'asked' AND ${shown}`,
+        limit,
+        leaseMs,
+      );
       if (ids.length === 0) return [];
       return rowsOf<CodeChannelToOpen>(
         await db.execute(sql`
@@ -287,6 +335,9 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             FOR UPDATE OF cc`),
         );
         if (row === undefined) return "gone";
+        if ((await sessionHidingOf(tx, row.sessionId)) !== null) {
+          return "hidden";
+        }
         await lockChannelKind(tx, row.installationId, row.channelId);
         // The link as an ask, a detach and a close take it; the work may have
         // left its thread, or ended, while Slack was asked.
@@ -393,6 +444,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
               LIMIT 1) ELSE cc.link_id END AS "linkId"
           FROM code_channels cc ${installed}
           WHERE cc.told_at IS NULL AND cc.state IN ('open', 'refused', 'returned')
+            AND ${shown}
           ORDER BY cc.created_at LIMIT ${limit}`),
       );
       return rows.map(
@@ -469,13 +521,65 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             told_at = coalesce(cc.told_at, now())
           FROM session_links l
           WHERE l.id = cc.link_id AND cc.state = 'open'
-            AND l.closed_at IS NOT NULL
+            AND l.closed_at IS NOT NULL AND ${shown}
           RETURNING cc.id`),
       ).length;
     },
 
+    async toShut(limit, leaseMs) {
+      const ids = await claimed(
+        db,
+        sql`cc.state IN ('asked', 'ended') AND ${conversationDeleted}`,
+        limit,
+        leaseMs,
+      );
+      if (ids.length === 0) return [];
+      return rowsOf<CodeChannelToShut>(
+        await db.execute(sql`
+          SELECT cc.id, cc.workspace_id AS "workspaceId", sa.id AS "slackAppId",
+            cc.channel_id AS "channelId", cc.attempts
+          FROM code_channels cc
+          JOIN slack_installations si ON si.id = cc.installation_id
+          JOIN slack_apps sa ON sa.app_id = si.app_id
+          WHERE ${idsIn(ids)}`),
+      );
+    },
+
+    shut(id, failed) {
+      return db.transaction(async (tx) => {
+        const [row] = rowsOf<{ workspaceId: string; sessionId: string }>(
+          await tx.execute(sql`
+            UPDATE code_channels SET
+              state = CASE WHEN state = 'asked' THEN 'refused' ELSE 'archived' END,
+              refusal = CASE WHEN state = 'asked' THEN 'ended' END,
+              archived_at = ${failed === undefined ? sql`now()` : sql`NULL`}
+            WHERE id = ${id}::uuid AND state IN ('asked', 'ended')
+            RETURNING workspace_id AS "workspaceId", session_id AS "sessionId"`),
+        );
+        if (row === undefined || failed === undefined) return;
+        await insertSystemReceipt(tx, {
+          id: randomUUID(),
+          requestId: null,
+          ownerId: row.workspaceId,
+          operation: "archive_deleted_code_channel",
+          targetRef: {
+            session_id: row.sessionId,
+            turn_id: null,
+            request_id: null,
+          },
+          status: "failed",
+          result: { code_channel_id: id, reason: failed },
+        });
+      });
+    },
+
     async toEnd(limit, leaseMs) {
-      const ids = await claimed(db, "ended", limit, leaseMs);
+      const ids = await claimed(
+        db,
+        sql`cc.state = 'ended' AND ${shown}`,
+        limit,
+        leaseMs,
+      );
       if (ids.length === 0) return [];
       return rowsOf<CodeChannelToEnd>(
         await db.execute(sql`
@@ -558,11 +662,13 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       const [row] = rowsOf<{
         openedAt: string | null;
         open: boolean;
+        hidden: boolean;
         asked: boolean;
       }>(
         await db.execute(sql`
           SELECT coalesce(cc.opened_at, cc.archived_at) AS "openedAt",
             coalesce(cc.state = 'open', false) AS open,
+            ${sessionHiddenByAdmin(sql`cc.session_id`)} AS hidden,
             (EXISTS (SELECT 1 FROM code_channels a
               WHERE a.installation_id = i.id AND a.state = 'asked'
                 AND (a.channel_id IS NULL OR a.channel_id = ${channelId})
@@ -577,7 +683,8 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             AND cc.state NOT IN ('asked', 'returned')`),
       );
       if (row?.openedAt) {
-        return { openedAt: new Date(row.openedAt), open: row.open };
+        const { open, hidden } = row;
+        return { openedAt: new Date(row.openedAt), open, hidden };
       }
       return row?.asked ? "opening" : null;
     },
@@ -600,7 +707,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
           JOIN session_links ol ON ol.installation_id = i.id
             AND ol.surface_ref = ${formatSurfaceRef(channelId, threadTs)}
           JOIN code_channels cc ON cc.origin_link_id = ol.id
-            AND cc.state = 'open'
+            AND cc.state = 'open' AND ${shown}
           LIMIT 1`),
       );
       return row?.id ?? null;
@@ -640,7 +747,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             ${originPrivateNow(cc)} AS "originPrivate", pr.url, pr.state
           FROM code_channels cc ${installed}
           ${joinLatestPullRequest("cc.session_id")}
-          WHERE cc.state = 'open' AND cc.told_at IS NOT NULL
+          WHERE cc.state = 'open' AND cc.told_at IS NOT NULL AND ${shown}
             AND cc.next_attempt_at <= now()
             AND cc.pull_request_shown IS DISTINCT FROM pr.url || ' ' || pr.state
           ORDER BY cc.created_at LIMIT ${limit}`),

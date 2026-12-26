@@ -31,6 +31,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { forgetNotesOf } from "../waits/index.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
+import { shutDeletedCodeChannels } from "./code-channels.ts";
 import {
   hiddenWith,
   lockedHidden,
@@ -40,7 +41,13 @@ import {
   withdrawalOf,
   withdrawalUnkept,
 } from "./conversation-hiding.ts";
-import { type HidingPlace, leftUnsettled, topicsAt } from "./hiding-places.ts";
+import {
+  codeChannelsOf,
+  type HidingPlace,
+  leftUnsettled,
+  topicsAt,
+  topicsWithCodeChannelsAt,
+} from "./hiding-places.ts";
 import { deleteLookAroundProposals } from "./look-around-posts.ts";
 
 // Deleting a hidden conversation for good: carried out by the reconciler days
@@ -71,11 +78,16 @@ async function deleteContents(
   now: Date,
 ): Promise<void> {
   const { workspaceId, thread } = place;
-  const topics = topicsAt(place);
+  const topics = topicsWithCodeChannelsAt(place);
   const inputs = sql`(SELECT i.id FROM conversation_inputs i
     WHERE i.topic_id IN (${topics}))`;
-  if (thread !== null) {
-    const { teamId, channelId, threadTs } = thread;
+  // With no thread, all of a code channel.
+  const codeChannels = await codeChannelsOf(tx, place);
+  const spots: { teamId: string; channelId: string; threadTs?: string }[] = [
+    ...(thread === null ? [] : [thread]),
+    ...codeChannels,
+  ];
+  for (const { teamId, channelId, threadTs } of spots) {
     await dropSummaryLinesOfHidden(
       tx,
       { workspaceId, teamId, channelId },
@@ -100,15 +112,28 @@ async function deleteContents(
       WHERE installation_id IN (SELECT i.id FROM slack_installations i
           WHERE i.workspace_id = ${workspaceId}::uuid AND i.team_id = ${teamId})
         AND channel_id = ${channelId}
-        AND (thread_ts = ${threadTs} OR slack_ts = ${threadTs})`);
-    await deleteLookAroundProposals(tx, proposalsOfHidden(hiddenId));
+        ${threadTs === undefined ? sql`` : sql`AND (thread_ts = ${threadTs} OR slack_ts = ${threadTs})`}`);
     // One that failed keeps what Slack sent for some days.
     await tx.execute(sql`
       UPDATE slack_inbound_events SET payload = NULL
       WHERE status = 'failed' AND payload IS NOT NULL
         AND workspace_id = ${workspaceId}::uuid AND team_id = ${teamId}
-        AND conversation_key
-          = slack_app_id::text || ${`:${channelId}:${threadTs}`}`);
+        AND ${
+          threadTs === undefined
+            ? sql`starts_with(conversation_key,
+                slack_app_id::text || ${`:${channelId}:`})`
+            : sql`conversation_key
+                = slack_app_id::text || ${`:${channelId}:${threadTs}`}`
+        }`);
+    if (threadTs === undefined) {
+      await tx.execute(sql`
+        DELETE FROM conversation_judgments
+        WHERE workspace_id = ${workspaceId}::uuid
+          AND slack_team_id = ${teamId} AND slack_channel_id = ${channelId}`);
+    }
+  }
+  if (thread !== null) {
+    await deleteLookAroundProposals(tx, proposalsOfHidden(hiddenId));
   }
   await tx.execute(sql`
     DELETE FROM conversation_judgments j
@@ -188,6 +213,12 @@ export function createPostgresConversationDeletion(
       if (row?.state !== "deleting") return;
       const place = placeOfHidden(workspaceId, row);
       if (place.thread === null) return;
+      for (const at of await codeChannelsOf(tx, place)) {
+        await tx.execute(sql`
+          UPDATE slack_post_authors SET files = NULL
+          WHERE workspace_id = ${workspaceId}::uuid AND team_id = ${at.teamId}
+            AND channel_id = ${at.channelId} AND files IS NOT NULL`);
+      }
       const { teamId, channelId, threadTs } = place.thread;
       const topics = topicsAt(place);
       const named = (sources: SQL) => sql`${sources} -> 'direct' @>
@@ -257,6 +288,7 @@ export function createPostgresConversationDeletion(
       // Not before: what still ends or is tried again reads them.
       await emptyFailuresOf(tx, workspaceId, sessionIds);
       await advanceHiddenDeletion(tx, hiddenId, "deleted", now);
+      await shutDeletedCodeChannels(tx, hiddenId);
       await insertSystemReceipt(tx, {
         id: randomUUID(),
         ownerId: workspaceId,
