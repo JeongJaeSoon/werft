@@ -1,7 +1,7 @@
 import {
   CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
-  SAVES_FAILING_ADVICE,
+  SAVES_FAILING_OUTCOME,
   slackDateTime,
   slackEscaped,
   type UnconfirmedWork,
@@ -55,9 +55,9 @@ export function savesFailingDedupeKey(
 }
 
 const FAILING_COPY: Record<UserLocale, string> = {
-  ko: `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_ADVICE.ko}`,
-  ja: `この作業で変更した内容を保存できていません。${SAVES_FAILING_ADVICE.ja}`,
-  en: `I can't save what changed in this work. ${SAVES_FAILING_ADVICE.en}`,
+  ko: `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko} 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.`,
+  ja: `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。`,
+  en: `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en} If there are changes you need to keep, ask me to push them to GitHub now.`,
 };
 
 /** What the thread hears before anything is lost. */
@@ -138,7 +138,7 @@ const WAITS_COPY: Record<
 > = {
   ko: {
     branch: (branch) =>
-      `브랜치 ${branch}를 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.`,
+      `${branch} 브랜치를 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.`,
     push: "GitHub에 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.",
     tool: "바깥 도구를 쓰던 중에 끊겼어요. 그 일이 됐는지는 확인하지 못했어요.",
     other:

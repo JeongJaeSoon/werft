@@ -77,11 +77,11 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
   ja: "GitHub で確認",
 };
 
-/** What comes of saves that keep failing, and what a person can do now. */
-export const SAVES_FAILING_ADVICE: Record<UserLocale, string> = {
-  ko: "계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.",
-  ja: "保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。",
-  en: "I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there are changes you need to keep, ask me to push them to GitHub now.",
+/** What comes of saves that keep failing. */
+export const SAVES_FAILING_OUTCOME: Record<UserLocale, string> = {
+  ko: "계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요.",
+  ja: "保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。",
+  en: "I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost.",
 };
 
 const COPY: Record<
@@ -96,6 +96,7 @@ const COPY: Record<
     cutOff: Record<"requester" | "admin", string>;
     cutOffUnnamed: Record<"requester" | "admin", string>;
     goesOn: string;
+    keepChanges: string;
     unconfirmed: string;
     hidden: string;
     adminHidden: string;
@@ -143,6 +144,8 @@ const COPY: Record<
     },
     goesOn:
       "세션에 이어서 말하면 마지막으로 저장한 때부터 이어 가요. 그 뒤에 바꾼 파일은 남아 있지 않아요.",
+    keepChanges:
+      "꼭 남겨야 하는 변경이 있으면 지금 그 세션에서 GitHub에 올려 달라고 말해 주세요.",
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
     hidden:
@@ -197,6 +200,8 @@ const COPY: Record<
     },
     goesOn:
       "Send a message in the session and it goes on from the last save. The files changed after that are gone.",
+    keepChanges:
+      "If there are changes you need to keep, ask in that session now for them to be pushed to GitHub.",
     unconfirmed:
       "The work in progress may already have taken effect outside. I could not confirm whether it finished.",
     hidden:
@@ -250,6 +255,8 @@ const COPY: Record<
     },
     goesOn:
       "セッションに続けてメッセージを送ると、最後に保存した時点から続けます。その後に変更したファイルは残っていません。",
+    keepChanges:
+      "残しておきたい変更があれば、今のうちにそのセッションで GitHub へ push するよう伝えてください。",
     unconfirmed:
       "進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。",
     hidden:
@@ -286,7 +293,9 @@ export function endingNoticeText(
     saves_failing: [copy.failing, copy.failingUnnamed] as const,
   }[cause];
   const then =
-    cause === "saves_failing" ? SAVES_FAILING_ADVICE[locale] : copy.unconfirmed;
+    cause === "saves_failing"
+      ? SAVES_FAILING_OUTCOME[locale]
+      : copy.unconfirmed;
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
@@ -307,6 +316,12 @@ export function endingNoticeText(
     return `${said(unnamed[to])} ${then} ${said(copy.hidden)}`;
   }
   const opening = session.title === null ? unnamed : titled;
-  const goesOn = cause === "cut_off" ? `\n${copy.goesOn}` : "";
-  return `${said(opening[to])}\n${then}${goesOn}`;
+  // What its reader can do in the session, which only one who sees it can.
+  const next =
+    cause === "cut_off"
+      ? `\n${copy.goesOn}`
+      : cause === "saves_failing"
+        ? ` ${copy.keepChanges}`
+        : "";
+  return `${said(opening[to])}\n${then}${next}`;
 }

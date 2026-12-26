@@ -333,7 +333,7 @@ describe("a session cut off after its last save", () => {
     );
     const said = await note();
     expect(said.textContent).toContain(
-      "브랜치 fix/webhook-retry를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
+      "fix/webhook-retry 브랜치를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
     );
     expect(said.textContent).toContain("말을 보내면 마지막으로 저장한");
     expect(

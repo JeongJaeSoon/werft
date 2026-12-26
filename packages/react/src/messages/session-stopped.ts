@@ -24,7 +24,7 @@ export const sessionStoppedKo = {
   "session.fromSave.goesOn":
     "마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
   "session.fromSave.push":
-    "브랜치 {branch}를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
+    "{branch} 브랜치를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
   "session.fromSave.tool":
     "{server}의 {tool} 도구를 쓰던 중에 끊겼고, 그 일이 됐는지 확인하지 못했습니다.",
   "session.fromSave.other":
