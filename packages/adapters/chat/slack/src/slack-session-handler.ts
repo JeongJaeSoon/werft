@@ -116,7 +116,7 @@ import {
   githubConnectNotice,
   releaseNotice,
 } from "./slack-start-refusals.ts";
-import { stopThreadWork } from "./slack-stop-request.ts";
+import { stopThreadWork, stopWordOf } from "./slack-stop-request.ts";
 import {
   heldOf,
   heldReplyPosts,
@@ -1886,35 +1886,24 @@ export function createSlackSessionHandler(
         await followKind("private_channel");
       }
     }
-    // A stop word alone whose stop was made in work this thread has closed
-    // since: the post read again, by its other event or by a retry of the
-    // pass that lost its lease after the stop. It is done, whatever the
-    // thread holds now: taken on, it would be held for judgment, a mention
-    // of the thread, or a stop of the work opened there since. Only once the
-    // channel's kind is judged, so the post still sends a binding to
-    // approval. A new stop word is another post, under another key.
-    let madeBefore: Promise<boolean> | undefined;
-    const stopMadeBefore = () => {
-      madeBefore ??=
+    const stopWord = stopWordOf(deps, {
+      alone:
         !fromBot &&
-        isStopRequest(withoutBotMention(event.text, agent.botUserId))
-          ? deps.sessionLinks
-              .closedSessions(agent.installationId, surfaceRef)
-              .then((sessionIds) =>
-                deps.stops.stoppedBefore(sessionIds, {
-                  idempotencyKey: stopKey,
-                }),
-              )
-          : Promise.resolve(false);
-      return madeBefore;
-    };
-    // An event that says its channel's kind, judged just above, ends here;
-    // so does an unmentioned one headed for the judgment buffer, which never
-    // asks Slack. Any other waits until Slack has said the kind.
+        isStopRequest(withoutBotMention(event.text, agent.botUserId)),
+      here,
+      surfaceRef,
+      ts: event.ts,
+      slackUserId: event.user,
+      stopKey,
+    });
+    // Only once the channel's kind is judged, so the post still sends a
+    // binding to approval. An event that says its channel's kind, judged just
+    // above, ends here; so does an unmentioned one headed for the judgment
+    // buffer, which never asks Slack. Any other waits until Slack has said it.
     if (
       (event.channel_type !== undefined ||
         (event.type === "message" && found === null && !mentioned)) &&
-      (await stopMadeBefore())
+      (await stopWord.madeBefore())
     ) {
       deps.logger.info("Slack stop request already made; its work closed", ids);
       return;
@@ -1923,6 +1912,13 @@ export function createSlackSessionHandler(
       fromBot &&
       (dm || !mentioned || !agent.allowedBotUserIds.includes(event.user))
     ) {
+      return;
+    }
+    // Mentioned or not. Work of the thread itself hears the word below, and
+    // its own line is the one said here.
+    const handedOnStopped = await stopWord.stopHandedOn();
+    if (handedOnStopped && found === null) {
+      deps.logger.info("Slack stop request ended work handed on", ids);
       return;
     }
     // A person's reply in a thread bound to work, mentioned or not: once the
@@ -2214,7 +2210,7 @@ export function createSlackSessionHandler(
     }
     // A post that named no channel kind (an app_mention, a mentioned message,
     // a reply in a thread with an open link): done once Slack has said it.
-    if (await stopMadeBefore()) {
+    if (await stopWord.madeBefore()) {
       deps.logger.info("Slack stop request already made; its work closed", ids);
       return;
     }
@@ -2507,6 +2503,7 @@ export function createSlackSessionHandler(
         stopKey,
         attempts: claim.attempts,
         ids,
+        handedOnStopped,
         told: () => {
           if (addressed !== undefined) addressed.told = true;
         },

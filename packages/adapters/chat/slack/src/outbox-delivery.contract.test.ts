@@ -111,6 +111,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "Three meetings tomorrow.",
     foot: { text: "Used <@U0ADA>'s calendar account" },
   },
+  handoff_line: { text: "Waiting for Numbers · 1 message", locale: "en" },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

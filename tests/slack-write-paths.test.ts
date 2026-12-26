@@ -86,6 +86,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/routine-run-notices.ts`]: 3,
     // The one line that says the thread's part has ended.
     [`${db}/detached-threads.ts`]: 1,
+    // Of work handed on: who may see its sessions is judged as it is sent.
+    [`${db}/handoff-lines.ts`]: 1,
+    // That a stop word ended work handed on, and nothing of the work.
+    [`${slack}/slack-stop-request.ts`]: 1,
     // Of the agent and its channels.
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
@@ -104,6 +108,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,
     [`${db}/ending-notices.ts`]: 1,
+    [`${db}/handoff-lines.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
     // To the person who asked for the turn, alone in the thread or in their
     // direct message.
@@ -117,6 +122,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-channel-notices.ts`]: 1,
     // An input's mirror again, as it was.
     [`${db}/slack-input-mirrors.ts`]: 1,
+    // A stop word's line, with the stop of what the thread handed on.
+    [`${db}/slack-thread-conversation.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
     // What a personal session posts to the thread it is attached to, and why
@@ -138,6 +145,8 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     [`${slack}/slack-emoji-ask.ts`]: 1,
+    // The window of an exchange: only the work its presser may see.
+    [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,

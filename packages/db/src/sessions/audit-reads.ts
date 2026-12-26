@@ -9,6 +9,7 @@ import { workspaces } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { agentsNamedIn } from "./agent-names.ts";
 import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import {
   events,
@@ -131,11 +132,13 @@ async function auditStoredTexts(
     .groupBy(turns.sequence);
   const answers = new Map(written.map((row) => [row.sequence, row.answer]));
   const carried = await carriedAuthorKinds(db, sessionId, turnIds);
+  const messages = rows.map((row) => row.message);
+  const named = await agentsNamedIn(db, sessionId, messages);
   return new Map(
     rows.map((row) => [
       String(row.sequence),
       {
-        message: row.message,
+        message: named(row.message),
         author_kind: carried.has(row.sequence)
           ? (carried.get(row.sequence) ?? null)
           : slackAuthorKindOf(row.requesterAuth),

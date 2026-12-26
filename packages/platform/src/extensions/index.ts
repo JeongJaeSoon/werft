@@ -4,7 +4,13 @@
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
   THREAD_POST_REQUEST_TOOL,
+  toolInputSchema,
   WERFT_MCP_METHODS,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpTool,
+  type WerftMcpToolResult,
+  werftTool,
 } from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";

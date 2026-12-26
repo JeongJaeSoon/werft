@@ -18,6 +18,7 @@ export * from "./slack-budget-notices.ts";
 export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";
+export * from "./slack-handoff-line.ts";
 export { slackMcpRefusalText } from "./slack-mcp-refusal.ts";
 export * from "./slack-notice.ts";
 export * from "./slack-notices.ts";

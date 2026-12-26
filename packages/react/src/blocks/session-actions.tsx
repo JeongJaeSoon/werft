@@ -1121,6 +1121,8 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
+  /** What else its end stops, said after what an end does. */
+  readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
 }
@@ -1132,6 +1134,7 @@ export function SessionControls({
   unavailable,
   refusal,
   onRestarted,
+  endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
   const control = useSessionControl(session.id);
@@ -1305,7 +1308,7 @@ export function SessionControls({
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
         title={t("session.control.terminate.title")}
-        consequence={t("session.control.terminate.consequence")}
+        consequence={[t("session.control.terminate.consequence"), endsToo]}
         confirmLabel={t("session.control.terminate.confirm")}
         cancelLabel={t("session.control.cancel")}
         tone="danger"

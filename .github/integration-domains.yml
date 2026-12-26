@@ -142,6 +142,8 @@ domains:
       packages/db/src/inbound/schema.test.ts: 16
       packages/db/src/migrate.integration.test.ts: 15
       packages/db/src/waits/wait-arm.test.ts: 15
+    reads_tree:
+      - packages/db/src/access-control/read-scope.test.ts
     paths:
       - packages/db/
       - packages/testkit/src/postgres.

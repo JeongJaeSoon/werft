@@ -15,13 +15,13 @@ export type WerftMcpToolResult = {
 
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
- * progress notes, waits, what a turn says it needs of its person's accounts
- * and posts to a personal session's thread write to Werft. Every tool answers
+ * progress notes, waits, handoffs, what a turn says it needs of its person's
+ * accounts and posts to a personal session's thread write to Werft. Every tool answers
  * with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
  */
-export type WerftMcpTool = {
+export type WerftMcpTool<Call = WerftMcpCall> = {
   name: string;
   /** When to use it, what it returns and what it never returns, with example questions. */
   description: string;
@@ -34,7 +34,7 @@ export type WerftMcpTool = {
    * call: a session it is not available to finds no such tool. Every
    * session sees a tool without it.
    */
-  availableTo?(call: WerftMcpCall): Promise<boolean>;
+  availableTo?(call: Call): Promise<boolean>;
   /**
    * The engine's permission stage judges every call of it (a person, or auto
    * mode's classifier): a claim never names it in `trusted`. A session that
@@ -48,8 +48,8 @@ export type WerftMcpTool = {
    * when it starts and keeps it, so the tool holds its calls to what it
    * answered here. Absent, the entry carries no mark.
    */
-  asksPerson?(call: WerftMcpCall): Promise<boolean>;
-  call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
+  asksPerson?(call: Call): Promise<boolean>;
+  call(args: unknown, call: Call): Promise<WerftMcpToolResult>;
 };
 
 export type WerftMcpResource = {
@@ -126,20 +126,23 @@ export type WerftMcpPartContext = {
   version: string;
 };
 
+/** The JSON Schema a model is given of a tool's arguments. */
+export const toolInputSchema = (input: z.ZodType): Record<string, unknown> => ({
+  type: "object",
+  ...z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+});
+
 /** A tool whose arguments are parsed with `input` before `call` sees them. */
-export function werftTool<Input extends z.ZodType>(tool: {
+export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
   name: string;
   description: string;
   input: Input;
-  call(args: z.infer<Input>, call: WerftMcpCall): Promise<WerftMcpToolResult>;
-}): WerftMcpTool {
+  call(args: z.infer<Input>, call: Call): Promise<WerftMcpToolResult>;
+}): WerftMcpTool<Call> {
   return {
     name: tool.name,
     description: tool.description,
-    inputSchema: {
-      type: "object",
-      ...z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" }),
-    },
+    inputSchema: toolInputSchema(tool.input),
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {

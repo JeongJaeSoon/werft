@@ -12,7 +12,7 @@ export type {
   WerftMcpTool,
   WerftMcpToolResult,
 } from "./part.ts";
-export { werftTool } from "./part.ts";
+export { toolInputSchema, werftTool } from "./part.ts";
 export { docsPart } from "./parts/docs.ts";
 export { guidePart } from "./parts/guide.ts";
 export {

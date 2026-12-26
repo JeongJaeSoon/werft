@@ -57,6 +57,7 @@ import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import { withOwnRefusals } from "./own-refusals.ts";
 import type {
   EventPage,
+  ReadBy,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
@@ -385,6 +386,10 @@ export function sessionReads(
   const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
+  const readBy =
+    (actor: Caller): ReadBy =>
+    async () =>
+      (await viewerFor(authorization, actor)).viewer;
   async function shownTurns(
     actor: Caller,
     page: { items: TurnRecord[]; next_cursor: string | null },
@@ -703,7 +708,12 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const page = await reader.listTurns(actor.ownerId, sessionId, query);
+      const page = await reader.listTurns(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!page) {
         throw NOT_FOUND();
       }
@@ -719,7 +729,12 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
+      const turn = await reader.getTurn(
+        actor.ownerId,
+        sessionId,
+        turnId,
+        readBy(actor),
+      );
       if (!turn) {
         throw NOT_FOUND();
       }
@@ -740,7 +755,12 @@ export function sessionReads(
       again = false,
     ): Promise<EventPage> {
       await requireSessionRead(authorization, actor, sessionId, again);
-      const read = await reader.readEvents(actor.ownerId, sessionId, query);
+      const read = await reader.readEvents(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!read) {
         throw NOT_FOUND();
       }

@@ -60,8 +60,8 @@ async function preview(
   if (!UUID.test(input.agentId)) return null;
   const open = sql`s.workspace_id = a.workspace_id
     AND s.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
-    AND s.agent_release_id IN (
-      SELECT r.id FROM agent_releases r WHERE r.agent_id = a.id)`;
+    AND (s.handed_by_agent_id = a.id OR s.agent_release_id IN (
+      SELECT r.id FROM agent_releases r WHERE r.agent_id = a.id))`;
   const [row] = rowsOf<{ openSessions: number; runningTurns: number }>(
     await db.execute(sql`
       SELECT

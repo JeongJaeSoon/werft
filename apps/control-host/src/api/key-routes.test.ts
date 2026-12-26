@@ -279,6 +279,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "PATCH /v1/sessions/{id}",
     "GET /v1/sessions/{id}/checkpoints",
     "GET /v1/sessions/{id}/turns/{turn_id}/tool-calls",
+    "GET /v1/sessions/{id}/handoffs",
     "GET /v1/console/stream",
     "GET /v1/pending-requests",
     "POST /v1/sessions/{id}/github/workflow-dispatches",

@@ -168,6 +168,13 @@ export function createSessionShareService(deps: {
             undefined,
             { reason_code: "preview_session" },
           );
+        case "handed_fixed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "Handed work is seen by those who see where it was handed from; change that session's share instead",
+            undefined,
+            { reason_code: "handed_work" },
+          );
         case "channel_fixed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",

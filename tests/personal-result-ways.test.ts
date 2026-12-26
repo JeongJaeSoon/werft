@@ -80,6 +80,8 @@ const OUTBOX_WAYS: Record<SurfaceOutboxKind, string> = {
   task_proposal: NO_SESSION,
   routine_proposal: NO_SESSION,
   channel_introduction: NO_SESSION,
+  // Of work handed on, which a session attached to a thread hands none.
+  handoff_line: NO_LINK,
 };
 
 const TOOL_WAYS: Record<string, string> = {
@@ -127,6 +129,7 @@ const FIGURES = "no words";
 
 const READER_WAYS: Record<string, string> = {
   "checkpoints/checkpoint-store.ts": ITSELF,
+  "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,
   "scheduler/launch-plans.ts": ITSELF,
@@ -388,7 +391,7 @@ async function goes(kind: SurfaceOutboxKind, to = [ADMIN, "U0JUN"]) {
         kind === "notice" ? slackUserId : null,
         SESSION,
         OUTBOX_WAYS[kind] === NO_SESSION ? crypto.randomUUID() : null,
-        kind === "progress" ? "progress:any" : null,
+        kind === "progress" || kind === "handoff_line" ? `${kind}:any` : null,
         kind === "input_mirror" ? crypto.randomUUID() : null,
         JSON.stringify({ text: "Found it", approver_as: "workspace_admin" }),
         // As each kind is keyed where its key is read. The card's request is

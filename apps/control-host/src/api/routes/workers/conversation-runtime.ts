@@ -27,7 +27,9 @@ import {
 } from "../../app.ts";
 import {
   type FollowUpToolCall,
+  type HandoffToolCall,
   registerFollowUpToolRoute,
+  registerHandoffToolRoute,
   registerWaitToolRoute,
   type WaitToolCall,
 } from "../../conversation-follow-up-route.ts";
@@ -72,6 +74,7 @@ export function registerConversationRuntimeRoutes(
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool?: FollowUpToolCall;
     waitTool?: WaitToolCall;
+    handoffTools?: HandoffToolCall;
     /** What a session's claim is told of tracing; left out, a turn is told none. */
     telemetry?: { claim(): Promise<ClaimTelemetry> };
     runtimeTokenOf: (
@@ -407,6 +410,7 @@ export function registerConversationRuntimeRoutes(
 
   registerFollowUpToolRoute(router, deps.followUpTool, { ownProcess, caller });
   registerWaitToolRoute(router, deps.waitTool, { ownProcess, caller });
+  registerHandoffToolRoute(router, deps.handoffTools, { ownProcess, caller });
 }
 
 /**

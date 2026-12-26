@@ -18,6 +18,7 @@ export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
 export * from "./extensions/skills/schema.ts";
 export * from "./github/schema.ts";
+export * from "./handoffs/schema.ts";
 export * from "./inbound/schema.ts";
 export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";

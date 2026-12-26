@@ -13,16 +13,17 @@ import { rowsOf } from "../statement-rows.ts";
 const neutral = eventWithNeutralFields(sql`e`);
 
 /**
- * When a person last took part in the session: a turn neither a bot nor a
- * routine's run started (no person is behind a run, so it does not start the
- * talk over), an answer, a post in an open thread of it that is not a bot's
- * (the inbox keeps its thread and time once handled, as the task close reads
- * it), or the end of its archived events.
+ * When a person last took part in the session: a turn neither a bot, a
+ * routine's run nor another agent started (the words are none of a person's,
+ * so they do not start the talk over), an answer, a post in an open thread of
+ * it that is not a bot's (the inbox keeps its thread and time once handled,
+ * as the task close reads it), or the end of its archived events.
  */
 function personAt(sessionId: string) {
   return sql`greatest(
     (SELECT max(t.created_at) FROM turns t WHERE t.session_id = ${sessionId}::uuid
-      AND coalesce(t.requester_kind, '') NOT IN ('slack_bot', 'routine')),
+      AND coalesce(t.requester_kind, '') NOT IN ('slack_bot', 'routine')
+      AND t.requester_auth->'via' IS NULL),
     (SELECT max(p.answered_at) FROM pending_requests p
       WHERE p.session_id = ${sessionId}::uuid),
     (SELECT max(ie.received_at) FROM session_links l
