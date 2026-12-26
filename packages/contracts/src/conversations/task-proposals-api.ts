@@ -67,7 +67,8 @@ export const openTaskProposalSchema = z
     slack_thread: conversationTurnItemSchema.shape.slack_thread,
     /**
      * The Slack channels its look-around run read, over the day before it. A
-     * null `name`: Slack did not say, now, that the channel is public.
+     * null `name`: Slack did not say, within the minute, that the channel is
+     * public, or the list was read without `routine_id`.
      */
     looked_at: z
       .array(

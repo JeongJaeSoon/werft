@@ -18,6 +18,12 @@ import { SessionServiceError } from "./service-errors.ts";
 
 /** How long a list waits to be told which channels are public. */
 const PUBLIC_WAIT_MS = 3_000;
+/**
+ * How long one answer serves every reader of the lists, each of which reads
+ * again and again: Slack is asked of a channel at most once in it, however
+ * many consoles are open, and a channel made private is named no longer.
+ */
+const PUBLIC_KEPT_MS = 60_000;
 
 function itemOf(
   row: OpenTaskProposal,
@@ -67,7 +73,8 @@ function itemOf(
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a
  * line, so no decision is kept; a press of [Start] judges again. A channel
- * its run read is named only where Slack says, now, that it is public.
+ * its run read is named only on one routine's list, which shows it, and only
+ * where Slack said, within the minute, that it is public.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
@@ -80,7 +87,35 @@ export function createTaskProposalListService(deps: {
       channelId: string;
     }): Promise<object | null>;
   };
+  now?: () => number;
 }) {
+  const now = deps.now ?? Date.now;
+  /** Oldest first. No answer is kept as one that is not public. */
+  const answers = new Map<string, { until: number; open: Promise<boolean> }>();
+  function isPublic(channel: {
+    workspaceId: string;
+    agentId: string;
+    channelId: string;
+  }): Promise<boolean> {
+    const at = now();
+    for (const [key, { until }] of answers) {
+      if (until > at) break;
+      answers.delete(key);
+    }
+    const { workspaceId, agentId, channelId } = channel;
+    const key = `${workspaceId} ${agentId} ${channelId}`;
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      const asked = deps.channels?.publicChannel(channel);
+      answer = {
+        until: at + PUBLIC_KEPT_MS,
+        open: Promise.resolve(asked).then(Boolean, () => false),
+      };
+      answers.set(key, answer);
+    }
+    return answer.open;
+  }
+
   /** Which channels the page's runs read are public, each asked once. */
   async function publicOf(workspaceId: string, rows: OpenTaskProposal[]) {
     const open = new Set<string>();
@@ -93,10 +128,9 @@ export function createTaskProposalListService(deps: {
     await Promise.race([
       Promise.all(
         [...asked].map(async ([channelId, agentId]) => {
-          const found = await deps.channels
-            ?.publicChannel({ workspaceId, agentId, channelId })
-            .catch(() => null);
-          if (found) open.add(channelId);
+          if (await isPublic({ workspaceId, agentId, channelId })) {
+            open.add(channelId);
+          }
         }),
       ),
       Bun.sleep(PUBLIC_WAIT_MS),
@@ -150,7 +184,10 @@ export function createTaskProposalListService(deps: {
           );
         }
       }
-      const open = await publicOf(caller.ownerId, page.items);
+      const open =
+        query.routine_id === undefined
+          ? new Set<string>()
+          : await publicOf(caller.ownerId, page.items);
       return {
         items: page.items.map((row) =>
           itemOf(row, read.get(row.agentId) === true, (id) => open.has(id)),

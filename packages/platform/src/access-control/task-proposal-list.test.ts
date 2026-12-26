@@ -286,7 +286,11 @@ describe("open task proposals, as the list shows them", () => {
         authorization,
         proposals,
         ...(channels && { channels }),
-      }).list(person(MEMBER), { unposted: "true", limit: 10 });
+      }).list(person(MEMBER), {
+        routine_id: crypto.randomUUID(),
+        unposted: "true",
+        limit: 10,
+      });
     const page = await list({
       publicChannel: async ({ channelId }) => {
         if (channelId === "C0UNTOLD") throw new Error("down");
@@ -306,6 +310,89 @@ describe("open task proposals, as the list shows them", () => {
     ]);
     // With no one to ask, none is known to be public.
     expect(JSON.stringify(await list())).not.toContain("support");
+  });
+
+  describe("the channels a run read, asked of Slack", () => {
+    const routineId = crypto.randomUUID();
+    function lists(answer: (channelId: string) => Promise<object | null>) {
+      const { authorization } = policy();
+      const { proposals } = store([
+        {
+          ...row(SEEN),
+          lookedAt: ["C01", "C02", "C03"].map((id) => ({ id, name: `n${id}` })),
+        },
+      ]);
+      const asked: string[] = [];
+      const clock = { now: 1_000_000 };
+      const service = createTaskProposalListService({
+        authorization,
+        proposals,
+        channels: {
+          publicChannel: ({ channelId }) => {
+            asked.push(channelId);
+            return answer(channelId);
+          },
+        },
+        now: () => clock.now,
+      });
+      const names = async (query: { routine_id?: string } = {}) =>
+        (
+          await service.list(person(MEMBER), { ...query, limit: 10 })
+        ).items[0]?.looked_at?.map(({ name }) => name);
+      return { asked, clock, names };
+    }
+    const ONE = { routine_id: routineId };
+    const isPublic = async () => ({ sharing: "internal" });
+
+    test("a list of every routine's asks nothing and names none", async () => {
+      const { asked, names } = lists(isPublic);
+      for (let poll = 0; poll < 20; poll += 1) {
+        expect(await names()).toEqual([null, null, null]);
+      }
+      expect(asked).toEqual([]);
+    });
+
+    test.each([1, 20])(
+      "%d consoles reading one routine's list for ten minutes ask once a minute of each channel",
+      async (consoles) => {
+        const { asked, clock, names } = lists(isPublic);
+        for (let poll = 0; poll < 20; poll += 1) {
+          const read = await Promise.all(
+            Array.from({ length: consoles }, () => names(ONE)),
+          );
+          expect(new Set(read.map(String))).toEqual(
+            new Set(["nC01,nC02,nC03"]),
+          );
+          clock.now += 30_000;
+        }
+        expect(asked).toHaveLength(3 * 10);
+      },
+    );
+
+    test("a channel made private is named no longer than a minute", async () => {
+      let open = true;
+      const { clock, names } = lists(async () => (open ? {} : null));
+      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
+      open = false;
+      clock.now += 59_999;
+      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
+      clock.now += 1;
+      expect(await names(ONE)).toEqual([null, null, null]);
+    });
+
+    test("a refusal is not asked past until the minute is over", async () => {
+      let limited = true;
+      const { asked, clock, names } = lists(async () => {
+        if (limited) throw new Error("ratelimited");
+        return {};
+      });
+      expect(await names(ONE)).toEqual([null, null, null]);
+      expect(await names(ONE)).toEqual([null, null, null]);
+      expect(asked).toHaveLength(3);
+      limited = false;
+      clock.now += 60_000;
+      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
+    });
   });
 
   test("a key is refused before anything is read, whoever made it", async () => {
