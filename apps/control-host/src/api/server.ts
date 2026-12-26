@@ -31,7 +31,6 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresHideAskReader,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -289,8 +288,9 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   repositorySkillGate,
+  turnHandOut,
   workerAnswerLogs,
-  workerReportStores,
+  workerStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -1773,19 +1773,13 @@ const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
 );
-const hideAsks = createPostgresHideAskReader(db);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
   memory: agentMemory.conversationFolder,
   earlierReads: conversationReadToolStore.earlierReads,
-  hideAsk: hideAsks.ofTurn,
   wakeup: conversationTurnNotifier,
-  leased: (turn) =>
-    conversationCallStore.boundTurnPermitAtomic({
-      turnId: turn.turn_id,
-      until: new Date(turn.lease_expires_at),
-    }),
+  ...turnHandOut(db, conversationCallStore),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1821,9 +1815,8 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerReportStores(db, logger),
+  ...workerStores(db, logger),
   memory: agentMemory,
-  hideAsk: hideAsks.ofSession,
   ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,

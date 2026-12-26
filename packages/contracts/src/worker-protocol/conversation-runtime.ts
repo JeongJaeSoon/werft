@@ -24,11 +24,11 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import { hideAskSchema } from "./claim-session.ts";
 import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
-import { hideAskSchema } from "./hide-ask.ts";
 import { runtimeProviderSchema } from "./index.ts";
 
 export {

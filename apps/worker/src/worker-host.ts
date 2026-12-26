@@ -576,9 +576,6 @@ export class WorkerHost {
             ...(this.startup.memoryDirectory === undefined
               ? {}
               : { memoryDirectory: this.startup.memoryDirectory }),
-            ...(claim.hide_ask === undefined
-              ? {}
-              : { hideAsk: claim.hide_ask }),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
