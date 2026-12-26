@@ -358,10 +358,17 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     world({
       [`GET ${REVIEW_ROUTE}`]: () => json(200, { review: REVIEW }),
       [`GET ${PATH}/egress-destinations`]: () => json(200, { items: [] }),
+      [`GET ${PATH}/api-connections`]: () => json(200, { connections: [] }),
       ...over,
     });
   const CONNECTION_ID = crypto.randomUUID();
   const CONNECTIONS = `${PATH}/api-connections`;
+  const reads = (
+    api: { calls: readonly { method: string; path: string }[] },
+    path: string,
+  ) =>
+    api.calls.filter((call) => call.method === "GET" && call.path === path)
+      .length;
 
   async function reconnecting(
     over: Record<string, () => Response>,
@@ -404,6 +411,8 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
         json(200, { version: 1 }),
     });
     await screen.findByText("DEPLOY_HOOK_KEY을(를) 다시 연결했습니다.");
+    // The list of the agent's secrets under it is read again.
+    await waitFor(() => expect(reads(api, CONNECTIONS)).toBe(2));
     expect(
       api.calls
         .filter((call) => call.method !== "GET")
@@ -418,6 +427,30 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
       },
       { fields: [{ field_no: 1, value }] },
     ]);
+  });
+
+  test("[비밀 값 추가]로 넣어도 끊긴 것을 다시 읽는다", async () => {
+    const { api } = renderAt(
+      `${DETAIL}?tab=connect`,
+      routes({
+        [`GET ${CONNECTIONS}`]: () => json(200, { connections: [] }),
+        [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
+      }),
+    );
+    const user = await setupUser();
+    await screen.findByRole("region", { name: "끊긴 비밀 값" });
+    await user.click(
+      await screen.findByRole("button", { name: "비밀 값 추가" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const type = (label: string, text: string) =>
+      user.type(within(dialog).getByLabelText(label), text);
+    await type("이름", "DEPLOY_HOOK_KEY");
+    await type("주소", "hooks.example.com");
+    await type("값", crypto.randomUUID());
+    expect(reads(api, REVIEW_ROUTE)).toBe(1);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(reads(api, REVIEW_ROUTE)).toBe(2));
   });
 
   test("값을 저장하지 못하면 만든 연결을 거두고 까닭을 창에 남긴다", async () => {

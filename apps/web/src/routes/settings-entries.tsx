@@ -303,6 +303,7 @@ export function FormDialog({
   gated = false,
   blocked = false,
   destructive = false,
+  lead,
   children,
 }: {
   readonly open: boolean;
@@ -322,6 +323,8 @@ export function FormDialog({
   readonly blocked?: boolean;
   /** What it does cannot be taken back here, so the submit button is red. */
   readonly destructive?: boolean;
+  /** Another way on, at the far side of the buttons. */
+  readonly lead?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
@@ -348,6 +351,7 @@ export function FormDialog({
           gated={gated}
           blocked={blocked}
           destructive={destructive}
+          lead={lead}
         >
           {children}
         </DialogForm>
@@ -368,6 +372,7 @@ function DialogForm({
   gated,
   blocked,
   destructive,
+  lead,
   children,
 }: {
   readonly pending: boolean;
@@ -380,6 +385,7 @@ function DialogForm({
   readonly gated: boolean;
   readonly blocked: boolean;
   readonly destructive: boolean;
+  readonly lead: ReactNode;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -408,6 +414,7 @@ function DialogForm({
       )}
       {children}
       <DialogFooter>
+        {lead ? <div className="grid sm:me-auto">{lead}</div> : null}
         <DialogClose asChild>
           <Button
             type="button"
