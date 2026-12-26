@@ -182,13 +182,15 @@ export async function serveGitHttp(
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  if (code !== 0) {
+  const bytes = new Uint8Array(output);
+  const split = indexOfBlankLine(bytes);
+  // Past its headers it has answered, as a web server passes on: asked for a
+  // commit it does not have, it says so in the body and then exits with 1.
+  if (code !== 0 && split.length === 0) {
     return new Response(`http-backend exited ${code}: ${stderr}`, {
       status: 500,
     });
   }
-  const bytes = new Uint8Array(output);
-  const split = indexOfBlankLine(bytes);
   const head = new TextDecoder().decode(bytes.subarray(0, split.at));
   const headers = new Headers();
   let status = 200;
