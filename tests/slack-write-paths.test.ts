@@ -107,7 +107,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
-    [`${db}/channel-stop.ts`]: 2,
+    [`${db}/channel-stop.ts`]: 3,
     [`${db}/detached-threads.ts`]: 2,
     [`${db}/ending-notices.ts`]: 1,
     [`${db}/handoff-lines.ts`]: 1,

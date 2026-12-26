@@ -1355,7 +1355,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         messages.map((message) => [
           "failure_notice",
           null,
-          { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+          {
+            text: SLACK_NOTICE_MESSAGES[locale][message],
+            locale,
+            under_stop: "goes",
+          },
         ]),
       );
     },

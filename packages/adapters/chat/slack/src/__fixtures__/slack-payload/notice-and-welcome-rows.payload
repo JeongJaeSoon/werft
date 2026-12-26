@@ -908,7 +908,8 @@
       "body": {
         "link_url": "https://console.example/settings/slack",
         "locale": "ko",
-        "text": "웹에서 Slack 계정을 연결해 주세요"
+        "text": "웹에서 Slack 계정을 연결해 주세요",
+        "under_stop": "goes"
       },
       "channelId": "C0OPS",
       "dedupeKey": "notice:install:C0OPS:U0KO",
@@ -925,7 +926,8 @@
       "appId": "app-1",
       "body": {
         "locale": "ja",
-        "text": "このリクエストを承認する権限がありません"
+        "text": "このリクエストを承認する権限がありません",
+        "under_stop": "goes"
       },
       "channelId": "C0OPS",
       "dedupeKey": "notice:install:C0OPS:U0JA",
@@ -942,7 +944,8 @@
       "appId": "app-1",
       "body": {
         "locale": "en",
-        "text": "Only members of this workspace can use this agent"
+        "text": "Only members of this workspace can use this agent",
+        "under_stop": "goes"
       },
       "channelId": "C0OPS",
       "dedupeKey": "notice:install:C0OPS:U0EN",
@@ -959,7 +962,8 @@
       "appId": "app-1",
       "body": {
         "locale": "en",
-        "text": "We couldn't process the request right now. Try again shortly"
+        "text": "We couldn't process the request right now. Try again shortly",
+        "under_stop": "goes"
       },
       "channelId": "C0OPS",
       "dedupeKey": "notice:install:C0OPS:U0NONE",
