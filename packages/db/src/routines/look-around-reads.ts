@@ -107,8 +107,16 @@ export function createPostgresLookAroundReads(
         reason: LookAroundUnread | null;
       }>(
         await db.execute(sql`
-          SELECT source_id, channel_name, state, reason
-          FROM look_around_channels WHERE run_id = ${runId}::uuid`),
+          SELECT lc.source_id, lc.state, lc.reason,
+            coalesce(lc.channel_name, (
+              SELECT read.channel_name FROM routine_runs earlier
+              JOIN look_around_channels read ON read.run_id = earlier.id
+                AND read.channel_id = lc.channel_id
+              WHERE earlier.routine_id = rr.routine_id
+                AND read.channel_name IS NOT NULL
+              ORDER BY earlier.scheduled_at DESC LIMIT 1)) AS channel_name
+          FROM look_around_channels lc JOIN routine_runs rr ON rr.id = lc.run_id
+          WHERE lc.run_id = ${runId}::uuid`),
       );
       return {
         repositories: repositories.map(({ id }) => id),

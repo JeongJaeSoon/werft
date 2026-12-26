@@ -20,15 +20,17 @@ type Copy = {
   separator: string;
   because: string;
   place: Record<LookAroundSourceKind, string>;
+  /** A channel that is not to be named. */
+  unnamedChannel: string;
   reason: Record<LookAroundUnread, string>;
 };
 
 const COPY: Readonly<Record<UserLocale, Copy>> = {
   ko: {
     unread: "'{name}' 둘러보기가 보지 못한 곳이 있어요: {places}",
-    readable: "'{name}' 둘러보기가 이제 볼 수 있는 곳이에요: {places}",
+    readable: "'{name}' 둘러보기가 이제 볼 수 있어요: {places}",
     unreadHere: "이번에 보지 못한 곳이 있어요: {places}",
-    readableHere: "이제 볼 수 있는 곳이에요: {places}",
+    readableHere: "이제 볼 수 있어요: {places}",
     separator: ", ",
     because: "{place}({reason})",
     place: {
@@ -36,9 +38,10 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
       issues: "{name}의 이슈와 PR",
       ci: "{name}의 CI 결과",
       connector: "워크스페이스 MCP 서버 {name}",
-      past_tasks: "지난 작업의 기록",
+      past_tasks: "이 에이전트의 지난 작업",
       channel: "Slack 채널 {name}",
     },
+    unnamedChannel: "Slack 채널 하나",
     reason: {
       refused: "GitHub이 읽기를 거절했어요",
       failed: "읽다가 실패했어요",
@@ -66,14 +69,15 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
       issues: "issues and pull requests of {name}",
       ci: "CI results of {name}",
       connector: "workspace MCP server {name}",
-      past_tasks: "the record of past tasks",
+      past_tasks: "this agent's past tasks",
       channel: "Slack channel {name}",
     },
+    unnamedChannel: "a Slack channel",
     reason: {
       refused: "GitHub refused the read",
       failed: "reading it failed",
       not_read: "not read two runs in a row",
-      turned_off: "turned off or taken out in the agent's settings",
+      turned_off: "turned off or removed in the agent's settings",
       not_yet: "it cannot be read yet",
       private_channel: "it is private, or the agent cannot see it",
       external_shared: "another company shares it",
@@ -87,10 +91,10 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     },
   },
   ja: {
-    unread: "見回り「{name}」が見られなかった場所があります: {places}",
-    readable: "見回り「{name}」が見られるようになった場所です: {places}",
-    unreadHere: "今回見られなかった場所があります: {places}",
-    readableHere: "見られるようになった場所です: {places}",
+    unread: "見回り「{name}」で確認できなかった場所があります: {places}",
+    readable: "見回り「{name}」で確認できるようになりました: {places}",
+    unreadHere: "今回確認できなかった場所があります: {places}",
+    readableHere: "確認できるようになりました: {places}",
     separator: "、",
     because: "{place}（{reason}）",
     place: {
@@ -98,15 +102,16 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
       issues: "{name} の Issue と PR",
       ci: "{name} の CI 結果",
       connector: "ワークスペースの MCP サーバー {name}",
-      past_tasks: "過去の作業の記録",
+      past_tasks: "このエージェントの過去の作業",
       channel: "Slack チャンネル {name}",
     },
+    unnamedChannel: "Slack チャンネル1件",
     reason: {
       refused: "GitHub が読み取りを拒否しました",
       failed: "読み取りに失敗しました",
       not_read: "2回続けて読みませんでした",
       turned_off: "エージェントの設定でオフになったか、外されています",
-      not_yet: "まだ見られません",
+      not_yet: "まだ確認できません",
       private_channel:
         "非公開チャンネルか、エージェントから見えないチャンネルです",
       external_shared: "ほかの会社と共有されているチャンネルです",
@@ -138,7 +143,9 @@ export function lookAroundUnreadNotice(
 ): { text: string; forMembers: string } {
   const copy = COPY[locale];
   const named = ({ kind, name }: LookAroundNamedPlace) =>
-    fill(copy.place[kind], { name });
+    kind === "channel" && name === ""
+      ? copy.unnamedChannel
+      : fill(copy.place[kind], { name });
   const said = (withReason: boolean) =>
     [
       ...(news.unread.length === 0

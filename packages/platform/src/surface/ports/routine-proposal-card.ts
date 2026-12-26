@@ -24,12 +24,17 @@ export type SurfaceRoutineProposalCard = {
   on_count: number;
   runs_within_day: number;
   run_token_max: number | null;
+  /** Put on as it is sent where members alone read it; never stored. */
+  says_why?: true;
   sources?:
     | (
         | {
             kind: "code" | "issues" | "ci" | "connector";
             name: string;
-            /** Why the agent could not read it as the draft was made. */
+            /**
+             * Why the agent could not read it as the draft was made, said to
+             * members alone.
+             */
             unread?: RoutineDraftUnread | undefined;
           }
         | { kind: "past_tasks" }

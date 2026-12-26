@@ -139,13 +139,20 @@ export type SlackOutboxDrain = {
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
 const saysToMembers = (body: SurfaceOutboxBody) =>
-  body.for_members !== undefined || body.foot?.for_members !== undefined;
+  body.for_members !== undefined ||
+  body.foot?.for_members !== undefined ||
+  body.routine_proposal?.sources?.some(
+    (source) => "unread" in source && source.unread !== undefined,
+  ) === true;
 
 /** The body with what it says to members alone in place of what it says to all. */
 function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
   const { for_members, foot, ...rest } = body;
   const said = {
     ...rest,
+    ...(rest.routine_proposal && {
+      routine_proposal: { ...rest.routine_proposal, says_why: true as const },
+    }),
     ...(foot && {
       foot: {
         text: foot.for_members ?? foot.text,

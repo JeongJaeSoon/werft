@@ -65,7 +65,7 @@ export function lookAroundJudge(deps: {
           {
             sourceId: source.id,
             kind: source.kind,
-            name: nameOf(source, repo, server, evidence.channels),
+            name: nameOf(source, repo, server, unread, evidence.channels),
           },
           unread,
           before?.find(({ sourceId }) => sourceId === source.id) ?? {
@@ -97,6 +97,7 @@ function nameOf(
   source: LookAroundSource,
   repo: RepoRef | null,
   server: string | null,
+  unread: LookAroundUnread | null | undefined,
   channels: readonly { sourceId: string; name: string | null }[],
 ): string {
   switch (source.kind) {
@@ -105,10 +106,13 @@ function nameOf(
     case "connector":
       return server ?? source.serverId;
     case "channel": {
+      // Every other reason is given once the channel was seen to be public;
+      // one that turned private is not named to people who are not in it.
+      if (unread === "private_channel" || unread === "unavailable") return "";
       const name = channels.find(
         ({ sourceId }) => sourceId === source.id,
       )?.name;
-      return name ? `#${name}` : source.channelId;
+      return name ? `#${name}` : "";
     }
     default:
       return repo === null ? source.repositoryId : `${repo.owner}/${repo.name}`;

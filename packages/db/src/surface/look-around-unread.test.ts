@@ -355,7 +355,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     await post();
     expect(await readsOf(skipped)).toEqual(["turned_off", undefined]);
     expect((await said())[0]?.body.for_members).toContain(
-      "(turned off or taken out in the agent's settings)",
+      "(turned off or removed in the agent's settings)",
     );
     off = [];
     await asked("/repos/acme/app/issues", 200);
@@ -363,12 +363,60 @@ describe("which places a look-around run read, and what its channel is told", ()
     await judge();
     await post();
     expect((await said())[1]?.body.text).toBe(
-      "The 'morning rounds' look-around could not look at: the record of past tasks",
+      "The 'morning rounds' look-around could not look at: this agent's past tasks",
     );
     await run(id);
     await judge();
     await post();
     expect(await said()).toHaveLength(2);
+  });
+
+  test("a channel is told of by the name it was last read by, and one that is private or not known not to be by none", async () => {
+    const channel = (channelId: string): LookAroundSource => ({
+      id: randomUUID(),
+      kind: "channel",
+      channelId,
+    });
+    const places = [channel("C0SECRET"), channel("C0LATE"), channel("C0LEFT")];
+    const { id } = await lookAround(places);
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         listen, ceiling_actions, ceiling_disclosure, status)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C0HOME',
+         'public_channel', 'on', true, 'mention', '{}', 'full', 'ready')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    const watched = async (reasons: (string | null)[]) => {
+      const runId = await run(id);
+      for (const [n, place] of places.entries()) {
+        const reason = reasons[n] ?? null;
+        await client.query(
+          `INSERT INTO look_around_channels (run_id, source_id, channel_id,
+             channel_name, state, reason, turn_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            runId,
+            place.id,
+            place.kind === "channel" ? place.channelId : null,
+            reason === null ? `name-${n}` : null,
+            reason === null ? "read" : "skipped",
+            reason,
+            reason === null ? randomUUID() : null,
+          ],
+        );
+      }
+      await judge();
+      await post();
+    };
+    await watched([null, null, null]);
+    expect(await said()).toEqual([]);
+    await watched(["private_channel", "unavailable", "not_in_channel"]);
+    const [told] = await said();
+    expect(told?.body.for_members).toBe(
+      "The 'morning rounds' look-around could not look at: a Slack channel (it is private, or the agent cannot see it), a Slack channel (it could not be read in time), Slack channel #name-2 (the agent is not in it)",
+    );
+    expect(JSON.stringify(told)).not.toMatch(/name-[01]|C0SECRET|C0LATE/);
   });
 
   test("a run just over, long over, failed or of a deleted routine is not judged, nor does a request after its end count", async () => {

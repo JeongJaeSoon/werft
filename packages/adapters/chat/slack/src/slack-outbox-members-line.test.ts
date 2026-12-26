@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
+import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 
 // A row may carry a line for the company's members alone. Who reads the
 // channel is asked as the row is sent, and never holds the row back.
@@ -222,3 +223,55 @@ test("where no answer comes the rows go out on time, in order and without the li
   const later = await drain([[row("7", NAMED)]], { readersUntold });
   expect(texts(later)).toEqual(["Paused by Kim."]);
 });
+
+test.each([
+  ["members alone", {}, true],
+  [
+    "a guest too",
+    { outsidersIn: async (): Promise<Outsiders> => "present" },
+    false,
+  ],
+  [
+    "who is not known",
+    { outsidersIn: async (): Promise<Outsiders> => "unknown" },
+    false,
+  ],
+  ["another company too", { sharingOf: async () => "shared" as never }, false],
+  ["someone just joined", { readByMembersOnly: async () => false }, false],
+] as const)(
+  "a routine draft says why a place cannot be read where its channel is read by members alone: %s",
+  async (_who, over, told) => {
+    const draft: SurfaceOutboxBody = {
+      text: "Every morning.",
+      locale: "en",
+      routine_proposal: {
+        id: crypto.randomUUID(),
+        name: "rounds",
+        instructions: "look",
+        schedule: { kind: "daily", time: "09:00" as never },
+        time_zone: "UTC",
+        next_run_at: "2026-12-27T09:00:00.000Z",
+        thread_ts: null,
+        on_count: 1,
+        runs_within_day: 1,
+        run_token_max: null,
+        sources: [
+          { kind: "issues", name: "acme/app", unread: { lacks: ["Issues"] } },
+          { kind: "ci", name: "acme/app", unread: "turned_off" },
+        ],
+      },
+    };
+    const { posted } = await drain([[row("1", draft)]], over);
+    expect(posted).toHaveLength(1);
+    const drawn = JSON.stringify(
+      posted.map((body) =>
+        slackRoutineProposalRowBlocks({ kind: "routine_proposal", body }),
+      ),
+    );
+    expect(drawn).toContain("It cannot be read now");
+    expect([
+      drawn.includes("lacks read permission"),
+      drawn.includes("is off in the agent's GitHub settings"),
+    ]).toEqual([told, told]);
+  },
+);

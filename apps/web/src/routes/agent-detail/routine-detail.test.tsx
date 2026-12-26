@@ -1295,6 +1295,11 @@ describe("둘러보기가 보는 채널", () => {
               name: null,
               reason: "not_in_channel",
             }),
+            channel({
+              channel_id: "C0SECRET",
+              name: "secret",
+              reason: "private_channel",
+            }),
           ] as NonNullable<Run["channels"]>,
         }),
       ]),
@@ -1310,8 +1315,9 @@ describe("둘러보기가 보는 채널", () => {
       ),
     ).toEqual([
       "제안 1건 · 올리지 못함",
-      "#partner 건너뜀: 다른 회사와 공유되어 고를 수 없음",
-      "C0GONE 건너뜀: 에이전트가 채널에 들어가지 못함",
+      "#partner 건너뜀: 다른 회사와 공유된 채널",
+      "C0GONE 건너뜀: 에이전트가 채널에 들어가 있지 않음",
+      "Slack 채널 하나 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
     ]);
   });
 

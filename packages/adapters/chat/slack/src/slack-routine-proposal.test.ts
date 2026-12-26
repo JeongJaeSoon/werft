@@ -321,28 +321,34 @@ describe("a routine's draft card", () => {
     [
       "ko",
       "  ↳ 지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: Issues, Pull requests",
-      "지금은 볼 수 있는 곳이 하나도 없어요. 켜도 위의 설정을 바꿀 때까지는 찾는 일이 없어요",
+      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+      "  ↳ 지금은 볼 수 없어요",
     ],
     [
       "en",
       "  ↳ It cannot be read now. The GitHub App lacks read permission: Issues, Pull requests",
-      "None of these places can be read now. Even once started, it finds nothing until the settings above are changed",
+      "None of these places can be read now. If you start it like this, it will find nothing",
+      "  ↳ It cannot be read now",
     ],
     [
       "ja",
-      "  ↳ いまは見られません。GitHub App に読み取り権限がありません: Issues, Pull requests",
-      "いま見られる場所が一つもありません。開始しても、上の設定を変えるまで何も見つかりません",
+      "  ↳ いまは確認できません。GitHub App に読み取り権限がありません: Issues, Pull requests",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+      "  ↳ いまは確認できません",
     ],
   ] as const)(
-    "a look-around's says under a place why it cannot be read now, and that none can, and keeps its [Start]: %s",
-    (locale, why, none) => {
+    "a look-around's says under a place that it cannot be read now, why to members alone, and that none can, and keeps its [Start]: %s",
+    (locale, why, none, unread) => {
       const issues = {
         kind: "issues" as const,
         name: "acme/app",
         unread: { lacks: ["Issues", "Pull requests"] },
       };
-      const placesOf = (sources: SlackRoutineDraft["sources"]) => {
-        const message = card({ sources }, locale);
+      const placesOf = (
+        sources: SlackRoutineDraft["sources"],
+        saysWhy = true,
+      ) => {
+        const message = card({ sources, saysWhy }, locale);
         expect(blocksOf(message).at(-1)?.type).toBe("actions");
         const { text } = blocksOf(message)[2]?.text as { text: string };
         return text.split("\n").slice(1);
@@ -356,6 +362,11 @@ describe("a routine's draft card", () => {
       ]);
       expect(alone).toHaveLength(5);
       expect(alone[4]).toBe(none);
+      const others = placesOf(
+        [issues, { kind: "ci", name: "acme/app", unread: "turned_off" }],
+        false,
+      );
+      expect([others[1], others[3], others[4]]).toEqual([unread, unread, none]);
     },
   );
 

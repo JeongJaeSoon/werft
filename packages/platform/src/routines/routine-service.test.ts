@@ -1891,6 +1891,24 @@ describe("a routine's runs", () => {
     expect(await said()).toEqual([undefined, undefined]);
   });
 
+  test("[보안] a run does not name a channel that is private", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs } = world([readAgent(READER)], [watching]);
+    const skipped = { state: "skipped", posts: 0 } as const;
+    runs.push(
+      run({
+        channels: [
+          { ...skipped, channelId: "C1", name: "a", reason: "private_channel" },
+          { ...skipped, channelId: "C2", name: "b", reason: "channel_off" },
+        ],
+      }),
+    );
+    const { runs: shown } = await service.get(person(READER), watching.id, {
+      limit: 20,
+    });
+    expect(shown[0]?.channels?.map(({ name }) => name)).toEqual([null, "b"]);
+  });
+
   test("what the month cost is said to those who read the agent's usage alone", async () => {
     const watching = routine({
       kind: "look_around",

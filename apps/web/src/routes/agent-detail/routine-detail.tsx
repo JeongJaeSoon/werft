@@ -74,11 +74,7 @@ import {
 } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
-import {
-  CHANNEL_REASON,
-  PickChannels,
-  watchedChannels,
-} from "./routine-channels.tsx";
+import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
@@ -219,6 +215,17 @@ const SOURCE_LINE = {
   issues: "agent.routines.source.issues",
   ci: "agent.routines.source.ci",
 } as const satisfies Record<"code" | "issues" | "ci", MessageKey>;
+
+/** Why a run did not read a channel. */
+const RUN_CHANNEL_REASON = {
+  private_channel: "agent.routines.run.channel.private_channel",
+  external_shared: "agent.routines.run.channel.external_shared",
+  sharing_unconfirmed: "agent.routines.run.channel.sharing_unconfirmed",
+  channel_off: "agent.routines.run.channel.channel_off",
+  not_in_channel: "agent.routines.run.channel.not_in_channel",
+  outsiders_here: "agent.routines.run.channel.outsiders_here",
+  unavailable: "agent.routines.run.channel.unavailable",
+} as const satisfies Record<LookAroundChannelSkip, MessageKey>;
 
 /** Why a run did not read a place; a channel's reason is with its channel. */
 const UNREAD_REASON = {
@@ -1151,7 +1158,7 @@ function RunTable({
                       </Text>
                     ) : null}
                     {run.channels?.map((channel) => {
-                      const why = labelOf(CHANNEL_REASON, channel.reason);
+                      const why = labelOf(RUN_CHANNEL_REASON, channel.reason);
                       return why ? (
                         <Text
                           key={channel.channel_id}
@@ -1159,7 +1166,11 @@ function RunTable({
                           className="whitespace-normal wrap-anywhere"
                         >
                           {t("agent.routines.run.channelSkipped", {
-                            channel: watchedName(channel),
+                            // It may have turned private once it was picked.
+                            channel:
+                              channel.reason === "private_channel"
+                                ? t("agent.routines.run.channel.unnamed")
+                                : watchedName(channel),
                           })}{" "}
                           {t(why)}
                         </Text>

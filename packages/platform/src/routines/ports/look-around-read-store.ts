@@ -13,7 +13,7 @@ import type { RoutineRecord } from "./routine-store.ts";
 export type LookAroundPlaceRead = {
   sourceId: string;
   kind: LookAroundSourceKind;
-  /** As a post names it. */
+  /** As a post names it; empty for a channel that is not to be named. */
   name: string;
   /** Null when it was read; absent when nothing tells, its counts as before. */
   unread?: LookAroundUnread | null;
@@ -39,6 +39,7 @@ export type LookAroundReadEvidence = {
   /** The channels read for it; `unread` as `LookAroundPlaceRead` has it. */
   channels: {
     sourceId: string;
+    /** As this run read it, else as the routine's last run that did. */
     name: string | null;
     unread?: LookAroundUnread | null;
   }[];

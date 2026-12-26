@@ -146,7 +146,8 @@ const runChannels = ({
 > =>
   channels.map((channel) => ({
     channel_id: channel.channelId,
-    name: channel.name,
+    // One that turned private is not named to people who are not in it.
+    name: channel.reason === "private_channel" ? null : channel.name,
     posts: channel.posts,
     ...(channel.state === "read"
       ? { state: channel.state, reason: null }
