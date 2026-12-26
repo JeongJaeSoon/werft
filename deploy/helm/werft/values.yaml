@@ -112,6 +112,9 @@ serviceAccounts:
   # holds with the api's object store settings.
   api:
     annotations: {}
+  # The slack Deployment's own, made only while slack.enabled is true.
+  slack:
+    annotations: {}
   scheduler:
     annotations: {}
   # The reconciler copies the checkpoint of a session being forked inside the

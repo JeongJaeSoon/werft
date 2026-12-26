@@ -100,6 +100,36 @@ describe("a data key wrapped by AWS KMS", () => {
   });
 });
 
+test("[보안] the key's own region is asked, whatever address the object store has", async () => {
+  const before = process.env.AWS_ENDPOINT_URL;
+  process.env.AWS_ENDPOINT_URL = kms.endpoint;
+  const asked: string[] = [];
+  try {
+    const wrapper = awsKeyWrapper(ref, {
+      client: {
+        credentials,
+        // Nothing is sent: where it would have gone is all that is read.
+        requestHandler: {
+          handle: async (request: { hostname: string }) => {
+            asked.push(request.hostname);
+            throw new Error("not sent");
+          },
+        },
+      },
+    });
+    await expect(wrapper.wrap(dataKey(), context)).rejects.toMatchObject({
+      reason: "no_answer",
+    });
+  } finally {
+    if (before === undefined) delete process.env.AWS_ENDPOINT_URL;
+    else process.env.AWS_ENDPOINT_URL = before;
+  }
+  expect([...new Set(asked)]).toEqual([
+    `kms.${ref.split(":")[3]}.amazonaws.com`,
+  ]);
+  expect(kms.requests).toEqual([]);
+});
+
 describe("a KMS that does not do it", () => {
   test.each([
     ["AccessDeniedException", 400, "no_permission"],

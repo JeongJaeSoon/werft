@@ -838,7 +838,7 @@ function checkSlack(
         m.kind === kind &&
         m.metadata.labels?.["app.kubernetes.io/component"] === "slack",
     );
-  for (const kind of ["Deployment", "NetworkPolicy"]) {
+  for (const kind of ["Deployment", "NetworkPolicy", "ServiceAccount"]) {
     const got = ofSlack(kind).length;
     if (got !== want) {
       errors.push(`${label}: expected ${want} slack ${kind}, got ${got}`);
@@ -847,10 +847,9 @@ function checkSlack(
   for (const m of ofSlack("Deployment")) {
     const where = `${label}: ${m.kind}/${m.metadata.name}`;
     const pod = podSpecOf(m);
-    const workload = m.metadata.name.replace(/-slack$/, "-workload");
-    if (pod.serviceAccountName !== workload) {
+    if (pod.serviceAccountName !== m.metadata.name) {
       errors.push(
-        `${where}: ServiceAccount ${pod.serviceAccountName} is not ${workload}`,
+        `${where}: runs as ${pod.serviceAccountName}, not its own service account ${m.metadata.name}`,
       );
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
@@ -879,6 +878,68 @@ function checkSlack(
         `${label}: NetworkPolicy/${policy.metadata.name}: egress ${JSON.stringify(ports)} is not ${JSON.stringify(SLACK_EGRESS)}`,
       );
     }
+  }
+  return errors;
+}
+
+/**
+ * A role given to the api and slack ServiceAccounts reaches the api, its jobs
+ * and slack, and no other Pod, beside static object store keys or without
+ * them, and with the External Secrets Operator writing the Secret.
+ */
+function checkApiAndSlackRoles(keys: boolean): string[] {
+  const label = `api and slack roles (static keys ${keys ? "on" : "off"})`;
+  const role = (component: string) =>
+    `arn:aws:iam::123456789012:role/${component}`;
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "-f",
+    awsExample,
+    "--set",
+    `secrets.objectStoreKeys=${keys}`,
+    ...["api", "slack"].flatMap((component) => [
+      "--set-json",
+      `serviceAccounts.${component}.annotations=${JSON.stringify({ [IRSA_ROLE]: role(component) })}`,
+    ]),
+  ]);
+  const errors = [
+    ...checkObjectStoreKeys(label, manifests, keys),
+    ...checkSlack(label, manifests, true),
+  ];
+  const componentOf = (m: Manifest) =>
+    m.metadata.labels?.["app.kubernetes.io/component"] ?? "";
+  const roles = new Map(
+    manifests
+      .filter((m) => m.kind === "ServiceAccount")
+      .map((m) => [
+        m.metadata.name,
+        (m.metadata as { annotations?: Record<string, string> }).annotations?.[
+          IRSA_ROLE
+        ],
+      ]),
+  );
+  const given: Record<string, string[]> = {};
+  for (const m of manifests) {
+    const got = roles.get(podSpecOf(m)?.serviceAccountName);
+    if (got !== undefined) given[got] = [...(given[got] ?? []), componentOf(m)];
+  }
+  const want = {
+    [role("api")]: ["api", "checkpoint-gc", "session-archive", "session-purge"],
+    [role("slack")]: ["slack"],
+  };
+  for (const [name, components] of Object.entries(want)) {
+    const got = (given[name] ?? []).sort();
+    if (JSON.stringify(got) !== JSON.stringify(components)) {
+      errors.push(
+        `${label}: ${name} reaches ${JSON.stringify(got)}, not ${JSON.stringify(components)}`,
+      );
+    }
+  }
+  const others = Object.keys(given).filter((name) => !(name in want));
+  if (others.length > 0) errors.push(`${label}: also given ${others.join()}`);
+  if (!manifests.some((m) => m.kind === "ExternalSecret")) {
+    errors.push(`${label}: no ExternalSecret rendered`);
   }
   return errors;
 }
@@ -3574,6 +3635,8 @@ errors.push(
     true,
   ),
   ...checkSlack("slack off", slackOff, false),
+  ...checkApiAndSlackRoles(false),
+  ...checkApiAndSlackRoles(true),
   ...checkIngress("default", render(["-f", ciDigests]), false),
   ...checkIngress(
     "default, ingress on",

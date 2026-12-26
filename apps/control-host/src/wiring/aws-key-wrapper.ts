@@ -70,7 +70,10 @@ export function awsKeyWrapper(
   ref: string,
   /** For tests: a server of their own, and bounds they can wait out. */
   options: {
-    client?: Pick<KMSClientConfig, "credentials" | "endpoint">;
+    client?: Pick<
+      KMSClientConfig,
+      "credentials" | "endpoint" | "requestHandler"
+    >;
     answerMs?: number;
     callMs?: number;
   } = {},
@@ -78,6 +81,8 @@ export function awsKeyWrapper(
   const client = new KMSClient({
     region: ref.split(":")[3] as string,
     maxAttempts: ATTEMPTS,
+    // AWS_ENDPOINT_URL is the object store's, which may not be AWS.
+    ignoreConfiguredEndpointUrls: true,
     requestHandler: {
       connectionTimeout: CONNECT_MS,
       requestTimeout: options.answerMs ?? ANSWER_MS,

@@ -624,6 +624,55 @@ describe("going back", () => {
   }, 60_000);
 });
 
+test("[보안] no transaction waits on a slow key service, while values are kept, opened and moved", async () => {
+  const SLOW_MS = 400;
+  const plain = await freshDb();
+  let open = 0;
+  let longest = 0;
+  let transactions = 0;
+  const db = new Proxy(plain, {
+    get(on, property) {
+      const field = Reflect.get(on, property);
+      if (property !== "transaction") {
+        return typeof field === "function" ? field.bind(on) : field;
+      }
+      return (work: (tx: Database) => Promise<unknown>, config: undefined) =>
+        on.transaction(async (tx) => {
+          const began = performance.now();
+          open += 1;
+          transactions += 1;
+          try {
+            return await work(tx);
+          } finally {
+            open -= 1;
+            longest = Math.max(longest, performance.now() - began);
+          }
+        }, config);
+    },
+  });
+  const kms = fakeKeyWrapper();
+  const next = fakeKeyWrapper();
+  const askedInside: string[] = [];
+  for (const wrapper of [kms, next]) {
+    wrapper.onCall = async () => {
+      if (open > 0) askedInside.push(wrapper.calls.at(-1)?.kind ?? "");
+      await Bun.sleep(SLOW_MS);
+    };
+  }
+  const { wrapperOf, keyOf } = services(kms, next);
+  const start = async (wrapper: FakeKeyWrapper) =>
+    (await openSecretBox(db, keyOf(wrapper), wrapperOf)).box;
+  const values = await filled(db, await start(kms));
+  expect(await values.opens(await start(kms), db)).toBe(true);
+  await moveToKey(db, keyOf(kms), keyOf(next), wrapperOf);
+  expect(await values.opens(await start(next), db)).toBe(true);
+
+  expect(askedInside).toEqual([]);
+  expect(kms.calls.length + next.calls.length).toBeGreaterThan(10);
+  expect(transactions).toBeGreaterThan(5);
+  expect(longest).toBeLessThan(SLOW_MS);
+}, 60_000);
+
 test.each(["no_answer", "key_disabled", "no_permission"] as const)(
   "[보안] a stored model key the service does not open (%s) reads as not opened, never as unset",
   async (reason) => {
