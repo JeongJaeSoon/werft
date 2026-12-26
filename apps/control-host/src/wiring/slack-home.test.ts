@@ -339,7 +339,7 @@ describe("the work the Home tab shows a person", () => {
     const paused = await routine(me, "My paused report", "paused");
     await routine(me, "My one run", "ended");
     await routine(other, "Their report");
-    await lookBack(me, "Look at the release");
+    const back = await lookBack(me, "Look at the release");
 
     const shown = await workOf(me);
     expect(shown.waiting).toEqual([
@@ -374,9 +374,10 @@ describe("the work the Home tab shows a person", () => {
       expect.arrayContaining([
         { id: on, paused: false },
         { id: paused, paused: true },
+        { id: back, paused: false },
       ]),
     );
-    expect(shown.scheduled).toHaveLength(2);
+    expect(shown.scheduled).toHaveLength(3);
   }, 30_000);
 
   test("what waits for its turn has no start", async () => {
@@ -499,6 +500,23 @@ describe("a move from the Home tab", () => {
     expect(
       (await workOf(me, homeWith("on"))).scheduled.map((row) => row.id),
     ).not.toContain(id);
+  }, 30_000);
+
+  test("one outside the agent's managing team sees and stops their own look back, and nobody else's", async () => {
+    const outside = await stage.member();
+    await client.query("DELETE FROM member_team_members WHERE user_id = $1", [
+      outside.userId,
+    ]);
+    const mine = await lookBack(outside, "Asked from outside");
+    const theirs = await lookBack(me, "Asked from inside");
+    const shown = async () =>
+      (await workOf(outside)).scheduled.map((row) => row.id);
+    expect(await shown()).toEqual([mine]);
+    expect(await move(outside, "follow_up_stop", theirs)).toBe("refused");
+    expect(await stateOf("conversation_follow_ups", theirs)).toBe("pending");
+    expect(await move(outside, "follow_up_stop", mine)).toBe("moved");
+    expect(await stateOf("conversation_follow_ups", mine)).toBe("cancelled");
+    expect(await shown()).toEqual([]);
   }, 30_000);
 
   test("one that is not there is refused as one that may not be moved is", async () => {
@@ -967,8 +985,16 @@ describe("the Home tab and the channels its work stands in", () => {
     // One with nothing there is told nothing of it: a look back counts once it
     // wakes its agent.
     await lookBack(admin, "Look in private");
-    expect((await workOf(admin)).unread).toBe(false);
-    expect((await workOf(admin, homeWith("on"))).unread).toBe(true);
+    expect((await workOf(admin, homeWith("record"))).unread).toBe(false);
+    expect((await workOf(admin)).unread).toBe(true);
+    // One that waits for a person stands there too.
+    await client.query(
+      `UPDATE conversation_follow_ups SET state = 'held',
+         end_reason = 'thread_quiet', held_at = now()
+       WHERE asked_by_id = $1 AND state = 'pending'`,
+      [admin.userId],
+    );
+    expect((await workOf(admin)).unread).toBe(true);
     // Nor is one who opens another agent's tab told of this one's.
     const elsewhere = { agentId: randomUUID() };
     for (const person of [runner, asker, admin]) {

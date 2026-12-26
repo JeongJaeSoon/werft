@@ -67,9 +67,9 @@ function turnKindOf(
  * by what the runtime was handed. A set replaces the thread's open one and a
  * cancel ends it, as the agent, when the same person asked for it: another
  * person's is neither moved nor taken back here. A set refused because its
- * chain waits for a person is kept, held with its note. While the pass wakes none
- * (`FOLLOW_UP_WAKING`) a set is refused and nothing is kept, since it would
- * be a promise nobody keeps; one set before is still cancelled.
+ * chain waits for a person is kept, held with its note. Where
+ * `FOLLOW_UP_WAKING` is not on, a set is refused and nothing is kept, since it
+ * would be a promise nobody keeps; one set before is still cancelled.
  */
 export function createFollowUpTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;

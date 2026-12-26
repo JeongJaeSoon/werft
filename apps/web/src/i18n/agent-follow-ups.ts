@@ -1,7 +1,7 @@
 export const agentFollowUpsKo = {
   "agent.followUps.title": "지켜보는 일",
   "agent.followUps.hint":
-    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
+    "이 에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
   "agent.followUps.loading": "지켜보는 일을 불러오는 중",
   "agent.followUps.emptyOpen": "지켜보는 일이 없습니다",
   "agent.followUps.emptyOpenHint":
@@ -46,7 +46,12 @@ export const agentFollowUpsKo = {
     "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
-  "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
+  "agent.followUps.reason.asker_gone":
+    "요청한 사람이 에이전트를 쓸 수 없게 됐거나, 비공개 채널에 없었습니다",
+  "agent.followUps.reason.thread_left":
+    "대화를 숨겼거나, 볼 수 있는 사람을 줄였습니다",
+  "agent.followUps.reason.server_down":
+    "제때 에이전트를 깨우지 못하고 때가 지났습니다",
   "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
   "agent.followUps.reason.restarted": "세션을 새로 시작해 끝났습니다",
   "agent.followUps.cancelOf": "{name} 끄기 ({time}에 건 것)",
@@ -59,7 +64,7 @@ export const agentFollowUpsKo = {
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "Watching",
   "agent.followUps.hint":
-    "What this agent set for itself while working. It goes on when a pull request has news or a reply it waits for comes. For a thread it said it would look at again, Werft for now only records when the time comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
+    "What this agent set for itself while working. It goes on when a pull request has news, a reply it waits for comes, or it is time to look at a thread again. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
   "agent.followUps.loading": "Loading what the agent is watching",
   "agent.followUps.emptyOpen": "Nothing is being watched",
   "agent.followUps.emptyOpenHint":
@@ -106,8 +111,12 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
     "Skipped because of a problem with the model connection. Please let a workspace admin know.",
   "agent.followUps.reason.waits_for_person":
     "The same answer came three times in a row; it waits for a person",
+  "agent.followUps.reason.asker_gone":
+    "Whoever asked could no longer use the agent, or was not in its private channel",
+  "agent.followUps.reason.thread_left":
+    "The conversation was hidden, or shared with fewer people",
   "agent.followUps.reason.server_down":
-    "Its time passed while the server was down",
+    "Its time passed before the agent could be woken",
   "agent.followUps.reason.thread_quiet": "No new post in the thread for 7 days",
   "agent.followUps.reason.restarted": "Ended when the session started over",
   "agent.followUps.cancelOf": "Turn off {name} (set {time})",
@@ -120,7 +129,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.title": "見守っていること",
   "agent.followUps.hint":
-    "このエージェントが作業の途中で設定したものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
+    "このエージェントが作業の途中で設定したものです。PRに動きがあるか、待っていた返信が来るか、スレッドをもう一度見ると決めた時刻になれば続けます。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DMで設定したものは本人にだけ表示されます。",
   "agent.followUps.loading": "見守っていることを読み込み中",
   "agent.followUps.emptyOpen": "見守っていることはありません",
   "agent.followUps.emptyOpenHint":
@@ -166,8 +175,12 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "モデル接続に問題があるためスキップしました。ワークスペース管理者に知らせてください。",
   "agent.followUps.reason.waits_for_person":
     "同じ返答が 3 回続いたため、人を待っています",
+  "agent.followUps.reason.asker_gone":
+    "依頼した人がエージェントを使えなくなったか、非公開チャンネルにいませんでした",
+  "agent.followUps.reason.thread_left":
+    "会話が非表示になったか、見られる人が減りました",
   "agent.followUps.reason.server_down":
-    "サーバーが止まっている間に時刻が過ぎました",
+    "エージェントを呼び起こせないまま時刻が過ぎました",
   "agent.followUps.reason.thread_quiet":
     "7 日間スレッドに新しい投稿がありません",
   "agent.followUps.reason.restarted":

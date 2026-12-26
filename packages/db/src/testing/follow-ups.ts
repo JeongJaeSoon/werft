@@ -100,15 +100,21 @@ export const FOLLOW_UP_APP = "A0FOLLOW";
 export async function followUpPlace(
   db: Database,
   world: FollowUpWorld,
-  binding: { kind?: "public_channel" | "private_channel" } = {},
+  binding: {
+    kind?: "public_channel" | "private_channel";
+    /** The caller publishes the agent with a release of its own. */
+    unpublished?: true;
+  } = {},
 ): Promise<{ installationId: string; bindingId: string }> {
   const installationId = randomUUID();
   const bindingId = randomUUID();
   // Published: nobody but its admins may use one that is not.
-  await makeFixtureRelease(db, {
-    workspaceId: world.workspaceId,
-    agentId: world.agentId,
-  });
+  if (!binding.unpublished) {
+    await makeFixtureRelease(db, {
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+    });
+  }
   await db.execute(sql`
     UPDATE agents SET conversation_rollout = 'on'
     WHERE id = ${world.agentId}::uuid`);

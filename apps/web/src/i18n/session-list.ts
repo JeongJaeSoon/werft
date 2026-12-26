@@ -42,7 +42,7 @@ export const sessionListKo = {
   "mySessions.tab.ended": "끝남",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
-    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
+    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
   "mySessions.stopped": "사람이 볼 일",
   "mySessions.count": "{count}개",
   "mySessions.when": "시각",
@@ -160,7 +160,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "mySessions.tab.ended": "Ended",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
-    "What agents set for themselves while working. They go on when a pull request has news or a reply they wait for comes. For a thread one said it would look at again, Werft for now only records when the time comes.",
+    "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
   "mySessions.stopped": "Needs a look",
   "mySessions.count": "Total {count}",
   "mySessions.when": "When",
@@ -279,7 +279,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
-    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
+    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあるか、待っていた返信が来るか、スレッドをもう一度見ると決めた時刻になれば続けます。",
   "mySessions.stopped": "人の確認が必要",
   "mySessions.count": "{count}件",
   "mySessions.when": "日時",

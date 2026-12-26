@@ -84,7 +84,6 @@ async function followUpComes(id: string): Promise<void> {
   await followUpDueSince(w.db, id, MINUTE);
   const [due] = await schema.createPostgresFollowUpStore(w.db).due(10);
   if (due?.followUp.id !== id) throw new Error("the follow-up is not due");
-  // The pass itself only records for now, so its wake is called here.
   const woke = await createFollowUpWakes({
     ...threadWakeDeps(wakeDeps(), schema.createPostgresToldFollowUps(w.db)),
     late: async () => {
@@ -405,6 +404,12 @@ describe.each([
       receiptId: randomUUID(),
     });
     expect(narrowed.outcome).toBe("changed");
+    // Before what is set next, which its time coming moves back by an hour.
+    await w.client.query(
+      `UPDATE session_links SET revoked_at = now() - interval '2 hours'
+       WHERE session_id = $1 AND revoked_at IS NOT NULL`,
+      [first?.session_id],
+    );
     await wakes(thread);
     const next = await w.runNext(SPAWN);
     await w.endings();

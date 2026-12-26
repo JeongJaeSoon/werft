@@ -185,7 +185,7 @@ Public channel replies are visible only to workspace admins and that agent's adm
 The **Watching** section on the agent's **Conversation log** tab lists two kinds of items. You see only those from conversations you can view.
 
 - **Waits**: A session waits for the CI, a review, or the merge of a pull request. The server has the session carry on once it happens. See [Wait for a pull request and carry on](/sessions/waiting-and-resume#waits) for how to set one and when it stops.
-- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. At present, the wake pass only records its decision in server logs and does not wake the agent. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
+- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. When the time comes, the agent wakes once, reads the thread again, and replies if there is something to say. The cost of that turn comes out of the agent's budget. See [below](#reminder-ends) for when a reminder ends without waking it. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
 
 1. Open the agent's **Conversation log** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
 2. Expand a wait to see its pull request, the agent's note, and what has come in.
@@ -193,6 +193,20 @@ The **Watching** section on the agent's **Conversation log** tab lists two kinds
 4. To stop an open item, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.
 
 The same items show in two more places, where you can also turn them off: what you asked for under the **Watching** tab of **My sessions**, and what a session watches as a card at the end of its conversation.
+
+### When a reminder ends without waking the agent [#reminder-ends]
+
+If any of these holds when the time comes, the reminder ends and the agent is not woken. **Ended** shows why.
+
+- The agent is stopped, or has no admin.
+- The agent's budget is 0 or used up.
+- The channel is archived or the agent is not in it, or the channel is shared with another organization.
+- The message that asked for it was deleted.
+- The person who asked can no longer use the agent, or is not in the private channel. Leaving a public channel does not end it.
+- The thread's session was hidden, or shared with fewer people.
+- More than 10 minutes have passed since its time. When the server comes back after being down, it does not wake everything it missed. A line in the thread says the reminder was skipped.
+
+If you upgraded from a version that did not wake reminders, those whose time passed before the upgrade end without a word in the thread. While a thread has a reminder still to come, the [cleanup of unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) neither warns about its session nor hides it.
 
 The paths this screen calls accept only a signed-in web session; API keys are refused. `GET /v1/watches` filters with `agent_id` or `session_id` (neither returns what you asked for; both together get `400`) and `state=open` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `open_count` and `ended_count`. `POST /v1/waits/{wait_id}/cancel` ends a wait. `GET /v1/agents/{id}/follow-ups` returns reminders only. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
 

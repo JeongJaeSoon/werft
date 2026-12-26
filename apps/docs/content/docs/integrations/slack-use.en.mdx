@@ -57,7 +57,7 @@ Open the agent's app in Slack and its **Home** tab shows the work you gave this 
 
 - **Waiting for you**: Questions and permission requests that need your answer. They come from work you asked for, questions that mention you, and requests whose asker has left the workspace. Click **Answer** to answer in a window. A request that can't be answered in Slack has **Open on the web** instead.
 - **In progress**: Work you started that is not over. Click a title to go to its thread. Work you may stop has a **Stop** button.
-- **Scheduled work**: The [routines](#routine) you made. The people who may **Pause** one or **Turn back on** a paused one are the same as in the web console. A button you may not use is not shown.
+- **Scheduled work**: The [routines](#routine) you made, and what the agent will [look at once more](#look-back) because you asked. The people who may **Pause** one or **Turn back on** a paused one are the same as in the web console. A button you may not use is not shown. A one-time follow-up can be stopped but not turned back on.
 - **Linked accounts**: Your linked Slack and GitHub accounts. Click **Manage** to link or unlink them. Other accounts, such as MCP servers, are linked and unlinked on the web.
 - **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown. **Add to a channel** opens the agent's **Slack** tab in the web console.
 
@@ -73,7 +73,7 @@ An existing Slack app shows the Home tab only after the API sends its app manife
 
 Every agent uses the same link. If you unlink an account on one agent's Home tab, it is unlinked for the other agents and in the web console too.
 
-- **Slack account**: Work you started from Slack stops, and requests waiting for an answer are declined. Routines you made keep running. Link the account again to ask for new work.
+- **Slack account**: Work you started from Slack stops, and requests waiting for an answer are declined. Routines you made keep running. A [one-time follow-up](#look-back) in a private channel is cancelled unless you link the account again before it is due. Link the account again to ask for new work.
 - **GitHub account**: Commits of the work you ask for no longer carry your name. Link the account again and new commits carry it.
 
 ## Starter questions [#starter-questions]
@@ -206,6 +206,15 @@ In Slack you can ask the agent what it does at set times, and pause a routine in
 - **Asking**: In a channel, the agent tells only what everyone who reads that channel may see. That is the channel's own routines and, when no guest or other organization is there, those of other public channels. It does not name a routine of another private channel, or say that there is one. In a direct message it also tells the routines you can see in the web console.
 - **Pausing**: Werft checks at that moment whether the person asking may pause the routine. Once it is paused, a line in the thread says who paused it and when, with a **Turn back on** button. If it is not clear which routine you mean, the agent asks first.
 - **Turning back on**: Words alone do not turn a routine back on. The agent posts a **Turn back on** button in the thread, and it runs again once a person presses it. The line that said it was paused then loses its button and says when it was turned back on. The same happens when it is turned back on from the Home tab or the web console.
+
+### Have it look once more later [#look-back]
+
+In a channel thread you can ask the agent to look again once, later. For example: `@agent check again tomorrow morning whether this PR was merged`
+
+- **When the time comes**: The agent reads the thread again and replies if there is something to say. The cost comes out of the agent's budget. See [when it ends without waking the agent](/sessions/lifecycle#reminder-ends).
+- **Where**: Only in a channel thread, not in a direct message or in a channel shared with another organization. Each thread holds one. One that someone else asked for is not changed, so ask in a new thread.
+- **Asking**: The agent includes it when you ask what it does at set times. If some are missing because Werft could not check who is in a private channel, the agent says so.
+- **Stopping**: It stops at once when the person who asked for it says so. When an admin of the agent or a workspace admin asks, a **Stop** button is posted, and pressing it stops the follow-up. You can also stop it from the Home tab or under **Watching** in the web console. A stopped one is not turned back on. Ask again if you need it.
 
 ## Proposals from the agent
 

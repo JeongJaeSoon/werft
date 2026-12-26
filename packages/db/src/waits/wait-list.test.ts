@@ -305,7 +305,7 @@ describe("the waits a scope lists", () => {
           channelId: FOLLOW_UP_CHANNEL,
         });
         const place = { ...world, conversationId: conversation.id };
-        await followUpPlace(db, place, { kind });
+        await followUpPlace(db, place, { kind, unpublished: true });
         const topicId = await followUpThread(db, place, "1700000000.000100");
         const open = await armedWait(db, world, {
           place: {

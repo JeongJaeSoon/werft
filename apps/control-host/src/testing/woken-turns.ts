@@ -70,7 +70,7 @@ export async function wokenTurnWorld(
 ) {
   const db = drizzle(client, { schema }) as unknown as schema.Database;
   const world: FollowUpWorld = await followUpWorld(db);
-  const place = await followUpPlace(db, world);
+  const place = await followUpPlace(db, world, { unpublished: true });
   const sink = new MemoryLogSink();
   const logger = new StructuredLogger({ sinks: [sink] });
   const secretKey = SecretKey.fromHex(
