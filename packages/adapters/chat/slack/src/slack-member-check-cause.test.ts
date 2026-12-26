@@ -245,6 +245,25 @@ describe("asking again", () => {
     expect(await t.members.appFailure(ASKER)).toBeNull();
   });
 
+  test("a failure another process kept is not asked about before it is due", async () => {
+    const t = setup({
+      checks: {
+        failureFor: async () => ({
+          installationId: INSTALL,
+          agentId: AGENT,
+          channelId: REF.channelId,
+          cause: "rate_limited",
+          againAt: new Date("2026-12-26T10:05:00.000Z"),
+          due: false,
+          linked: true,
+        }),
+      },
+    });
+    expect(await t.members.appFailure(ASKER)).not.toBeNull();
+    await t.members.idle();
+    expect(t.calls()).toBe(0);
+  });
+
   test("a failure that cannot be kept leaves the check's own answer as it is", async () => {
     const down = async () => {
       throw new Error("down");

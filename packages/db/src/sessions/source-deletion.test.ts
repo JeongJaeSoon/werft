@@ -330,30 +330,66 @@ describe("a deleted source stops the session", () => {
     expect((await row(sessionId)).admissionState).toBe("closed");
   });
 
+  /** A session whose worker runs its first turn, with `waiting` more. */
+  async function running(waiting = 0) {
+    const sessionId = await create(slackMessage(A));
+    for (let sent = 0; sent < waiting; sent += 1) {
+      expect((await append(sessionId, null)).outcome).toBe("accepted");
+    }
+    const workspaceId = await workspaceOf(sessionId);
+    const gateway = testWorkerGateway(
+      db,
+      testSessionCatalog({
+        models: [TEST_MODEL],
+        repositories: {
+          app: {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+      }),
+    );
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    const { input } = await gateway.nextInput(worker.principal, worker.scope);
+    expect(input?.turn_id).toBe("1");
+    return { sessionId, workspaceId, gateway, worker };
+  }
+
+  const terminated = async (executionId: string) => {
+    const [execution] = await db
+      .select({ desired: schema.executions.desiredState })
+      .from(schema.executions)
+      .where(eq(schema.executions.id, executionId));
+    return execution?.desired === "terminated";
+  };
+
+  test.each([
+    ["a live worker is left to save the turn it runs", "running", false],
+    ["a worker that ended with its turn open goes", "lost", true],
+  ] as const)("%s", async (_which, state, goes) => {
+    const { sessionId, workspaceId, worker } = await running();
+    await db
+      .update(schema.attempts)
+      .set({ state })
+      .where(eq(schema.attempts.sessionId, sessionId));
+    await createPostgresSlackSourceMarkStore(db).markDeleted(
+      mark(workspaceId, A),
+    );
+    expect((await row(sessionId)).admissionState).toBe("pausing");
+    expect(await terminated(worker.executionId)).toBe(goes);
+  });
+
   test.each([
     ["a worker between turns", "active"],
+    ["one with a message still waiting", "queued"],
     ["one a pause waits for", "pausing"],
   ] as const)(
     "%s goes with all it left running, and its slot comes back",
-    async (_which, admissionState) => {
-      const sessionId = await create(slackMessage(A));
-      const workspaceId = await workspaceOf(sessionId);
-      const gateway = testWorkerGateway(
-        db,
-        testSessionCatalog({
-          models: [TEST_MODEL],
-          repositories: {
-            app: {
-              url: "https://example.invalid/app.git",
-              branch: "main",
-              auth: { kind: "github_app", registered: true },
-            },
-          },
-        }),
+    async (_which, state) => {
+      const { sessionId, workspaceId, gateway, worker } = await running(
+        state === "queued" ? 1 : 0,
       );
-      const { worker } = await claimLaunch(db, gateway, sessionId);
-      const { input } = await gateway.nextInput(worker.principal, worker.scope);
-      expect(input?.turn_id).toBe("1");
       await gateway.finalize(worker.principal, {
         ...worker.scope,
         turn_id: "1",
@@ -367,7 +403,7 @@ describe("a deleted source stops the session", () => {
         },
         checkpoint: checkpointOf(sessionId, 0),
       });
-      if (admissionState === "pausing") {
+      if (state === "pausing") {
         const paused = await createPostgresSessionControl(db).pauseAtomic({
           ...control(),
           sessionId,
@@ -382,11 +418,7 @@ describe("a deleted source stops the session", () => {
       );
 
       expect((await row(sessionId)).admissionState).toBe("pausing");
-      const [execution] = await db
-        .select({ desired: schema.executions.desiredState })
-        .from(schema.executions)
-        .where(eq(schema.executions.id, worker.executionId));
-      expect(execution).toEqual({ desired: "terminated" });
+      expect(await terminated(worker.executionId)).toBe(true);
       await expect(
         gateway.nextInput(worker.principal, worker.scope),
       ).rejects.toThrow();

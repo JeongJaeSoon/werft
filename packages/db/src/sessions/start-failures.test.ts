@@ -286,5 +286,15 @@ describe("[보안] a failed start an earlier build stored", () => {
       const id = await insert(sessionId, operation, error);
       expect(await errorRead(id)).toEqual(error);
     }
+    const status = {
+      phase: "failed",
+      code: "INTERNAL_ERROR",
+      message: "its own",
+      resume_failed: { code: "CONTROL_SUPERSEDED", message: "superseded" },
+    };
+    await db
+      .insert(events)
+      .values({ sessionId, type: "status", payload: status });
+    expect((await readBack(sessionId)).events.at(-1)).toEqual(status);
   }, 60_000);
 });
