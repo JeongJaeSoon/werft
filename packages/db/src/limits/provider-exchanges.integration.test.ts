@@ -17,6 +17,7 @@ import { Pool, type PoolClient } from "pg";
 import {
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
+  settleDeadUnknownBudget,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -724,6 +725,56 @@ integration("a budgeted open under concurrent writers", () => {
         spentCostUsd: 0.0084,
         reservedTokens: 0,
       });
+    }, 20_000);
+
+    test("two servers' passes over a call unknown for a day, and its late report: charged once, at the report", async () => {
+      const { who, exchangeId, accountId, lock } = await expiredCall();
+      await lock.end();
+      await reconcile();
+      await db
+        .update(budgetReservations)
+        .set({ unknownAt: sql`now() - interval '25 hours'` })
+        .where(eq(budgetReservations.callId, exchangeId));
+      const settle = () =>
+        settleDeadUnknownBudget(asDb(), { limit: 100, dryRun: false });
+      const holder: PoolClient = await pool.connect();
+      await holder.query("BEGIN");
+      await holder.query(
+        "SELECT pg_advisory_xact_lock($1::int, hashtext($2))",
+        [LOCK_SPACE, exchangeId],
+      );
+      let passes: ReturnType<typeof settle>[] = [];
+      let reporting: Promise<unknown> | undefined;
+      try {
+        passes = [settle(), settle()];
+        for (const pass of passes) expect(await waits(pass)).toBe("waited");
+        reporting = createPostgresWorkerUnitOfWork(
+          asDb(),
+        ).recordProviderUsageAtomic({
+          exchangeId,
+          ...who,
+          usage: { ...RESERVE, outputTokens: 80, estimated: false },
+          priceFor: () => ({ costUsd: 0.0084, pricedBy: "table" }),
+        });
+        expect(await waits(reporting)).toBe("waited");
+      } finally {
+        await holder.query("COMMIT");
+        holder.release();
+      }
+      const settled = (await Promise.all(passes)).flat();
+      expect(settled.map((line) => line.callId)).toEqual([exchangeId]);
+      expect(await reporting).toMatchObject({ outcome: "recorded" });
+      expect(await accountRow(accountId)).toMatchObject({
+        spentCostUsd: 0.0084,
+        spentTokens: RESERVE.inputTokens + 80,
+        reservedCostUsd: 0,
+        reservedTokens: 0,
+      });
+      const [session] = await db
+        .select({ costUsd: sessions.costUsd })
+        .from(sessions)
+        .where(eq(sessions.id, who.sessionId));
+      expect(session?.costUsd).toBe(0.0084);
     }, 20_000);
   });
 });

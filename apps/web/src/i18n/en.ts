@@ -94,7 +94,7 @@ export const slackEn = {
   "slack.error.eventsUrl":
     "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
-    "App creation is still being checked. Ask an administrator to check Slack for the app, then refresh.",
+    "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
     "Install the Slack app before connecting channels.",
   "slack.error.denied":
@@ -191,6 +191,8 @@ export const slackEn = {
   "slack.deleteWarning":
     "Deletes the app in Slack along with its stored credentials. This can't be undone; connecting again makes a new app.",
   "slack.deleted": "Slack app deleted.",
+  "slack.deletedStillCleaning":
+    "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
   "slack.deletedCleanupFailed":
     "Slack app deleted in Werft, but Slack's side could not be cleaned up. Delete the app in Slack's app management page (api.slack.com/apps).",
   "slack.deletedTokenUnreadable":
@@ -217,6 +219,7 @@ export const slackEn = {
   "slack.channelConnect": "Connect {channel}",
   "slack.channelsAudience":
     "Everyone in a connected channel reads the replies, including people outside the responsible team.",
+  "slack.connectedChannels": "Connected channels",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
@@ -228,38 +231,21 @@ export const slackEn = {
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
   "slack.proactive": "Propose first",
-  "slack.proactive.sentence.mixed":
-    "Channels where it proposes first: {proposing}. Channels where it answers only when called: {calling}.",
-  "slack.proactive.sentence.allProposing":
-    "This agent proposes first in every connected channel.",
-  "slack.proactive.sentence.allCalling":
-    "For now it answers only when called, in every channel.",
-  "slack.proactive.sentence.noChannels":
-    "Once you connect a channel, it proposes first there.",
-  "slack.proactive.sentence.waiting":
-    "When it joins its first channel it only listens for a day, then starts proposing first on its own.",
-  "slack.proactive.sentence.listening":
-    "For now it only listens. It starts proposing first on its own from {time}.",
-  "slack.proactive.sentence.off":
-    "This agent proposes first in no channel. When called, it still answers.",
+  "slack.proactive.hint":
+    "It reads channel messages without being called and proposes work it finds. A person starts it. Reading costs model usage.",
+  "slack.proactive.firstDay.waiting":
+    "It answers when called from now on. It starts proposing first a day after its first channel invite.",
+  "slack.proactive.firstDay.listening":
+    "It answers when called from now on. It starts proposing first at {time}.",
   "slack.proactive.unavailable":
-    "This install has no conversation runtime, so Propose first cannot be turned on.",
-  "slack.proactive.offNote":
-    "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
-  "slack.proactive.threadNote":
-    "In a thread it is already talking in, it keeps answering without being called.",
+    "This install has no response server, so Propose first cannot be turned on. When called, it opens a session to answer.",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
   "slack.proactive.changedWeb": "Changed on the web",
   "slack.proactive.savedOn": "Propose first is on.",
   "slack.proactive.savedOff": "Propose first is off.",
-  "slack.proactive.confirmTitle": "Turn on Propose first?",
-  "slack.proactive.confirmBody":
-    "The way it answers mentions changes to the new one too, and turning this off later does not change it back.",
-  "slack.proactive.confirm": "Turn on",
   "slack.channelColumn": "Channel",
-  "slack.useColumn": "In use",
   "slack.listenRefused": "Not saved",
   "slack.reportColumn": "Reports",
   "slack.report.notify_only": "Notifications only",
@@ -298,9 +284,10 @@ export const slackEn = {
     "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
   "slack.judgments.visibleOnly":
     "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
-  "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
+  "slack.judgments.hintQuiet":
+    "It does not propose first for now. When called, it still answers.",
   "slack.judgments.hintOn":
-    "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
+    "A conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust Propose first or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
@@ -308,7 +295,7 @@ export const slackEn = {
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":
-    "Turn on quiet listening; judgments appear once messages arrive in channels that listen to all messages.",
+    "Turn on Propose first; judgments appear once messages arrive in channels that listen to every message.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
@@ -321,11 +308,6 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
-  "slack.judgments.shadowSpeak":
-    "Shadow judgments over a day old: would have spoken {count}",
-  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
-  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
-  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",
@@ -389,6 +371,7 @@ export const slackEn = {
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
   "slack.channelId": "Channel ID: {id}",
+  "slack.privateChannel": "Private channel {id}",
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
@@ -440,6 +423,8 @@ export const slackEn = {
   "slack.approved": "Channel approved.",
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
+  "slack.channelSettings": "Channel settings",
+  "slack.channelSettingsOf": "{channel} settings",
   "slack.emergencyStop.action": "Emergency stop",
   "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",

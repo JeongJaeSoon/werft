@@ -31,6 +31,7 @@ import type {
 import {
   type Caller,
   CarriedInboundChanged,
+  effectiveListen,
   InboundPostTaken,
   inboundHandling,
   isStopRequest,
@@ -309,8 +310,7 @@ export function createSlackSessionHandler(
      * What becomes of an unmentioned post by the handling table: `current_path`
      * when the switch is off, or in `shadow` when the current path takes the
      * post itself; the post to hold in the buffer; or null when the table drops
-     * it. Shadow holds what the current path leaves, for a judgment that only
-     * records.
+     * it. Shadow holds what the current path leaves, to record a judgment only.
      */
     const bufferedInput = async (): Promise<
       BufferedInputReceipt | null | "current_path"
@@ -345,7 +345,7 @@ export function createSlackSessionHandler(
         input: event.thread_ts === undefined ? "top_level" : "reply",
         rollout: place.rollout,
         mode: live.mode,
-        listen: live.listen,
+        listen: effectiveListen(live.listen, place.awaitsInvite !== true),
         lifecycleStop,
       });
       const judged =

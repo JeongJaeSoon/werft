@@ -227,10 +227,27 @@ describe("reservations of unknown end of an ended turn", () => {
       receiptId: expect.any(String),
     });
     expect(await reservationOf(call.exchangeId)).toMatchObject({
-      state: "resolved",
-      resolution: "estimated",
+      state: "settled",
       settledCostUsd: call.held.costUsd,
       settledTokens: call.held.tokens,
+    });
+    // The usage reads count what the budget does.
+    const [session] = await db
+      .select({
+        costUsd: schema.sessions.costUsd,
+        tokens: schema.sessions.providerTokens,
+        estimated: schema.providerUsage.estimated,
+      })
+      .from(schema.sessions)
+      .innerJoin(
+        schema.providerUsage,
+        eq(schema.providerUsage.sessionId, schema.sessions.id),
+      )
+      .where(eq(schema.sessions.id, call.sessionId));
+    expect(session).toEqual({
+      costUsd: call.held.costUsd,
+      tokens: call.held.tokens,
+      estimated: true,
     });
     const after = await accountById(before.id);
     expect(after?.reservedTokens).toBe(
@@ -241,11 +258,12 @@ describe("reservations of unknown end of an ended turn", () => {
       before.spentCostUsd + call.held.costUsd,
       6,
     );
-    const [exchange] = await db
-      .select({ releasedAt: providerExchanges.releasedAt })
-      .from(providerExchanges)
-      .where(eq(providerExchanges.exchangeId, call.exchangeId));
-    expect(exchange?.releasedAt).not.toBeNull();
+    expect(
+      await db
+        .select()
+        .from(providerExchanges)
+        .where(eq(providerExchanges.exchangeId, call.exchangeId)),
+    ).toHaveLength(0);
     const [receipt, ...more] = await receiptsOf(call.exchangeId);
     expect(more).toHaveLength(0);
     expect(receipt?.actor).toBeNull();
@@ -269,9 +287,7 @@ describe("reservations of unknown end of an ended turn", () => {
   test("a failed turn's call is settled the same way", async () => {
     const call = await sessionCall({ turnStatus: "failed" });
     await settle();
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
   });
 
   test("a turn not ended keeps the hold", async () => {
@@ -285,6 +301,58 @@ describe("reservations of unknown end of an ended turn", () => {
     expect(await receiptsOf(call.exchangeId)).toHaveLength(0);
   });
 
+  test("a call whose turn never ended is settled once its end was unknown for a day, and its late report adjusts the session and the account alike", async () => {
+    const call = await sessionCall({ turnStatus: "outcome_unknown" });
+    const accountId = call.held.accountId as BudgetAccountId;
+    const unknownFor = (interval: string) =>
+      pool.query(
+        "UPDATE budget_reservations SET unknown_at = now() - $2::interval WHERE call_id = $1",
+        [call.exchangeId, interval],
+      );
+    const sessionCost = async () =>
+      (
+        await db
+          .select({ costUsd: schema.sessions.costUsd })
+          .from(schema.sessions)
+          .where(eq(schema.sessions.id, call.sessionId))
+      )[0]?.costUsd;
+    await unknownFor("23 hours 59 minutes");
+    await settle();
+    expect((await reservationOf(call.exchangeId))?.state).toBe("reserved");
+
+    await unknownFor("24 hours 1 minute");
+    await settle();
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
+    expect((await accountById(accountId))?.spentCostUsd).toBe(
+      call.held.costUsd,
+    );
+    expect(await sessionCost()).toBe(call.held.costUsd);
+
+    await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+      exchangeId: call.exchangeId,
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      usage: usage(5, 5),
+      priceFor: () => ({ costUsd: 0.25, pricedBy: "table" }),
+    });
+    expect((await accountById(accountId))?.spentCostUsd).toBeCloseTo(0.25, 6);
+    expect(await sessionCost()).toBe(0.25);
+    const { rows } = await pool.query<{ result: Record<string, unknown> }>(
+      "SELECT result FROM receipts WHERE operation = 'adjust_unknown_budget' AND result->>'call_id' = $1",
+      [call.exchangeId],
+    );
+    expect(rows).toEqual([
+      {
+        result: expect.objectContaining({
+          call_kind: "session",
+          session_id: call.sessionId,
+          charged_cost_usd: call.held.costUsd,
+          reported_cost_usd: 0.25,
+        }),
+      },
+    ]);
+  });
+
   test("a turn of unknown outcome ended with its session, once that is closed", async () => {
     const call = await sessionCall({ turnStatus: "outcome_unknown" });
     const running = await sessionCall({ turnStatus: "running" });
@@ -293,9 +361,7 @@ describe("reservations of unknown end of an ended turn", () => {
       .set({ admissionState: "closed" })
       .where(inArray(schema.sessions.id, [call.sessionId, running.sessionId]));
     await settle();
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
     // Terminated, its worker not yet seen gone: the call may still run.
     expect((await reservationOf(running.exchangeId))?.state).toBe("reserved");
   });
@@ -343,9 +409,31 @@ describe("reservations of unknown end of an ended turn", () => {
       .from(budgetAdjustments)
       .where(eq(budgetAdjustments.callId, call.exchangeId));
     expect(adjustments).toHaveLength(1);
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
+  });
+
+  test("a late report after the month turned adjusts the call's own month, not the new one", async () => {
+    const call = await sessionCall({ turnStatus: "cancelled" });
+    await settle();
+    const charged = await accountById(call.held.accountId as BudgetAccountId);
+    if (!charged) throw new Error("no account");
+    await pool.query(
+      "UPDATE budget_accounts SET period_start = (period_start - interval '1 month')::date WHERE id = $1",
+      [charged.id],
     );
+    const thisMonth = crypto.randomUUID() as BudgetAccountId;
+    await db.insert(budgetAccounts).values({ ...charged, id: thisMonth });
+    const untouched = await accountById(thisMonth);
+    await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+      exchangeId: call.exchangeId,
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      usage: usage(5, 5),
+      priceFor: () => ({ costUsd: 0, pricedBy: "table" }),
+    });
+    expect((await accountById(charged.id))?.spentTokens).toBe(
+      charged.spentTokens + 10 - call.held.tokens,
+    );
+    expect(await accountById(thisMonth)).toEqual(untouched);
   });
 
   test("a dead turn's hold on an agent's account leaves the unknown report and the session's limit; the account's total stays", async () => {
@@ -615,6 +703,7 @@ describe("reservations of unknown end of an ended turn", () => {
           asked.push(new PgDialect().sqlToQuery(turnId).sql);
           return ended(turnId);
         },
+        settleSessionCall: async () => false,
       };
       return { asked, turns };
     }
@@ -663,9 +752,7 @@ describe("reservations of unknown end of an ended turn", () => {
       ],
     });
     await settle();
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
   });
 
   test("an earlier ended turn does not settle a call of a later turn still open", async () => {
@@ -711,9 +798,7 @@ describe("reservations of unknown end of an ended turn", () => {
     });
     await settle();
     expect((await reservationOf(completed.exchangeId))?.state).toBe("reserved");
-    expect((await reservationOf(failed.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(failed.exchangeId))?.state).toBe("settled");
   });
 
   test("a batch's later failure leaves the committed settle and its callback", async () => {
@@ -743,14 +828,10 @@ describe("reservations of unknown end of an ended turn", () => {
     }
     expect(seen).toContain(first.exchangeId);
     expect(seen).not.toContain(second.exchangeId);
-    expect((await reservationOf(first.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(first.exchangeId))?.state).toBe("settled");
     expect((await reservationOf(second.exchangeId))?.state).toBe("reserved");
     await settle();
-    expect((await reservationOf(second.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(second.exchangeId))?.state).toBe("settled");
   });
 
   test("a settle is logged as it commits, even when a later one of the batch fails", async () => {
@@ -801,9 +882,7 @@ describe("reservations of unknown end of an ended turn", () => {
       logger,
       settle: (options) => settleDeadUnknownBudget(db, options),
     });
-    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
-      "estimated",
-    );
+    expect((await reservationOf(call.exchangeId))?.state).toBe("settled");
     const logged = records.filter(
       (record) =>
         (record.fields as { call_id?: string }).call_id === call.exchangeId,

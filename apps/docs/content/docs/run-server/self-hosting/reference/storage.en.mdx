@@ -121,7 +121,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 | Records of deletions not yet written to the bucket (`pending_deletion_records`) | PostgreSQL | Until written to the bucket | API, reconciler | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | On Docker, `50` MB × `5` files for each Compose service and session container (no limit on the trial LocalStack) | Rotation; a session container's logs are deleted with it | `x-logging` for Compose services, fixed for session containers, node driver on Kubernetes |
-| Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |
+| Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler | None |
 
 - **Content storage and masking**: prompts, replies, and tool I/O live in `turns.message`, session events, transcripts, and archived events. Event/log masking is documented in [Execution isolation](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림); `turns.message` and transcripts store raw content.
 - **Conversation records and buffer details**: deleting a Slack message or disabling channel listening clears buffered rows immediately (`werft_conversation_overheard_unlistened_dropped_total`), and channel summaries over `4,608` bytes fold every `10` minutes. Unsettled usage reservations continue counting toward session budgets and trigger a reconciler warning on lease expiry. For trace export see [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).
@@ -200,20 +200,18 @@ For a conversation deleted with an earlier release's server command, the followi
 - The reconciler deletes, once per conversation, what the command of `v0.6.16` and earlier left: the outbox rows (`slack_outbox`) of what the deleted turns posted or were to post to Slack, the routine turns that were already over at the delete, and the tasks the channel's introduction offered. A routine turn that was running at the delete stays, and so does anything queued or moved after it.
 - Restoring a backup deletes it again from the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용).
 
-## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
+## Budget reservations of unknown end [#끝을-모르는-예산-예약]
 
-Reservations marked `unknown_at` after missing usage reports past the `5`-minute lease are auto-settled by reconciler (`resolution: "estimated"`) `1` hour after call start once the turn has ended, and likewise for turn-less judgment and summary calls. A turn-less call is estimated from its request size: a quarter of the bytes sent count as input tokens, and output counts as `0`. Remaining rows (`outcome_unknown` turns, m2 calls whose turn was deleted, and old rows with no call class) are resolved via operator CLI.
+What a call spent is unknown when no usage report came within its `5`-minute lease. Its reserved amount stays held (`unknown_at`), and the reconciler counts it as spent on its own at the times below. Nobody has to do anything.
 
-```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --refund --reason "provider never billed"
-```
+| Call | When | Counted as spent |
+| --- | --- | --- |
+| A call of a cancelled or failed turn | `1` hour after the call started | The reserved amount |
+| A judgment or summary call with no turn | `1` hour after the call started | An estimate from the request size (a quarter of the bytes sent as input tokens, output `0`) |
+| Every other call | A day after its end became unknown | The reserved amount |
 
-- `list` prints read-only per-account counts, held cost/tokens, and oldest reservations (default `100`, max `1000`).
-- `resolve` settles up to `100` rows per run as `spent` (default) or `refunded` (`--refund --reason` required) and records audit receipt `resolve_unknown_budget`. The receipt says it was run on the server (`by: operator_cli`) and names no person.
-- Late usage reports arriving after resolution never reopen the reservation; the difference is applied once via `budget_adjustments` to the original month's account.
+- The amount is added to the budget and to the usage screen alike, with audit receipt `resolve_unknown_budget`.
+- If the real usage arrives later, the amount is corrected to it. The difference is applied once, to the budget of the month the call was made in, with audit receipt `adjust_unknown_budget`.
 
 ## Session event archive [#세션-이벤트-보관]
 

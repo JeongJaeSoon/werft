@@ -94,7 +94,7 @@ export const slackJa = {
   "slack.error.eventsUrl":
     "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
-    "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
+    "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
     "チャンネルの接続前に Slack アプリをインストールしてください。",
   "slack.error.denied":
@@ -189,6 +189,8 @@ export const slackJa = {
   "slack.deleteWarning":
     "Slack からアプリを削除し、保存した認証情報も削除します。元に戻せません。もう一度接続すると新しいアプリが作られます。",
   "slack.deleted": "Slack アプリを削除しました。",
+  "slack.deletedStillCleaning":
+    "Slack アプリを削除しました。Slack がまだ応答しないため、Slack 側の後片付けは Werft が続けて再試行します。",
   "slack.deletedCleanupFailed":
     "Werft では Slack アプリを削除しましたが、Slack 側の後片付けに失敗しました。Slack のアプリ管理画面（api.slack.com/apps）でアプリを削除してください。",
   "slack.deletedTokenUnreadable":
@@ -216,6 +218,7 @@ export const slackJa = {
   "slack.channelConnect": "{channel} に接続",
   "slack.channelsAudience":
     "このチャンネルの全員が返信を読めます。担当チーム外の人も含まれます。",
+  "slack.connectedChannels": "接続済みチャンネル",
   "slack.noConnectedChannels": "接続済みチャンネルはありません",
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
@@ -227,38 +230,21 @@ export const slackJa = {
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
   "slack.proactive": "先に提案する",
-  "slack.proactive.sentence.mixed":
-    "先に提案するチャンネルは{proposing}件、呼ばれたときだけ答えるチャンネルは{calling}件です。",
-  "slack.proactive.sentence.allProposing":
-    "このエージェントは、つないだすべてのチャンネルで先に提案します。",
-  "slack.proactive.sentence.allCalling":
-    "今は、すべてのチャンネルで呼ばれたときだけ答えます。",
-  "slack.proactive.sentence.noChannels":
-    "チャンネルをつなぐと、そのチャンネルで先に提案します。",
-  "slack.proactive.sentence.waiting":
-    "最初のチャンネルに入ると 1 日だけ聞いていて、そのあと自動で先に提案します。",
-  "slack.proactive.sentence.listening":
-    "今は聞いているだけです。{time} から自動で先に提案します。",
-  "slack.proactive.sentence.off":
-    "このエージェントは、どのチャンネルでも先に提案しません。呼ばれればそのまま答えます。",
+  "slack.proactive.hint":
+    "呼ばれなくてもチャンネルの投稿を聞き、できる作業を見つけて提案します。開始は人が押します。聞くのにもモデルの費用がかかります。",
+  "slack.proactive.firstDay.waiting":
+    "呼ばれれば今すぐ答えます。先に提案するのは、チャンネルに初めて招待されてから1日後です。",
+  "slack.proactive.firstDay.listening":
+    "呼ばれれば今すぐ答えます。先に提案するのは {time} からです。",
   "slack.proactive.unavailable":
-    "この環境には会話の実行環境がないため、「先に提案する」はオンにできません。",
-  "slack.proactive.offNote":
-    "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
-  "slack.proactive.threadNote":
-    "すでに会話しているスレッドでは、呼ばなくても続けて答えます。",
+    "この環境には応答サーバーがないため、「先に提案する」はオンにできません。呼ばれるとセッションを開いて答えます。",
   "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
   "slack.proactive.changedSlack": "Slack で変更",
   "slack.proactive.changedWebBy": "{name} さんがウェブで変更",
   "slack.proactive.changedWeb": "ウェブで変更",
   "slack.proactive.savedOn": "「先に提案する」をオンにしました。",
   "slack.proactive.savedOff": "「先に提案する」をオフにしました。",
-  "slack.proactive.confirmTitle": "「先に提案する」をオンにしますか？",
-  "slack.proactive.confirmBody":
-    "メンションに答える経路も新しいものに変わり、あとでオフにしても元には戻りません。",
-  "slack.proactive.confirm": "オンにする",
   "slack.channelColumn": "チャンネル",
-  "slack.useColumn": "使用",
   "slack.listenRefused": "保存されていません",
   "slack.reportColumn": "報告方式",
   "slack.report.notify_only": "通知のみ",
@@ -296,9 +282,10 @@ export const slackJa = {
     "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
   "slack.judgments.visibleOnly":
     "非公開チャンネルの記録はそのチャンネルにいる人だけに表示され、数は自分が見られるチャンネルだけを数えたものです。",
-  "slack.judgments.hintQuiet": "今はSlackに投稿しません。",
+  "slack.judgments.hintQuiet":
+    "今は先に提案しません。呼ばれればそのまま答えます。",
   "slack.judgments.hintOn":
-    "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
+    "加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、「先に提案する」の設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
@@ -306,7 +293,7 @@ export const slackJa = {
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":
-    "静かに聞くをオンにし、聞き取りが「すべてのメッセージ」のチャンネルにメッセージが届くと記録ができます。",
+    "「先に提案する」をオンにし、聞く範囲が「すべての投稿」のチャンネルにメッセージが届くと記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
   "slack.judgments.deferred": "見送り",
@@ -318,11 +305,6 @@ export const slackJa = {
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "直近{days}日間の作業の提案 {count}件",
   "slack.judgments.proposalResultCount": "{result} {count}件",
-  "slack.judgments.shadowSpeak": "1日経ったshadow判断: 発言したはず {count}件",
-  "slack.judgments.shadowSpeakCalled":
-    "うち後でそのスレッドで呼ばれた {count}件",
-  "slack.judgments.shadowQuietCalled": "黙った投稿で後で呼ばれた {count}件",
-  "slack.judgments.shadowSpeechHint": "返信スレッドは少なめに数えます",
   "slack.judgments.recent": "最近の判断",
   "slack.judgments.when": "判断日時",
   "slack.judgments.decision": "判断",
@@ -385,6 +367,7 @@ export const slackJa = {
   "slack.homeChannel": "ホームチャンネル",
   "slack.homeUnset": "未選択",
   "slack.channelId": "チャンネル ID: {id}",
+  "slack.privateChannel": "非公開チャンネル {id}",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
@@ -438,6 +421,8 @@ export const slackJa = {
   "slack.approved": "チャンネルを承認しました。",
   "slack.inactive": "無効",
   "slack.channelMenu": "{channel} のメニュー",
+  "slack.channelSettings": "チャンネルの設定",
+  "slack.channelSettingsOf": "{channel} の設定",
   "slack.emergencyStop.action": "緊急停止",
   "slack.emergencyStop.lift": "緊急停止を解除",
   "slack.emergencyStop.badge": "緊急停止中",

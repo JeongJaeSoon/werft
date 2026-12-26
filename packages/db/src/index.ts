@@ -84,7 +84,10 @@ import {
   agentOwnAddresses,
   cutAgentAddresses,
 } from "./sessions/egress-destinations.ts";
-import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
+import {
+  settleAtHeldIn,
+  settleEstimatedIn,
+} from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -985,7 +988,12 @@ export const createPostgresSchedulerStore = (
 export const settleDeadUnknownBudget = (
   db: Database,
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
-) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
+) =>
+  settleDeadUnknownBudgetWith(
+    db,
+    { conversationTurnEnded, settleSessionCall: settleAtHeldIn },
+    input,
+  );
 
 export {
   credentialLifetimesSection,

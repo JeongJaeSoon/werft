@@ -44,7 +44,6 @@ export const tableWritesBaseline = {
     "packages/db/src/agents/agents.ts -> surface_bindings": 1,
     "packages/db/src/github/agent-github.ts -> agents": 1,
     "packages/db/src/surface/agent-proactive.ts -> agents": 1,
-    "packages/db/src/surface/conversation-rollout.ts -> agents": 2,
     "packages/db/src/surface/repository-docker-notices.ts -> repository_docker_notices": 2,
     "packages/db/src/surface/slack-apps.ts -> agents": 2,
     "packages/db/src/usage/agent-usage.ts -> agent_usage": 2,
@@ -66,7 +65,6 @@ export const tableWritesBaseline = {
     "packages/db/src/limits/budget-month.ts -> installation_config": 1,
     "packages/db/src/sessions/achievement-rules.ts -> workspaces": 1,
     "packages/db/src/sessions/installation-settings.ts -> push_requests": 1,
-    "packages/db/src/surface/slack-apps.ts -> receipts": 1,
 
     // Slack and the conversation it carries: a post or a purge writes both.
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_topics": 1,

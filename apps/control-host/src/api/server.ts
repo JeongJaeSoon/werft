@@ -709,9 +709,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
-  startChannels: slackStartChannels,
-  threads: slackThreads,
-  postTexts: slackPostTexts,
+  ...slackLookups
 } = wireSlackBot({
   ...slackReads,
   bindings: surfaceBindingStore,
@@ -723,9 +721,7 @@ const {
 const sessionPlace = wireSlackSessionPlace({
   ...slackReads,
   bindings: surfaceBindingStore,
-  db,
   members: slackChannelMembers,
-  logger,
 });
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
@@ -764,7 +760,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
-  slackChannels: slackStartChannels,
+  slackChannels: slackLookups.startChannels,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -817,19 +813,21 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  postTexts: slackPostTexts,
+  ...slackLookups,
   ...inboxNotices,
   deletionRecords,
-  channels: slackStartChannels,
+  channels: slackLookups.startChannels,
 });
 const agentSettings = agentSettingRoutes({
   db,
   authorization,
   agents: agentStore,
-  routineThreads: slackThreads,
+  ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
   slackBindings,
+  slackApps: slackStores.apps,
+  catalog,
   deletionRecords,
   logger,
 });
@@ -896,7 +894,7 @@ const {
   lastNotice,
 } = wireSlackServices({
   ...slackReads,
-  authorization,
+  access,
   eventsGate: slackEventsGateOf(installationConfig),
   config: { api: slackConfigApi, tokens: slackConfigTokens },
   botApi: slackBotApi,
@@ -1738,7 +1736,7 @@ const conversationReads = wireConversationReads({
   ...slackReads,
   store: conversationReadToolStore,
   slack: slackBotApi,
-  threads: slackThreads,
+  threads: slackLookups.threads,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
@@ -2061,6 +2059,7 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
+  startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   pending: pendingRequests,
