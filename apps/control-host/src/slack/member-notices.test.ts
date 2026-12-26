@@ -34,7 +34,7 @@ test("a transfer reaches both people, and a revoke the key's owner, once each", 
   const [given, ...extra] = w.told(w.from);
   expect(extra).toEqual([]);
   expect(given?.text).toContain("프라이머리 오너를 김도현 님에게 넘겼습니다");
-  expect(given?.options.username).toBe("Werft · 한빛랩");
+  expect(given?.options).not.toHaveProperty("username");
   const texts = w.told(w.to).map((message) => message.text);
   expect(texts).toHaveLength(2);
   expect(texts.join("\n")).toContain("박하린 님이 한빛랩의 프라이머리 오너를");

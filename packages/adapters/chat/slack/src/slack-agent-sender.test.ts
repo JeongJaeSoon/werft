@@ -12,7 +12,7 @@ import {
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { slackAgentSender, slackSystemSender } from "./slack-sender-name.ts";
+import { slackAgentSender } from "./slack-sender-name.ts";
 
 // A task's rows go out as "agent [task]", the agent's other rows as the
 // agent, and an app without chat:write.customize as itself.
@@ -87,19 +87,6 @@ describe("slackAgentSender", () => {
     expect(slackAgentSender({ agentName: whole, taskTitle: "x" })).toBe(whole);
     expect(slackAgentSender({ agentName: `${whole}n`, taskTitle: "x" })).toBe(
       `${"n".repeat(49)}…`,
-    );
-  });
-});
-
-describe("slackSystemSender", () => {
-  test("names Werft and the workspace, a long workspace name cut to fit 50", () => {
-    expect(slackSystemSender("에이콘 랩스")).toBe("Werft · 에이콘 랩스");
-    // "Werft · " takes 8 of the 50.
-    expect(slackSystemSender("가".repeat(42))).toBe(
-      `Werft · ${"가".repeat(42)}`,
-    );
-    expect(slackSystemSender("가".repeat(43))).toBe(
-      `Werft · ${"가".repeat(41)}…`,
     );
   });
 });

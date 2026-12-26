@@ -82,7 +82,7 @@ Only a signed-in admin can install it, disconnect it or send a test, never an AP
 | Slack scope | Used for |
 | --- | --- |
 | `chat:write` | Sends a notice to the person by DM |
-| `chat:write.customize` | Shows the sender as **Werft · workspace name** |
+| `chat:write.customize` | Not used now. Notices come under the app's own name, `Werft (<workspace-slug>)` |
 | `openid`, `profile` | Confirms a member's Slack ID and name when they link their account. Each person who links agrees to it; installing the app does not ask for it |
 
 This app does not read the channel list, channel messages, DMs, email addresses or the member list. It asks for no permission to read and receives no Slack events, and there is no box to write in when you open it in Slack. To see whether the connection works, it checks only its own bot account's ID and the Slack workspace's name.

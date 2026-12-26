@@ -10,8 +10,9 @@ import { CONFIG_TOKEN_STATE_VALUES } from "./slack-apps.ts";
 // tells members of security events in a direct message.
 
 /**
- * All the bot may do: write, under the workspace's name. It reads nothing,
- * and a test pins the list.
+ * All the bot may do: write. Its notices go as the app itself, so
+ * `chat:write.customize` is asked for and not used. It reads nothing, and a
+ * test pins the list.
  */
 export const SLACK_SYSTEM_BOT_SCOPES = [
   "chat:write",
