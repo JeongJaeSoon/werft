@@ -247,7 +247,10 @@ function fixOf(
   );
   const [level] = levels;
   if (level === undefined) return null;
-  return levels.size > 1 ? fix : `networkAccess.denied.fix.key_rules.${level}`;
+  if (levels.size > 1) return fix;
+  return level === "agent"
+    ? "networkAccess.denied.fix.key_rules.agent"
+    : "networkAccess.denied.fix.key_rules.workspace";
 }
 
 /** An allow for the very address was added after its last refusal. */

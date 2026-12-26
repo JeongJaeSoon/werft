@@ -27,8 +27,9 @@ import {
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
  * admin registered it, on this connection or on a workspace one this
- * connection overrides, whose requests are then `openedBy`. `without` answers
- * as if that connection were deleted.
+ * connection overrides. `openedBy` is then what each such connection opens,
+ * this one's own included; empty when that is this one's own alone. `without`
+ * answers as if that connection were deleted.
  */
 export async function agentApiConnectionFields(
   db: Database,
@@ -93,15 +94,12 @@ export async function agentApiConnectionFields(
       ),
   );
   // The workspace connections this one overrides that open the same address,
-  // with the requests each opens; null when there is none, or when a
-  // workspace admin registered this one and it opens the address itself.
+  // with the requests each opens; null when there is none.
   const opener = alias(apiConnections, "opener");
   const openedBy =
     of.address === undefined
       ? sql<null>`NULL`
-      : sql<
-          { methods: string[] | null; pathPatterns: string[] }[] | null
-        >`CASE WHEN ${apiConnections.opensHosts} THEN NULL ELSE (${db
+      : sql<{ methods: string[] | null; pathPatterns: string[] }[] | null>`(${db
           .select({
             rules: sql`json_agg(DISTINCT jsonb_build_object('methods', ${opener.methods}, 'pathPatterns', ${opener.pathPatterns}))`,
           })
@@ -122,7 +120,7 @@ export async function agentApiConnectionFields(
               goesTo(sql`${theirs.connectionId}`),
               holdsKey(sql`${theirs.connectionId}`, "workspace"),
             ),
-          )}) END`;
+          )})`;
   const id = sql`${apiConnections.id}`;
   const rows = await db
     .select({
@@ -171,6 +169,14 @@ export async function agentApiConnectionFields(
   return rows.map(({ opensHosts, openedBy, ...field }) => ({
     ...field,
     opensAddress: opensHosts || openedBy !== null,
-    openedBy: openedBy ?? [],
+    openedBy:
+      openedBy === null
+        ? []
+        : [
+            ...(opensHosts
+              ? [{ methods: field.methods, pathPatterns: field.pathPatterns }]
+              : []),
+            ...openedBy,
+          ],
   }));
 }

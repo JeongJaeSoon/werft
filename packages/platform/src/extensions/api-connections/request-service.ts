@@ -34,8 +34,8 @@ export type ApiConnectionRequestField = {
   /** False: its key goes only to an address allowed apart. */
   opensAddress: boolean;
   /**
-   * What the workspace's connections it replaces open at the address, when
-   * they and not it open it.
+   * What opens the address when a workspace's connection it replaces does:
+   * that one's requests, and its own if it opens the address too.
    */
   openedBy: RequestRules[];
   methods: string[] | null;
@@ -488,16 +488,21 @@ export function createApiConnectionRequestService(deps: {
     if (named.size > 1) return refuse("two_connections");
     const [sent] = matched.values();
     const own = sent === undefined ? null : judge([allowOf(sent)]);
-    // A connection opens its address to its own key only, within what it, or
-    // the workspace's it replaces, opens.
+    // A connection opens its address to its own key only, within what it and
+    // the workspace's it replaces open.
     let opened: EntryVerdict | null = null;
     if (sent?.opensAddress === true) {
       // An open tunnel is rejudged only every 30 s; a block stops the key now.
       if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
         return refuse("not_connected", { reason: "blocked" });
       }
+      const rules = sent.openedBy.map(allowOf);
+      // Each alone first: one's paths refuse a traversal for all judged with it.
       opened =
-        sent.openedBy.length === 0 ? own : judge(sent.openedBy.map(allowOf));
+        rules.length === 0
+          ? own
+          : (rules.map((rule) => judge([rule])).find(({ pass }) => pass) ??
+            judge(rules));
     }
     if (own?.pass === false && sent?.followsAllowed === false) {
       return refuse(own.reason === "traversal" ? own.reason : "key_rules");
@@ -510,6 +515,8 @@ export function createApiConnectionRequestService(deps: {
           : refuse("not_connected", { reason: undefined });
       }
       const allowed = entries === null ? null : judge(entries);
+      // The proxy may hold the address to fewer entries than these: a model's
+      // endpoint only to the ones that name it, not to a wildcard's.
       if (allowed?.pass !== true || question.beyondRules === true) {
         return refuseBy([allowed, opened]);
       }
