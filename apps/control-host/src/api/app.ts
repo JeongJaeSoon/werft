@@ -65,6 +65,7 @@ import {
   CLOSING_IDLE_TIMEOUT_SECONDS,
   readBodyWithin,
   requestDeadline,
+  withinRequest,
 } from "./deadline.ts";
 import { keyMayCall } from "./key-routes.ts";
 import type { ApiKeyStore } from "./keys.ts";
@@ -75,6 +76,7 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import {
+  PHOTO_READ_MS,
   type PhotoVersions,
   personPaths,
   withPersonPhotos,
@@ -891,10 +893,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     (() => {
       throw new Error("nothing says which agents a caller is told of");
     });
-  // The answer is ready, and a write has landed: a photo never fails it.
+  // The answer is ready, and a write has landed: a photo neither fails it nor
+  // holds it up.
   const photoVersions: PhotoVersions = async (workspaceId, userIds) => {
+    const read = options.photoVersions;
+    if (!read) return new Map();
     try {
-      return (await options.photoVersions?.(workspaceId, userIds)) ?? new Map();
+      return await withinRequest(PHOTO_READ_MS, () =>
+        read(workspaceId, userIds),
+      );
     } catch (error) {
       logger.warn("Photos not read", { error: messageOf(error) });
       return new Map();

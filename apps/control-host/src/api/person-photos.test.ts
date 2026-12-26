@@ -21,8 +21,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { apiRoute, createApiApp } from "./app.ts";
+import { REQUEST_DEADLINE_MS } from "./deadline.ts";
 import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 import {
+  PHOTO_READ_MS,
   type PhotoVersions,
   personPaths,
   visitAnswerObjects,
@@ -37,10 +39,12 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
+    "api_keys.created_by_name",
     "awaiting_budget.admins",
     "listen_changed.by_name",
     "managing_team.member_names",
     "primary_owner_given.to_name",
+    "progress.waits_on_name",
     "slack_notices_ended.by_name",
     "summary.admins",
     "teams.member_names",
@@ -49,10 +53,12 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   "the person whose keys the path asks for": ["member.display_name"],
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
+    "allowlist.owner",
     "external_tenant_name",
     "external_user_name",
     "login",
     "pins.author",
+    "pins.reviewer",
     "review.author",
   ],
   "a Slack app or bot": [
@@ -100,6 +106,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "history.name",
     "lookupSlackChannels.name",
     "looked_at.name",
+    "place.channel_name",
     "search.name",
     "searchSlackChannels.name",
     "searchTeamSlackChannels.name",
@@ -121,6 +128,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listPersonalMcpConnections.name",
     "listSessionTurnToolCalls.name",
     "listWorkspaceMcpServers.name",
+    "mcp_servers.name",
     "param_name",
     "putAgentMcpToken.name",
     "putAgentWorkspaceMcpServers.name",
@@ -161,15 +169,18 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "full_name",
     "github_app.name",
     "github_apps.name",
+    "repositories.name",
     "template_name",
     "webhook_update.name",
   ],
-  "an API key": [
+  "an API key or a secret": [
+    "api_keys.name",
     "api_keys_revoked.name",
     "key.name",
     "key_revocation.name",
     "listApiKeys.name",
     "listMemberApiKeys.name",
+    "secrets.name",
   ],
   "a way to sign in": [
     "linkable.display_name",
@@ -187,9 +198,11 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listAgentRoutines.name",
     "routine.name",
     "routine_source.name",
+    "routines.name",
     "type.name",
     "type_name",
   ],
+  "a file": ["unread_files.name"],
   "a model, a figure or a choice": [
     "details.name",
     "env.name",
@@ -213,7 +226,8 @@ const holdsText = ({ type, items, anyOf = [], oneOf = [] }: Schema): boolean =>
     (one) => Object.keys(one).length > 0 && holdsText(one),
   );
 
-const NAMES = /^(names?|label|admins|author|login)$|_names?$/;
+const NAMES =
+  /names?$|^(label|login|person|people|users?|members?|leads?|admins?|owners?|author|sender|requester|approver|reviewer|creator|assignee)$/;
 
 const web = fakeWebSessions(randomUUID());
 const asking = (cookie: string) => ({
@@ -279,8 +293,10 @@ describe("each answer that names a person", () => {
     body: unknown,
     photoVersions: PhotoVersions,
     status = 200,
+    requestDeadlineMs = REQUEST_DEADLINE_MS,
   ) => {
     const app = createApiApp({
+      requestDeadlineMs,
       identity: web.identity,
       keyStore: web.keyStore,
       logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
@@ -327,8 +343,10 @@ describe("each answer that names a person", () => {
       for (const id of ids) {
         expect(text).toContain(`"photo_url":"/v1/members/${id}/photo?v=a1"`);
       }
-      const unnamed = bodyOf(operation.operationId, someone(null));
-      expect(await answer(operation, unnamed, everyone)).toEqual(unnamed);
+      for (const none of [null, ""]) {
+        const unnamed = bodyOf(operation.operationId, someone(none));
+        expect(await answer(operation, unnamed, everyone)).toEqual(unnamed);
+      }
     },
   );
 
@@ -349,6 +367,30 @@ describe("each answer that names a person", () => {
         throw new Error("connection refused");
       }),
     ).toEqual(kim);
+  });
+
+  describe("a write that landed, when the photos never come", () => {
+    const created = PEOPLE.find(
+      ({ operationId }) => operationId === "createApiKey",
+    );
+    if (!created) throw new Error("a new API key names no person");
+    const body = bodyOf(created.operationId, () => ({
+      user_id: randomUUID(),
+      display_name: "Kim",
+    }));
+    const never: PhotoVersions = () => new Promise(() => {});
+
+    test("answers as it did, once the photos' own time is up", async () => {
+      const started = performance.now();
+      expect(await answer(created, body, never, 201)).toEqual(body);
+      expect(performance.now() - started).toBeLessThan(PHOTO_READ_MS + 1_000);
+    });
+
+    test("answers as it did before a request with less time left runs out", async () => {
+      expect(
+        await answer(created, body, never, 201, PHOTO_READ_MS - 100),
+      ).toEqual(body);
+    });
   });
 
   test("a refusal asks for no photo", async () => {

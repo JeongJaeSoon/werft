@@ -110,10 +110,16 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function namedPersonId(object: Json): string | null {
   const id = object.user_id ?? object.id ?? object.key;
   const name = object.display_name ?? object.name ?? object.label;
-  return typeof id === "string" && UUID.test(id) && typeof name === "string"
+  return typeof id === "string" &&
+    UUID.test(id) &&
+    typeof name === "string" &&
+    name !== ""
     ? id.toLowerCase()
     : null;
 }
+
+/** How long an answer that is ready waits for its photos. */
+export const PHOTO_READ_MS = 1_000;
 
 /** The versions of the photos of these people, of members of the workspace. */
 export type PhotoVersions = (

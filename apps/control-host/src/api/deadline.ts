@@ -1,6 +1,8 @@
 import { AUDIT_EXPORT_MEDIA_TYPE } from "@werft-ai/contracts";
 import {
+  currentDeadline,
   RequestDeadline,
+  RequestDeadlineExceededError,
   runWithDeadline,
   runWithRequestSignal,
 } from "@werft-ai/db/pool";
@@ -105,6 +107,37 @@ export function beyondRequest<A extends unknown[], T>(
     runWithDeadline(new RequestDeadline(performance.now() + deadlineMs), () =>
       runWithRequestSignal(undefined, () => work(...args)),
     );
+}
+
+// Kept back from what an answer that is ready may still wait for, so the
+// request's own deadline never overtakes it.
+export const ANSWER_RESERVE_MS = 250;
+
+/**
+ * Runs `work` for `limitMs` at most, the wait for a connection included, and
+ * for less when the request has less left. Past that it rejects, whether or
+ * not `work` ever settles, and what `work` holds of the pool is let go.
+ */
+export async function withinRequest<T>(
+  limitMs: number,
+  work: () => Promise<T>,
+): Promise<T> {
+  const left = currentDeadline()?.remainingMs() ?? Number.POSITIVE_INFINITY;
+  const ms = Math.min(limitMs, left - ANSWER_RESERVE_MS);
+  if (ms <= 0) throw new RequestDeadlineExceededError();
+  const deadline = new RequestDeadline(performance.now() + ms);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      deadline.expire();
+      reject(new RequestDeadlineExceededError());
+    }, ms);
+  });
+  try {
+    return await Promise.race([runWithDeadline(deadline, work), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Wall-clock cap on receiving a body. The idle clock alone never fires on a

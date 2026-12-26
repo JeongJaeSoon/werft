@@ -613,6 +613,10 @@ describe("an agent's character, over the real policy and stores", () => {
 
   test("creation keeps the one chosen, and gives one no other agent has when none is", async () => {
     const here = await world();
+    // The agent already there was given one by its id, which may be a crab.
+    await here.service.updateAgent(here.admin, here.agentId, {
+      character: { kind: "whale", color: "blue" },
+    });
     expect((await create(here, RED_CRAB)).character).toEqual(RED_CRAB);
     const given = [];
     for (let at = 0; at < 4; at += 1) given.push(await create(here));
@@ -650,6 +654,23 @@ describe("an agent's character, over the real policy and stores", () => {
     expect(await updates(workspaceId)).toEqual([
       { character: wanted, character_before: first },
     ]);
+  });
+
+  test("a change is of that agent alone: the others of the workspace keep theirs", async () => {
+    const here = await world();
+    for (let at = 0; at < 2; at += 1) await create(here);
+    const characters = async () =>
+      new Map(
+        (await here.service.listAgents(here.admin, { limit: 50 })).items.map(
+          ({ id, character }) => [id, character],
+        ),
+      );
+    const expected = await characters();
+    expect(expected.size).toBe(3);
+    await here.service.updateAgent(here.admin, here.agentId, {
+      character: RED_CRAB,
+    });
+    expect(await characters()).toEqual(expected.set(here.agentId, RED_CRAB));
   });
 
   test("whoever may not rename the agent may not change it either", async () => {

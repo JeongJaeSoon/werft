@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import {
+  photoUrlSchema,
+  timestampSchema,
+  userIdSchema,
+} from "../shared/index.ts";
 import { teamIdSchema } from "./teams.ts";
 
 /** The HTTP methods as the registration named them; null for reads alone. */
@@ -109,6 +113,7 @@ export const managingTeamChangePreviewSchema = z
             .object({
               user_id: userIdSchema,
               name: z.string(),
+              photo_url: photoUrlSchema,
               team_names: z.array(z.string()),
             })
             .strict(),

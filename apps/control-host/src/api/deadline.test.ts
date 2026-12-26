@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { apiErrorResponseSchema } from "@werft-ai/contracts";
-import { currentDeadline } from "@werft-ai/db/pool";
+import {
+  currentDeadline,
+  RequestDeadline,
+  RequestDeadlineExceededError,
+  runWithDeadline,
+} from "@werft-ai/db/pool";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { createApiApp } from "./app.ts";
 import {
+  ANSWER_RESERVE_MS,
   beyondRequest,
   CLOSING_IDLE_TIMEOUT_SECONDS,
   readBodyWithin,
+  withinRequest,
 } from "./deadline.ts";
 import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
@@ -195,6 +202,26 @@ describe("request deadline", () => {
     const response = await app.request("/v1/export", { headers: owner }, env);
     expect(response.status).toBe(200);
     expect(calls.at(-1)).toBe(0);
+  });
+});
+
+describe("withinRequest", () => {
+  test("does not begin what the request has no time left for", async () => {
+    let begun = 0;
+    const work = async () => {
+      begun += 1;
+      return "done";
+    };
+    const within = (ms: number) =>
+      runWithDeadline(new RequestDeadline(performance.now() + ms), () =>
+        withinRequest(1_000, work),
+      );
+    await expect(within(ANSWER_RESERVE_MS)).rejects.toThrow(
+      RequestDeadlineExceededError,
+    );
+    expect(begun).toBe(0);
+    expect(await within(60_000)).toBe("done");
+    expect(await withinRequest(1_000, work)).toBe("done");
   });
 });
 

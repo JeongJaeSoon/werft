@@ -13420,7 +13420,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listTeams",
     tag: "Teams",
     summary: "The workspace's teams, by name",
-    description: `Every member reads it. \`member_count\` counts the active people only. \`leads\` names the team's active leads, earliest added first, each by \`user_id\`, \`display_name\` and \`photo_url\` alone. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. \`total\` is how many teams match on all pages.${TEAM_PAGES}`,
+    description: `Every member reads it. \`member_count\` counts the active people only. \`leads\` names the team's active leads, earliest added first, each by \`user_id\`, \`display_name\` and \`photo_url\` alone. Archived teams are left out. \`q\` keeps the teams whose name contains it, ignoring case. \`total\` is how many teams match on all pages. ${TEAM_PAGES}`,
     scope: "read",
     auth: "session",
     query: "ListTeamsQuery",

@@ -8,7 +8,7 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/ids.ts";
-import { timestampSchema } from "../shared/index.ts";
+import { photoUrlSchema, timestampSchema } from "../shared/index.ts";
 import {
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
@@ -155,7 +155,11 @@ export const sessionRestartSchema = z.object({
   at: timestampSchema,
   /** Null when an API key asked. */
   by: z
-    .object({ user_id: userIdSchema, name: z.string().nullable() })
+    .object({
+      user_id: userIdSchema,
+      name: z.string().nullable(),
+      photo_url: photoUrlSchema,
+    })
     .nullable(),
   /** The last turn before it; null when the session had none. */
   through_turn_id: turnIdSchema.nullable(),
