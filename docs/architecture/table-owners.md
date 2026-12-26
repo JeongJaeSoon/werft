@@ -251,9 +251,12 @@
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
+| `session_opened_files` | `surface` | Wache. 부탁받아 연, 같은 스레드의 앞선 글에 붙은 파일. 파일의 Slack id, 글의 자리와 이름을 둔다. 글이나 파일이 Slack에서 지워지면 지우고, 앱을 지운 뒤의 정리에서 이름을 비운다 |
+| `session_sent_files` | `surface` | Wache. 에이전트가 답 아래에 올리려고 고른 파일과 어디까지 갔는지. 올리지 않았으면 까닭도 둔다. 확인에서 무엇을 찾았는지는 두지 않는다. 긴급 정지가 오면 `stopped_at`을 적고 그 뒤로 올리지 않는다. 앱을 지운 뒤의 정리에서 지운다 |
 | `session_unread_files` | `surface` | Wache. 세션의 글에 붙은 파일 가운데 작업이 읽지 못한 것. 파일의 Slack id와 까닭만 두고, 이름은 글의 행(`slack_post_authors.files`)에서 읽는다. 나중에 읽으면 지운다 |
 | `slack_config_tokens` | `surface` | Wache |
 | `slack_emoji_asks` | `surface` | Wache. 사람이 글에 붙인 이모지로 부탁한 일. 글과 이모지마다 한 행이라 여러 사람이 붙이거나 이벤트가 여러 번 와도 일은 하나다. 글 본문은 두지 않는다 |
+| `slack_held_files` | `surface` | Wache. 턴의 입력이 된 글에 붙었지만 세션이 읽지 않는 파일의 Slack id, 이름, 까닭. 옛 image가 읽지 않게 `slack_post_authors.files`와 따로 두고, 글의 행과 함께 지워진다 |
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
