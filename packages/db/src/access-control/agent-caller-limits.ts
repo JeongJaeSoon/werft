@@ -514,8 +514,7 @@ export function pinnedLimitOf(value: unknown): CallerLimit | null {
   return pinned !== null &&
     typeof pinned === "object" &&
     pinned.v === 1 &&
-    Array.isArray(pinned.tools_deny) &&
-    Array.isArray(pinned.credentials_deny)
+    Array.isArray(pinned.tools_deny)
     ? (pinned as CallerLimit)
     : null;
 }

@@ -1366,7 +1366,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([["2026-10-11T01:00:00.000Z지금 쓰는 설정", "구성원"]]);
   });
 
-  test("변경 이력 구역은 기록 표만 두고 자격 연결은 권한 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
+  test("변경 이력 구역은 기록 표만 두고, 만든 사람은 구성원 이름으로 쓴다", async () => {
     const server = agentServer();
     await published(server);
     renderAt(`${DETAIL}?tab=release`, {
