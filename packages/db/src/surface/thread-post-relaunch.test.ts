@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { WorkerGateway } from "@werft-ai/platform";
+import {
+  THREAD_POST_REQUEST_TOOL,
+  type WorkerGateway,
+} from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
@@ -36,6 +40,8 @@ let db: Database;
 let gateway: WorkerGateway;
 /** The workspace of the session's agent, whose switch the tests turn. */
 let workspaceId: string;
+/** Whose session it is, who alone approves its posts. */
+let requesterUserId: string;
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -100,7 +106,7 @@ async function attachedSession(): Promise<string> {
   if (!agent) throw new Error("the session names no release");
   workspaceId = agent.workspaceId;
   const installationId = randomUUID();
-  const requesterUserId = randomUUID();
+  requesterUserId = randomUUID();
   await db.insert(schema.slackApps).values({
     id: randomUUID(),
     ...agent,
@@ -243,6 +249,30 @@ const post = (worker: TestWorker, text: string) =>
     text,
   });
 
+/** The session's person allows this very text, asked in its running turn. */
+const approve = (worker: TestWorker, text: string) =>
+  client.query(
+    `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     FROM turns WHERE session_id = $1 AND status = 'running'`,
+    [
+      worker.scope.session_id,
+      randomUUID(),
+      THREAD_POST_REQUEST_TOOL,
+      approvalInputHash(THREAD_POST_REQUEST_TOOL, { text }),
+      JSON.stringify({
+        principal: {
+          kind: "user",
+          id: requesterUserId,
+          workspace_id: workspaceId,
+          role: "member",
+          scopes: [],
+        },
+        surface: { kind: "web" },
+      }),
+    ],
+  );
+
 const turnsOf = (sessionId: string) =>
   db
     .select({
@@ -330,7 +360,8 @@ describe("an attempt whose engine listed the post tool as allowed, refused a pos
       turn_id: "2",
       message: expect.stringMatching(/post it again$/),
     });
-    // Its person was asked, so its call posts.
+    // Its person was asked and allowed the text, so its call posts.
+    await approve(second.worker, "The result.");
     expect(await post(second.worker, "The result.")).toBe("posted");
     expect(await postedTexts()).toEqual(["The result."]);
 

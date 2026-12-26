@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  authorizationSubjectSchema,
   DEFAULT_USER_LOCALE,
-  givenSubjectSchema,
   parseRequestId,
   slackAccountUsedLine,
   slackOwnAccountText,
@@ -230,7 +230,7 @@ async function requesterApproved(
     askedInAuto: true,
   });
   if (approval.kind !== "spent") return false;
-  const giver = givenSubjectSchema.safeParse(approval.allow.subject);
+  const giver = authorizationSubjectSchema.safeParse(approval.allow.subject);
   if (!giver.success) return false;
   const { actor_user_id, principal } = giver.data;
   const userId =
