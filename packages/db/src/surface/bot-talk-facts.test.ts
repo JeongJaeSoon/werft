@@ -280,6 +280,19 @@ describe("the bot talk a session holds", () => {
     expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([6]);
   });
 
+  test("a turn another agent started for a person does not start it over", async () => {
+    const sessionId = await session();
+    await botTurn(sessionId, 2, [1, 2], { reply: "hi" });
+    await botTurn(sessionId, 3, [3, 4], { reply: "hi" }, "user");
+    await db.execute(sql`
+      UPDATE turns SET requester_auth = '{"via": [{"agent_id": "other"}]}'
+      WHERE session_id = ${sessionId}::uuid AND sequence = 3`);
+    await botTurn(sessionId, 4, [5, 6], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([
+      2, 4,
+    ]);
+  });
+
   test("a turn from before requesters were kept, which names none, counts as a person's", async () => {
     const sessionId = await session();
     await botTurn(sessionId, 2, [1, 2], { reply: "hi" });

@@ -13,6 +13,7 @@ import {
 import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   inPublicChannel,
+  insideAgent,
   liveMember,
   sessionStarter,
 } from "../access-control/index.ts";
@@ -22,12 +23,13 @@ import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
+  memberships,
   pendingRequests,
   permissionGrants,
-  sessionShares,
   sessions,
   workspaceMcpConnections,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   type AttemptTurns,
   attemptAskedInside,
@@ -35,10 +37,13 @@ import {
   attemptTurnsOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
+import { shareScopeOf } from "./session-projections.ts";
 import type {
   SessionPlaceChannel,
   SessionPlaceParticipation,
 } from "./workspace-mcp-egress.ts";
+
+type Shown = "personal" | "team_web" | "wide_web";
 
 /**
  * Who sees what a session's MCP calls bring back: the Slack channels it
@@ -75,28 +80,72 @@ export async function sessionMcpAudience(
       ),
     };
   }
+  const shown = await shownTo(db, input);
+  if (shown === "wide_web") return { kind: "wide_web" };
+  const insideAgent = await input.askedInside();
+  if (shown === "personal" && !input.routine) {
+    return { kind: "personal", insideAgent };
+  }
+  return { kind: insideAgent ? "team_web" : "wide_web" };
+}
+
+/**
+ * Whom the session's share shows it to. What work handed on brings back goes
+ * where it was handed on from, so that place's audience is this one's too:
+ * the team's only when everyone it shows the results to is inside this agent.
+ */
+async function shownTo(
+  db: Database,
+  { sessionId, agentId }: { sessionId: string; agentId: string },
+): Promise<Shown> {
   const [row] = await db
     .select({
-      scope: sessionShares.scope,
+      scope: sql<string>`${shareScopeOf("sessions")}`,
       limited: audienceLimited,
       inPublic: sql<boolean>`${inPublicChannel}`,
+      handedBy: sessions.handedByAgentId,
+      handedFrom: sessions.handedFromSessionId,
     })
     .from(agents)
-    .innerJoin(sessions, eq(sessions.id, input.sessionId))
-    .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
-    .where(eq(agents.id, input.agentId))
+    .innerJoin(sessions, eq(sessions.id, sessionId))
+    .where(eq(agents.id, agentId))
     .limit(1);
-  // No share row is the workspace's, as `session_shares` says.
-  const scope = row?.scope ?? "workspace";
-  const personal = scope === "private";
-  // One a public channel asked for is read by all who may use the agent,
-  // though its answers no longer go there.
-  if (!personal && (scope !== "workspace" || !row?.limited || row.inPublic)) {
-    return { kind: "wide_web" };
+  if (row === undefined) return "wide_web";
+  if (row.handedBy !== null && row.handedFrom !== null) {
+    const giver = { sessionId: row.handedFrom, agentId: row.handedBy };
+    const shown = await shownTo(db, giver);
+    return shown === "team_web" &&
+      !(await allInside(db, { of: row.handedBy, in: agentId }))
+      ? "wide_web"
+      : shown;
   }
-  const insideAgent = await input.askedInside();
-  if (personal && !input.routine) return { kind: "personal", insideAgent };
-  return { kind: insideAgent ? "team_web" : "wide_web" };
+  if (row.scope === "private") return "personal";
+  // One a public channel asked for is read by all who may use the agent,
+  // though its answers no longer go there; a conversation that handed work
+  // on is a channel's too.
+  return row.scope === "workspace" &&
+    row.limited &&
+    !row.inPublic &&
+    row.handedBy === null
+    ? "team_web"
+    : "wide_web";
+}
+
+/** Whether everyone inside the one agent is inside the other. */
+async function allInside(
+  db: Database,
+  agent: { of: string; in: string },
+): Promise<boolean> {
+  const at = sql`${memberships}.workspace_id`;
+  const who = sql`${memberships}.user_id`;
+  const [row] = rowsOf<{ all: boolean }>(
+    await db.execute(sql`
+      SELECT NOT EXISTS (SELECT 1 FROM ${memberships}
+        WHERE ${at} = (SELECT a.workspace_id FROM agents a WHERE a.id = ${agent.of}::uuid)
+          AND ${insideAgent(db, at, who, sql`${agent.of}::uuid`)}
+          AND NOT ${insideAgent(db, at, who, sql`${agent.in}::uuid`)}) AS all`),
+  );
+  return row?.all === true;
 }
 
 /**

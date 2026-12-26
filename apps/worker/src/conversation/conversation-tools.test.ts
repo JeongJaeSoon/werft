@@ -43,6 +43,7 @@ function tools(
       return decide();
     },
     waitTool: async () => ({ outcome: "none_set" }),
+    handoffTool: async () => ({ outcome: "turn_not_held" }),
   });
   return { t, calls, decisions };
 }
@@ -819,6 +820,7 @@ describe("[보안] a decision that copies a post a search found", () => {
         return { outcome: "accepted" };
       },
       waitTool: async () => ({ outcome: "none_set" }),
+      handoffTool: async () => ({ outcome: "turn_not_held" }),
     });
     const call = (name: string, input: Record<string, unknown>) => {
       const tool = t
@@ -969,6 +971,7 @@ describe("[보안] a report of a channel that copies a post it read", () => {
         return { outcome: "accepted" };
       },
       waitTool: async () => ({ outcome: "none_set" }),
+      handoffTool: async () => ({ outcome: "turn_not_held" }),
     });
     const call = (name: string, input: Record<string, unknown>) => {
       const tool = t
@@ -1076,7 +1079,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-8:reply,no_reply,propose_task;;;",
+      "conversation-tools-9:reply,no_reply,propose_task;;;;",
     );
   });
 

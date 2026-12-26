@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
-import { dataBlock } from "../../../conversations/index.ts";
+import { dataBlock } from "../../../data-block.ts";
 import {
   GitHubCallError,
   GitHubGateError,

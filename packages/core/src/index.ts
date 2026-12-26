@@ -57,6 +57,7 @@ export {
   scopedKey,
   sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
+  sessionHandoffsQuery,
   sessionLaunchRecordsQuery,
   sessionListStatusOf,
   sessionListsFilter,

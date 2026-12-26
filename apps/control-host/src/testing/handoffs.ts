@@ -1,0 +1,445 @@
+// Test fixtures only: two agents of one workspace, a person who may use both,
+// and the pass that carries work from one to the other as the api runs it.
+import { randomUUID } from "node:crypto";
+import type {
+  HandoffId,
+  RequesterAuth,
+  SessionId,
+  TurnStatus,
+  WebSessionId,
+} from "@werft-ai/contracts";
+import {
+  agentHandoffs,
+  agentReleases,
+  agents,
+  agentUsage,
+  createPostgresAgentStore,
+  createPostgresConversationHiding,
+  createPostgresHandoffStore,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+  type Database,
+  events,
+  handoffMessages,
+  hiddenSessions,
+  memberTeamMembers,
+  memberTeams,
+  turns,
+} from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import {
+  type Caller,
+  createAgentService,
+  createSessionService,
+  createWerftMcpServer,
+  type NewHandoff,
+  type SessionService,
+} from "@werft-ai/platform";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { wireHandoffs } from "../wiring/handoffs.ts";
+import { TEST_RUNTIMES, testCatalog } from "./catalog.ts";
+import { sessionReleases, workspaceRelease } from "./releases.ts";
+
+const catalog = testCatalog();
+
+export type HandoffWorld = {
+  workspaceId: string;
+  giver: { agentId: string; releaseId: string };
+  receiver: { agentId: string; releaseId: string };
+  asker: Caller;
+  /** The asker's session with the giver, its first turn running. */
+  giverSessionId: SessionId;
+  sessions: SessionService;
+};
+
+async function agentIn(db: Database, workspaceId: string) {
+  const { releaseId } = await workspaceRelease(db, { workspaceId });
+  const [release] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, releaseId));
+  if (release === undefined) throw new Error("the release is not there");
+  return { agentId: release.agentId, releaseId };
+}
+
+export function handoffSessions(
+  db: Database,
+  { storageLimitBytes = 1e15, authorization = databasePolicy(db) } = {},
+): SessionService {
+  return createSessionService({
+    place: { observe: async () => {} },
+    limits: {
+      storageLimitBytes,
+      sessionCostLimitUsd: 1_000,
+      sessionTokenLimit: null,
+    },
+    authorization,
+    inputs: createPostgresSessionUnitOfWork(db),
+    controls: createPostgresSessionControl(db),
+    reader: createPostgresSessionReader(db),
+    catalog,
+    releases: sessionReleases(db, catalog),
+  });
+}
+
+export async function handoffWorld(db: Database): Promise<HandoffWorld> {
+  const workspaceId = randomUUID();
+  const giver = await agentIn(db, workspaceId);
+  const receiver = await agentIn(db, workspaceId);
+  const caller = await person(db, workspaceId, "member");
+  if (caller.actor === undefined) throw new Error("the asker has no actor");
+  // Signed in on the web, so what they ask is a person's own.
+  const webSessionId = randomUUID() as WebSessionId;
+  const asker = { ...caller, actor: { ...caller.actor, webSessionId } };
+  await joinFixtureTeam(db, workspaceId, idOf(asker));
+  const sessions = handoffSessions(db);
+  const { session_id } = await sessions.createSession(asker, {
+    idempotencyKey: randomUUID(),
+    body: { agent_id: giver.agentId, message: "Get the numbers and a plan." },
+  });
+  return {
+    workspaceId,
+    giver,
+    receiver,
+    asker,
+    giverSessionId: session_id as SessionId,
+    sessions,
+  };
+}
+
+/** Leaves the receiver to a team the asker is not in. */
+export async function makeReceiverPrivate(
+  db: Database,
+  {
+    workspaceId,
+    receiver,
+  }: { workspaceId: string; receiver: { agentId: string } },
+): Promise<void> {
+  const teamId = randomUUID();
+  await db
+    .insert(agentUsage)
+    .values({ agentId: receiver.agentId, workspaceId, scope: "private" });
+  await db
+    .insert(memberTeams)
+    .values({ id: teamId, workspaceId, name: `of ${receiver.agentId}` });
+  await db.insert(memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId,
+    teamId,
+    userId: idOf(await person(db, workspaceId, "member")),
+    role: "lead",
+  });
+  await db
+    .update(agents)
+    .set({ managingTeamId: teamId })
+    .where(eq(agents.id, receiver.agentId));
+}
+
+/**
+ * What `admin`, who reaches all as the primary owner does, makes of the
+ * conversation that the session or topic `id` is of.
+ */
+export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
+  const store = createPostgresConversationHiding(db, "disabled");
+  const userId = idOf(admin);
+  const act = () => ({
+    workspaceId,
+    userId,
+    viewer: { userId, apiKeyId: null, agentIds: [] },
+    all: true,
+    principal: admin,
+    receiptId: randomUUID(),
+  });
+  return {
+    /** The sessions an admin is shown before they hide it. */
+    async shown(id: string): Promise<string[]> {
+      const found = await store.preview({ ...act(), ref: { by: "id", id } });
+      if (found.outcome !== "found") throw new Error(found.outcome);
+      return (found.conversation?.sessions ?? []).map((session) => session.id);
+    },
+    async hide(id: string, keep: string[] = []): Promise<string> {
+      const hidden = await store.hide({
+        ...act(),
+        ref: { by: "id", id },
+        reason: "sensitive",
+        keep,
+      });
+      if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+      return hidden.hiddenId;
+    },
+    async restore(hiddenId: string): Promise<void> {
+      const { outcome } = await store.restore({ ...act(), hiddenId });
+      if (outcome !== "done") throw new Error(outcome);
+    },
+  };
+}
+
+/** Whether an admin hid the session. */
+export async function hiddenNow(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  return (
+    (await db.$count(hiddenSessions, eq(hiddenSessions.sessionId, sessionId))) >
+    0
+  );
+}
+
+/** Has them in the team that keeps the agent, and so inside it. */
+export async function joinTeamOf(
+  db: Database,
+  { workspaceId }: { workspaceId: string },
+  agentId: string,
+  caller: Caller,
+): Promise<void> {
+  const [agent] = await db
+    .select({ teamId: agents.managingTeamId })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  if (agent?.teamId == null) throw new Error("the agent has no team");
+  await db.insert(memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId,
+    teamId: agent.teamId,
+    userId: idOf(caller),
+  });
+}
+
+export const storeOf = (db: Database) =>
+  createPostgresHandoffStore(db, (_, error) => {
+    throw error;
+  });
+
+/** How long a question waits for its answer here. */
+export const ANSWER_TTL_MS = 60 * 60_000;
+
+/** Has the pass look at once at what it could do nothing for just now. */
+export const lookAgain = (db: Database) =>
+  db.update(agentHandoffs).set({ lookAgainAt: null });
+
+export const passOf = (
+  db: Database,
+  sessions: Pick<SessionService, "createSession" | "appendMessage">,
+  warnings: unknown[] = [],
+) => wired(db, sessions, warnings).pass;
+
+const wired = (
+  db: Database,
+  sessions: Pick<SessionService, "createSession" | "appendMessage">,
+  warnings: unknown[] = [],
+) =>
+  wireHandoffs(db, {
+    sessions,
+    controls: createPostgresSessionControl(db),
+    agents: createAgentService({
+      authorization: databasePolicy(db),
+      store: createPostgresAgentStore(db),
+      catalog,
+      runtimes: TEST_RUNTIMES,
+    }),
+    place: { observe: async () => {} },
+    answerTtlMs: async () => ANSWER_TTL_MS,
+    logger: {
+      info: () => {},
+      warn: (message, fields) => warnings.push({ message, ...fields }),
+    },
+  });
+
+/** Calls a tool as the turn the session runs; the first text it answers. */
+export async function callTool(
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  sessionId: SessionId,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ text: string; isError: boolean }> {
+  const attemptId = await runLastTurn(db, sessionId);
+  const answer = await serverOf(db, world)(
+    { sessionId, attemptId },
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    },
+    randomUUID(),
+  );
+  const result = answer?.result as
+    | { content: { text: string }[]; isError?: boolean }
+    | undefined;
+  if (result === undefined) throw new Error(answer?.error?.message);
+  return {
+    text: result.content[0]?.text ?? "",
+    isError: result.isError === true,
+  };
+}
+
+/** The names of the tools the session is shown. */
+export async function toolsOf(
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  sessionId: SessionId,
+): Promise<string[]> {
+  const answer = await serverOf(db, world)(
+    { sessionId, attemptId: randomUUID() },
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    randomUUID(),
+  );
+  const { tools } = answer?.result as { tools: { name: string }[] };
+  return tools.map(({ name }) => name);
+}
+
+const serverOf = (db: Database, world: Pick<HandoffWorld, "sessions">) =>
+  createWerftMcpServer({
+    parts: [wired(db, world.sessions).tools],
+    version: "test",
+    onInternalError: (error) => {
+      throw error;
+    },
+  });
+
+/** The credential the giver's turn is stored with. */
+export async function authOfTurn(
+  db: Database,
+  sessionId: SessionId,
+): Promise<RequesterAuth | null> {
+  const [turn] = await db
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+  return (turn?.auth ?? null) as RequesterAuth | null;
+}
+
+/** Work the giver's first turn hands the receiver. */
+export async function handIn(
+  db: Database,
+  world: HandoffWorld,
+  overrides: Partial<NewHandoff> = {},
+): Promise<HandoffId> {
+  const handed = await storeOf(db).hand({
+    workspaceId: world.workspaceId,
+    giverAgentId: world.giver.agentId,
+    receiverAgentId: world.receiver.agentId,
+    giver: {
+      at: "session",
+      sessionId: world.giverSessionId,
+      turnSequence: 1,
+    },
+    asker: {
+      userId: idOf(world.asker),
+      auth: await authOfTurn(db, world.giverSessionId),
+    },
+    personWroteAt: new Date(0),
+    toldChannels: null,
+    title: "The numbers of the third quarter",
+    request: { text: "Add up the third quarter's sales.", key: randomUUID() },
+    ...overrides,
+  });
+  if (handed.outcome !== "handed") throw new Error(handed.outcome);
+  return handed.id;
+}
+
+export async function handoffRow(db: Database, id: HandoffId) {
+  const [row] = await db
+    .select()
+    .from(agentHandoffs)
+    .where(eq(agentHandoffs.id, id));
+  if (row === undefined) throw new Error("the handoff is not there");
+  return row;
+}
+
+/** What the two wrote each other, in order. */
+export const talkOf = (db: Database, id: HandoffId) =>
+  db
+    .select()
+    .from(handoffMessages)
+    .where(eq(handoffMessages.handoffId, id))
+    .orderBy(asc(handoffMessages.sequence));
+
+export async function receiverSessionOf(
+  db: Database,
+  id: HandoffId,
+): Promise<SessionId> {
+  const { receiverSessionId } = await handoffRow(db, id);
+  if (receiverSessionId === null) throw new Error("no session was opened");
+  return receiverSessionId;
+}
+
+/** Has an attempt run the session's last turn; the attempt's id. */
+async function runLastTurn(
+  db: Database,
+  sessionId: SessionId,
+): Promise<string> {
+  const [last] = await db
+    .select({ id: turns.id, status: turns.status, attemptId: turns.attemptId })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  const attemptId = last?.attemptId ?? `attempt-${randomUUID()}`;
+  if (last?.status === "queued") {
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId, startedAt: new Date() })
+      .where(eq(turns.id, last.id));
+  }
+  return attemptId;
+}
+
+/**
+ * Ends the session's last turn as its worker leaves it: it said something,
+ * called a tool and, given `result`, answered. The words are in the events;
+ * the turn's own result says only how the engine stopped.
+ */
+export async function endLastTurn(
+  db: Database,
+  sessionId: SessionId,
+  status: TurnStatus,
+  { result = null as string | null, reason = null as string | null } = {},
+) {
+  const attemptId = await runLastTurn(db, sessionId);
+  const [last] = await db
+    .update(turns)
+    .set({
+      status,
+      attemptId,
+      terminalReason: reason,
+      resultJson: { result: { subtype: "success", is_error: false } },
+      endedAt: new Date(),
+    })
+    .where(
+      eq(
+        turns.id,
+        db
+          .select({ id: turns.id })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+          .orderBy(desc(turns.sequence))
+          .limit(1),
+      ),
+    )
+    .returning({ id: turns.id });
+  if (last === undefined) throw new Error("the session has no turn");
+  const said = [
+    { type: "assistant", payload: { text: "Let me look." } },
+    {
+      type: "tool_use",
+      payload: { tool_call: { id: "call-1", name: "Read", input: {} } },
+    },
+    ...(result === null
+      ? []
+      : [{ type: "assistant", payload: { text: result } }]),
+  ];
+  await db.insert(events).values(
+    said.map((event, at) => ({
+      ...event,
+      sessionId,
+      turnId: last.id,
+      attemptId,
+      sourceSequence: at + 1,
+    })),
+  );
+}

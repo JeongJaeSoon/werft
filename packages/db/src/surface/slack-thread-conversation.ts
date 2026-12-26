@@ -1,18 +1,27 @@
+import { randomUUID } from "node:crypto";
 import type {
   AgentThread,
   ThreadConversationMutable,
   ThreadConversationReadable,
+  ThreadHandoffsStoppable,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
+import { stopTopicHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
-import { conversationTopics, conversationTurnQueue } from "../schema.ts";
+import {
+  conversationTopics,
+  conversationTurnQueue,
+  linkedAccounts,
+  slackOutbox,
+} from "../schema.ts";
 import { closeProgressLines } from "./muted-lines.ts";
 import {
   cameInLate,
   mentionOf,
   retryLineWritten,
 } from "./ports/mentions-waiting.ts";
+import { rowOf } from "./slack-outbox-entry.ts";
 
 const topic = conversationTopics;
 
@@ -30,7 +39,9 @@ const ofThread = (thread: AgentThread) =>
  */
 export function createPostgresThreadConversationReads(
   db: Database,
-): ThreadConversationReadable & ThreadConversationMutable {
+): ThreadConversationReadable &
+  ThreadConversationMutable &
+  ThreadHandoffsStoppable {
   return {
     async conversationOf(thread) {
       const [found] = await db
@@ -114,6 +125,43 @@ export function createPostgresThreadConversationReads(
         if (changed.length === 0) return "same";
         if (muted) await closeProgressLines(tx, thread);
         return "changed";
+      });
+    },
+
+    stopHandedOn(thread, slackUserId, line) {
+      return db.transaction(async (tx) => {
+        const [asked] = await tx
+          .select({ topicId: topic.id, askedBy: linkedAccounts.userId })
+          .from(topic)
+          .innerJoin(
+            linkedAccounts,
+            and(
+              eq(linkedAccounts.workspaceId, topic.workspaceId),
+              eq(linkedAccounts.provider, "slack"),
+              eq(linkedAccounts.externalTenant, thread.teamId),
+              eq(linkedAccounts.externalUserId, slackUserId),
+              ne(linkedAccounts.status, "revoked"),
+            ),
+          )
+          .where(ofThread(thread))
+          .limit(1);
+        if (asked === undefined) return false;
+        if (line !== null) {
+          // Asked first: what the thread hands on after its stop goes on.
+          const [said] = await tx
+            .select({ id: slackOutbox.id })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.dedupeKey, line.dedupeKey));
+          if (said !== undefined) return true;
+        }
+        const stopped = await stopTopicHandoffs(tx, asked);
+        if (stopped && line !== null) {
+          await tx
+            .insert(slackOutbox)
+            .values({ ...rowOf(line), id: randomUUID() })
+            .onConflictDoNothing({ target: slackOutbox.dedupeKey });
+        }
+        return stopped;
       });
     },
   };

@@ -65,6 +65,20 @@ async function threadOf(tx: Database, wait: PlacedWait, told: boolean) {
     const { sessionId } = wait.place;
     return sessionNoticeThread(tx, sessionId, told ? "any" : "reporting");
   }
+  return topicNoticeThread(tx, wait.place.topicId, wait.askedBy.id, told);
+}
+
+/**
+ * Where a line on a conversation's topic goes, in the language of `personId`:
+ * undefined with no Slack thread, or one muted unless `throughMute`. An
+ * agent's DMs are one binding, which names no channel.
+ */
+export async function topicNoticeThread(
+  tx: Database,
+  topicId: string,
+  personId: string,
+  throughMute: boolean,
+) {
   const [thread] = rowsOf<{
     id: null;
     workspaceId: string;
@@ -82,18 +96,20 @@ async function threadOf(tx: Database, wait: PlacedWait, told: boolean) {
         tp.slack_channel_id AS "channelId", tp.slack_thread_ts AS "threadTs",
         ${noticeLocale(
           sql`a.active_release_id`,
-          sql`(SELECT u.locale FROM users u WHERE u.id::text = ${wait.askedBy.id})`,
+          sql`(SELECT u.locale FROM users u WHERE u.id::text = ${personId})`,
         )} AS locale
       FROM conversation_topics tp
       JOIN agents a ON a.id = tp.agent_id
-      JOIN surface_bindings b ON b.external_surface_id = tp.slack_channel_id
+      JOIN surface_bindings b ON (CASE WHEN tp.conversation_kind = 'dm'
+          THEN b.surface_kind = 'dm'
+          ELSE b.external_surface_id = tp.slack_channel_id END)
         AND b.agent_id = tp.agent_id
         AND b.surface = 'slack' AND b.revoked_at IS NULL
       JOIN slack_installations i ON i.id = b.installation_id
         AND i.team_id = tp.slack_team_id
       JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = tp.agent_id
-      WHERE tp.id = ${wait.place.topicId}::uuid
-        AND (${told} OR tp.muted_at IS NULL)`),
+      WHERE tp.id = ${topicId}::uuid AND tp.slack_thread_ts IS NOT NULL
+        AND (${throughMute} OR tp.muted_at IS NULL)`),
   );
   return thread;
 }

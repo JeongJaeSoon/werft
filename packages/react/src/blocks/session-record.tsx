@@ -16,12 +16,9 @@ import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
-import {
-  chatItems,
-  destinationOf,
-  groupTools,
-  sessionEndedAt,
-} from "./session-chat.tsx";
+import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
+import { groupTools } from "./session-chat-lines.ts";
+import { isByAgent } from "./session-handoff-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -195,9 +192,9 @@ export function SessionRecord({
           started = true;
           continue;
         }
-        // The agent's own turn is no person's message: it says what it went
-        // on from, when the reader may know.
-        if (kind === "agent") {
+        // The agent's own turn, or another agent's, is no person's message:
+        // it says what it went on from, when the reader may know.
+        if (kind === "agent" || isByAgent(item.turn)) {
           const from = watching?.continued.get(item.turn.turn_id);
           if (from !== undefined) {
             out.push({

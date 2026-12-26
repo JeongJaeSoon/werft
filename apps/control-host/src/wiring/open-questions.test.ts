@@ -88,7 +88,11 @@ beforeEach(async () => {
 const at = (second: number) =>
   `17613000${String(second).padStart(2, "0")}.000100`;
 
-/** The agent called at `askedTs` and its reply at `answeredTs`, in the thread too. */
+/**
+ * The agent called at `askedTs` and its reply at `answeredTs`, in the thread
+ * too. `woken`: by what came back of work handed on for that call, or by a
+ * follow-up it set.
+ */
 async function turn(
   askedTs: string,
   answeredTs: string,
@@ -97,6 +101,7 @@ async function turn(
     text?: string;
     decision?: string;
     requester?: string;
+    woken?: "handoff" | "follow_up";
     post?: { user: string };
   } = {},
 ) {
@@ -115,13 +120,57 @@ async function turn(
       randomUUID(),
       options.decision ?? "reply",
       INSTALL,
-      JSON.stringify({ slackUserId: asker }),
+      options.woken ? null : JSON.stringify({ slackUserId: asker }),
     ],
   );
-  await client.query(
-    "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)",
-    [WORKSPACE, agent, askedTs, id],
-  );
+  if (options.woken === "follow_up") {
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id, conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at, ended_at, state, woken_turn_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', $7, $8, now() + interval '1 hour', now(), 'woken', $9)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        agent,
+        CONVERSATION,
+        topicId,
+        randomUUID(),
+        asker,
+        askedTs,
+        id,
+      ],
+    );
+  } else if (options.woken === "handoff") {
+    const handoffId = randomUUID();
+    await client.query(
+      `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id, receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts, conversation_id, send_key, asked_by_user_id, person_wrote_at, next_open_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'one', $9, now(), now())`,
+      [
+        handoffId,
+        WORKSPACE,
+        agent,
+        randomUUID(),
+        topicId,
+        randomUUID(),
+        askedTs,
+        CONVERSATION,
+        randomUUID(),
+      ],
+    );
+    await client.query(
+      "INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt, told) VALUES ($1, $2, $3, 1, '[]')",
+      [id, handoffId, randomUUID()],
+    );
+  } else {
+    await client.query(
+      "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)",
+      [WORKSPACE, agent, askedTs, id],
+    );
+    thread.push({
+      ts: askedTs,
+      user: asker,
+      text: `<@${BOT}> every morning at 10`,
+    });
+  }
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, installation_id, slack_app_id, agent_id, kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts, conversation_turn_id, sources)
      VALUES ($1, $2, $3, $4, $5, 'conversation_reply', 'C1', $6, '{"text":"x"}', $7, 'sent', $8, $9, '{"direct":[],"inherited":[]}')`,
@@ -137,18 +186,24 @@ async function turn(
       id,
     ],
   );
-  thread.push(
-    { ts: askedTs, user: asker, text: `<@${BOT}> every morning at 10` },
-    // Posted under the agent's name, so Slack gives it with no user.
-    {
-      ts: answeredTs,
-      botId: "B0BOT",
-      subtype: "bot_message",
-      text: options.text ?? QUESTION,
-      ...options.post,
-    },
-  );
+  // Posted under the agent's name, so Slack gives it with no user.
+  thread.push({
+    ts: answeredTs,
+    botId: "B0BOT",
+    subtype: "bot_message",
+    text: options.text ?? QUESTION,
+    ...options.post,
+  });
+  return id;
 }
+
+/** The question of work handed on for `askedTs`, and the turn told that it waits for the asker. */
+const awaitedIn = (askedTs: string, turnId: string) =>
+  client.query(
+    `INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key, body, asker_awaited_at, asker_awaited_turn_id)
+     SELECT id, 1, 'question', 'q', 'Which year?', now(), $3 FROM agent_handoffs WHERE giver_topic_id = $1 AND giver_source_ts = $2`,
+    [topicId, askedTs, turnId],
+  );
 
 /** The question a reply is asked of, null for none. */
 async function openTo(...reply: Parameters<typeof lookFor>) {
@@ -282,6 +337,54 @@ describe("the question open to a reply's writer", () => {
     await turn(at(5), at(6), { asker: OTHER });
     await (await openTo(at(7), OTHER))?.answered();
     expect(await inbox()).toHaveLength(2);
+  });
+
+  test("[보안] is the one the agent asked once work it handed on for them came back, and nobody else's", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(3), at(4), { asker: OTHER, text: "Done." });
+    await turn(at(1), at(5), { woken: "handoff", text: "Which year?" });
+    expect(await openTo(at(6), OTHER)).toBeNull();
+    const question = await openTo(at(7), ASKER, "This year.");
+    expect(question?.text).toBe("Which year?");
+    await question?.answered();
+    const [row] = await inbox();
+    expect(row?.payload.event).toMatchObject({
+      type: "app_mention",
+      user: ASKER,
+      ts: at(7),
+      answered: { posts: [{ ts: at(1) }, { ts: at(5), own: true }] },
+    });
+  });
+
+  test("[보안] stands after the agent told somebody else that it waits for the asker, and stays the asker's alone", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(1), at(3), { woken: "handoff", text: "Which year?" });
+    const told = await turn(at(4), at(5), {
+      asker: OTHER,
+      text: "I am waiting for the answer of the person who asked.",
+    });
+    // Said of nothing handed on, it is another's answer as any.
+    expect(await openTo(at(6))).toBeNull();
+    await awaitedIn(at(1), told);
+    expect(await openTo(at(7), OTHER)).toBeNull();
+    const question = await openTo(at(8), ASKER, "This year.");
+    expect(question?.text).toBe("Which year?");
+    await question?.answered();
+    expect(await openTo(at(9))).toBeNull();
+  });
+
+  test("[보안] is none once the agent wrote something else after it said it waits", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(1), at(3), { woken: "handoff", text: "Which year?" });
+    await awaitedIn(at(1), await turn(at(4), at(5), { asker: OTHER }));
+    await turn(at(6), at(7), { asker: OTHER, text: "And which day?" });
+    expect(await openTo(at(8))).toBeNull();
+  });
+
+  test("is none of a turn a follow-up woke: only work handed on brings the call back", async () => {
+    await turn(at(1), at(2), { text: "I will look again." });
+    await turn(at(1), at(5), { woken: "follow_up", text: "Which year?" });
+    expect(await openTo(at(6))).toBeNull();
   });
 
   test("a mention of theirs after it answered it; one that came after the reply did not", async () => {

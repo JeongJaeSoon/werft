@@ -1,0 +1,125 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionId } from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresHandoffStore } from "../handoffs/index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { agents, handoffMessages, sessions } from "../schema.ts";
+import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
+import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
+import { idOf } from "../testing/people.ts";
+import { queuedSession } from "../testing/sessions.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { type WaitWorld, waitWorld } from "../testing/waits.ts";
+import { memoryAccessOfNext } from "./memory-turns.ts";
+import { createPostgresSessionForks } from "./session-forks.ts";
+
+// What a session that does another agent's work may not do that the same
+// session of the same person may: each reads the two side by side.
+
+let client: PGlite;
+let db: Database;
+let world: WaitWorld;
+let own: SessionId;
+let handed: SessionId;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(async () => {
+  await client?.close();
+});
+
+const session = async () =>
+  (await queuedSession(db, {
+    principal: world.asker,
+    agentReleaseId: world.releaseId,
+  })) as SessionId;
+
+beforeEach(async () => {
+  world = await waitWorld(db);
+  await db
+    .update(agents)
+    .set({ memoryAccess: "read_write" })
+    .where(eq(agents.id, world.agentId));
+  own = await session();
+  handed = await session();
+  await db
+    .update(sessions)
+    .set({ handedByAgentId: randomUUID() })
+    .where(eq(sessions.id, handed));
+}, 60_000);
+
+test("it is given no memory", async () => {
+  const access = (sessionId: string) =>
+    memoryAccessOfNext(db, sessionId, slackSessionPlaceParticipation);
+  expect(await access(own)).toBe("read_write");
+  expect(await access(handed)).toBe("off");
+});
+
+test("no session is forked from it", async () => {
+  const fork = async (sourceSessionId: string) =>
+    (
+      await createPostgresSessionForks(db).request({
+        asker: { ownerId: world.workspaceId, userId: idOf(world.asker) },
+        principal: world.asker,
+        firstInput: "go on from there",
+        requestKey: randomUUID(),
+        sourceSessionId,
+      })
+    ).outcome;
+  expect(await fork(own)).toBe("no_checkpoint");
+  expect(await fork(handed)).toBe("handed_work");
+});
+
+test("purging either side's session empties what the two wrote, and no other's", async () => {
+  const store = createPostgresHandoffStore(db, {
+    goesOn: () => sql<boolean>`false`,
+    placeOf: slackSessionPlaceParticipation.place,
+    conversationTurnRuns: async () => false,
+    onError: (_, error) => {
+      throw error;
+    },
+  });
+  const { workspaceId } = world;
+  const receiver = await releaseAgent(
+    db,
+    await makeFixtureRelease(db, { workspaceId }),
+  );
+  const handFrom = async (sessionId: SessionId) => {
+    const made = await store.hand({
+      workspaceId,
+      giverAgentId: world.agentId,
+      receiverAgentId: receiver.agentId,
+      giver: { at: "session", sessionId, turnSequence: 1 },
+      asker: { userId: idOf(world.asker), auth: null },
+      personWroteAt: new Date(0),
+      toldChannels: null,
+      title: "The numbers",
+      request: { text: "Add them up.", key: "call" },
+    });
+    if (made.outcome !== "handed") throw new Error(made.outcome);
+    return made.id;
+  };
+  const gone = await handFrom(own);
+  const stays = await handFrom(await session());
+  await slackSessionPurgeParticipation.clear(db, {
+    sessionId: own,
+    turnIds: [],
+  });
+  const body = async (id: string) =>
+    (
+      await db
+        .select({ body: handoffMessages.body })
+        .from(handoffMessages)
+        .where(eq(handoffMessages.handoffId, id as never))
+    )[0]?.body;
+  expect(await body(gone)).toBeNull();
+  expect(await body(stays)).toBe("Add them up.");
+});

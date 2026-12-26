@@ -101,6 +101,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routineProposalStart: "routine_proposal.start",
   /**
+   * [View the exchange] on the line of work handed to other agents: opens
+   * what was said for the presser alone, if they may read it. Its value is a
+   * {@link slackHandoffValueSchema}.
+   */
+  handoffView: "handoff.view",
+  /**
    * [Ask to hide] on the card its asker alone sees. Its value is a
    * {@link slackHideRequestValueSchema}; the reason is read off its press,
    * the select's own presses are ignored.
@@ -142,6 +148,9 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+/** [View the exchange]'s value: the line it stands on. */
+export const slackHandoffValueSchema = z.object({ h: z.uuid() }).strict();
 
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
@@ -293,6 +302,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackHandoffValue = z.infer<typeof slackHandoffValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
 export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;

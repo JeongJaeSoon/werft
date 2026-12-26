@@ -96,9 +96,32 @@ import {
   sessionMadeAt,
 } from "./session-team.ts";
 
-// The share of the session the enclosing query reads from `sessions`; no row
-// is the workspace default.
-const shareScope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+/**
+ * The share scope of `session` (a sessions row or alias), of a share row
+ * `among` those that count; no row is the workspace default. The one way to
+ * read it: work handed on has a share row that says `private` wherever it
+ * came from, as a release from before handed work shows that to its starter
+ * alone, and says on its own row what it is here (`handedScope`).
+ */
+export function readScope(session: SQL, among: SQL = sql``): SQL {
+  return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
+}
+
+/**
+ * The share of work handed on: the one it is started with, a private
+ * channel's staying its members' however public the channel is later. With
+ * none, its person's alone in a direct message, else the workspace's, which
+ * who sees the session it came from narrows (`sessionVisibleTo`).
+ */
+export const handedScope = (start: {
+  shareScope?: "private" | "private_channel";
+  parentConversationId?: string;
+}) =>
+  start.shareScope ??
+  sql`CASE WHEN EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${start.parentConversationId ?? null}::uuid AND hdm.kind = 'dm') THEN 'private' ELSE 'workspace' END`;
+
+// The share of the session the enclosing query reads from `sessions`.
+export const shareScope = readScope(sql`${sessions}`);
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
@@ -213,20 +236,78 @@ export async function sessionCostsSeen(
  * those inside the team it was opened to (session-team.ts), and in a public
  * channel those who may use the agent. Who is in that team is read at this
  * decision; a new managing team is not it. A guest is held from one told of other
- * channels, whichever channels they are in.
+ * channels, whichever channels they are in. Work another session handed on is
+ * seen by those who see that session as well.
  *
  * With `act`, whether they may do that to it instead (`decideReach`).
  * `ofThousands`: the same answer, asked of so many sessions that the agents
  * the viewer is inside of are better looked up once for all than again for
- * each.
+ * each. `"givers_first"`: that, in a statement that holds the rule many times
+ * and begins with `seenGivers`, so that the rule of the sessions that handed
+ * work on is planned and asked once.
  */
 export function sessionVisibleTo(
   db: Database,
   viewer: SessionViewer,
   act: SessionReachAct = "view_session",
-  ofThousands = false,
+  ofThousands: boolean | "givers_first" = false,
 ): SQL {
-  return withinShare(db, viewer, act, doorOpenTo(viewer), ofThousands);
+  const door = doorOpenTo(viewer);
+  // The conversation is its giver's agent's: who reads the work may use the
+  // agent that does it too, whichever way they come to it.
+  const uses = sql`(${sessions}.handed_by_agent_id IS NULL OR EXISTS (SELECT 1 FROM ${agentReleases} har WHERE har.id = ${sessions}.agent_release_id AND ${uuidIn(sql`har.agent_id`, viewer.agentIds)}))`;
+  const own = withinShare(db, viewer, act, door, ofThousands !== false);
+  if (ofThousands === "givers_first") {
+    return sql`(${uses} AND ${own} AND (${sessions}.handed_from_session_id IS NULL OR ${sessions}.handed_from_session_id IN (SELECT sg.id FROM seen_givers sg)))`;
+  }
+  return sql`(${uses} AND ${andOfGiver(
+    own,
+    // Few sessions have a giver: each is asked about by itself.
+    withinShare(db, viewer, "view_session", door),
+  )})`;
+}
+
+/**
+ * `rule` of the session the enclosing query reads from `sessions`, and
+ * `giverRule` of the session that handed it its work, if one did: read under
+ * the same name, so one text of the rule serves both. It goes one step, as
+ * handed work hands nothing on. A giver whose content is cleaned up lost its
+ * share with it, so it lets nobody through.
+ */
+const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
+  sql`(${rule} AND (${sessions}.handed_from_session_id IS NULL OR EXISTS (SELECT 1 FROM (SELECT giver.* FROM ${sessions} giver WHERE giver.id = ${sessions}.handed_from_session_id AND NOT ${sessionCleanedUp(sql`giver.id`)}) AS ${sql.identifier("sessions")} WHERE ${giverRule})))`;
+
+/**
+ * What a statement that asks `sessionVisibleTo` `"givers_first"` begins with:
+ * of the owner's sessions that handed work on, those the viewer sees. Without
+ * it the statement fails.
+ */
+export const seenGivers = (
+  db: Database,
+  ownerId: string,
+  viewer: SessionViewer,
+): SQL =>
+  sql`WITH seen_givers AS MATERIALIZED (SELECT ${sessions.id} FROM ${sessions} WHERE ${sessions.id} IN (SELECT hs.handed_from_session_id FROM ${sessions} hs WHERE hs.owner_id = ${ownerId} AND hs.handed_from_session_id IS NOT NULL) AND NOT ${sessionCleanedUp(sessions.id)} AND ${withinShare(db, viewer, "view_session", doorOpenTo(viewer), true)})`;
+
+/** The session that handed another its work, unless its content is cleaned up. */
+export async function giverSession(db: Database, sessionId: string) {
+  const [giver] = await db
+    .select({
+      id: sessions.id,
+      workspaceId: sessions.workspaceId,
+      createdByUserId: sessions.createdByUserId,
+      createdByApiKeyId: sessions.createdByApiKeyId,
+      agentReleaseId: sessions.agentReleaseId,
+    })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        sql`NOT ${sessionCleanedUp(sessions.id)}`,
+      ),
+    )
+    .limit(1);
+  return giver;
 }
 
 /** `sessionVisibleTo` of a session neither the cleanup nor an admin hid. */
@@ -245,15 +326,17 @@ const doorOpenTo = (viewer: SessionViewer): SQL => {
 /**
  * Whether what the session spent at `at` adds to what `viewer`'s team spent,
  * though they may not see it: it was left to the agent's team, theirs then,
- * and past the door of where it was asked for. An amount, never its title or
- * its id.
+ * and past the door of where it was asked for, as was the session that handed
+ * it its work. An amount, never its title or its id.
  */
-export const sessionSpentForTeam = (
+export function sessionSpentForTeam(
   db: Database,
   viewer: SessionViewer,
   at: SQL,
-): SQL =>
-  sql`(${doorOpenTo(viewer)} AND ${shareScope} = 'workspace' AND ${anyOf(insideTeamAt(db, viewer, at))})`;
+): SQL {
+  const left = sql`(${doorOpenTo(viewer)} AND ${shareScope} = 'workspace')`;
+  return sql`(${andOfGiver(left, left)} AND ${anyOf(insideTeamAt(db, viewer, at))})`;
+}
 
 /** Whether `viewer` sees the conversation with the id `at`. */
 export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
@@ -302,19 +385,17 @@ export async function submittedSessionsInShare(
   viewer: SessionViewerIdentity,
 ): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
+  const inShare = withinShare(
+    db,
+    viewer,
+    "view_session",
+    person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
+  );
   const rows = await db
     .select({ id: sessions.id, closedToGuests: sessions.closedToGuests })
     .from(sessions)
     .where(
-      and(
-        inArray(sessions.id, [...sessionIds]),
-        withinShare(
-          db,
-          viewer,
-          "view_session",
-          person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
-        ),
-      ),
+      and(inArray(sessions.id, [...sessionIds]), andOfGiver(inShare, inShare)),
     );
   const kind = rows.some((row) => row.closedToGuests)
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
@@ -414,7 +495,8 @@ export function sessionRelationIs(
 ): SQL {
   switch (relation) {
     case "started":
-      return anyOf(startedBy(viewer));
+      // An agent opened handed work: it is found where it was handed on.
+      return sql`(${anyOf(startedBy(viewer))} AND ${sessions}.handed_by_agent_id IS NULL)`;
     case "shared":
       // IS NOT TRUE: a session no person started compares NULL, not false.
       return sql`(${anyOf(sharedWith(viewer))} AND ${anyOf(startedBy(viewer))} IS NOT TRUE)`;
@@ -432,8 +514,9 @@ export function sessionRelationIs(
  * those who pass the door of where it was asked for, its creator, the people
  * or teams it is shared with, and for `workspace` every member, or outside a
  * public channel only those inside its team. Each person once. Null where
- * a Slack channel's membership decides (a private channel) or the session is
- * in no workspace: neither is a count of members.
+ * a Slack channel's membership decides (a private channel), another session
+ * does (handed work) or the session is in no workspace: none is a count of
+ * members.
  */
 export async function sessionAudienceCount(
   db: Database,
@@ -445,7 +528,7 @@ export async function sessionAudienceCount(
   // Qualified by hand: users, memberships and the share tables are read again
   // inside personInsideTeamAt and the scope.
   const result = await db.execute(sql`
-    SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${behindPrivateChannel} THEN NULL ELSE (
+    SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${sessions}.handed_by_agent_id IS NOT NULL OR ${behindPrivateChannel} THEN NULL ELSE (
       SELECT count(DISTINCT aud_u.id)::int FROM ${users} aud_u
       JOIN ${memberships} aud_m ON aud_m.user_id = aud_u.id AND aud_m.workspace_id = ${sessions}.workspace_id AND aud_m.disabled_at IS NULL
       WHERE aud_u.disabled_at IS NULL AND (
@@ -473,7 +556,7 @@ async function readShare(
   const [row] = await db
     .select({
       sessionId: sessions.id,
-      scope: sessionShares.scope,
+      scope: sql<string>`${shareScope}`,
       revision: sessionShares.revision,
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
@@ -557,6 +640,7 @@ async function setShare(
         id: sessions.id,
         preview: sessions.preview,
         createdByUserId: sessions.createdByUserId,
+        handedByAgentId: sessions.handedByAgentId,
       })
       .from(sessions)
       .where(
@@ -569,6 +653,7 @@ async function setShare(
       .limit(1)
       .for("no key update");
     if (!session) return { outcome: "not_found" };
+    if (session.handedByAgentId !== null) return { outcome: "handed_fixed" };
     // A preview stays its creator's alone: what the agent does before it is
     // published is not shown to the team.
     if (session.preview && input.scope !== "private") {
@@ -722,9 +807,8 @@ export async function ownerPrivateChannels(
       ? sql`k.kind = 'public_channel'`
       : sql`(k.kind IS DISTINCT FROM 'public_channel' OR EXISTS (
           SELECT 1 FROM ${sessions} cs
-          JOIN ${sessionShares} csh ON csh.session_id = cs.id
           WHERE cs.owner_id = ${ownerId} AND cs.parent_conversation_id = c.id
-            AND csh.scope = 'private_channel'))`;
+            AND ${readScope(sql`cs`)} = 'private_channel'))`;
   const rows = rowsOf<{
     conversation_id: string;
     agent_id: string;
@@ -974,7 +1058,7 @@ export function createPostgresSessionShareStore(
           agentReleaseId: sessions.agentReleaseId,
           status: sessions.status,
           admissionState: sessions.admissionState,
-          scope: sessionShares.scope,
+          scope: sql<string>`${shareScope}`,
           revision: sessionShares.revision,
           createdAt: sessions.createdAt,
           takeoverRequiredAt: sessions.takeoverRequiredAt,
@@ -1063,9 +1147,7 @@ async function auditTargetsPage(
             (SELECT ${agentReleases.agentId} FROM ${agentReleases}
               WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
             NULL, 0, ${sessions.status}::text,
-            coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares}
-              WHERE ${sessionShares.sessionId} = ${sessions.id}
-                AND ${sessionShares.revision} > 0), 'workspace'),
+            ${readScope(sql`${sessions}`, sql` AND osh.revision > 0`)},
             ${sessions.takeoverRequiredAt} IS NOT NULL
           FROM ${sessions}
           WHERE ${sessions.ownerId} = ${input.ownerId}
@@ -1124,6 +1206,7 @@ type PlaceRow = {
   sessionId: string;
   workspaceId: string | null;
   shareScope: SessionShareScope;
+  handed: boolean;
   channel: string | null;
   creatorUserId: string | null;
   creatorApiKeyId: string | null;
@@ -1155,6 +1238,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
       shareScope: sql<SessionShareScope>`${shareScope}`,
+      handed: sql<boolean>`(${sessions.handedByAgentId} IS NOT NULL)`,
       // Where this turn was asked; older turns kept none.
       channel: sql<
         string | null

@@ -27,6 +27,7 @@ import {
   toolTurnOf,
   toolTurnTables,
 } from "./tool-turn.ts";
+import { wokenTurns } from "./turn-asks.ts";
 
 /**
  * A turn's channel reads for a reader of its detail. One of a channel the
@@ -341,13 +342,23 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
       });
     },
 
+    // A turn that handed work woke tells what was read for the person who
+    // asked first: it is judged by what they may read.
     async turnOf(turnId) {
-      const [row] = rowsOf<ToolTurnRow>(
+      const [row] = rowsOf<ToolTurnRow & { handed_for: string | null }>(
         await db.execute(sql`
-          SELECT ${toolTurnColumns()} FROM ${toolTurnTables}
+          SELECT ${toolTurnColumns()},
+            (SELECT woke.asked_by_id FROM ${wokenTurns} woke
+              WHERE woke.turn_id = t.id AND woke.method = 'handoff_turn')
+              AS handed_for
+          FROM ${toolTurnTables}
           WHERE t.id = ${turnId}::uuid`),
       );
-      return row === undefined ? null : toolTurnOf(turnId, row);
+      if (row === undefined) return null;
+      const turn = toolTurnOf(turnId, row);
+      return row.handed_for === null
+        ? turn
+        : { ...turn, requester: { kind: "user", id: row.handed_for } };
     },
 
     localeOf(turnId) {

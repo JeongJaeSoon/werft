@@ -178,6 +178,8 @@ export function sessionStart(
         fork?: { id: string; linkId?: string };
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
+        /** As `AcceptSessionInput.handoffId`. */
+        handoffId?: string;
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -342,8 +344,12 @@ export function sessionStart(
             })
           : null;
       // A session made under a conversation answers in its channel, which
-      // may have been shared since with no event to say so.
-      if (input.parentConversationId !== undefined) {
+      // may have been shared since with no event to say so. Handed work
+      // answers its giver, and the agent it names may not be in the channel.
+      if (
+        input.parentConversationId !== undefined &&
+        input.handoffId === undefined
+      ) {
         await observePlace(
           {
             agentId: release.agent_id,
@@ -366,7 +372,10 @@ export function sessionStart(
         ...(extensionRefusal === null
           ? {}
           : { extensionsRefused: true as const }),
-        channel: actor.subject.surface.kind,
+        // Handed work came in on no surface.
+        ...(input.handoffId === undefined
+          ? { channel: actor.subject.surface.kind }
+          : { handoffId: input.handoffId }),
         title:
           input.body.title === undefined
             ? deriveSessionTitle(input.titleFrom ?? input.body.message)

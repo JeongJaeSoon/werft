@@ -8,6 +8,7 @@ import { inputReceiptError } from "../sessions/finalize-terminal.ts";
 import { insertSystemReceipt } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  besideAgent,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
@@ -129,6 +130,16 @@ export async function putWords(
       ${JSON.stringify([{ path: `notes/${word}.md`, outcome: "refused" }])}::jsonb
     FROM turns t WHERE t.session_id = ${sessionId}::uuid LIMIT 1`);
   await achieved(db, world, sessionId, word);
+  for (const [columns, values] of [
+    [sql`giver_session_id, giver_turn_sequence`, sql`${sessionId}::uuid, 1`],
+    [
+      sql`giver_topic_id, giver_turn_id, giver_source_ts, conversation_id`,
+      sql`${topicId}::uuid, ${turnId}::uuid, '1700000000.000001',
+        ${conversationId}::uuid`,
+    ],
+  ] as const) {
+    await handedOn(db, world, { columns, values }, word);
+  }
 
   const webInput = randomUUID();
   await run(sql`
@@ -296,6 +307,28 @@ export async function putWords(
         'buffer_m1', ${`{${refs.join(",")}}`}::text[], 1, 'judged', 'quiet',
         'out_of_scope', now())`);
   }
+}
+
+/** Work handed to another agent of the workspace, which has not begun. */
+async function handedOn(
+  db: Database,
+  world: HidingWorld,
+  giver: { columns: SQL; values: SQL },
+  word: string,
+): Promise<void> {
+  const id = randomUUID();
+  const { agentId: receiverId } = await besideAgent(db, world);
+  await db.execute(sql`
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, send_key, title, asked_by_user_id, person_wrote_at,
+      next_open_at, ${giver.columns})
+    VALUES (${id}::uuid, ${world.workspaceId}::uuid, ${world.agentId}::uuid,
+      ${receiverId}::uuid, ${randomUUID()}, ${word},
+      ${idOf(world.member)}::uuid, now(), now(), ${giver.values})`);
+  await db.execute(sql`
+    INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+      body)
+    VALUES (${id}::uuid, 1, 'request', 'request', ${word})`);
 }
 
 /**

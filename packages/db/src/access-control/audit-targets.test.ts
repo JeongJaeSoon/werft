@@ -318,6 +318,16 @@ test("audit targets of a person list their conversations and sessions", async ()
     turn_count: 2,
   });
 
+  // Work handed on is stored `private` and listed as its own row has it.
+  await db
+    .update(schema.sessions)
+    .set({ handedShareScope: "workspace" })
+    .where(eq(schema.sessions.id, unshared));
+  expect((await ws.targets(ws.person)).items[1]).toMatchObject({
+    id: unshared,
+    share_scope: "workspace",
+  });
+
   // Another workspace's person lists nothing here, and theirs nothing there.
   const other = await workspace();
   await other.conversation({ kind: "dm", personUserId: other.person });

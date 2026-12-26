@@ -164,7 +164,7 @@ describe("approvalPlaceOf", () => {
     { conversationKind: "channel", behind: true, channel: "slack" },
     { conversationKind: "dm", behind: false, channel: "slack" },
     { conversationKind: null, behind: false, channel: "web" },
-  ];
+  ].map((session) => ({ ...session, handed: false }));
   const placeOf = (
     session: (typeof SESSIONS)[number],
     turnKind: string | null,
@@ -196,6 +196,22 @@ describe("approvalPlaceOf", () => {
       if (scope === "private") continue;
       expect(places(scope)).toEqual(places("workspace"));
       expect(places(scope)).not.toContain("private_session");
+    }
+  });
+
+  test("work another agent handed the session is asked of its starter alone, wherever it was handed on", () => {
+    for (const session of SESSIONS) {
+      for (const shareScope of SESSION_SHARE_SCOPE_VALUES) {
+        const place = approvalPlaceOf({
+          ...session,
+          shareScope,
+          creatorApiKeyId: null,
+          turnKind: "user",
+          turnAuth: null,
+          handed: true,
+        });
+        expect(place).toBe("private_session");
+      }
     }
   });
 
@@ -274,6 +290,7 @@ describe("approvalPlaceOf", () => {
         shareScope: "workspace",
         conversationKind: null,
         behind: false,
+        handed: false,
         channel: "web",
         creatorApiKeyId: null,
         turnKind: "user",

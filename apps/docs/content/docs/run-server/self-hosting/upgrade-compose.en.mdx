@@ -135,6 +135,21 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0620-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.20`
+
+<a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
+#### Release where an agent hands work to another agent
+
+From this release, an agent can hand work to another agent in the same workspace and go on when the answer comes back ([hand work to another agent](/sessions/waiting-and-resume#handoffs)). There is no setting to turn on. Put api on the new release before web.
+
+You can roll back to an earlier release. Check the following first. It applies to every release without this feature: `v0.6.20` and all before it.
+
+- **Sessions whose returned answers must stay hidden.** After a rollback, the answers that came back from handed work are visible to everyone who can see the session that handed it over, including people who cannot see the session that did the work.
+  - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
+  - A private channel's session, and one no person started, such as one an agent key or a routine started, cannot be changed. If the answers handed work brought back to such a session must stay hidden, do not roll back.
+- **Work that must not go on.** While you are rolled back, handed work does not go on, and the session that took it is visible only to the person who first asked. It goes on when you upgrade again. To keep it from going on, stop the session that handed it over before you roll back.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 

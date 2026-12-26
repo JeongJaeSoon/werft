@@ -345,6 +345,25 @@ export function eventText(data: unknown): string | null {
   return typeof text === "string" ? text : null;
 }
 
+/**
+ * The text the model wrote after its last tool call, of a turn's events in
+ * their order: what it said once the work was done. Read whole, unlike
+ * presentTurnEvent's clipped summary.
+ */
+export function finalReplyText(
+  events: readonly { payload: unknown }[],
+): string {
+  let parts: string[] = [];
+  for (const { payload } of events) {
+    if (eventToolCall(payload) !== null) parts = [];
+    else {
+      const text = eventText(payload);
+      if (text !== null) parts.push(text);
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
 export function eventThinking(data: unknown): string | null {
   const thinking = asRecord(data)?.thinking;
   return typeof thinking === "string" ? thinking : null;

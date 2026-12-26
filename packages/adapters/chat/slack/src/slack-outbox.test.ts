@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
+import {
+  finalReplyText,
+  SLACK_NOTICE_MESSAGES,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardSettleStore,
@@ -9,7 +13,6 @@ import { settleSlackCards } from "./slack-card-settle.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
   createOutboxSlackNoticeSink,
-  finalReplyText,
   slackPromptDedupeKey,
   slackTurnDedupeKey,
 } from "./slack-outbox-enqueue.ts";
@@ -250,7 +253,7 @@ describe("finalReplyText", () => {
 
   test("is empty when the turn ended on a tool call or said nothing", () => {
     expect(finalReplyText([text("Looking."), tool])).toBe("");
-    expect(finalReplyText([{ type: "assistant", payload: null }])).toBe("");
+    expect(finalReplyText([{ payload: null }])).toBe("");
   });
 });
 

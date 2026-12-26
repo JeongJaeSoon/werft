@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { SmallCallAnswerSchema } from "../catalog/index.ts";
+import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "../data-block.ts";
 import {
   type CurrentPost,
   type FittedContext,
@@ -30,7 +31,6 @@ import {
   providerLimited,
   worthAskingAgain,
 } from "./conversation-call-executor.ts";
-import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "./data-block.ts";
 import {
   answerObject,
   NULLABLE_STRING,
