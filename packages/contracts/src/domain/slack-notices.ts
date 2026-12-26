@@ -421,6 +421,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   cleanupHiddenSession:
     "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
+  // Once in a thread an admin hid, to whoever writes there next: why is not
+  // said, since all in the thread read it.
+  writeInNewThread: "새 스레드에서 말해 주세요.",
   // Once per deletion in the thread of a deleted session put back as its
   // restore days ran out, a push request or recovery decision still open.
   cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
@@ -822,6 +825,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業セッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
     cleanupHiddenSession:
       "このセッションは長く使われなかったため削除されました。{time}まで管理者が復元できます。",
+    writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
     cleanupDeferredSession:
@@ -1195,6 +1199,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task session was deleted after going unused. An admin can restore it until {time}.",
     cleanupHiddenSession:
       "This session was deleted after going unused. An admin can restore it until {time}.",
+    writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
     cleanupDeferredSession:
@@ -1326,6 +1331,7 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
+  conversation_hidden: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",

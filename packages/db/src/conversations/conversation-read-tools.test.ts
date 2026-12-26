@@ -1572,7 +1572,7 @@ describe("the read tools' store on PostgreSQL", () => {
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
     expect(
-      await store().deletedAmong(ws, [
+      await store().withheldAmong(ws, [
         { teamId: TEAM, channelId: "C0LIST", ts: "9.0" },
         { teamId: TEAM, channelId: "C0LIST", ts: "8.0" },
       ]),

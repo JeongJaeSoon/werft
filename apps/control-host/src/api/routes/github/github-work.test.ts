@@ -248,6 +248,7 @@ function app(
         visibleTo: async (_ownerId, sessionId) => sessionId === SESSION,
         originOf: async () => null,
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     }),
     gate,

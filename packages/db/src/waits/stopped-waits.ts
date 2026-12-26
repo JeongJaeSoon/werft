@@ -15,7 +15,10 @@ import { agentNameOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import type { SessionSourceParticipation } from "../sessions/index.ts";
+import {
+  type SessionSourceParticipation,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { timestamp } from "./wait-store.ts";
@@ -60,6 +63,7 @@ export function createPostgresStoppedWaitStore(
                 AND w.held_reason NOT IN ('work_stopped', 'emergency_stopped')))
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
             AND ${sessionVisibleTo(db, viewer)}
+            AND NOT ${sessionCleanedUp(sessions.id)}
             -- The thread the notice of a stop goes to, muted or closed too.
             AND NOT EXISTS (
               SELECT 1 FROM session_links l

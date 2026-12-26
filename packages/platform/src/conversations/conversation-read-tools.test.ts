@@ -179,7 +179,7 @@ function setup(
       if (state.marks instanceof Error) throw state.marks;
       return state.marks;
     },
-    async deletedAmong(_workspaceId, places) {
+    async withheldAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
     },
     async endedTurns({ turn: { topicId }, topicOnly }) {

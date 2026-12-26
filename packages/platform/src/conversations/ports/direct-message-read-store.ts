@@ -3,6 +3,7 @@ import type {
   ConversationRollout,
   ConversationTopicId,
   DmConversationMessage,
+  DmHiddenTopic,
   DmMessage,
   DmTopicItem,
   ReadDmTopicResponse,
@@ -74,6 +75,8 @@ export interface DirectMessageReadStore {
     places: Map<ConversationTopicId, DirectMessageTopicPlace>;
     messages: DmConversationMessage[];
     nextCursor: string | null;
+    /** The conversation's topics an admin hid, on every page. */
+    hiddenTopics: DmHiddenTopic[];
     /** A turn of the conversation waits or runs. */
     open: boolean;
   }>;

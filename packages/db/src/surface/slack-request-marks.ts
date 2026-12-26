@@ -4,7 +4,7 @@ import {
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { leftItsThread } from "../conversations/index.ts";
+import { leftItsThread, topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   closedReasonMark,
@@ -15,6 +15,7 @@ import {
   personStopMark,
   sessionAlias,
   sessionClosed,
+  sessionHiddenByAdmin,
   sessionHoldMark,
   sessionNeedsInput,
   unfinishedTurnMark,
@@ -241,7 +242,9 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
       EXISTS (SELECT 1 FROM deleted_sources d
         WHERE d.workspace_id = m.workspace_id AND d.team_id = m.team_id
           AND d.channel_id = m.channel_id AND d.ts IN (m.ts, m.ask_ts)
-          AND d.reason = 'slack_deleted') AS gone,
+          AND d.reason = 'slack_deleted')
+        OR ${topicIdHidden(sql`ct.topic_id`)}
+        OR ${sessionHiddenByAdmin(sql`e.session_id`)} AS gone,
       -- A DM's thread is its person's alone, whoever else sees the session.
       m.channel_id NOT LIKE 'D%'
         AND ${leftItsThread(sessionAlias("s"))} AS left_thread,
