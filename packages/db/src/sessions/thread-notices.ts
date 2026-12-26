@@ -195,9 +195,9 @@ export type SessionThreadNotices = {
   ): Promise<void>;
   /**
    * Has the thread told, once a stretch, that work which still cannot be
-   * saved is given up. When that went out, or now for a session with no
-   * thread; null while it is still on its way, and `undelivered` once Slack
-   * is not known to have taken it and it is not sent again.
+   * saved is given up. When that went out; null while it is still on its way,
+   * and `undelivered` for a session with no thread, or once Slack is not
+   * known to have taken it and it is not sent again.
    */
   tellSavesFailing(
     tx: Database,

@@ -17,7 +17,7 @@ export const UNSAVED_RULES = {
   /** From that telling until the worker may go, whoever waits. */
   toldMs: 10 * MINUTE_MS,
   /**
-   * From when the inbox has the telling Slack never took until it counts as
+   * From when the inbox has the telling no thread has until it counts as
    * told, for one who does not open it.
    */
   unseenMs: 24 * HOUR_MS,
