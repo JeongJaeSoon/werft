@@ -78,6 +78,7 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - apps/docs/content/docs/run-server/self-hosting/upgrade-compose.
       - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
@@ -748,7 +749,6 @@ domains:
       - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
-      - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
       - tests/docs-guide-write-paths.

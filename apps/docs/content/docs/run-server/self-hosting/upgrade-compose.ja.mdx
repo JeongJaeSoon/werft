@@ -135,6 +135,67 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="プライベートチャンネルの古いセッションを移すリリース" />
 
+<a id="v0620-다음-판으로-올릴-때" />
+### `v0.6.20` より後の版へ上げるとき
+
+<a id="남은-codex-기록을-먼저-지우는-릴리스" />
+#### 残っている Codex の記録を先に削除するリリース
+
+この版から、エージェントの release と有効化の記録は、どんな場合も削除できません。以前の版には、廃止した Codex エンジンの記録だけを削除できる例外があり、この版の migration がその例外をなくします。**その記録が残っていると、migrate は何も変えずに、`Codex rows are left` と残っている数を書いて失敗します。** 上げる前に次の SQL で確認します。Codex を使ったことがない設置では、すべて 0 です。
+
+```sql
+WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+```
+
+- **すべて 0 なら**、そのまま上げます。
+- **`codex_releases` が 0 ではなく、`sessions` と `other_rows` が 0 なら**、先に[バックアップ](/run-server/self-hosting/backup-and-restore)を取り、以前の版で次の SQL をまとめて一度に実行します。削除した記録はバックアップからしか戻せません。終わったら上の SQL ですべて 0 であることを確認してから上げます。
+
+```sql
+BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+```
+
+`active_agents` に数えたエージェントは Codex の release を使っていたもので、すでに動きません。この SQL の後は公開した設定がないエージェントになるため、使い続けるにはコンソールでモデル接続を選び、もう一度公開します。ほかの記録が Codex の release を指していると、SQL は外部キーのエラーで止まり、何も削除しません。
+
+- **`sessions` か `other_rows` が 0 でなければ**、上の SQL では削除できません。そのようなセッションまで削除する整理は、`v0.6.4` から `v0.6.7` までの api にしかありません。その整理をもう一度動かすには、`v0.6.4` より前のバックアップを復元して上げ直す必要があり、**そのバックアップの後にできたデータはすべて失われます。** 上げずに `v0.6.20` のまま使い続けてもかまいません。
+
+<a id="쓰지-않는-표와-행을-지우는-릴리스" />
+#### 使わない表と行を削除するリリース
+
+- 許可アドレスの古い表 `workspace_egress_destinations` を削除します。`v0.6.17` から使っていない表で、いま開いているアドレスは変わりません。
+- エージェントに直接ひも付けていたシークレット名の記録（`credential_bindings` で `target` が `agent` の行）を削除します。`v0.6.17` から読んでいない記録です。エージェントの Slack アプリにひも付いた名前はそのまま残ります。
+- セッションルールの「残っている作業ディスクをそのまま使う」がなくなります。オフにしていた設置でも、休んで戻ったセッションは、残っている作業ボリュームが最後の checkpoint と同じならそのまま使います。
+
+`v0.6.20` に戻せます。その版は、削除した表と行を読み書きしません。
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### `v0.6.19` より後の版へ上げるとき
 

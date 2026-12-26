@@ -135,6 +135,67 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0620-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.20`
+
+<a id="남은-codex-기록을-먼저-지우는-릴리스" />
+#### Release to delete leftover Codex records before
+
+From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate changes nothing and fails with `Codex rows are left` and how many there are.** Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
+
+```sql
+WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+```
+
+- **If every number is 0**, upgrade as usual.
+- **If `codex_releases` is not 0, and `sessions` and `other_rows` are 0**, take a [backup](/run-server/self-hosting/backup-and-restore) first, then run the SQL below in one go on the earlier release. Only the backup brings the deleted records back. Afterwards, check with the SQL above that every number is 0, and upgrade.
+
+```sql
+BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+```
+
+The agents counted in `active_agents` were on a Codex release, so they already do not run. After this SQL they have no published settings. To keep using one, pick a model connection in the console and publish it again. If another record points at a Codex release, the SQL stops with a foreign key error and deletes nothing.
+
+- **If `sessions` or `other_rows` is not 0**, the SQL above cannot delete the records. Only the api of `v0.6.4` through `v0.6.7` has the cleanup that also deletes such sessions. To run it again you would have to restore a backup from before `v0.6.4` and upgrade from there, and **everything written after that backup is lost.** You may also stay on `v0.6.20` and not upgrade.
+
+<a id="쓰지-않는-표와-행을-지우는-릴리스" />
+#### Release that deletes an unused table and unused rows
+
+- It drops `workspace_egress_destinations`, the old table of allowed addresses. Nothing has used it since `v0.6.17`, and the addresses open now stay as they are.
+- It deletes the records that tied secret value names directly to agents (rows of `credential_bindings` whose `target` is `agent`). Nothing has read them since `v0.6.17`. Names tied to an agent's Slack app stay.
+- "Reuse the disk left from before" is gone from Session rules. Also on an installation that had it off, a session that comes back after a rest keeps using its work volume when it matches the last checkpoint.
+
+You can roll back to `v0.6.20`. That release neither reads nor writes the dropped table or the deleted rows.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
