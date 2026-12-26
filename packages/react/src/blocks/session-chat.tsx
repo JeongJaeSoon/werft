@@ -67,6 +67,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -741,15 +742,19 @@ export function groupTools(
 
 /**
  * The lines with each restart after the turns it left behind, whose last
- * words may come after it: a turn it stopped ends a moment later.
+ * words may come after it: a turn it stopped ends a moment later. Over the
+ * first message after turns the session went on without from its last save,
+ * where that was; until there is one, the note over the composer says it.
  */
 function withRestarts(
   lines: ReturnType<typeof groupTools>,
   restarts: readonly SessionRestartItem[],
+  saves: ReturnType<typeof savesGoneOnFrom>,
 ) {
   const out: (
     | (typeof lines)[number]
     | { kind: "restart"; id: string; restart: SessionRestartItem }
+    | { kind: "wentOn"; id: string; savedAt: string }
   )[] = [];
   const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
   const place = (turnId: number) => {
@@ -758,8 +763,20 @@ function withRestarts(
       out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
     }
   };
+  let before = 0;
   for (const line of lines) {
-    if (line.kind === "user") place(Number(line.turn.turn_id));
+    if (line.kind === "user") {
+      const turnId = Number(line.turn.turn_id);
+      const from = saves
+        .filter(({ after }) => after >= before && after < turnId)
+        .at(-1);
+      if (from !== undefined) {
+        const { after, savedAt } = from;
+        out.push({ kind: "wentOn", id: `went_on:${after}`, savedAt });
+      }
+      before = turnId;
+      place(turnId);
+    }
     out.push(line);
   }
   place(Number.POSITIVE_INFINITY);
@@ -791,6 +808,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -1152,6 +1171,7 @@ export function SessionChat({
   ended = false,
   onTurnOff,
   budgetZeroSaid = false,
+  cutTold,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1197,7 +1217,15 @@ export function SessionChat({
     item.kind === "reminded" &&
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
-  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const saves = useMemo(() => savesGoneOnFrom(events), [events]);
+  // That a turn was cut off is said once: by the line where the session went
+  // on without it, or the note over the composer.
+  const leftBehind = (item: ChatItem) =>
+    item.kind === "reply" &&
+    item.ownershipLost !== undefined &&
+    (item.ownershipLost === cutTold ||
+      saves.some(({ after }) => String(after) === item.ownershipLost));
+  const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
     .reverse()
@@ -1269,9 +1297,13 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {withRestarts(groupTools(lines), restarts).map((item) =>
+        {withRestarts(groupTools(lines), restarts, saves).map((item) =>
           item.kind === "restart" ? (
             <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "wentOn" ? (
+            <li key={item.id}>
+              <WentOnLine savedAt={item.savedAt} />
+            </li>
           ) : item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup

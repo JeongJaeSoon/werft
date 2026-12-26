@@ -1376,7 +1376,7 @@ export function slackCutOffWords(
 
 // A name is written by its owner: as Slack text it must not read as a mention
 // or a link.
-const slackEscaped = (text: string) =>
+export const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** A Slack date each reader sees in their own time zone, UTC where Slack cannot. */

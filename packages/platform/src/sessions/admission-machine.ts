@@ -49,6 +49,13 @@ export type AdmissionFacts = {
   unknown_covered: boolean;
   /** A checkpoint a worker may restore. */
   restore_point: boolean;
+  /**
+   * The same, and the session may go on from it: it is not stopped, its
+   * restores do not keep failing and no restart is asked for.
+   */
+  saved_point: boolean;
+  /** The turn cut off did something outside that nobody has confirmed. */
+  outside_work: boolean;
   /** A turn ran that no such checkpoint holds, and no worker left unsaved. */
   uncovered: boolean;
   /** The same, and no start_fresh wrote it off. */
@@ -216,8 +223,16 @@ export const ADMISSION_MOVES: Readonly<
     turn_unknown: always(go("recovery_required")),
     worker_claimed: always(go("active")),
     worker_gone: [
-      { when: ["interrupt_asked"], ...go("recovery_required") },
-      { when: ["gap", "not restart_asked"], ...go("recovery_required") },
+      // Waits at its last save to have it confirmed, or for a person.
+      { when: ["saved_point", "outside_work"], ...go("recovery_required") },
+      {
+        when: ["interrupt_asked", "not saved_point"],
+        ...go("recovery_required"),
+      },
+      {
+        when: ["gap", "not restart_asked", "not saved_point"],
+        ...go("recovery_required"),
+      },
       {
         // Nothing to restore, so the thread's next message starts it over.
         when: ["last_try", "turn_queued", "not restore_point"],
@@ -251,8 +266,20 @@ export const ADMISSION_MOVES: Readonly<
     worker_claimed: null,
     worker_gone: [
       {
+        when: ["saved_point", "interrupt_asked", "not outside_work"],
+        ...go("active", ["pause failed"]),
+      },
+      {
         when: ["interrupt_asked"],
         ...go("recovery_required", ["pause failed"]),
+      },
+      {
+        when: ["saved_point", "gap", "outside_work"],
+        ...go("recovery_required", ["pause failed"], "pause_failed"),
+      },
+      {
+        when: ["saved_point", "gap"],
+        ...go("active", ["pause failed"], "pause_failed"),
       },
       {
         // The turn it cut has its own line.
@@ -385,6 +412,19 @@ export const ADMISSION_MOVES: Readonly<
   recovery_required: {
     input: [
       { when: ["worker_bound"], ...refuse("rejected") },
+      // Goes on from the last save, with what waited in line before it.
+      {
+        when: ["saved_point", "unknown_turn"],
+        ...go("active", ["append_message accepted"]),
+      },
+      {
+        when: ["saved_point", "gap"],
+        ...go("active", ["append_message accepted"]),
+      },
+      {
+        when: ["saved_point", "outside_work"],
+        ...go("active", ["append_message accepted"]),
+      },
       { when: ["unknown_turn", "work_to_lose"], ...refuse("rejected") },
       { when: ["unanswered"], ...go("active", ["append_message accepted"]) },
       refuse("rejected"),
@@ -394,7 +434,13 @@ export const ADMISSION_MOVES: Readonly<
     terminate: terminate(),
     close: always(refuse("recovery_required")),
     stop: always(go("recovery_required")),
-    restart: always(refuse("recovery_required")),
+    restart: [
+      { when: ["worker_bound"], ...refuse("recovery_required") },
+      { when: ["saved_point", "unknown_turn"], ...go("active") },
+      { when: ["saved_point", "gap"], ...go("active") },
+      { when: ["saved_point", "outside_work"], ...go("active") },
+      refuse("recovery_required"),
+    ],
     interrupt: interrupt("recovery_required", "turn_queued"),
     start_fresh: [
       { when: ["worker_bound"], ...refuse("execution_unconfirmed") },
@@ -427,7 +473,11 @@ export const ADMISSION_MOVES: Readonly<
     turn_ended: null,
     turn_unknown: null,
     worker_claimed: null,
-    worker_gone: always(go("recovery_required")),
+    worker_gone: [
+      { when: ["saved_point", "outside_work"], ...go("recovery_required") },
+      { when: ["saved_point", "unknown_turn"], ...go("active") },
+      go("recovery_required"),
+    ],
   },
   closing: {
     input: always(refuse("rejected")),

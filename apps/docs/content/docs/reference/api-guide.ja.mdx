@@ -417,7 +417,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になり、そのターンは `outcome_unknown` になります。人が確かめてから、どう続けるかを決めます。
+ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になります。セッション詳細に `continues_from_save` があれば、人が送った次のメッセージ（Web、Slack、個人キー）で最後の checkpoint から続けます（[途切れた後に続ける](/sessions/lifecycle#turn-states)）。エージェントキーを使うか、この値が `null` なら、人が確かめてから、どう続けるかを決めます。
 
 | `decision` | 使うとき |
 | --- | --- |

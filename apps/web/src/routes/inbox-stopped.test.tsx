@@ -246,6 +246,16 @@ test("work cut off by a request that expired says so first, and never that the s
   expect(text).not.toContain("닫혔어요");
 });
 
+test("a session that cannot be saved says what comes of it, and not that anything was cut off", async () => {
+  endingAt({ cause: "saves_failing" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "맡기신 세션에서 바꾼 것을 저장하지 못하고 있어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("지금 GitHub에 올려 달라고 말해 주세요.");
+  expect(text).not.toContain("확인하지 못했어요");
+});
+
 test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
   endingAt({
     cause: "wait_expired",

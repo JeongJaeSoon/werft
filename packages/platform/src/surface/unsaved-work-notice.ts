@@ -1,6 +1,10 @@
 import {
+  CHECK_ON_GITHUB,
   DEFAULT_USER_LOCALE,
+  SAVES_FAILING_ADVICE,
   slackDateTime,
+  slackEscaped,
+  type UnconfirmedWork,
   type UserLocale,
 } from "@werft-ai/contracts";
 
@@ -51,9 +55,9 @@ export function savesFailingDedupeKey(
 }
 
 const FAILING_COPY: Record<UserLocale, string> = {
-  ko: "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.",
-  ja: "この作業で変更した内容を保存できていません。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。",
-  en: "I can't save what changed in this work. I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there are changes you need to keep, ask me to push them to GitHub now.",
+  ko: `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_ADVICE.ko}`,
+  ja: `この作業で変更した内容を保存できていません。${SAVES_FAILING_ADVICE.ja}`,
+  en: `I can't save what changed in this work. ${SAVES_FAILING_ADVICE.en}`,
 };
 
 /** What the thread hears before anything is lost. */
@@ -98,4 +102,94 @@ export function unsavedWorkNoticeText(
   return savedAt === null
     ? NEVER_SAVED_COPY[lang]
     : DROPPED_COPY[lang](slackDateTime(savedAt));
+}
+
+const WENT_ON_COPY: Record<UserLocale, (savedAt: string) => string> = {
+  ko: (savedAt) =>
+    `마지막으로 저장한 때(${savedAt})부터 이어서 했어요. 그 뒤에 바꾼 파일은 남아 있지 않아요.`,
+  ja: (savedAt) =>
+    `最後に保存した時点（${savedAt}）から続けました。その後に変更したファイルは残っていません。`,
+  en: (savedAt) =>
+    `I went on from the last save (${savedAt}). The files changed after that are gone.`,
+};
+
+/** What the first answer after a session went on from its last save opens with. */
+export function wentOnFromSaveText(locale: UserLocale, savedAt: Date): string {
+  return WENT_ON_COPY[locale](slackDateTime(savedAt));
+}
+
+/** One post per time a session waits at its last save. */
+export function waitsAtSaveDedupeKey(
+  endingId: string,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-waits:${endingId}:${sessionLinkId}`;
+}
+
+const WAITS_COPY: Record<
+  UserLocale,
+  {
+    branch: (branch: string) => string;
+    push: string;
+    tool: string;
+    other: string;
+    goesOn: (savedAt: string) => string;
+  }
+> = {
+  ko: {
+    branch: (branch) =>
+      `브랜치 ${branch}를 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.`,
+    push: "GitHub에 올리던 중에 끊겼어요. 올라갔는지는 확인하지 못했어요.",
+    tool: "바깥 도구를 쓰던 중에 끊겼어요. 그 일이 됐는지는 확인하지 못했어요.",
+    other:
+      "바깥에 요청을 보내던 중에 끊겼어요. 그 요청이 반영됐는지는 확인하지 못했어요.",
+    goesOn: (savedAt) =>
+      `이 스레드에 이어서 말하면 마지막으로 저장한 때(${savedAt})부터 이어 가요. 그 뒤에 바꾼 파일은 남아 있지 않아요.`,
+  },
+  ja: {
+    branch: (branch) =>
+      `ブランチ ${branch} をプッシュしている途中で途切れました。プッシュできたかどうかは確認できませんでした。`,
+    push: "GitHub へプッシュしている途中で途切れました。プッシュできたかどうかは確認できませんでした。",
+    tool: "外部ツールを使っている途中で途切れました。その作業が終わったかどうかは確認できませんでした。",
+    other:
+      "外部にリクエストを送っている途中で途切れました。そのリクエストが反映されたかどうかは確認できませんでした。",
+    goesOn: (savedAt) =>
+      `このスレッドに続けて書き込むと、最後に保存した時点（${savedAt}）から続けます。その後に変更したファイルは残っていません。`,
+  },
+  en: {
+    branch: (branch) =>
+      `I was cut off while pushing the branch ${branch}. I couldn't confirm whether the push went through.`,
+    push: "I was cut off while pushing to GitHub. I couldn't confirm whether the push went through.",
+    tool: "I was cut off while using an outside tool. I couldn't confirm whether that work was done.",
+    other:
+      "I was cut off while sending a request outside. I couldn't confirm whether it took effect.",
+    goesOn: (savedAt) =>
+      `Reply in this thread and I go on from the last save (${savedAt}). The files changed after that are gone.`,
+  },
+};
+
+/**
+ * What the thread hears of a session that waits at its last save over `work`
+ * nobody could confirm. `named` is false where someone from outside may read
+ * it: it then names no repository or branch, nor links to one.
+ */
+export function waitsAtSaveNoticeText(
+  locale: UserLocale | null | undefined,
+  {
+    savedAt,
+    work,
+    named,
+  }: { savedAt: Date; work: readonly UnconfirmedWork[]; named: boolean },
+): string {
+  const lang = locale ?? DEFAULT_USER_LOCALE;
+  const copy = WAITS_COPY[lang];
+  const lines = work.map((item) => {
+    if (item.kind !== "push") return copy[item.kind];
+    if (!named) return copy.push;
+    const said = copy.branch(slackEscaped(item.branch));
+    return item.url === null
+      ? said
+      : `${said} <${item.url}|${CHECK_ON_GITHUB[lang]}>`;
+  });
+  return [...new Set(lines), copy.goesOn(slackDateTime(savedAt))].join("\n");
 }

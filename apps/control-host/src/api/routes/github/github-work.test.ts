@@ -114,6 +114,7 @@ beforeAll(async () => {
       title: "",
       body: "",
       state: "open",
+      created_at: new Date().toISOString(),
       merged_at: null,
       closed_at: null,
       author_app_id: author,

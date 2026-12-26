@@ -44,6 +44,7 @@ export {
   type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
+export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -222,6 +223,7 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
+export { cutTurnAtSave, waitsAtSave } from "./saved-point.ts";
 export {
   readSchedulerPassTotals,
   recordSchedulerPass,
@@ -233,7 +235,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
+export type {
+  AtSaveNotice,
+  EndingNotice,
+  SessionEndingParts,
+} from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -331,6 +337,7 @@ export type {
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
+  leftUnknown,
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
@@ -340,7 +347,6 @@ export {
   sessionClosedUnstarted,
   stopKeyedAfter,
 } from "./stop-control.ts";
-export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,
@@ -386,7 +392,6 @@ export {
   budgetRefusedOnTurn,
   capacityWaitMark,
   closedReasonMark,
-  cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
@@ -413,7 +418,7 @@ export {
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
-  sessionTurnIn,
+  sessionTurnUnknown,
   sourcedTurnsOf,
   sourcesThroughTurn,
   turnAskedByOutsider,

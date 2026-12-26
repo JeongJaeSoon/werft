@@ -19,21 +19,36 @@ import {
   SLACK_NOTICE_MESSAGES,
   slackDateTime,
   TURN_INPUT_WAIT_EXPIRED_REASON,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   type Caller,
   createAuthorizationPolicy,
   type EgressPurpose,
+  type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, inArray, like, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  like,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { setWorkspaceStopped } from "./access-control/workspace-stop.ts";
 import {
   createPostgresEgressForwardRead,
   createPostgresEndingNoticeStore,
   createPostgresSessionControl,
   createPostgresSessionEndingReadStore,
+  createPostgresSessionStops,
   createPostgresWorkerUnitOfWork,
+  createSessionUnitOfWorkWithoutSurface,
   recordEgressAccess,
   settleSessionEndings,
 } from "./index.ts";
@@ -54,6 +69,7 @@ import {
   memberTeams,
   pendingRequests,
   receipts,
+  sessionCleanups,
   sessionEndingNotices,
   sessionEndings,
   sessionLinks,
@@ -64,16 +80,28 @@ import {
   slackChannelMemberCache,
   slackInstallations,
   slackOutbox,
+  slackPeopleKinds,
+  slackPeopleReads,
   surfaceBindings,
   toolCallProgress,
   toolCalls,
   turns,
+  unassignedSessions,
   workerCredentials,
+  workerLaunches,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "./schema.ts";
+import {
+  CHECK_UNCONFIRMED_LINE,
+  LEFT_TRACE_LINE,
+  UNCONFIRMED_LINE,
+  WENT_ON_LINE,
+} from "./sessions/cut-off-input.ts";
+import { continuesFromSave } from "./sessions/cut-turn-wait.ts";
 import { unconfirmedWorkOf } from "./sessions/ending-rows.ts";
 import { ENDING_CONFIRM_MS } from "./sessions/session-endings.ts";
+import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
@@ -85,6 +113,7 @@ import {
   checkpointOf,
   deliverTurn,
   finalizeTurn,
+  type TestWorker,
   testWorkerGateway,
 } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
@@ -230,8 +259,14 @@ type Working = World & {
   executionId: string;
   attemptId: string;
   turnId: number;
+  /** That turn's place in the session. */
+  sequence: string;
   /** The worker ends the turn, its checkpoint committed. */
   save: () => Promise<void>;
+  /** The worker ends the turn with no checkpoint. */
+  finish: (status: "completed" | "outcome_unknown") => Promise<void>;
+  /** The worker takes the input next in line. */
+  take: () => Promise<Working>;
   /** The worker ends the turn on a request that expired. */
   expire: () => Promise<void>;
 };
@@ -253,11 +288,23 @@ async function working(w: World): Promise<Working> {
     authorization: createAuthorizationPolicy(),
   });
   const { worker } = await claimLaunch(db, gateway, sessionId);
+  return inTurn(w, sessionId, gateway, worker);
+}
+
+/** The session with its worker in the turn it takes next. */
+async function inTurn(
+  w: World,
+  sessionId: SessionId,
+  gateway: WorkerGateway,
+  worker: TestWorker,
+): Promise<Working> {
   const sequence = await deliverTurn(gateway, worker);
   const [turn] = await db
     .select({ id: turns.id })
     .from(turns)
-    .where(eq(turns.sessionId, sessionId));
+    .where(
+      and(eq(turns.sessionId, sessionId), eq(turns.sequence, Number(sequence))),
+    );
   if (!turn) throw new Error("no turn");
   return {
     ...w,
@@ -265,9 +312,14 @@ async function working(w: World): Promise<Working> {
     executionId: worker.executionId,
     attemptId: worker.scope.attempt_id,
     turnId: turn.id,
+    sequence,
     save: async () => {
       await finalizeTurn(gateway, worker, sequence, 0);
     },
+    finish: async (status) => {
+      await finalizeTurn(gateway, worker, sequence, null, status);
+    },
+    take: () => inTurn(w, sessionId, gateway, worker),
     expire: async () => {
       await gateway.finalize(worker.principal, {
         ...worker.scope,
@@ -531,7 +583,11 @@ async function called(
     id: randomUUID(),
     ownerId: s.workspaceId,
     operation: "call_mcp",
-    targetRef: { session_id: s.sessionId, turn_id: "1", request_id: requestId },
+    targetRef: {
+      session_id: s.sessionId,
+      turn_id: s.sequence,
+      request_id: requestId,
+    },
     requestId,
     status: "accepted",
     result: {
@@ -604,7 +660,7 @@ async function pushOf(s: Working, ref = "refs/heads/agent/fix") {
     id,
     ownerId: s.workspaceId,
     sessionId: s.sessionId,
-    turnSequence: 1,
+    turnSequence: Number(s.sequence),
     requestId: randomUUID(),
     actor: {},
     repositoryId: "acme/api",
@@ -800,7 +856,7 @@ for (const way of ["terminate", "close"] as const) {
       ]);
       await reads.record(
         receiptId,
-        [{ pushId: push, outcome: "done" }],
+        [{ of: "push", pushId: push, outcome: "done" }],
         60_000,
       );
       expect(await pass()).toBe(0);
@@ -852,7 +908,7 @@ for (const way of ["terminate", "close"] as const) {
       expect((await unconfirmedWorkOf(db, s.sessionId))[0]?.kind).toBe("push");
       await reads.record(
         receiptId,
-        [{ pushId: push, outcome: "done" }],
+        [{ of: "push", pushId: push, outcome: "done" }],
         60_000,
       );
       expect(await pass()).toBe(0);
@@ -1008,7 +1064,11 @@ describe("what is left unconfirmed", () => {
     const reads = createPostgresSessionEndingReadStore(db);
     const [toldNow] = await Promise.all([
       pass(),
-      reads.record(receiptId, [{ pushId: push, outcome: "done" }], 60_000),
+      reads.record(
+        receiptId,
+        [{ of: "push", pushId: push, outcome: "done" }],
+        60_000,
+      ),
     ]);
     expect(await pass()).toBe(0);
     expect((await told(receiptId)).length).toBe(toldNow);
@@ -1614,6 +1674,49 @@ describe("a turn its worker ended on a request that expired", () => {
         )
     ).map(({ body }) => (body as { text: string }).text);
 
+  test("that saves keep failing is in the inbox of whoever asked when Slack never took it, until a save goes through", async () => {
+    const w = await world();
+    const s = await working(w);
+    await s.finish("completed");
+    await db
+      .update(turns)
+      .set({ endedAt: new Date(Date.now() - 3_600_000) })
+      .where(eq(turns.id, s.turnId));
+    await db
+      .update(workerLaunches)
+      .set({ slotReservedAt: new Date(Date.now() - 7_200_000) })
+      .where(eq(workerLaunches.executionId, s.executionId));
+    await unsavedAtPoll(
+      db,
+      {
+        tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSavesFailing: async () => "undelivered",
+      },
+      {
+        outcome: "ok",
+        session: await sessionRow(db, s.sessionId),
+        attempt: { executionId: s.executionId },
+      } as Parameters<typeof unsavedAtPoll>[2],
+      { asked: false, leaves: true },
+    );
+    expect(await inbox(w, w.admin)).toEqual([]);
+    expect(await inbox(w, w.requester)).toMatchObject([
+      {
+        cause: "saves_failing",
+        as: "requester",
+        session: { title: "Fix the build" },
+        workKinds: [],
+      },
+    ]);
+    // It says nothing was cut off, so the session lists no such work.
+    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+    await db
+      .update(sessions)
+      .set({ checkpointCommittedAt: new Date(Date.now() + 1_000) })
+      .where(eq(sessions.id, s.sessionId));
+    expect(await inbox(w, w.requester)).toEqual([]);
+  });
+
   test("a direct message Slack did not take is in the inbox instead, when work was cut off", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
@@ -1861,6 +1964,622 @@ describe("a close an earlier release's scheduler put back to a decision", () => 
       .from(turns)
       .where(and(eq(turns.sessionId, s.sessionId), ne(turns.id, s.turnId)));
     expect(queued).toEqual([{ status: "queued" }]);
+  });
+});
+
+describe("a session cut off after its last save", () => {
+  /** Its first turn saved, and its worker in the second one. */
+  async function savedOnce(w: World): Promise<Working> {
+    const s = await working(w);
+    await s.save();
+    await says(s, "second input");
+    return s.take();
+  }
+  const cut = (s: Working) => confirmExecutionGone(db, s.executionId);
+
+  const stateOf = async ({ sessionId }: Working) => {
+    const { admissionState, status, checkpointRevision } = await sessionRow(
+      db,
+      sessionId,
+    );
+    return { admissionState, status, checkpointRevision };
+  };
+  const WAITS = {
+    admissionState: "recovery_required",
+    status: "idle",
+    checkpointRevision: 0,
+  } as const;
+  const turnsOf = async ({ sessionId }: Working) =>
+    (
+      await db
+        .select({ status: turns.status, message: turns.message })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId))
+        .orderBy(asc(turns.sequence))
+    ).map(({ status, message }) => `${status}: ${message}`);
+  /** A worker is asked for. */
+  const wanted = async ({ sessionId }: Working) =>
+    (
+      await db
+        .select()
+        .from(unassignedSessions)
+        .where(eq(unassignedSessions.sessionId, sessionId))
+    ).length === 1;
+  const waiting = async ({ sessionId }: Working) => {
+    const [row] = await db
+      .select()
+      .from(sessionEndings)
+      .where(eq(sessionEndings.sessionId, sessionId))
+      .orderBy(desc(sessionEndings.createdAt))
+      .limit(1);
+    if (!row) throw new Error("it does not wait");
+    return row;
+  };
+  const answer = async (
+    s: Working,
+    pushId: string,
+    outcome: "done" | "not_done" | "unknown",
+  ) =>
+    createPostgresSessionEndingReadStore(db).record(
+      (await waiting(s)).receiptId,
+      [{ of: "push", pushId, outcome }],
+      60_000,
+    );
+  /** The person writes on the web. */
+  const says = async (s: Working, message = "and now?") => {
+    const { actor } = s.requester;
+    if (!actor) throw new Error("the requester names no one");
+    const webSessionId = webSessionIdSchema.parse(randomUUID());
+    const principal = { ...s.requester, actor: { ...actor, webSessionId } };
+    await sendInput(db, principal, s.sessionId, message);
+  };
+
+  /** What the next worker restores, and the input it is handed first. */
+  async function nextWorker(s: Working) {
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const { claimed, worker } = await claimLaunch(db, gateway, s.sessionId, {
+      egress_start_bind: true,
+      workspace_restore: true,
+      workspace_stale: true,
+    });
+    const { input } = await gateway.nextInput(worker.principal, worker.scope);
+    return {
+      restored: claimed.restore?.revision,
+      turn: input?.turn_id,
+      message: input?.message ?? "",
+      executionId: worker.executionId,
+      gateway,
+      worker,
+    };
+  }
+
+  /** What the session's detail says of the save it goes on from. */
+  const readable = async (s: Working) =>
+    continuesFromSave(db, await sessionRow(db, s.sessionId));
+
+  const reachedOut = (s: Working) =>
+    db
+      .update(turns)
+      .set({ forwardAllowedAt: new Date() })
+      .where(eq(turns.id, s.turnId));
+
+  describe("goes on at once", () => {
+    test("with every finished turn after the save written off, none run again, and what waited in line going first", async () => {
+      const s = await savedOnce(await world());
+      await s.finish("completed");
+      await says(s, "third input");
+      await cut(s);
+      expect(await stateOf(s)).toEqual({
+        admissionState: "active",
+        status: "queued",
+        checkpointRevision: 0,
+      });
+      const next = await nextWorker(s);
+      expect(next.restored).toBe(0);
+      expect(next.message).toStartWith(WENT_ON_LINE);
+      expect(next.message).toContain("second input");
+      expect(next.message).toEndWith("third input");
+      expect(await turnsOf(s)).toEqual([
+        "completed: first input",
+        "completed: second input",
+        "running: third input",
+      ]);
+    });
+
+    test("over a turn whose outcome is unknown and that did nothing outside: it stays unknown and is not run again", async () => {
+      const s = await savedOnce(await world());
+      await s.finish("outcome_unknown");
+      await cut(s);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      await says(s);
+      expect((await nextWorker(s)).turn).toBe("3");
+      expect(await turnsOf(s)).toEqual([
+        "completed: first input",
+        "outcome_unknown: second input",
+        "running: and now?",
+      ]);
+    });
+
+    test("over a tool its server marks read-only", async () => {
+      const w = await world();
+      const s = await savedOnce(w);
+      await called(s, await trackerServer(w, ["list_issues"]), "list_issues");
+      await cut(s);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect(await pass()).toBe(0);
+    });
+
+    test("over a web request alone of a turn that was cut, which the agent is told may have gone through", async () => {
+      const s = await savedOnce(await world());
+      await reachedOut(s);
+      await cut(s);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      await says(s);
+      const { message } = await nextWorker(s);
+      expect(message).toStartWith(`${LEFT_TRACE_LINE}\n\nsecond input`);
+      expect(message).toEndWith("and now?");
+    });
+
+    test("and once more from the same save when the turn it went on with is cut off too", async () => {
+      const s = await savedOnce(await world());
+      await s.finish("completed");
+      await cut(s);
+      await says(s, "third input");
+      const next = await nextWorker(s);
+      await finalizeTurn(next.gateway, next.worker, "3", null);
+      await confirmExecutionGone(db, next.executionId);
+      await says(s, "fourth input");
+      const again = await nextWorker(s);
+      expect(again.restored).toBe(0);
+      expect(again.turn).toBe("4");
+      for (const said of ["second input", "third input", "fourth input"]) {
+        expect(again.message).toContain(said);
+      }
+      expect(await turnsOf(s)).toEqual([
+        "completed: first input",
+        "completed: second input",
+        "completed: third input",
+        "running: fourth input",
+      ]);
+    });
+  });
+
+  describe("waits over what nobody has confirmed", () => {
+    test.each([
+      [
+        "a push of a turn that was cut",
+        async (s: Working) => void (await pushOf(s)),
+      ],
+      [
+        "a tool that changes something",
+        async (s: Working) => called(s, await trackerServer(s), "create_issue"),
+      ],
+      [
+        "a web request of a turn whose outcome is unknown",
+        async (s: Working) => {
+          await reachedOut(s);
+          await s.finish("outcome_unknown");
+        },
+      ],
+    ])("%s: no turn runs", async (_, does) => {
+      const s = await savedOnce(await world());
+      await says(s, "third input");
+      await does(s);
+      await cut(s);
+      expect(await stateOf(s)).toEqual(WAITS);
+      expect(await wanted(s)).toBe(false);
+    });
+
+    test("until GitHub has the push: it goes on by itself, no one is told, and the push is not asked for again", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      const push = await pushOf(s);
+      await says(s, "third input");
+      await cut(s);
+      await lose(push);
+      expect(await pass()).toBe(0);
+      expect(await stateOf(s)).toEqual(WAITS);
+      await answer(s, push, "done");
+      expect(await pass()).toBe(0);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect(await dmsOf(w)).toEqual([]);
+      const { restored, message } = await nextWorker(s);
+      expect(restored).toBe(0);
+      expect(message).toStartWith(WENT_ON_LINE);
+      expect(message).not.toContain(UNCONFIRMED_LINE);
+      expect(message).toEndWith("third input");
+    });
+
+    test("until a person writes, once GitHub did not say in time: nothing else wakes it, and then what waited goes first", async () => {
+      const w = await world();
+      const s = await savedOnce(w);
+      const push = await pushOf(s);
+      await says(s, "third input");
+      await cut(s);
+      await lose(push);
+      await timeUp(s);
+      expect(await pass()).toBe(1);
+      expect(await pass()).toBe(0);
+      // A caller's key is no person, nor is what a wait or a routine sends.
+      const refused = await createSessionUnitOfWorkWithoutSurface(
+        db,
+      ).appendInputAtomic({
+        principal: { ownerId: s.workspaceId },
+        sessionId: s.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        message: "CI finished",
+        limits: { storageLimitBytes: 1e15 },
+      });
+      expect(refused.outcome).toBe("rejected");
+      expect(await stateOf(s)).toEqual(WAITS);
+      expect(await wanted(s)).toBe(false);
+
+      await says(s);
+      const { turn, message } = await nextWorker(s);
+      expect(turn).toBe("3");
+      expect(message).toContain(
+        `${UNCONFIRMED_LINE}\n- a push of "agent/fix" to the repository "acme/api"\n${CHECK_UNCONFIRMED_LINE}`,
+      );
+      expect(message).toEndWith("third input");
+      expect((await turnsOf(s)).slice(1)).toEqual([
+        "failed: second input",
+        "running: third input",
+        "queued: and now?",
+      ]);
+    });
+
+    test("no longer than until a person writes, who need not wait for GitHub; an answer that comes late changes nothing that runs", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      const push = await pushOf(s);
+      await cut(s);
+      await lose(push);
+      await pass();
+      await says(s);
+      const { message } = await nextWorker(s);
+      expect(message).toContain(UNCONFIRMED_LINE);
+      const before = {
+        session: await sessionRow(db, s.sessionId),
+        turns: await turnsOf(s),
+      };
+      for (const outcome of ["done", "not_done"] as const) {
+        await answer(s, push, outcome);
+        await timeUp(s);
+        expect(await pass()).toBe(0);
+      }
+      expect({
+        session: await sessionRow(db, s.sessionId),
+        turns: await turnsOf(s),
+      }).toEqual(before);
+      expect(await dmsOf(w)).toEqual([]);
+    });
+
+    test("or starts it over: a new context then, with nothing of the save", async () => {
+      const s = await savedOnce(await world());
+      await pushOf(s);
+      await cut(s);
+      const restarted = await createPostgresSessionStops(db).cancelQueued({
+        principal: s.requester,
+        sessionId: s.sessionId,
+        idempotencyKey: randomUUID(),
+        restart: true,
+      });
+      expect(restarted.outcome).toBe("cancelled");
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect(await readable(s)).toBeNull();
+      await says(s);
+      const { restored, message } = await nextWorker(s);
+      expect(restored).toBeUndefined();
+      expect(message).not.toContain(WENT_ON_LINE);
+      expect(message).toEndWith("and now?");
+    });
+
+    test("as its people read it, until a turn started from there", async () => {
+      const s = await savedOnce(await world());
+      expect(await readable(s)).toBeNull();
+      await pushOf(s);
+      await cut(s);
+      expect(await readable(s)).toMatchObject({
+        waits: true,
+        unconfirmed_work: [{ kind: "push", branch: "agent/fix" }],
+      });
+      await says(s);
+      expect(await readable(s)).toMatchObject({ waits: false });
+      await nextWorker(s);
+      expect(await readable(s)).toBeNull();
+    });
+
+    test("and a turn it went on without is no one's to decide any more", async () => {
+      const s = await savedOnce(await world());
+      await pushOf(s);
+      await s.finish("outcome_unknown");
+      await cut(s);
+      await says(s);
+      const { outcome } = await createPostgresSessionControl(
+        db,
+      ).decideRecoveryAtomic({
+        principal: { ownerId: s.workspaceId },
+        sessionId: s.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        decision: {
+          decision: "abandon",
+          target_turn_id: s.sequence,
+          expected_revision: (await sessionRow(db, s.sessionId)).revision,
+          reason: "too late",
+        },
+        now: new Date(),
+      });
+      expect(outcome).toBe("turn_not_unknown");
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+    });
+  });
+
+  test("one an earlier release stopped goes on with a person's next message, and is not moved before it", async () => {
+    const s = await savedOnce(await world());
+    await s.finish("outcome_unknown");
+    await cut(s);
+    await db
+      .delete(sessionEndings)
+      .where(eq(sessionEndings.sessionId, s.sessionId));
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        status: "failed",
+        unsavedTurnSequence: null,
+      })
+      .where(eq(sessions.id, s.sessionId));
+    await pass();
+    expect(await stateOf(s)).toMatchObject({
+      admissionState: "recovery_required",
+    });
+    await says(s);
+    const { restored, turn } = await nextWorker(s);
+    expect({ restored, turn }).toEqual({ restored: 0, turn: "3" });
+  });
+
+  describe("does not go on", () => {
+    test.each<[string, (s: Working) => Promise<unknown>]>([
+      [
+        "with no save",
+        (s) =>
+          db
+            .update(sessions)
+            .set({ checkpointRevision: null })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+      [
+        "from a save its transcript is missing from",
+        (s) =>
+          db
+            .update(sessions)
+            .set({ checkpointPendingReason: "mirror_error" })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+      [
+        "from a save that did not open",
+        (s) =>
+          db
+            .update(sessions)
+            .set({ restoreFailureCount: 3 })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+      [
+        "under an emergency stop",
+        (s) => setWorkspaceStopped(db, s.workspaceId, true),
+      ],
+      [
+        "once hidden",
+        (s) =>
+          db.insert(sessionCleanups).values({
+            sessionId: s.sessionId,
+            state: "deleted",
+            noticeId: randomUUID(),
+            periodDays: 30,
+            lastUsedAt: new Date(),
+            notifiedAt: new Date(),
+            slackNotice: "sent",
+            deletedAt: new Date(),
+            purgeAfter: new Date(),
+          }),
+      ],
+      [
+        "once its source is deleted",
+        (s) =>
+          db
+            .update(sessions)
+            .set({ sourceDeletedAt: new Date() })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+      [
+        "once its right to run is taken back",
+        (s) =>
+          db
+            .update(sessions)
+            .set({
+              executionRevokedAt: new Date(),
+              executionRevokedReason: "agent_archived",
+            })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+      ["once a person ended it", (s) => ask(s, "terminate")],
+    ])("%s", async (_, before) => {
+      const s = await savedOnce(await world());
+      await s.finish("completed");
+      await before(s);
+      await cut(s);
+      expect(
+        (await sessionRow(db, s.sessionId)).unsavedTurnSequence,
+      ).toBeNull();
+      expect(
+        await db
+          .select()
+          .from(sessionEndings)
+          .where(
+            and(
+              eq(sessionEndings.sessionId, s.sessionId),
+              isNotNull(sessionEndings.savedAt),
+            ),
+          ),
+      ).toEqual([]);
+    });
+  });
+
+  describe("tells its people once that it waits", () => {
+    const threadLines = async (w: World) =>
+      (
+        await db
+          .select({ body: slackOutbox.body })
+          .from(slackOutbox)
+          .where(
+            and(
+              eq(slackOutbox.agentId, w.agentId),
+              like(slackOutbox.dedupeKey, "checkpoint-waits:%"),
+            ),
+          )
+      ).map(({ body }) => (body as { text: string }).text);
+    /** Everyone in the channel is a member, and Slack said so just now. */
+    async function companyAlone(s: Working, kind: "member" | "guest") {
+      const at = new Date();
+      await db
+        .update(surfaceBindings)
+        .set({ externalShared: false, externalSharedAt: at })
+        .where(eq(surfaceBindings.installationId, s.installationId));
+      await db
+        .insert(slackPeopleReads)
+        .values({ installationId: s.installationId, readAt: at });
+      await db.insert(slackPeopleKinds).values({
+        installationId: s.installationId,
+        slackUserId: slackIdOf(s.requester),
+        kind,
+        seenAt: at,
+      });
+    }
+    /** A thread session cut off in a push nobody could confirm. */
+    async function inThreadCut(before: (s: Working) => Promise<unknown>) {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      await inPrivateChannel(s, [slackIdOf(w.requester)]);
+      await inThread(s);
+      await before(s);
+      const push = await pushOf(s);
+      await cut(s);
+      await lose(push);
+      await timeUp(s);
+      expect(await pass()).toBe(1);
+      expect(await pass()).toBe(0);
+      return { w, s, lines: await threadLines(w), dms: await dmsOf(w) };
+    }
+
+    test("in its thread, with the branch, where only members read", async () => {
+      const { lines, dms } = await inThreadCut((s) =>
+        companyAlone(s, "member"),
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("agent/fix");
+      expect(dms).toEqual([]);
+    });
+
+    test.each([
+      ["a guest is in it", (s: Working) => companyAlone(s, "guest")],
+      ["nobody knows who is in it", async () => {}],
+    ])(
+      "in its thread without the repository or the branch while %s",
+      async (_, before) => {
+        const { lines, dms } = await inThreadCut(before);
+        expect(lines).toHaveLength(1);
+        expect(
+          ["acme", "agent/", "github.com"].filter((part) =>
+            lines[0]?.includes(part),
+          ),
+        ).toEqual([]);
+        expect(dms).toEqual([]);
+      },
+    );
+
+    test.each<[string, (s: Working) => Promise<unknown>]>([
+      ["the session was narrowed to its person", narrow],
+      [
+        "the session left the thread",
+        (s) =>
+          db
+            .update(sessionLinks)
+            .set({ revokedAt: new Date() })
+            .where(eq(sessionLinks.sessionId, s.sessionId)),
+      ],
+      [
+        "answers do not go there, as it was told of elsewhere",
+        (s) =>
+          db
+            .update(sessions)
+            .set({ closedToGuests: true, toldChannelIds: ["C0OTHER"] })
+            .where(eq(sessions.id, s.sessionId)),
+      ],
+    ])("by a direct message to whoever asked, once %s", async (_, before) => {
+      const { w, lines, dms } = await inThreadCut(before);
+      expect(lines).toEqual([]);
+      expect(dms.map(({ channelId }) => channelId)).toEqual([
+        slackIdOf(w.requester),
+      ]);
+    });
+
+    test("by a direct message to whoever asked, with no thread at all", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      await called(s, await trackerServer(w), "create_issue");
+      await cut(s);
+      // Nobody can look a tool call up: told at once.
+      expect(await pass()).toBe(1);
+      expect(await threadLines(w)).toEqual([]);
+      const [dm, ...others] = await dmsOf(w);
+      expect(others).toEqual([]);
+      expect(dm?.channelId).toBe(slackIdOf(w.requester));
+    });
+
+    test("not as it is cut off when it goes on at once, but at the head of the first answer after it", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      await inPrivateChannel(s, [slackIdOf(w.requester)]);
+      await inThread(s);
+      await s.finish("completed");
+      await cut(s);
+      const heads = async () =>
+        new Map(
+          (await createPostgresSlackOutboxStore(db).unansweredTurns(100)).map(
+            ({ turnId, wentOnFrom }) => [turnId, wentOnFrom],
+          ),
+        );
+      expect((await heads()).get(2)).toBeUndefined();
+      await says(s, "third input");
+      const next = await nextWorker(s);
+      await finalizeTurn(next.gateway, next.worker, "3", 1);
+      await says(s, "fourth input");
+      expect(await deliverTurn(next.gateway, next.worker)).toBe("4");
+      await finalizeTurn(next.gateway, next.worker, "4", 2);
+      const said = await heads();
+      expect(said.get(3)).toBeInstanceOf(Date);
+      expect(said.get(4)).toBeUndefined();
+    });
+
+    test("not at all when it goes on at once", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await savedOnce(w);
+      await inPrivateChannel(s, [slackIdOf(w.requester)]);
+      await inThread(s);
+      await s.finish("completed");
+      await cut(s);
+      expect(await pass()).toBe(0);
+      expect(await threadLines(w)).toEqual([]);
+      expect(await dmsOf(w)).toEqual([]);
+    });
   });
 });
 

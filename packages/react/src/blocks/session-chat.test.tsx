@@ -2070,6 +2070,65 @@ test("a restart's line comes after all its earlier turns said, even later than i
   view.unmount();
 });
 
+test("where a session went on from its last save is one line, over the first message after it, and the cut it left is not told again", () => {
+  const cut = (turnId: string, message: string): TurnSummary => ({
+    ...turn(turnId, message, null),
+    status: "failed",
+    terminal_reason: "worker_gone",
+  });
+  const wentOn = (id: string, after: string, minute: string) =>
+    frame(id, after, minute, {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "continued_from_save",
+        saved_at: `2026-11-23T01:0${minute}:00.000Z`,
+        after_turn_id: after,
+      },
+    });
+  const shown = (turns: TurnSummary[], events: SessionEventFrame[]) => {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat state="open" turns={turns} events={events} />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const text = view.container.textContent ?? "";
+    const lines = [
+      ...view.container.querySelectorAll("[data-slot=session-went-on]"),
+    ].map((line) => line.textContent);
+    view.unmount();
+    return { text, lines };
+  };
+  const events = [wentOn("1", "2", "2")];
+  const before = [turn("1", "처음 일", null), cut("2", "끊긴 일")];
+  const after = shown([...before, turn("3", "다음 말", null)], events);
+  expect(after.lines).toHaveLength(1);
+  expect(after.lines[0]).toMatch(/에 저장한 때부터 이어 감$/);
+  const at = ["끊긴 일", "에 저장한 때부터 이어 감", "다음 말"].map((word) =>
+    after.text.indexOf(word),
+  );
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+  expect(after.text).not.toContain("끊겼습니다");
+  // Cut off again on the turn that went on: each has its line.
+  expect(
+    shown(
+      [...before, cut("3", "또 끊긴 일"), turn("4", "다음 말", null)],
+      [...events, wentOn("2", "3", "3")],
+    ).lines,
+  ).toHaveLength(2);
+  // With no message after it yet, the note over the composer says it.
+  expect(shown(before, events).lines).toEqual([]);
+  // One that went on from nowhere still says it was cut off.
+  expect(shown(before, []).text).toContain("끊겼습니다");
+});
+
 describe("SessionChat's reminder lines", () => {
   function chat(
     events: SessionEventFrame[],

@@ -41,10 +41,17 @@ export const ENDING_ASKED_AS_VALUES = [
 export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
 
 /**
- * What cut the work off: a person closed the session, or a request its turn
- * waited on expired with no answer, which leaves the session open.
+ * What cut the work off: a person closed the session, a request its turn
+ * waited on expired with no answer, or its turn was cut off midway. The last
+ * two leave the session open. `saves_failing` cut nothing off yet: the open
+ * session cannot be saved, and its unsaved work is given up if that goes on.
  */
-export const ENDING_CAUSE_VALUES = ["closed", "wait_expired"] as const;
+export const ENDING_CAUSE_VALUES = [
+  "closed",
+  "wait_expired",
+  "cut_off",
+  "saves_failing",
+] as const;
 export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
 
 type EndingNotice = {
@@ -67,13 +74,25 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
   ja: "GitHub で確認",
 };
 
+/** What comes of saves that keep failing, and what a person can do now. */
+export const SAVES_FAILING_ADVICE: Record<UserLocale, string> = {
+  ko: "계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.",
+  ja: "保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。",
+  en: "I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there are changes you need to keep, ask me to push them to GitHub now.",
+};
+
 const COPY: Record<
   UserLocale,
   {
+    failing: Record<"requester" | "admin", string>;
+    failingUnnamed: Record<"requester" | "admin", string>;
     closed: Record<"requester" | "admin", string>;
     closedUnnamed: Record<"requester" | "admin", string>;
     expired: Record<"requester" | "admin", string>;
     expiredUnnamed: Record<"requester" | "admin", string>;
+    cutOff: Record<"requester" | "admin", string>;
+    cutOffUnnamed: Record<"requester" | "admin", string>;
+    goesOn: string;
     unconfirmed: string;
     hidden: string;
     adminHidden: string;
@@ -83,6 +102,14 @@ const COPY: Record<
   }
 > = {
   ko: {
+    failing: {
+      requester: "맡기신 세션에서 바꾼 것을 저장하지 못하고 있어요: {title}",
+      admin: "{agent}의 세션에서 바꾼 것을 저장하지 못하고 있어요: {title}",
+    },
+    failingUnnamed: {
+      requester: "맡기신 세션에서 바꾼 것을 저장하지 못하고 있어요.",
+      admin: "{agent}의 세션에서 바꾼 것을 저장하지 못하고 있어요.",
+    },
     closed: {
       requester: "맡기신 세션이 닫혔어요: {title}",
       admin: "{agent}의 세션이 닫혔어요: {title}",
@@ -103,6 +130,16 @@ const COPY: Record<
       admin:
         "답을 기다리던 요청이 만료되어, {agent}의 세션에서 하던 일이 끊겼어요.",
     },
+    cutOff: {
+      requester: "맡기신 세션에서 하던 일이 중간에 끊겼어요: {title}",
+      admin: "{agent}의 세션에서 하던 일이 중간에 끊겼어요: {title}",
+    },
+    cutOffUnnamed: {
+      requester: "맡기신 세션에서 하던 일이 중간에 끊겼어요.",
+      admin: "{agent}의 세션에서 하던 일이 중간에 끊겼어요.",
+    },
+    goesOn:
+      "세션에 이어서 말하면 마지막으로 저장한 때부터 이어 가요. 그 뒤에 바꾼 파일은 남아 있지 않아요.",
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
     hidden:
@@ -117,6 +154,15 @@ const COPY: Record<
     },
   },
   en: {
+    failing: {
+      requester:
+        "What changed in a session you asked for can't be saved: {title}",
+      admin: "What changed in a session of {agent} can't be saved: {title}",
+    },
+    failingUnnamed: {
+      requester: "What changed in a session you asked for can't be saved.",
+      admin: "What changed in a session of {agent} can't be saved.",
+    },
     closed: {
       requester: "A session you asked for was closed: {title}",
       admin: "A session of {agent} was closed: {title}",
@@ -137,6 +183,17 @@ const COPY: Record<
       admin:
         "A request expired with no answer, which cut off the work in a session of {agent}.",
     },
+    cutOff: {
+      requester:
+        "The work in a session you asked for was cut off midway: {title}",
+      admin: "The work in a session of {agent} was cut off midway: {title}",
+    },
+    cutOffUnnamed: {
+      requester: "The work in a session you asked for was cut off midway.",
+      admin: "The work in a session of {agent} was cut off midway.",
+    },
+    goesOn:
+      "Send a message in the session and it goes on from the last save. The files changed after that are gone.",
     unconfirmed:
       "The work in progress may already have taken effect outside. I could not confirm whether it finished.",
     hidden:
@@ -151,6 +208,15 @@ const COPY: Record<
     },
   },
   ja: {
+    failing: {
+      requester:
+        "依頼されたセッションで変更した内容を保存できていません: {title}",
+      admin: "{agent} のセッションで変更した内容を保存できていません: {title}",
+    },
+    failingUnnamed: {
+      requester: "依頼されたセッションで変更した内容を保存できていません。",
+      admin: "{agent} のセッションで変更した内容を保存できていません。",
+    },
     closed: {
       requester: "依頼されたセッションが閉じられました: {title}",
       admin: "{agent} のセッションが閉じられました: {title}",
@@ -171,6 +237,16 @@ const COPY: Record<
       admin:
         "回答を待っていたリクエストの期限が切れたため、{agent} のセッションの作業が途中で止まりました。",
     },
+    cutOff: {
+      requester: "依頼されたセッションの作業が途中で途切れました: {title}",
+      admin: "{agent} のセッションの作業が途中で途切れました: {title}",
+    },
+    cutOffUnnamed: {
+      requester: "依頼されたセッションの作業が途中で途切れました。",
+      admin: "{agent} のセッションの作業が途中で途切れました。",
+    },
+    goesOn:
+      "セッションに続けてメッセージを送ると、最後に保存した時点から続けます。その後に変更したファイルは残っていません。",
     unconfirmed:
       "進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。",
     hidden:
@@ -199,10 +275,14 @@ export function endingNoticeText(
 ): string {
   const copy = COPY[locale];
   const to = as === "requester" ? "requester" : "admin";
-  const [titled, unnamed] =
-    cause === "closed"
-      ? [copy.closed, copy.closedUnnamed]
-      : [copy.expired, copy.expiredUnnamed];
+  const [titled, unnamed] = {
+    closed: [copy.closed, copy.closedUnnamed] as const,
+    wait_expired: [copy.expired, copy.expiredUnnamed] as const,
+    cut_off: [copy.cutOff, copy.cutOffUnnamed] as const,
+    saves_failing: [copy.failing, copy.failingUnnamed] as const,
+  }[cause];
+  const then =
+    cause === "saves_failing" ? SAVES_FAILING_ADVICE[locale] : copy.unconfirmed;
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
@@ -213,15 +293,16 @@ export function endingNoticeText(
       kinds.includes(kind),
     ).map((kind) => copy.kinds[kind]);
     return [
-      `${said(unnamed[to])} ${copy.unconfirmed}`,
+      `${said(unnamed[to])} ${then}`,
       `${copy.time}: ${endedAt}`,
       ...(named.length === 0 ? [] : [`${copy.work}: ${named.join(", ")}`]),
       copy.adminHidden,
     ].join("\n");
   }
   if (session === null) {
-    return `${said(unnamed[to])} ${copy.unconfirmed} ${said(copy.hidden)}`;
+    return `${said(unnamed[to])} ${then} ${said(copy.hidden)}`;
   }
   const opening = session.title === null ? unnamed : titled;
-  return `${said(opening[to])}\n${copy.unconfirmed}`;
+  const goesOn = cause === "cut_off" ? `\n${copy.goesOn}` : "";
+  return `${said(opening[to])}\n${then}${goesOn}`;
 }

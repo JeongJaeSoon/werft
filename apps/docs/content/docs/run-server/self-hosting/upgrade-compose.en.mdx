@@ -83,7 +83,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: for releases after `v0.6.19`, both the upgrade floor and the rollback floor are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.20`, both the upgrade floor and the rollback floor are `v0.6.20` ([Release where a session cut off before its save goes on](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스)). For `v0.6.20` itself, both are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -134,6 +134,19 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
+
+<a id="v0620-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.20`
+
+<a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
+#### Release where a session cut off before its save goes on
+
+From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
+
+- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
+- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
+- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision as before. A session that had already gone on, with a turn whose result is unknown still in it, may refuse to be paused. Upgrading again clears this.
+- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`

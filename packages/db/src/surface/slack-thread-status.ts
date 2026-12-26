@@ -13,7 +13,7 @@ import {
   actionableOfSession,
   sessionExecutionRevoked,
   sessionsJoined,
-  sessionTurnIn,
+  sessionTurnUnknown,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
@@ -84,7 +84,7 @@ export function createPostgresSlackThreadStatusStore(
         status: sessions.status,
         awaitingInput: exists(actionableOfSession(db)),
         executionRevoked: sessionExecutionRevoked(),
-        unknownTurn: sessionTurnIn('"sessions"."id"', ["outcome_unknown"]),
+        unknownTurn: sessionTurnUnknown('"sessions"."id"'),
       })
       .from(sessions.table)
       .where(

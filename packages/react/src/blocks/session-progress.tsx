@@ -307,6 +307,8 @@ export interface SessionStepListProps {
   readonly continued?: ReadonlyMap<string, string> | undefined;
   /** The fix for a step a lost worker cut off, drawn under its row. */
   readonly cutOffAction?: (step: SessionStep) => ReactNode;
+  /** A cut-off turn the session goes on without: nothing of it is left. */
+  readonly leftBehind?: (turnId: string) => boolean;
 }
 
 /**
@@ -320,6 +322,7 @@ export function SessionStepList({
   steps,
   continued,
   cutOffAction,
+  leftBehind,
 }: SessionStepListProps) {
   const { t } = useBlockText();
   const titleId = useId();
@@ -350,6 +353,7 @@ export function SessionStepList({
                 blocked={focused ? blocked : null}
                 agent={session.agent}
                 cutOffAction={cutOffAction}
+                leftBehind={leftBehind?.(step.turn.turn_id) === true}
               />
             );
           })}
@@ -375,6 +379,7 @@ function StepRow({
   blocked,
   agent,
   cutOffAction,
+  leftBehind,
 }: {
   readonly step: SessionStep;
   readonly continued: string | undefined;
@@ -382,6 +387,7 @@ function StepRow({
   readonly blocked: Blocked | null;
   readonly agent: SessionDetailData["agent"];
   readonly cutOffAction: SessionStepListProps["cutOffAction"];
+  readonly leftBehind: boolean;
 }) {
   const { t, locale } = useBlockText();
   const { turn, state } = step;
@@ -444,12 +450,14 @@ function StepRow({
               ) : null}
               <Text variant="meta" className="m-0 text-destructive">
                 {t(
-                  cutOffReasonWords(turn.terminal_reason) ??
-                    "session.steps.cutOff",
+                  leftBehind
+                    ? "session.event.workerGone"
+                    : (cutOffReasonWords(turn.terminal_reason) ??
+                        "session.steps.cutOff"),
                 )}
               </Text>
               {goOn}
-              {workerGone ? (
+              {workerGone && !leftBehind ? (
                 <Text variant="meta" className="m-0">
                   {t("session.event.workerGoneNote")}
                 </Text>

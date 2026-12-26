@@ -3,6 +3,8 @@ export {
   type EndedPush,
   endedPushesOf,
   openPushIdsOf,
+  pushedBranchesOf,
+  pushIdsOfTurn,
 } from "./ended-pushes.ts";
 export { insertPullRequestOutcome } from "./pull-requests.ts";
 export { followUpFact } from "./push-follow-ups.ts";

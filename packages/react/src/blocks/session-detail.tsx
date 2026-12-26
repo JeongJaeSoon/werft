@@ -92,6 +92,7 @@ import {
   sessionEndedAt,
 } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
+import { FromSaveNote, savesGoneOnFrom } from "./session-from-save.tsx";
 import {
   type RoutineScheduleText,
   SessionHeadLine,
@@ -386,11 +387,17 @@ export function SessionDetail({
   const last = turns.data?.items
     .filter((turn) => turn.status !== "cancelled")
     .at(-1);
+  // One that goes on from its last save says so over the composer instead:
+  // nothing of the turn cut off is left to carry on.
+  const fromSave = detail.continues_from_save ?? null;
   const lostTurnId =
-    last?.status === "failed" && isCutOffTurnReason(last.terminal_reason)
+    fromSave === null &&
+    last?.status === "failed" &&
+    isCutOffTurnReason(last.terminal_reason)
       ? last.turn_id
       : null;
   const cutOff =
+    fromSave === null &&
     detail.status === "idle" &&
     (lostTurnId !== null || detail.last_turn_cut_off);
   // While the platform opens the work again the stored status still reads as
@@ -409,6 +416,8 @@ export function SessionDetail({
       ? "stopped"
       : sessionStateName({
           ...detail,
+          // One stopped by an older version still reads as failed.
+          ...(fromSave?.waits ? { status: "idle" as const } : {}),
           last_turn_cut_off: cutOff && !reopening,
         });
   // Abandon settles the earliest first, as the server does. Until the turns
@@ -568,6 +577,17 @@ export function SessionDetail({
                 : undefined
             }
             working={working}
+            cutTold={
+              fromSave
+                ? turns.data?.items
+                    .filter(
+                      (turn) =>
+                        turn.status === "failed" &&
+                        isCutOffTurnReason(turn.terminal_reason),
+                    )
+                    .at(-1)?.turn_id
+                : undefined
+            }
             budgetZeroSaid={budgetZeroSaid}
             finishedAt={
               detail.admission_state === "closed" && !ending
@@ -653,6 +673,12 @@ export function SessionDetail({
           16px above that end. */}
       {stopped && !filled ? null : (
         <div className="sticky bottom-0 bg-surface pb-4">
+          {fromSave ? (
+            <FromSaveNote
+              from={fromSave}
+              reader={unavailable?.send !== undefined}
+            />
+          ) : null}
           {/* Words not sent yet stay in the field, to be copied. */}
           {detail.admission_state === "closed" && draft === "" ? (
             <ClosedComposer session={detail} />
@@ -760,6 +786,12 @@ export function SessionDetail({
             continued={watching?.continued}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
+            }
+            leftBehind={(turnId) =>
+              fromSave !== null ||
+              savesGoneOnFrom(events.events).some(
+                ({ after }) => Number(turnId) <= after,
+              )
             }
           />
         ) : turns.error ? (
@@ -903,6 +935,7 @@ export function SessionDetail({
                 {detail.admission_state === "active" ||
                 detail.admission_state === "closed" ||
                 stopped !== null ||
+                fromSave?.waits ||
                 stateSaysAdmission(detail) ? null : (
                   <StatusLabel
                     axis="admission"

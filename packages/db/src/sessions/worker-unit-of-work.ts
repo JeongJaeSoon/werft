@@ -166,6 +166,7 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { recordCutOff } from "./cut-off-input.ts";
+import { settleCutTurn } from "./cut-turn-wait.ts";
 import { drainOf, openDrainReceipt, pauseRefusal } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressTraceRows } from "./egress-token-address.ts";
@@ -228,7 +229,7 @@ import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
+import { gapAtClaim, messageStartsOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
@@ -241,6 +242,7 @@ import {
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { sameEvent } from "./same-event.ts";
+import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -266,7 +268,6 @@ import {
 import {
   leaveUnsaved,
   logLeftUnsaved,
-  UNSAVED_TOLD_CLEARED,
   unsavedAtPoll,
 } from "./unsaved-leave.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
@@ -1197,17 +1198,8 @@ async function giveUpOnCatalogMismatch(
   // fail it and leave the gap to be found only at the next claim.
   const coverage = await contextCoverage(tx, session);
   if (contextGap(session, coverage)) {
-    await raiseGapOrStartOver(tx, {
-      session,
-      coverage,
-      detectedAt: "claim",
-      now,
-    });
-    await tx
-      .update(executions)
-      .set({ desiredState: "terminated" })
-      .where(eq(executions.id, launch.executionId));
-    return "context_gap";
+    const gap = { session, coverage, now };
+    return (await gapAtClaim(tx, launch, gap)) ? "context_gap" : null;
   }
   const refusal = placementRefusal(placementOf(session), runnable);
   const removed = refusal === "model_removed" ? session.model : null;
@@ -1802,21 +1794,11 @@ export function createPostgresWorkerUnitOfWork(
         if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
-        // The session goes to an operator instead, and the launch is asked to
-        // go so the scheduler reclaims it rather than rebuilding it.
         const coverage = await contextCoverage(tx, locked);
         if (contextGap(locked, coverage)) {
-          await raiseGapOrStartOver(tx, {
-            session: locked,
-            coverage,
-            detectedAt: "claim",
-            now: input.now,
-          });
-          await tx
-            .update(executions)
-            .set({ desiredState: "terminated" })
-            .where(eq(executions.id, launch.executionId));
-          return { outcome: "context_gap" };
+          const gap = { session: locked, coverage, now: input.now };
+          const raised = await gapAtClaim(tx, launch, gap);
+          return { outcome: raised ? "context_gap" : "no_session" };
         }
 
         // Nothing is bound or written, so another worker claims the session
@@ -3396,18 +3378,23 @@ export function confirmExecutionGone(
         controlResults,
         told: sources,
       });
-      contextGapRaised = await raiseExitContextGap(
+      const atSave = await settleCutTurn(
         tx,
-        session,
-        settlement,
+        session.id,
+        settlement.cutTurn,
         observedAt,
       );
+      contextGapRaised =
+        atSave === null &&
+        (await raiseExitContextGap(tx, session, settlement, observedAt));
       await failPauseOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
-      await signalNextWorker(tx, session, settlement, {
-        startupOutcome,
-        now,
-      });
+      if (atSave === null) {
+        await signalNextWorker(tx, session, settlement, {
+          startupOutcome,
+          now,
+        });
+      }
       return { sessionReleased: true, slotReleased };
     }) as Promise<ConfirmExecutionGoneResult>;
     return transaction.then((result) => {

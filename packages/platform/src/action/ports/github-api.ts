@@ -150,6 +150,11 @@ export interface GitHubApi {
   /** The open pull request whose head is the branch. */
   findPullRequestForBranch(branch: string): Promise<ForgePullRequest | null>;
   /**
+   * When each pull request whose head is the branch was opened, closed ones
+   * too, newest first. One request; failures are GitHubCallError.
+   */
+  pullRequestsOpenedFrom(branch: string): Promise<Date[]>;
+  /**
    * True when `descendant` is `ancestor` itself or a commit built on it.
    * One compare request; a failure throws and the caller reads it as "no".
    */

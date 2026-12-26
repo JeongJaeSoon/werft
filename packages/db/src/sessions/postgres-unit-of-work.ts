@@ -137,6 +137,7 @@ import { contextGapAttention } from "./context-gap.ts";
 import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
+import { continuesFromSave, messageTakesOn } from "./cut-turn-wait.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import { enqueueWithin } from "./enqueue.ts";
@@ -172,7 +173,6 @@ import {
 import { newTurnQueue, personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
-import { messageStartsOver, openNewContext } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -923,11 +923,11 @@ export function createPostgresSessionUnitOfWork(
         });
         // Only a person's own words go on from a session that stopped before
         // it answered; a bot's, a key's or a wait's turn waits for a person's.
-        const startsOver =
+        const takesOn =
           input.continueTurn === undefined && personTurn(askedBy)
-            ? await messageStartsOver(tx, sessionId)
+            ? await messageTakesOn(tx, sessionId)
             : null;
-        if (startsOver === null && refusesInput(session)) {
+        if (takesOn === null && refusesInput(session)) {
           return {
             outcome: "rejected",
             admissionState: session.admissionState,
@@ -941,7 +941,7 @@ export function createPostgresSessionUnitOfWork(
         // advisory reason (the run was not quiescent) holds nothing back.
         const pendingReason = session.checkpointPendingReason;
         if (
-          startsOver === null &&
+          takesOn === null &&
           pendingReason !== null &&
           storedPendingReasonHoldsWork(pendingReason)
         ) {
@@ -987,16 +987,8 @@ export function createPostgresSessionUnitOfWork(
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         // Past every refusal above: they commit, and none may leave the
-        // session started over with no message to run.
-        if (startsOver !== null) {
-          await openNewContext(
-            tx,
-            startsOver.session,
-            startsOver.plan,
-            "The next message started a new context",
-            await dbNow(tx),
-          );
-        }
+        // session started over, or gone on, with no message to run.
+        await takesOn?.(await dbNow(tx));
         const sequence = await inputSequence(tx, session);
         await insertQueuedTurn(tx, {
           sessionId: sessionId,
@@ -1025,7 +1017,7 @@ export function createPostgresSessionUnitOfWork(
         // Queueing it settled a session that takes input (enqueueWithin). Any
         // other that failed waits on this input now, so it reads as queued.
         const revived =
-          startsOver === null &&
+          takesOn === null &&
           session.status === "failed" &&
           session.admissionState !== "active";
         await tx
@@ -1559,6 +1551,7 @@ export function createPostgresSessionReader(
             viewer,
           );
           if (!summary) return null;
+          const fromSave = await continuesFromSave(tx, row);
           // A pool launch carries whatever generation its backend picked, so
           // the highest generation need not be the execution that claimed
           // last. The session names its current one; once
@@ -1663,7 +1656,7 @@ export function createPostgresSessionReader(
                 ? null
                 : { code: "SOURCE_DELETED" as const }) ??
               (await drainAttention(tx, row)) ??
-              (await contextGapAttention(tx, row)) ??
+              (fromSave ? null : await contextGapAttention(tx, row)) ??
               startupFailedAttention(row) ??
               transcriptLimitAttention(
                 row.checkpointPendingReason,
@@ -1675,7 +1668,7 @@ export function createPostgresSessionReader(
                   ? null
                   : (checkpoint?.transcriptBytes ?? null),
               ),
-            ...(await availableActions(tx, row, read.pendingCount)),
+            ...(await availableActions(tx, row, read.pendingCount, fromSave)),
             // A removal begun before the close (taken while it was paused)
             // may still be running or have run: no keep to promise then.
             workspace_retained_until:

@@ -32,6 +32,7 @@ import {
   endedByPerson,
   type SessionRowName,
 } from "./session-projections.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -476,12 +477,10 @@ export const joinTurn = (
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
 
-/** Whether the outer statement's `session` has a turn in one of `statuses`. */
-export const sessionTurnIn = (
-  session: '"sessions"."id"',
-  statuses: readonly string[],
-) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status IN (${sqlLiterals(statuses)}))`;
+/** Whether the outer statement's `session` has a turn whose unknown outcome
+ * still holds it. */
+export const sessionTurnUnknown = (session: '"sessions"."id"') =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status = 'outcome_unknown' AND NOT ${leftUnknown("t")})`;
 
 /**
  * The turns of `place`'s workspace that name message `ts` of its channel as

@@ -83,7 +83,7 @@ import {
   recordLostInputWait,
 } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { closeUnknownInputs, raiseGapOrStartOver } from "./recovery-control.ts";
+import { closeUnknownInputs, goOnOrRaiseGap } from "./recovery-control.ts";
 import {
   recordStartupFailure,
   unsupportedFeaturesEndReason,
@@ -93,6 +93,7 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "./resume-control.ts";
+import { savedPointOf } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus, STATUS_OF_TURNS } from "./session-events.ts";
 import {
@@ -817,6 +818,14 @@ export async function judgeExitSettlement(
     coverage !== null &&
     session.contextRestartRequestedAt === null &&
     contextGap(session, coverage);
+  // With a save to go on from it stays taking work, from there.
+  const goesOnFromSave =
+    contextLost &&
+    (await savedPointOf(tx, {
+      ...session,
+      executionId: null,
+      admissionState: "active",
+    })) !== null;
   // The worker claimed and ended before it was ready for input: its
   // restore never reported ready, or it never asked for input
   // . Without counting it the session goes straight back in
@@ -869,6 +878,7 @@ export async function judgeExitSettlement(
     activeNow,
     coverage,
     contextLost,
+    goesOnFromSave,
     failedStartup,
     lostInto,
     lostEnd,
@@ -1011,7 +1021,8 @@ export async function settlePauseReceipt(
     ? "paused"
     : !settlement.pauseFailed
       ? null
-      : pauseFailedInto === "active" && !settlement.contextLost
+      : pauseFailedInto === "active" &&
+          (!settlement.contextLost || settlement.goesOnFromSave)
         ? "pause_failed"
         : settlement.cutTurn === null && session.sourceDeletedAt === null
           ? "pause_blocked"
@@ -1276,7 +1287,8 @@ export async function settleCloseReceipts(
 
 /**
  * After the pause's own outcome, so the stream ends on where the session
- * actually is.
+ * actually is. Returns whether the gap was raised: a session with a save to
+ * go on from goes on there instead.
  */
 export async function raiseExitContextGap(
   tx: Database,
@@ -1286,13 +1298,12 @@ export async function raiseExitContextGap(
 ): Promise<boolean> {
   const { coverage } = settlement;
   if (!settlement.contextLost || coverage === null) return false;
-  await raiseGapOrStartOver(tx, {
+  return goOnOrRaiseGap(tx, {
     session,
     coverage,
     detectedAt: "execution_gone",
     now: observedAt,
   });
-  return true;
 }
 
 /** A pause whose turn the exit left unknown fails its receipt. */

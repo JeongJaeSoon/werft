@@ -31,7 +31,7 @@ export async function startFreshAvailable(
     .from(sessions)
     .where(eq(sessions.id, sessionId));
   if (!session) return false;
-  const read = await availableActions(tx, session, 0);
+  const read = await availableActions(tx, session, 0, null);
   return read.start_fresh_available === true;
 }
 

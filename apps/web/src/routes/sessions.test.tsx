@@ -1320,7 +1320,7 @@ describe("sessions list", () => {
         summary(SESSION_ID, {
           title: "미리 본 세션",
           preview: true,
-          status: "idle",
+          status: "failed",
           admission_state: "recovery_required",
           agent: {
             id: OTHER_ID,
@@ -1345,10 +1345,10 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기쉬는 중 복구 필요·Release helper\d+월 .+·—$/,
+      /^미리 본 세션미리보기실패 복구 필요·Release helper\d+월 .+·—$/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
-    expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중 복구 필요");
+    expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
     const withheld = screen
       .getByRole("link", { name: opener("Slack에서 삭제됨") })
       .closest("tr") as HTMLElement;
@@ -2360,12 +2360,12 @@ describe("session detail", () => {
     [
       "workspace_too_large",
       "active",
-      "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+      "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
     ],
     [
       "publish_failed",
       "active",
-      "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
     ],
     // Paused, the worker is gone: nothing is held.
     ["workspace_too_large", "paused", null],

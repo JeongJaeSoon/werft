@@ -1,4 +1,5 @@
 import { type TurnStatus, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
+import { sql } from "drizzle-orm";
 
 export { CLOSING_ADMISSION_STATES } from "@werft-ai/contracts";
 
@@ -36,3 +37,14 @@ export const UNSETTLED_TURN_STATUSES = [
   ...UNFINISHED_TURN_STATUSES,
   "outcome_unknown",
 ] as const satisfies readonly TurnStatus[];
+
+/**
+ * Whether `turn`, whose outcome nobody knew, was left at that as its session
+ * went on from its last save (`sessions.unsaved_turn_sequence`): it keeps its
+ * status and waits for no one's decision. Read only of an unknown turn.
+ */
+export const leftUnknown = (turn: '"turns"' | "t" | "wt" | "ot") => {
+  const at = sql.raw(turn);
+  return sql`coalesce(${at}.sequence <= (SELECT lu.unsaved_turn_sequence
+    FROM sessions lu WHERE lu.id = ${at}.session_id), false)`;
+};

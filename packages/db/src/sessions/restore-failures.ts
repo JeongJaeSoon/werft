@@ -56,6 +56,15 @@ const REMOTE_BASE_REFUSED_REASON = "remote_base_refused";
  */
 export const RUNTIME_RETIRED_REASON = "runtime_retired";
 
+/** Whether failed restores of its checkpoint are what stops the session. */
+export const stoppedByRestores = (
+  session: Pick<SessionRow, "restoreFailureCount" | "restoreFailureReason">,
+): boolean =>
+  session.restoreFailureCount >= RESTORE_FAILURE_LIMIT ||
+  session.restoreFailureReason === INCOMPATIBLE_CHECKPOINT_REASON ||
+  session.restoreFailureReason === RUNTIME_RETIRED_REASON ||
+  isUnsupportedFeaturesReason(session.restoreFailureReason ?? "");
+
 /** Leaves room for the worker's error while keeping it one line of a row. */
 const REASON_MAX_CHARS = 500;
 

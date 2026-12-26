@@ -27,7 +27,11 @@ import {
   noticeRecipientHolds,
   sessionVisibleTo,
 } from "../access-control/index.ts";
-import { endedPushesOf, openPushIdsOf } from "../action/index.ts";
+import {
+  endedPushesOf,
+  openPushIdsOf,
+  pushedBranchesOf,
+} from "../action/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
@@ -76,6 +80,7 @@ export async function recordEnding(
       and(
         eq(sessionEndings.sessionId, session.id),
         isNull(sessionEndings.toldAt),
+        isNull(sessionEndings.savedAt),
         isNotNull(sessionEndings.nextLookAt),
       ),
     )
@@ -122,21 +127,31 @@ export function createPostgresSessionEndingReadStore(
             ids: ending.openPushIds,
             since: ending.createdAt,
           });
+          const looks = pushes.flatMap((push): EndingLook[] =>
+            push.state === "lost"
+              ? [
+                  {
+                    of: "push",
+                    pushId: push.id,
+                    repositoryId: push.repositoryId,
+                    branch: branchOf(push.ref),
+                    commit: push.commit,
+                  },
+                ]
+              : [],
+          );
+          for (const item of ending.work ?? []) {
+            if (item.kind !== "tool" || item.outcome !== "unread") continue;
+            looks.push({
+              of: "pull_request",
+              calledAt: new Date(item.calledAt ?? ending.createdAt),
+              branches: await pushedBranchesOf(db, ending.sessionId),
+            });
+          }
           return {
             endingId: ending.receiptId,
             sessionId: ending.sessionId,
-            looks: pushes.flatMap((push): EndingLook[] =>
-              push.state === "lost"
-                ? [
-                    {
-                      pushId: push.id,
-                      repositoryId: push.repositoryId,
-                      branch: branchOf(push.ref),
-                      commit: push.commit,
-                    },
-                  ]
-                : [],
-            ),
+            looks,
           };
         }),
       );
@@ -150,25 +165,29 @@ export function createPostgresSessionEndingReadStore(
           .where(eq(sessionEndings.receiptId, endingId))
           .for("update");
         if (!ending) return;
-        const said = new Map(
-          answers.map((answer) => [answer.pushId, answer.outcome]),
-        );
         const work = (ending.work ?? []).map((item): EndingWork => {
-          if (item.kind !== "push") return item;
-          const outcome = said.get(item.pushId);
+          if (item.kind === "other") return item;
+          const outcome = answers.find((answer) =>
+            answer.of === "push"
+              ? item.kind === "push" && answer.pushId === item.pushId
+              : item.kind === "tool" && item.calledAt !== undefined,
+          )?.outcome;
           return outcome !== undefined &&
             (item.outcome === "unread" || item.outcome === "unknown")
             ? { ...item, outcome }
             : item;
         });
         const unread = work.some((item) => item.outcome === "unread");
+        // Its people were told, or a person's message took the session on:
+        // the answer changes the record alone.
+        const over = ending.toldAt !== null || ending.continuedAt !== null;
         await tx
           .update(sessionEndings)
           .set({
             work,
             readDueAt: unread ? fromDbNow(againInMs) : null,
             // Every answer is in: the reconciler need not wait to see it.
-            ...(unread || ending.toldAt !== null ? {} : { nextLookAt: DB_NOW }),
+            ...(unread || over ? {} : { nextLookAt: DB_NOW }),
           })
           .where(eq(sessionEndings.receiptId, endingId));
       });
@@ -183,9 +202,35 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
-/** What cut the work off, of an ending whose person was told. */
-export const causeOf = (ending: { goneAt: Date | null }): EndingCause =>
-  ending.goneAt === null ? "wait_expired" : "closed";
+/** What an ending whose person was told tells of. */
+export const causeOf = (ending: {
+  goneAt: Date | null;
+  savedAt: Date | null;
+  work: readonly EndingWork[] | null;
+}): EndingCause =>
+  ending.savedAt !== null
+    ? "cut_off"
+    : ending.goneAt !== null
+      ? "closed"
+      : ending.work?.length === 0
+        ? "saves_failing"
+        : "wait_expired";
+
+/** `causeOf` a `session_endings` row is `saves_failing`, in SQL. */
+const tellsSavesFail = () => sql`COALESCE(${sessionEndings.goneAt} IS NULL
+  AND ${sessionEndings.savedAt} IS NULL
+  AND jsonb_array_length(${sessionEndings.work}) = 0, false)`;
+
+/**
+ * Over a `session_endings` row joined to its session: it tells that saves
+ * fail, and they have since: nothing was saved, given up or started over.
+ */
+export const savesStillFail = () => sql`(${tellsSavesFail()}
+  AND ${sessions.admissionState} = 'active'
+  AND ${sessionEndings.createdAt} > COALESCE(${sessions.checkpointCommittedAt}, '-infinity')
+  AND EXISTS (SELECT 1 FROM ${turns}
+    WHERE ${turns.id} = ${sessionEndings.turnId}
+      AND ${turns.sequence} > GREATEST(${sessions.unsavedTurnSequence}, ${sessions.contextResetTurnSequence}, 0)))`;
 
 /** Each kind of the work once. */
 export const kindsOf = (work: readonly EndingWork[]) => [
@@ -212,12 +257,23 @@ export async function unconfirmedWorkOf(
       and(
         eq(sessionEndings.sessionId, sessionId),
         isNotNull(sessionEndings.toldAt),
-        // Not what an expired request cut off while it was open (`causeOf`).
+        // Not what was cut off while it was open (`causeOf`).
         isNotNull(sessionEndings.goneAt),
+        isNull(sessionEndings.savedAt),
       ),
     )
     .orderBy(asc(sessionEndings.createdAt));
-  const left = endings.flatMap(({ work }) => unconfirmedOf(work));
+  return namedWork(
+    db,
+    endings.flatMap(({ work }) => unconfirmedOf(work)),
+  );
+}
+
+/** That work by the names people know it by. */
+export async function namedWork(
+  db: Database,
+  left: readonly EndingWork[],
+): Promise<UnconfirmedWork[]> {
   const pushIds = left.flatMap((item) =>
     item.kind === "push" ? [item.pushId] : [],
   );
@@ -326,6 +382,7 @@ export function createPostgresEndingNoticeStore(
           >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
           endedAt: sessionEndings.createdAt,
           goneAt: sessionEndings.goneAt,
+          savedAt: sessionEndings.savedAt,
           work: sessionEndings.work,
           toldAt,
         })
@@ -338,6 +395,7 @@ export function createPostgresEndingNoticeStore(
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
             sql`NOT ${sessionCleanedUp(sessions.id)}`,
+            sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
             sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {
@@ -356,12 +414,20 @@ export function createPostgresEndingNoticeStore(
         rows.map((row) => row.agentId),
       );
       return rows.map(
-        ({ visible: sees, title, work, goneAt, agentId: ofAgent, ...row }) => {
+        ({
+          visible: sees,
+          title,
+          work,
+          goneAt,
+          savedAt,
+          agentId: ofAgent,
+          ...row
+        }) => {
           // Told in the place of whoever asked, who has its id to go by.
           const unseen = !sees && row.as !== "requester";
           return {
             ...row,
-            cause: causeOf({ goneAt }),
+            cause: causeOf({ goneAt, savedAt, work }),
             sessionId: unseen ? null : parseSessionId(row.sessionId),
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,
