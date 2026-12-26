@@ -1,5 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
+import { randomUUID } from "node:crypto";
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type SessionEvent,
+  type TurnCompactionReport,
+} from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -486,6 +491,40 @@ describe("claudeContractRun", () => {
     });
   });
 
+  test("asks nobody about a post to the thread part of which they would not be shown, and asks about any other", async () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => script.start(hooks));
+    const events = run.events()[Symbol.asyncIterator]();
+    const ask = (id: string, tool: string, input: Record<string, unknown>) =>
+      script.ask(id, new AbortController().signal, tool, input);
+    const masked = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const refused = await ask("toolu_1", "mcp__werft__post_to_thread", {
+      text: masked,
+    });
+    expect(refused).toMatchObject({ behavior: "deny" });
+    expect(JSON.stringify(refused)).toContain("Write it again without");
+    expect(JSON.stringify(refused)).not.toContain("desk");
+    const unseen = `Two people${String.fromCodePoint(0xe0067)} join`;
+    expect(
+      await ask("toolu_4", "mcp__werft__post_to_thread", { text: unseen }),
+    ).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("characters people cannot see"),
+    });
+    const joined = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
+    for (const [id, tool, input] of [
+      ["toolu_2", "mcp__werft__post_to_thread", { text: `Done ${joined}` }],
+      ["toolu_3", "Bash", { command: masked }],
+      ["toolu_5", "Bash", { command: unseen }],
+    ] as const) {
+      script.push(toolUseFrame(id));
+      void ask(id, tool, input);
+      const [, , asked] = await collect(events, 3);
+      expect(requestOf(asked).tool.name).toBe(tool);
+    }
+    script.end();
+  });
+
   test("tells the host which ask stands in for a refusal of auto mode's, and says nothing of it on any other", async () => {
     const script = scriptedDriver();
     let onPermission: RuntimeHooks["onPermission"] | undefined;
@@ -647,6 +686,68 @@ describe("claudeContractRun", () => {
     expect(observed.map((d) => [d.toolUseId, d.decision, d.basis])).toEqual([
       ["toolu_a", "allow", "approval"],
     ]);
+    script.end();
+  });
+
+  test("asks about a text to another agent only when the person is shown it as it is sent", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const asked = (request: string) =>
+      onPermission?.({
+        held: true,
+        input: { agent_id: "agent", title: "Sales", request },
+        requestId: "toolu_a",
+        signal: new AbortController().signal,
+        tool: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        toolUseId: "toolu_a",
+      });
+    expect(await asked(`password: ${randomUUID()}`)).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("nobody was asked"),
+    });
+    const tag = String.fromCodePoint(0xe0067);
+    expect(await asked(`Add up${tag} the sales.`)).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("characters people cannot see"),
+    });
+
+    const joined = String.fromCodePoint(0x1f468, 0x200d, 0x1f467);
+    const decision = asked(`Add up the ${joined} sales.`);
+    const request = requestOf((await collect(events, 1))[0]);
+    await run.answer({
+      localId: request.localId,
+      inputHash: request.inputHash,
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+    expect(await decision).toHaveProperty("behavior", "allow");
+
+    // Another tool's text is asked about as it is.
+    script.push(toolUseFrame("toolu_b"));
+    await collect(events, 2);
+    const other = onPermission?.({
+      held: true,
+      input: { command: `echo a${tag}b` },
+      requestId: "toolu_b",
+      signal: new AbortController().signal,
+      tool: "Bash",
+      toolUseId: "toolu_b",
+    });
+    const command = requestOf((await collect(events, 1))[0]);
+    await run.answer({
+      localId: command.localId,
+      inputHash: command.inputHash,
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+    expect(await other).toHaveProperty("behavior", "allow");
     script.end();
   });
 

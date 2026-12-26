@@ -1,5 +1,6 @@
 import {
   knownSurface,
+  type McpRefusal,
   type OwnAccountUnused,
   type TurnSummary,
   turnStatusSchema,
@@ -13,6 +14,7 @@ import { sql } from "drizzle-orm";
 import { sessionStarter } from "../access-control/index.ts";
 import { turns, users, workerLaunches } from "../schema.ts";
 import {
+  mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
@@ -28,6 +30,7 @@ export type TurnRead = {
   /** Why it left the workspace's MCP servers unused; null when it did not. */
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
   ownAccountsUnused: readonly OwnAccountUnused[] | null;
+  mcpRefusals: readonly McpRefusal[] | null;
   askedByUserId: string | null;
 };
 
@@ -37,6 +40,7 @@ export const turnBeside = () => ({
   launchedAt: workerLaunches.createdAt,
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
+  mcpRefusals: mcpRefusalsOfTurn,
   // The agent goes on by itself for whoever started the session: on nobody
   // else's words does it leave an own account unused.
   askedByUserId: sql<string | null>`CASE ${turns.requesterKind}
@@ -67,6 +71,9 @@ function requesterView(row: {
       carried !== null &&
       typeof carried === "object" &&
       !Array.isArray(carried),
+    ...(Array.isArray(auth?.via) && auth.via.length > 0
+      ? { by_agent: true as const }
+      : {}),
   };
 }
 
@@ -87,6 +94,7 @@ export function summarizeTurn(
     launchedAt,
     toolsSkipped,
     ownAccountsUnused,
+    mcpRefusals,
     askedByUserId,
   }: TurnRead,
   checkpointRevision: number | null,
@@ -132,5 +140,7 @@ export function summarizeTurn(
     ...(ownAccountsUnused === null
       ? {}
       : { own_accounts_unused: [...ownAccountsUnused] }),
+    // The service leaves it out for all but who asked for the turn.
+    ...(mcpRefusals === null ? {} : { mcp_refusals: [...mcpRefusals] }),
   };
 }

@@ -254,6 +254,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // Whether a workspace's new agents start with the public package registries
+  // on, changed; the result holds the value before and after.
+  "set_new_agent_packages",
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",
@@ -366,6 +369,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "delete_workspace_mcp_server",
   "set_workspace_mcp_credential",
   "create_api_connection",
+  // The methods a connection's key goes with: before and after.
+  "update_api_connection",
   "set_api_connection_key",
   "set_agent_api_connection",
   "delete_api_connection",
@@ -516,6 +521,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.
   "interject_look_around",
+  // A session's work stopped as its Slack code channel was archived, with no
+  // actor: whoever archived it did not ask for a stop they may make. The turn
+  // cut, how much went with it, and the Slack user who archived the channel,
+  // null where Slack named no one.
+  "stop_archived_code_channel",
+  // Slack never archived the code channel of a deleted conversation, which
+  // stays as it is: the row's id and Slack's code. One it did leaves none.
+  "archive_deleted_code_channel",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

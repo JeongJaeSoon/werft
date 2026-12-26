@@ -1,5 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import { MESSAGES, REQUEST } from "../../test-support/approval-fixtures.ts";
 
@@ -49,6 +53,57 @@ describe("ApprovalRow", () => {
     expect(view.getByRole("button", { name: DENY })).toBeTruthy();
     expect(view.getAllByRole("button")).toHaveLength(2);
   });
+
+  test.each([undefined, "Needs you"])(
+    "다른 에이전트에게 보내는 요청은 그 안내를 한 번 보인다 (heading %s)",
+    (heading) => {
+      const drawn = (tool: string) =>
+        render(
+          <ApprovalRow
+            request={{ ...REQUEST, tool }}
+            messages={{ ...MESSAGES, toAgent: "Not asked again" }}
+            heading={heading}
+            onAllow={() => {}}
+            onDeny={() => {}}
+            now={NOW}
+          />,
+        );
+      const note = '[data-slot="to-agent-note"]';
+      const asked = drawn(CONFIRMED_ANSWER_REQUEST_TOOL).container;
+      const other = drawn("Bash").container;
+      expect(asked.querySelectorAll(note)).toHaveLength(1);
+      expect(other.querySelectorAll(note)).toHaveLength(0);
+      // What is sent lies open from the start.
+      expect(asked.querySelector("details")?.open).toBe(true);
+      expect(asked.querySelectorAll("pre")).toHaveLength(1);
+      expect(other.querySelectorAll("pre")).toHaveLength(0);
+    },
+  );
+
+  test.each([undefined, "Needs you"])(
+    "스레드에 올릴 글은 처음부터 줄 바꿈째 펼쳐 보이고, 다른 에이전트에게 보낸다는 안내는 없다 (heading %s)",
+    (heading) => {
+      const { container } = render(
+        <ApprovalRow
+          request={{
+            ...REQUEST,
+            tool: THREAD_POST_REQUEST_TOOL,
+            input: { text: "First.\n\nLast." },
+          }}
+          messages={{ ...MESSAGES, toAgent: "Not asked again" }}
+          heading={heading}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(container.querySelector("details")?.open).toBe(true);
+      expect(container.querySelector("pre")?.textContent).toBe(
+        "text:\nFirst.\n\nLast.",
+      );
+      expect(container.querySelector('[data-slot="to-agent-note"]')).toBeNull();
+    },
+  );
 
   test("답 버튼은 보이는 글자로 시작하고 무엇을 승인하는지 이름에 담는다", () => {
     const { getByRole } = render(

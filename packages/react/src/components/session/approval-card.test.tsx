@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type {
   ApprovalCardMessages,
@@ -279,6 +283,91 @@ describe("ApprovalCard", () => {
     expect(view.getByText("verb:action.tool.writeFile")).toBeTruthy();
     expect(view.getByText("src/a.ts").tagName).toBe("CODE");
     expect(view.getByText("line one")).toBeTruthy();
+  });
+
+  describe("a request to write to another agent", () => {
+    const request = `Add up the sales.\n${"Every line counts.\n".repeat(400)}End.`;
+    const drawn = (tool = CONFIRMED_HAND_OFF_REQUEST_TOOL) =>
+      render(
+        <ApprovalCard
+          request={{
+            ...REQUEST,
+            tool,
+            input: { agent_id: "019a", title: "Sales", request },
+            summary: {
+              verb: { key: "action.tool.handOffWork" },
+              target: "Reporter",
+              excerpt: "Add up the sales.",
+            },
+          }}
+          messages={{
+            ...MESSAGES,
+            summary: (verb) => verb.key,
+            toAgent: "Not asked again",
+          }}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+
+    test("names the agent, holds the whole text, and says before the buttons what an allow does", () => {
+      const view = drawn();
+      expect(view.getByText("Reporter")).toBeTruthy();
+      const [, whole] = view.container.querySelectorAll("pre");
+      expect(whole?.textContent).toBe(
+        `agent_id: 019a\ntitle: Sales\nrequest:\n${request}`,
+      );
+      const note = view.getByText("Not asked again");
+      const allow = view.getByRole("button", { name: "Allow" });
+      expect(
+        note.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    test("another tool's card has no such line", () => {
+      expect(drawn("Bash").queryByText("Not asked again")).toBeNull();
+    });
+
+    test("lies open from the start, and folds; another tool's is folded", async () => {
+      const toggle = (view: ReturnType<typeof drawn>) =>
+        view.getByRole("button", { name: MESSAGES.input });
+      const view = drawn();
+      const open = toggle(view);
+      expect(open.getAttribute("aria-expanded")).toBe("true");
+      const user = await setupUser();
+      await user.click(open);
+      expect(open.getAttribute("aria-expanded")).toBe("false");
+      view.unmount();
+      expect(toggle(drawn("Bash")).getAttribute("aria-expanded")).toBe("false");
+    });
+  });
+
+  test("a post to the thread lies open from the start as it is written, and folds", async () => {
+    const text = `The sales are up.\n${"Every line counts.\n".repeat(400)}End.`;
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          tool: THREAD_POST_REQUEST_TOOL,
+          input: { text },
+        }}
+        messages={{ ...MESSAGES, toAgent: "Not asked again" }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const toggle = view.getByRole("button", { name: MESSAGES.input });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelector("pre")?.textContent).toBe(
+      `text:\n${text}`,
+    );
+    // It goes to a thread, not to another agent.
+    expect(view.queryByText("Not asked again")).toBeNull();
+    const user = await setupUser();
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
   test("the input view lists named values", () => {

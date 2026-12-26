@@ -2,6 +2,7 @@ import type {
   ConversationDeleteReason,
   ConversationDeletion,
   ConversationHideReason,
+  ConversationHideRequestState,
   HiddenConversationReason,
   HiddenConversationState,
   HiddenSessionRelation,
@@ -112,8 +113,8 @@ export type HidingTold = {
   mayAsk: boolean;
   /** Their request that waits. */
   request: { id: string; requestedAt: Date } | null;
-  /** They may ask, and the console has a page where they can take it back. */
-  onConsole: boolean;
+  /** They ask by a message of a code channel its work was moved to. */
+  inCodeChannel: boolean;
   /** Null as well for one they could not have seen. */
   hidden: {
     hiddenAt: Date;
@@ -213,10 +214,21 @@ export interface ConversationHidingStore {
     userId: string;
     requestId: string;
   }): Promise<boolean>;
+  /**
+   * Takes back the caller's request that waits for the conversation:
+   * `withdrawn`, or what became of their last one before. Null for none.
+   */
+  withdrawAt(input: {
+    workspaceId: string;
+    userId: string;
+    ref: HidingRef;
+  }): Promise<
+    "withdrawn" | Exclude<ConversationHideRequestState, "waiting"> | null
+  >;
 }
 
 /** What someone who started a conversation asks of its hiding. */
 export type ConversationHideAsks = Pick<
   ConversationHidingStore,
-  "toldOf" | "ask" | "withdraw"
+  "toldOf" | "ask" | "withdraw" | "withdrawAt"
 >;

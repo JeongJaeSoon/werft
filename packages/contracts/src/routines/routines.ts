@@ -102,6 +102,14 @@ export type RoutinePauseResult =
   | "refused"
   | "unavailable";
 
+/** What came of [Stop] on a look back someone else asked for. */
+export type LookBackStopResult =
+  | "stopped"
+  // It is over, or the presser may not: never told apart.
+  | "refused"
+  | "unlinked"
+  | "unavailable";
+
 /**
  * What a press on a paused routine's [Turn back on] came to: the routine on
  * again, or why not (on or deleted already, the presser has no Werft account

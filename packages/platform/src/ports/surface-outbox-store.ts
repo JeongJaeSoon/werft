@@ -21,7 +21,10 @@ import type {
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
-import type { SurfacePendingPrompt } from "../surface/ports/surface-pending-prompt.ts";
+import type {
+  SurfaceOwnerPrompt,
+  SurfacePendingPrompt,
+} from "../surface/ports/surface-pending-prompt.ts";
 import type {
   SurfacePostFoot,
   SurfaceProgressDue,
@@ -58,31 +61,28 @@ export type SurfacePromptCard = {
  * whose send nobody can vouch for, a bot's mention the thread's bot-turn
  * limit stopped (no session then when the agent has none there), a worker's
  * wait for room, or a stop's answer. Nothing counts a failure by the kind,
- * only by how its send went. `input_notice`:
- * a request the session waits on, with the buttons that settle it. `notice`: a refusal,
- * ephemeral to the person who typed. `welcome`: a deployment's one message
- * in the agent's home channel, outside any thread (`threadTs` is "").
- * `instruction`: an input sent from the web or the API, shown in the thread
- * ahead of its answer. `model_notice`: a session's model left the agent's
- * allowed list or moved, or its worker image was retracted, told in the
- * session's thread with a link to the session; no person is sent one
- * directly, and a session with no thread is told on the web only.
- * `input_mirror`: a web input shown in Slack
- * as an `instruction` is, with no session; its post's ts becomes the input's
- * Slack alias, and its topic's when the topic had none (`threadTs` "" then).
- * `channel_notice`: the one line telling a channel the agent reads it, once
- * per agent, channel and notice version that asked for approval, outside any
- * thread (`threadTs` "").
- * `progress`: one update of a message edited in place (its `progressKey`):
- * the first goes as a new post, later ones edit it, at most one every
- * `SURFACE_PROGRESS_EDIT_INTERVAL_MS` and an install's edits one per
- * `SURFACE_PROGRESS_EDIT_SPACING_MS` on average, and an update a newer one overtakes
- * before it goes is dropped (`superseded`). A post Slack lost is put up
- * again once; after that the message stops (`progress_stopped`).
- * `reaction`: the one 👀 on the message `threadTs` names in `channelId`
- * (not a post: `body` is unused), keyed once per Slack team, channel and
- * message. Slack's `already_reacted` counts as sent; `slack_ts` is the
- * message reacted to.
+ * only by how its send went. `input_notice`: a request the session waits on,
+ * with the buttons that settle it. `notice`: a refusal, ephemeral to the
+ * person who typed. `welcome`: a deployment's one message in the agent's home
+ * channel, outside any thread (`threadTs` is ""). `instruction`: an input sent
+ * from the web or the API, shown in the thread ahead of its answer.
+ * `model_notice`: a session's model left the agent's allowed list or moved, or
+ * its worker image was retracted, told in the session's thread with a link to
+ * the session; no person is sent one directly, and a session with no thread is
+ * told on the web only. `input_mirror`: a web input shown in Slack as an
+ * `instruction` is, with no session; its post's ts becomes the input's Slack
+ * alias, and its topic's when the topic had none (`threadTs` "" then).
+ * `channel_notice`: the one line telling a channel the agent reads it, once per
+ * agent, channel and notice version that asked for approval, outside any thread
+ * (`threadTs` ""). `progress`: one update of a message edited in place (its
+ * `progressKey`): the first goes as a new post, later ones edit it, at most one
+ * every `SURFACE_PROGRESS_EDIT_INTERVAL_MS` and an install's edits one per
+ * `SURFACE_PROGRESS_EDIT_SPACING_MS` on average, and an update a newer one
+ * overtakes before it goes is dropped (`superseded`). A post Slack lost is put
+ * up again once; after that the message stops (`progress_stopped`).
+ * `reaction`: the one 👀 on the message `threadTs` names in `channelId` (not a
+ * post: `body` is unused), keyed once per Slack team, channel and message.
+ * Slack's `already_reacted` counts as sent; `slack_ts` is that message.
  * `conversation_reply`: a conversation turn's answer, the effect of its
  * "reply" decision, with no session: its turn (`conversationTurnId`)
  * names it, keyed once per turn. It goes in the turn's topic thread, never at
@@ -106,7 +106,9 @@ export type SurfacePromptCard = {
  * run's first line names the routine (`body.routine_id`) and carries its
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
- * replies in that thread and never at the top.
+ * replies in that thread and never at the top. Where a person asked in words
+ * to stop or turn back on a routine or a look back, its line and button go in
+ * that thread.
  * `routine_proposal`: the draft of a routine a person asked for, the effect
  * of their turn's "propose_routine" decision, with no session: its turn
  * (`conversationTurnId`) names it, keyed once per turn. It goes in the
@@ -117,11 +119,11 @@ export type SurfacePromptCard = {
  * invited it to, the effect of its turn's "introduce" decision, with no
  * session: its turn (`conversationTurnId`) names it, keyed once per turn. It
  * goes at the top of the channel (`threadTs` ""), and its post's ts becomes
- * its topic's thread. Ends with the AI line.
- * `publish_notice`: the one card telling the team that manages an agent, in
- * the channel the team named for it, that the agent is published: with no
- * session, at the top of the channel (`threadTs` ""), keyed once per agent
- * (`publishNoticeKey`). Ends with the AI line.
+ * its topic's thread. Ends with the AI line. `publish_notice`: the one card
+ * telling the team that manages an agent, in the channel the team named for it,
+ * that the agent is published: with no session, at the top of the channel
+ * (`threadTs` ""), keyed once per agent (`publishNoticeKey`). Ends with the AI
+ * line.
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
@@ -162,6 +164,13 @@ export type SurfacePromptCard = {
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
  * still stands at that line and no other organization shares the channel.
+ * `thread_post`: a result a personal session attached to a thread posts to
+ * that thread with its post tool, as the agent's words over a line naming
+ * whose accounts it was made with (`body.foot`). The session has no link: the
+ * thread is its attachment's, checked again when the row is claimed.
+ * `handoff_line`: a look of a thread's one line on handed-on work, with no
+ * session, edited in place as `progress` is (`progressKey`). `body` holds no
+ * words of the work: what they are is read as it is sent.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -192,6 +201,8 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_proposal",
   "budget_notice",
   "finish_dm",
+  "thread_post",
+  "handoff_line",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -235,6 +246,8 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
   finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
+  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
+  handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -394,12 +407,14 @@ export type SurfaceOutboxBody = {
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session
-   * and link its [Stop] acts on, absent where there is nothing to stop.
+   * and link its [Stop] acts on, absent where there is nothing to stop; `move`
+   * those of the button that moves the work to a code channel.
    */
   progress?: {
     stage: string;
     note: ProgressNoteText | null;
     stop?: { s: string; r: string };
+    move?: { s: string; r: string };
   };
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
@@ -414,8 +429,9 @@ export type SurfaceOutboxBody = {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send.
+   * other than its own, and on a `thread_post` no person approved: it goes up
+   * only where nobody is a guest or of another organization, judged at each
+   * try to send.
    */
   members_only?: true;
   /**
@@ -464,9 +480,12 @@ export type SurfaceOutboxBody = {
   channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
-   * for runs ignored in a row: the routine its [Turn back on] names.
+   * for runs ignored in a row, or of one a person asked about in words: the
+   * routine its [Turn back on] names.
    */
   resume_routine_id?: string;
+  /** On the `routine_notice` line of a look back: the one its [Stop] names. */
+  stop_follow_up_id?: string;
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.
@@ -526,10 +545,7 @@ export type SurfaceOutboxEntry = {
   sourcesTurn?: number | null;
   /** The web input an `input_mirror` row shows; absent or null otherwise. */
   inputId?: ConversationInputId | null;
-  /**
-   * An `input_mirror` row's value for this one request, sent as the post's
-   * message metadata so the post Slack sends back can name it.
-   */
+  /** An `input_mirror` row's value, in its post's metadata: Slack's echo names it. */
   correlationId?: SlackMirrorCorrelationId | null;
   /**
    * A row bound for this web input's mirror thread. Until the mirror's post
@@ -539,8 +555,8 @@ export type SurfaceOutboxEntry = {
    */
   heldForInputId?: ConversationInputId | null;
   /**
-   * The progress message a `progress` row updates; set on it alone. One key
-   * is one message across the installation: name it after what it reports.
+   * The message a `progress` or `handoff_line` row updates; set on those alone.
+   * One key is one message of the installation, named after what it reports.
    */
   progressKey?: string | null;
   /**
@@ -692,7 +708,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * month lifts in; absent when an older image kept it, which lifts in UTC.
    * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
    * has no budget at all, told each time to the person who asked alone,
-   * except in a direct message.
+   * except in a direct message. `held`: other calls held what the call
+   * needed, `reserveCost` being its own.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -702,6 +719,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     timeZone?: string | null;
     liftsOn?: string | null;
     zero?: true;
+    held?: true;
   } | null;
   /**
    * What the person who asked is to the agent, read when `budgetRefusal`;
@@ -812,8 +830,9 @@ export type SurfaceChannelNoticeTarget = {
 
 /**
  * The line of its monthly budget an agent stands at, which its home channel
- * has not been told of (`slackBudgetNoticeDedupeKey`). `locale`: the language
- * of the agent's active release, null for none.
+ * has not been told of (`slackBudgetNoticeDedupeKey`). `short`: its work
+ * stopped before the line. `locale`: the language of the agent's active
+ * release, null for none.
  */
 export type SurfaceBudgetNoticeTarget = {
   workspaceId: string;
@@ -823,6 +842,7 @@ export type SurfaceBudgetNoticeTarget = {
   channelId: string;
   accountId: string;
   line: AgentBudgetAlertLine;
+  short: boolean;
   locale: UserLocale | null;
 };
 
@@ -956,6 +976,8 @@ export type SurfaceCardRendered =
   | "notPushed"
   | "done"
   | "started"
+  // A routine draft's card whose routine ended with its deleted agent.
+  | "ended"
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
@@ -971,6 +993,8 @@ export type SurfaceCardProposal = {
   starterSlackUserId: string | null;
   /** The post its task works under, when that is not the card's thread. */
   startPostTs?: string | undefined;
+  /** The routine it turned on ended, its agent deleted. */
+  agentDeleted?: true;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */
@@ -985,6 +1009,8 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   appId: string;
   sessionId: string | null;
   channelId: string;
+  /** Whose channel it is; without it, who reads the card is not known. */
+  install?: { agentId: string; installationId: string };
   messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;
@@ -1279,6 +1305,12 @@ export interface SurfaceOutboxStore {
   }): Promise<SurfaceProgressLink | "earlier" | null>;
   /** Requests of live linked sessions without their `input_notice` row. */
   unpromptedRequests(limit: number): Promise<SurfacePendingPrompt[]>;
+  /**
+   * Requests of sessions attached to a thread for their requester alone
+   * (ThreadPersonalSession) without their `notice` row to that requester;
+   * none of a requester with no Slack account linked to the thread's team.
+   */
+  unpromptedOwnerRequests(limit: number): Promise<SurfaceOwnerPrompt[]>;
   /** Moves `sending` rows whose lease ran out to `uncertain`. */
   expireSending(): Promise<SurfaceOutboxLost[]>;
   /**
@@ -1354,6 +1386,7 @@ export type SurfaceOutboxDue = Pick<
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"
+  | "unpromptedOwnerRequests"
 >;
 
 /** A message's send from claim to settle, and the passes that close the rest. */

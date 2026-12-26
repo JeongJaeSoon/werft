@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   parseAgentId,
   parseUserId,
@@ -75,7 +76,12 @@ export function createPostgresApiConnectionStore(
     lock: "share" | "update",
   ) {
     const [connection] = await tx
-      .select({ name: apiConnections.name })
+      .select({
+        name: apiConnections.name,
+        methods: apiConnections.methods,
+        pathPatterns: apiConnections.pathPatterns,
+        followsAllowed: apiConnections.followsAllowed,
+      })
       .from(apiConnections)
       .where(
         and(
@@ -96,7 +102,8 @@ export function createPostgresApiConnectionStore(
       .from(apiConnectionHosts)
       .where(eq(apiConnectionHosts.connectionId, connectionId))
       .orderBy(apiConnectionHosts.host, apiConnectionHosts.port);
-    return { name: connection.name, hosts };
+    const { name, ...rules } = connection;
+    return { named: { name, hosts }, rules };
   }
 
   /** Seals the connection's key, with the receipt that names no value of it. */
@@ -216,20 +223,61 @@ export function createPostgresApiConnectionStore(
       });
     },
 
+    setRules(caller, connectionId, rules) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, caller, null);
+        if ("refused" in actor) return actor;
+        const workspaceId = parseWorkspaceId(caller.ownerId);
+        const held = await connectionAt(
+          tx,
+          workspaceId,
+          null,
+          connectionId,
+          "update",
+        );
+        if (!held) return { refused: "not_found" };
+        const { rules: before, named } = held;
+        if (isDeepStrictEqual(before, rules)) {
+          return { saved: { id: connectionId } };
+        }
+        await tx
+          .update(apiConnections)
+          .set(rules)
+          .where(eq(apiConnections.id, connectionId));
+        await writeSucceededReceipt(tx, caller, {
+          operation: "update_api_connection",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            connection_id: connectionId,
+            ...named,
+            methods: rules.methods,
+            methods_before: before.methods,
+            path_patterns: rules.pathPatterns,
+            path_patterns_before: before.pathPatterns,
+            follows_allowed: rules.followsAllowed,
+            follows_allowed_before: before.followsAllowed,
+          },
+        });
+        return { saved: { id: connectionId } };
+      });
+    },
+
     putKey(caller, agentId, connectionId, request) {
       if (!secret) return Promise.resolve({ refused: "secret_store_off" });
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
-        const named = await connectionAt(
+        const held = await connectionAt(
           tx,
           workspaceId,
           agentId,
           connectionId,
           "share",
         );
-        if (!named) return { refused: "not_found" };
+        if (!held) return { refused: "not_found" };
+        const { named } = held;
         const result = await saveKey(tx, caller, secret, {
           workspaceId,
           agentId,
@@ -258,14 +306,14 @@ export function createPostgresApiConnectionStore(
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
-        const named = await connectionAt(
+        const held = await connectionAt(
           tx,
           workspaceId,
           agentId,
           connectionId,
           "update",
         );
-        if (!named) return { refused: "not_found" };
+        if (!held) return { refused: "not_found" };
         await deleteApiConnection(tx, workspaceId, connectionId);
         await writeSucceededReceipt(tx, caller, {
           operation: "delete_api_connection",
@@ -274,7 +322,7 @@ export function createPostgresApiConnectionStore(
           result: {
             connection_id: connectionId,
             ...(agentId === null ? {} : { agent_id: agentId }),
-            ...named,
+            ...held.named,
           },
         });
         return { saved: { id: connectionId } };

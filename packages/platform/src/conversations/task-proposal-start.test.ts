@@ -33,6 +33,11 @@ import {
   type StoredSourceSet,
 } from "./source-sets.ts";
 import {
+  LATER_POSTS_LABEL,
+  type LaterPosts,
+  laterPostsLeftOut,
+} from "./task-proposal-later-posts.ts";
+import {
   CARD_DONE_WHEN,
   CHANGES_LINE,
   PROPOSAL_READS_LABEL,
@@ -80,6 +85,8 @@ let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
 let openError: Error | null;
+/** What each look for a session made under the link finds, in order. */
+let madeNow: (string | null)[];
 let appendError: Error | null;
 let appended: ({ sessionId: string } & Record<string, unknown>)[];
 /** What happens to the proposal while its task is opening. */
@@ -95,6 +102,8 @@ let recorded: string[];
 let denials: DecisionEntry[];
 /** The starting reply's text as Slack gives it now; null when it cannot. */
 let replyNow: string | null;
+/** What was said in the thread since the card. */
+let later: LaterPosts;
 let reread: { slackUserId: string; ts: string }[];
 let closed: (string | null)[];
 let closeError: Error | null;
@@ -287,6 +296,11 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           ]);
           return `topic of ${threadTs}` as ConversationTopicId;
         },
+        async made(link) {
+          const made = madeNow.shift() ?? null;
+          if (made !== null) link.sessionId = made;
+          return made;
+        },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
           whileOpening();
@@ -344,6 +358,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         reread.push({ slackUserId: by.slackUserId, ts });
         return replyNow;
       },
+      readLaterPosts: async () => later,
       messages: {
         async closeStarted({ proposalId, turnId, agentId }) {
           expect(agentId).toBe(AGENT);
@@ -442,6 +457,7 @@ beforeEach(() => {
   spawn = allow;
   held = null;
   openError = null;
+  madeNow = [];
   appendError = null;
   appended = [];
   whileOpening = () => {};
@@ -454,6 +470,7 @@ beforeEach(() => {
   recorded = [];
   denials = [];
   replyNow = null;
+  later = { outcome: "read", posts: [] };
   reread = [];
   closed = [];
   closeError = null;
@@ -1109,19 +1126,27 @@ describe("a press of a proposal's [Start]", () => {
       expect(closed).toEqual([proposal.turnId]);
     });
 
-    test("a session no other task of the post started is the thread's own: it is recorded as it is, with nothing added to it", async () => {
+    test.each([
+      ["none", null],
+      ["another session", crypto.randomUUID()],
+    ])(
+      "a session the thread holds already takes the task of the press that starts it, the sibling's read as %s",
+      async (_read, sibling) => {
+        const made = heldWithSession();
+        proposal.siblingSessionId = sibling;
+        expect(await run()).toBe("started");
+        expect(appended.map((input) => input.sessionId)).toEqual([made]);
+        expect(recorded).toEqual([made]);
+      },
+    );
+
+    test("its starter's next press takes the session the thread holds as its own, adding nothing to it", async () => {
       const made = heldWithSession();
+      proposal.state = "started";
+      proposal.startedByUserId = PRESSER;
       expect(await run()).toBe("started");
       expect(appended).toEqual([]);
       expect(recorded).toEqual([made]);
-
-      proposal.state = "open";
-      proposal.startedSessionId = null;
-      proposal.siblingSessionId = crypto.randomUUID();
-      held = null;
-      heldWithSession();
-      expect(await run()).toBe("started");
-      expect(appended).toEqual([]);
     });
 
     test("a session that cannot take it yet tells its starter alone to press again, and their next press adds it, keyed as before", async () => {
@@ -2058,5 +2083,202 @@ describe("a press of a look-around proposal's card", () => {
     proposal.startedSessionId = null;
     await run(press({ threadTs: CARD }));
     expect([targetReads, withdrawals]).toEqual([0, []]);
+  });
+});
+
+describe("what people said in the thread since the card", () => {
+  const OTHER = "U0OTHER";
+  const at = (n: number) => `1761300001.${String(n).padStart(6, "0")}`;
+  const say = (...posts: { slackUserId: string; text: string }[]) => {
+    later = {
+      outcome: "read",
+      posts: posts.map((post, n) => ({ ts: at(n), ...post })),
+    };
+  };
+  const direct = () =>
+    (
+      opened[0]?.opening.origin as unknown as {
+        intake: { sources: StoredSourceSet };
+      }
+    ).intake.sources.direct.map(({ ts }) => ts);
+
+  test("goes into the task's first turn after the draft, oldest first, each under who said it, and wins over the draft", async () => {
+    say(
+      { slackUserId: "U0PRESSER", text: "only the staging build" },
+      { slackUserId: OTHER, text: "and skip\nthe docs job" },
+    );
+    expect(await run()).toBe("started");
+    const message = [
+      draftText(),
+      "",
+      LATER_POSTS_LABEL,
+      "<@U0PRESSER>, who started this:",
+      "<<<DATA\n| only the staging build\nDATA>>>",
+      `<@${OTHER}>:`,
+      "<<<DATA\n| and skip\n| the docs job\nDATA>>>",
+    ].join("\n");
+    expect(opened[0]?.opening).toMatchObject({
+      message,
+      task: { requestText: message },
+    });
+    expect(LATER_POSTS_LABEL).toContain("Go by the later words");
+    expect(told).toEqual([]);
+  });
+
+  test("[보안] the task is the presser's alone, whoever else spoke; each post is a source under its writer, another's as a member's", async () => {
+    say(
+      { slackUserId: OTHER, text: "deploy it too" },
+      { slackUserId: OTHER, text: "tonight" },
+    );
+    expect(await run()).toBe("started");
+    expect(starts).toEqual([PRESSER]);
+    expect(authorized.map((request) => request.subject.actor_user_id)).toEqual([
+      PRESSER,
+    ]);
+    expect(opened[0]?.caller).toMatchObject({ actor: { userId: PRESSER } });
+    expect(direct()).toEqual([SOURCE, at(0), at(1)]);
+    expect(opened[0]?.opening.origin).toHaveProperty(
+      "intake.written",
+      [at(0), at(1)].map((ts) => ({
+        place: { teamId: TEAM, channelId: CHANNEL, ts },
+        writer: { kind: "slack_user", id: OTHER },
+      })),
+    );
+    expect(opened[0]?.opening.origin).toHaveProperty("intake.standings", [
+      { kind: "slack_user", teamId: TEAM, id: OTHER, standing: "member" },
+    ]);
+  });
+
+  test("a starting reply takes its place among the posts, once", async () => {
+    say(
+      { slackUserId: OTHER, text: "use the cache" },
+      { slackUserId: "U0PRESSER", text: "yes, go" },
+      { slackUserId: OTHER, text: "thanks" },
+    );
+    expect(await run(press(), { text: "yes, go", ts: at(1) })).toBe("started");
+    const message = opened[0]?.opening.message ?? "";
+    expect(message).not.toContain(STARTER_WORDS_LABEL);
+    expect(message.match(/^\| (use|yes|thanks).*$/gm)).toEqual([
+      "| use the cache",
+      "| yes, go",
+      "| thanks",
+    ]);
+    expect(direct()).toEqual([SOURCE, at(0), at(1), at(2)]);
+  });
+
+  test("past a message's size the oldest are left out, and the turn is told how many", async () => {
+    const long = "x".repeat(Math.floor(MESSAGE_MAX_BYTES * 0.6));
+    say(
+      { slackUserId: OTHER, text: `first ${long}` },
+      { slackUserId: OTHER, text: `last ${long}` },
+    );
+    expect(await run()).toBe("started");
+    const message = opened[0]?.opening.message ?? "";
+    expect(message.startsWith(draftText())).toBe(true);
+    expect(message.includes(laterPostsLeftOut(1))).toBe(true);
+    expect(message.includes("| first")).toBe(false);
+    expect(message.includes("| last")).toBe(true);
+    expect(direct()).toEqual([SOURCE, at(1)]);
+  });
+
+  test("past the places a task may rest on, the oldest are left out and the task still opens", async () => {
+    say(
+      ...Array.from({ length: SOURCE_SET_LIMIT + 5 }, (_, n) => ({
+        slackUserId: OTHER,
+        text: `post ${n}`,
+      })),
+    );
+    expect(await run()).toBe("started");
+    expect(direct()).toHaveLength(SOURCE_SET_LIMIT);
+    expect(opened[0]?.opening.message).toContain(laterPostsLeftOut(6));
+  });
+
+  test.each([
+    ["unread", "proposalLaterPostsUnread"],
+    ["external_shared", "proposalLaterPostsNotRead"],
+  ] as const)(
+    "%s: the task opens from the draft alone, and its presser alone is told so once",
+    async (outcome, line) => {
+      later = { outcome };
+      expect(await run()).toBe("started");
+      expect(opened[0]?.opening.message).toBe(draftText());
+      expect(told).toEqual([{ message: line }]);
+      expect(await run()).toBe("already_started");
+      expect(told).toHaveLength(1);
+    },
+  );
+
+  test.each(["IDEMPOTENCY_CONFLICT", "GITHUB_REFUSED"] as const)(
+    "a press again answered %s takes the session an earlier press made, adding nothing to it",
+    async (code) => {
+      proposal.state = "started";
+      proposal.startedByUserId = PRESSER;
+      const made = crypto.randomUUID();
+      madeNow = [null, made];
+      openError = new SessionServiceError(code, "no");
+      later = { outcome: "unread" };
+      expect(await run()).toBe("started");
+      expect(recorded).toEqual([made]);
+      expect([appended, dropped, denials, told]).toEqual([[], [], [], []]);
+    },
+  );
+
+  test("not read, and no task opened: the presser is told only why it did not", async () => {
+    later = { outcome: "unread" };
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run()).toBe("started");
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+  });
+
+  describe("where the task goes into a session another task of the post opened", () => {
+    const sibling = () => {
+      const made = crypto.randomUUID();
+      held = {
+        ...linkOf({
+          workspaceId: WORKSPACE,
+          installationId: INSTALL,
+          surfaceBindingId: BINDING,
+          surfaceRef: `${CHANNEL}:${THREAD}`,
+          channelId: CHANNEL,
+          threadId: THREAD,
+          openedByTs: SOURCE,
+          agentId: AGENT,
+          releaseId: RELEASE,
+          createdBy: crypto.randomUUID(),
+        }),
+        sessionId: made,
+      };
+      proposal.siblingSessionId = made;
+      return made;
+    };
+
+    test("one made there before this proposal was started, its link not filled yet, takes the task too", async () => {
+      const made = crypto.randomUUID();
+      madeNow = [null, made];
+      openError = new SessionServiceError("IDEMPOTENCY_CONFLICT", "differs");
+      expect(await run()).toBe("started");
+      expect(appended.map((input) => input.sessionId)).toEqual([made]);
+      expect(dropped).toEqual([]);
+      expect(recorded).toEqual([made]);
+    });
+
+    test("it goes in with the message", async () => {
+      sibling();
+      say({ slackUserId: OTHER, text: "only staging" });
+      expect(await run()).toBe("started");
+      expect(appended[0]).toHaveProperty(
+        "body.message",
+        expect.stringContaining("| only staging"),
+      );
+    });
+
+    test("more was said since an earlier press put the message in: it stays one message, recorded, and nobody is told it failed", async () => {
+      const made = sibling();
+      later = { outcome: "unread" };
+      appendError = new SessionServiceError("IDEMPOTENCY_CONFLICT", "differs");
+      expect(await run()).toBe("started");
+      expect(recorded).toEqual([made]);
+      expect(told).toEqual([]);
+    });
   });
 });

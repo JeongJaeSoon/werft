@@ -37,10 +37,6 @@ export const credentialRefSchema = z
     new RegExp(CREDENTIAL_REF_PATTERN),
     "must be a lowercase credential name, not a value",
   );
-export const CREDENTIAL_BINDING_TARGET_VALUES = [
-  "agent",
-  "agent_identity",
-] as const;
 
 /** What happens when the agent calls a tool. The session runtime evaluates it per call. */
 export const TOOL_POLICY_VALUES = ["allow", "ask", "deny"] as const;

@@ -5,6 +5,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
+import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
@@ -26,12 +27,19 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 export type HandoffSources = InputSources &
   Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
   CutTurnRequesterParticipation &
-  AskerKindParticipation;
+  AskerKindParticipation & {
+    /** What others' own sessions posted in the session's threads since its last turn. */
+    threadPosts: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+    ) => Promise<string | null>;
+  };
 
 /**
- * A woken turn with the person it carries on as they are now, not as they
- * were when it was queued: `turn` keeps it, for all that reads their kind
- * while it runs, and `judged` is what they are judged on.
+ * A turn that a wait or another agent's words began, with the person it
+ * carries on as they are now, not as they were when they asked: `turn` keeps
+ * it, for all that reads their kind while it runs, and `judged` is what they
+ * are judged on.
  */
 async function wokenTurnNow(
   tx: Database,
@@ -40,6 +48,25 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+  if (auth?.method === "slack_link" && auth.via !== undefined) {
+    const { root, known } = await askerNow(
+      tx,
+      workspaceId,
+      {
+        requester_kind: turn.requesterKind,
+        requester_id: turn.requesterId,
+        requester_auth: auth,
+        via: [],
+      },
+      sources,
+    );
+    // Unknown, they are judged as in a message of their own.
+    if (!known || root.requester_auth === auth) return { turn, judged: turn };
+    const requesterAuth = root.requester_auth;
+    await tx.update(turns).set({ requesterAuth }).where(eq(turns.id, turn.id));
+    const now = { ...turn, requesterAuth };
+    return { turn: now, judged: now };
+  }
   if (auth?.method !== "wait" && auth?.method !== "follow_up") {
     return { turn, judged: turn };
   }
@@ -114,9 +141,13 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
-  const ended = await endedByUpdateLine(tx, turn);
-  if (ended !== null) {
-    delivered.message = `${ended}\n\n${delivered.message}`;
+  const named = await agentsNamedIn(tx, session.id, [delivered.message]);
+  delivered.message = named(delivered.message);
+  for (const line of [
+    await sources.threadPosts(tx, turn),
+    await endedByUpdateLine(tx, turn),
+  ]) {
+    if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;

@@ -256,6 +256,15 @@ exports[`query keys 1`] = `
     "id-1",
     "egress-denials",
   ],
+  "sessionHandoffs": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "handoffs",
+  ],
   "sessionLaunchRecords": [Function],
   "sessionOutcomes": [Function],
   "sessionPushes": [
@@ -1025,6 +1034,33 @@ exports[`query options and the request each query makes 1`] = `
         "id-1",
         "egress-denials",
       ],
+      "retry": false,
+    },
+  },
+  "sessionHandoffsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/handoffs",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "handoffs",
+      ],
+      "refetchInterval": [Function],
       "retry": false,
     },
   },

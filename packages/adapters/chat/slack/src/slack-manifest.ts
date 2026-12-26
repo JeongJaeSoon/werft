@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  SLACK_FEATURES,
   SLACK_SYSTEM_BOT_SCOPES,
   type SlackAppGrant,
   type SlackAppPermissions,
@@ -8,6 +9,7 @@ import {
   slackPermissionsOf,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { StarterQuestion } from "@werft-ai/platform";
 import { z } from "zod";
 import { slackAskMenuItems } from "./slack-ask-menu.ts";
 import { slackNameWithin } from "./slack-sender-name.ts";
@@ -30,6 +32,8 @@ export type AgentAppManifestInput = {
   botName: string;
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
+  /** What a new direct message offers to ask; Slack shows four at most. */
+  questions?: readonly StarterQuestion[] | null | undefined;
   redirectUrl: string;
   /** What the app's menu items are named in: Slack takes one name for each. */
   language?: UserLocale | null | undefined;
@@ -59,6 +63,9 @@ export function slackInteractionsUrlOf(eventsUrl: string): string {
 
 const clip = (value: string, max: number) =>
   [...value].length > max ? [...value].slice(0, max).join("") : value;
+
+const asksCodeChannels = (botScopes: readonly string[]) =>
+  slackAppCan({ botScopes }, SLACK_FEATURES.code_channels);
 
 /**
  * Always the whole manifest: `apps.manifest.update` replaces the document,
@@ -92,8 +99,19 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           input.description.trim() || AGENT_DESCRIPTION_FALLBACK,
           AGENT_DESCRIPTION_MAX,
         ),
+        ...(input.questions?.length
+          ? {
+              suggested_prompts: input.questions.map(({ title, message }) => ({
+                title,
+                message,
+              })),
+            }
+          : {}),
       },
       ...(shortcuts === undefined ? {} : { shortcuts }),
+      ...(asksCodeChannels(botScopes)
+        ? { code_channels: { enabled: true } }
+        : {}),
     },
     oauth_config: {
       redirect_urls: [input.redirectUrl],
@@ -121,6 +139,7 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
 
 // Only what the comparison reads; Slack's manifest says much more.
 const exportedManifestSchema = z.object({
+  features: z.unknown(),
   oauth_config: z
     .object({
       scopes: z
@@ -142,9 +161,10 @@ const exportedManifestSchema = z.object({
 
 /**
  * How an exported agent app manifest differs from what the app may be sent
- * without a person. `events`: an event of a feature the app already holds is
- * missing, or one no feature listens to is left over; `send` corrects the
- * events and keeps the scopes as Slack has them, so no new install is needed.
+ * without a person. `settings`: an event of a feature the app already holds is
+ * missing, one no feature listens to is left over, or something `build` puts
+ * under `features` is not there as it says; `send` corrects them and keeps the
+ * scopes as Slack has them, so no new install is needed.
  * `scopes`: a scope the app needs is not in the manifest, which only a
  * person's approval sends, or the app has user scopes an agent app never asks
  * for. `unsubscribed`: no event subscription yet, which Finalize adds.
@@ -152,11 +172,26 @@ const exportedManifestSchema = z.object({
  */
 export type AgentManifestDrift =
   | { state: "current" | "scopes" | "unsubscribed" | "unreadable" }
-  | { state: "events"; send: SlackAppPermissions };
+  | { state: "settings"; send: SlackAppPermissions };
 
+/** Whether `theirs` says all `ours` does; Slack adds fields of its own. */
+function saysAll(theirs: unknown, ours: unknown): boolean {
+  if (typeof ours !== "object" || ours === null) return theirs === ours;
+  if (typeof theirs !== "object" || theirs === null) return false;
+  if (Array.isArray(ours) && ours.length !== (theirs as unknown[]).length)
+    return false;
+  return Object.entries(ours).every(([key, value]) =>
+    saysAll((theirs as Record<string, unknown>)[key], value),
+  );
+}
+
+/** `build` makes the manifest this build would send with those permissions. */
 export function agentManifestDrift(
   exported: unknown,
-  app: SlackAppGrant = {},
+  app: SlackAppGrant,
+  build: (
+    permissions: SlackAppPermissions,
+  ) => Pick<ReturnType<typeof buildAgentAppManifest>, "features">,
 ): AgentManifestDrift {
   const parsed = exportedManifestSchema.safeParse(exported);
   if (!parsed.success) return { state: "unreadable" };
@@ -174,15 +209,14 @@ export function agentManifestDrift(
   const wanted = slackPermissionsOf((feature) =>
     slackAppCan({ botScopes: held }, feature),
   ).botEvents;
+  const kept = subscribed.filter((event) => known.has(event));
+  const send = { botScopes, botEvents: [...new Set([...wanted, ...kept])] };
   if (
     wanted.some((event) => !subscribed.includes(event)) ||
-    subscribed.some((event) => !known.has(event))
+    kept.length < subscribed.length ||
+    !saysAll(parsed.data.features, build(send).features)
   ) {
-    const kept = subscribed.filter((event) => known.has(event));
-    return {
-      state: "events",
-      send: { botScopes, botEvents: [...new Set([...wanted, ...kept])] },
-    };
+    return { state: "settings", send };
   }
   return {
     state: slackAppPermissions(app).botScopes.every((scope) =>
@@ -191,6 +225,22 @@ export function agentManifestDrift(
       ? "current"
       : "scopes",
   };
+}
+
+/**
+ * What an exported manifest already asks and listens to, to send it back with
+ * other words and nothing for a person to approve. Null for one no manifest
+ * of this build replaces unasked: unreadable, with no events yet, or with
+ * user scopes.
+ */
+export function slackPermissionsHeld(
+  exported: unknown,
+): SlackAppPermissions | null {
+  const { data } = exportedManifestSchema.safeParse(exported);
+  const scopes = data?.oauth_config?.scopes;
+  const botEvents = data?.settings?.event_subscriptions?.bot_events;
+  if (scopes?.bot === undefined || botEvents === undefined) return null;
+  return scopes.user?.length ? null : { botScopes: scopes.bot, botEvents };
 }
 
 const tasksTabSchema = z.object({

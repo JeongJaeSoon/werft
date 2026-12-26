@@ -1264,10 +1264,10 @@ export const slackOutbox = pgTable(
      * is known, the thread written in; left on a row closed unsent.
      */
     heldForInputId: uuid("held_for_input_id").$type<ConversationInputId>(),
-    /** The progress message a `progress` row updates; set on it alone. */
+    /** The message a `progress` or `handoff_line` row updates; set on those alone. */
     progressKey: text("progress_key"),
     /**
-     * The post a `progress` row's send edits, read as it began; null when it
+     * The post such a row's send edits, read as it began; null when it
      * posts. A sent row whose `slack_ts` differs put the message up again.
      */
     progressTs: text("progress_ts"),
@@ -1358,7 +1358,7 @@ export const slackOutbox = pgTable(
     ),
     check(
       "slack_outbox_progress_check",
-      sql`(${table.kind} = 'progress') = (${table.progressKey} IS NOT NULL) AND (${table.progressTs} IS NULL OR ${table.kind} = 'progress')`,
+      sql`(${table.kind} IN ('progress', 'handoff_line')) = (${table.progressKey} IS NOT NULL) AND (${table.progressTs} IS NULL OR ${table.progressKey} IS NOT NULL)`,
     ),
     // A progress message's rows, read whenever one of them is claimed.
     index("slack_outbox_progress_idx")
@@ -1413,6 +1413,13 @@ export const slackOutbox = pgTable(
     index("slack_outbox_row_error_idx")
       .on(table.status)
       .where(sql`${table.errorCode} = 'row_error'`),
+    // A post of a session attached to a thread, or a line to its requester,
+    // that did not go: told of, or sent after all (attached-outbox-rows.ts).
+    index("slack_outbox_attached_end_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.sessionLinkId} IS NULL AND ${table.kind} IN ('thread_post', 'notice') AND ${table.status} IN ('failed', 'uncertain')`,
+      ),
   ],
 );
 

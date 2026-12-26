@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
-import { dataBlock } from "../../../conversations/index.ts";
+import { dataBlock } from "../../../data-block.ts";
 import {
   GitHubCallError,
   GitHubGateError,
@@ -20,6 +20,7 @@ import type {
   WaitArmRefusal,
   WaitArmRequest,
   WaitArmStore,
+  WaitEndText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
   type WerftMcpPart,
@@ -171,6 +172,7 @@ const refused = (text: string): WerftMcpToolResult => ({
 export function waitPart(deps: {
   store: WaitArmStore;
   reader: Pick<WaitGitHubReader, "readToArm">;
+  endTextOf: WaitEndText;
 }): WerftMcpPart {
   type Found = Pick<WaitArmRequest, "target" | "reading"> | WerftMcpToolResult;
 
@@ -254,7 +256,7 @@ export function waitPart(deps: {
                       "GitHub has made no check for that commit yet. The repository has workflows that are on, so one may still come.",
                     ]
                   : []),
-                `Waiting until ${outcome.expiresAt.toISOString()} at the latest. Finish this turn now: a new one starts here once it happens.`,
+                `Waiting until ${await deps.endTextOf(outcome.asker, outcome.expiresAt)} at the latest. Finish this turn now: a new one starts here once it happens.`,
               ].join(" "),
             );
           },

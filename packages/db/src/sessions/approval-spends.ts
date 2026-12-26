@@ -19,9 +19,9 @@ import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
 
 /**
- * What lets the built-in GitHub server run a call a person must approve,
- * read from the server's own records only. A session whose engine runs in
- * auto mode needs none. Otherwise nothing runs once the running turn's
+ * What lets a built-in server run a call a person must approve, read from the
+ * server's own records only. A session whose engine runs in auto mode needs
+ * none, but for a tool the engine asks about there too. Otherwise nothing runs once the running turn's
  * requester is denied submits. A one-time allow of the running turn of this
  * attempt, or one a parked turn's grant carried to it, for this very call, is
  * spent on it and handed back to be judged again on who gave it; failing
@@ -35,6 +35,8 @@ export async function spendCallApproval(
     attemptId: string;
     tool: string;
     inputHash: string;
+    /** The engine asks a person about this tool in auto mode too. */
+    askedInAuto?: true;
   },
 ): Promise<CallApproval> {
   const [session] = await db
@@ -48,7 +50,11 @@ export async function spendCallApproval(
     .limit(1);
   if (session === undefined) return { kind: "none" };
   const spec = specSourceSchema.safeParse(session.specSource);
-  if (spec.success && permissionModeOf(spec.data) === "auto") {
+  if (
+    input.askedInAuto !== true &&
+    spec.success &&
+    permissionModeOf(spec.data) === "auto"
+  ) {
     return { kind: "not_needed" };
   }
   const [turn] = await db

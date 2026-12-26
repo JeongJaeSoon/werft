@@ -92,11 +92,14 @@ export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 /**
  * What woke the conversation turn an input comes from. The input is judged
  * as the principal's, the person whose request goes on; its turn is the
- * agent's own work, with that person as its root. A woken turn took no post,
- * so a task it starts keeps none as its request.
+ * agent's own work, with that person as its root. One that the answers of
+ * other agents woke (`handoff_turn`, by its own id) is still that person's,
+ * through those agents. A woken turn took no post, so a task it starts keeps
+ * none as its request.
  */
 export type WokenBy =
   | { method: "follow_up"; follow_up_id: string }
+  | { method: "handoff_turn"; handoff_turn_id: string }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 export type AcceptSessionInput = {
@@ -156,6 +159,10 @@ export type AcceptSessionInput = {
   // The chat thread's link the session is made for. Gone, no session is made
   // (`conflict`): its reservation was given up on.
   threadLinkId?: string;
+  // The question about a person's own account whose answer opens the session:
+  // it is theirs alone, attached to the thread they were asked in, in the
+  // same transaction.
+  accountAskId?: string;
   // The pinned agent is paused or archived, or the release never approved:
   // only a replay of an earlier acceptance goes through.
   notRunnableReason?: "agent_inactive" | "release_unapproved";
@@ -193,11 +200,16 @@ export type AcceptSessionInput = {
    * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
    */
   fork?: { id: string; linkId?: string };
+  // The session does work another agent handed on: the handoff's id. Who
+  // handed it and from where is read from that record, held here.
+  handoffId?: string;
   message: string;
   limits: InputLimitsSource;
 };
 
 export type AcceptSessionResult =
+  /** The handoff no longer waits for a session: its giver was stopped. */
+  | { outcome: "handoff_ended" }
   /** `status` is where the fork stands; null when the owner has no such fork. */
   | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
@@ -238,6 +250,14 @@ export type EmergencyStoppedRefusal =
 /** The session's agent was deleted: the session is only read from then on. */
 export type AgentDeletedRefusal = { outcome: "agent_deleted" };
 
+/** What came back of a handoff, as its record names it. */
+export type HandedReturn = {
+  id: string;
+  state: string;
+  messageId: string | null;
+  emptied: boolean;
+};
+
 export type AppendMessageInput = {
   principal: Principal;
   wokenBy?: WokenBy;
@@ -256,6 +276,9 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.agentPrivate`: only a replay goes through.
   agentPrivate?: true;
   callerSubject?: AuthorizationSubject;
+  // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
+  // here on, beside any it was opened with.
+  foundBySearch?: AnswerChannelsRead;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a
@@ -272,10 +295,27 @@ export type AppendMessageInput = {
    * `idempotencyKey` is not used either: one lost turn, one continuation.
    */
   continueTurn?: number;
+  /**
+   * What the agent that handed the session its work wrote back to it, by its
+   * id in the handoff's record. The one input such a session takes: any
+   * other is `handed_work`.
+   */
+  handoffMessageId?: string;
+  /**
+   * What came back of work this session handed on, each by its record. The
+   * input is refused (`handoff_ended`) when any of it changed since.
+   */
+  handoffReturns?: readonly HandedReturn[];
+  // As `AcceptSessionInput.readBefore`.
+  readBefore?: unknown;
 };
 
 export type AppendMessageResult =
   | { outcome: "accepted" | "replayed"; response: PostSessionMessageResponse }
+  /** The session does another agent's work and takes only its answers. */
+  | { outcome: "handed_work" }
+  /** The handoff no longer waits for the answer. */
+  | { outcome: "handoff_ended" }
   | { outcome: "conflict" | "not_found" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
@@ -387,6 +427,8 @@ export type SessionDetailRecord = Omit<
     budgetLeftUsd?: number | null;
     timeZone?: string | null;
     liftsOn?: string | null;
+    /** Other calls held what the call needed until its wait ended. */
+    held?: boolean;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.
@@ -497,6 +539,7 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ListTurnsQuery,
+    readBy?: ReadBy,
   ): Promise<{
     items: TurnRecord[];
     next_cursor: string | null;
@@ -506,6 +549,7 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     turnId: string,
+    readBy?: ReadBy,
   ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
@@ -539,8 +583,16 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ReadEventsQuery,
+    readBy?: ReadBy,
   ): Promise<EventPage | null>;
 }
+
+/**
+ * Whoever a session's turns or events are read for: what an agent wrote in a
+ * session they cannot see is left out of them. Asked only where there is any.
+ * Without it the read is internal, or an audit's, and shows them whole.
+ */
+export type ReadBy = () => Promise<SessionViewer>;
 
 export type ReadEventsQuery = {
   after?: string;

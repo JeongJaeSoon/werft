@@ -5,6 +5,8 @@ export type AgentBudgetAlertRead = {
   agentId: string;
   agentName: string;
   line: AgentBudgetAlertLine;
+  /** Its work stopped before the line: too little is left for one call. */
+  short: boolean;
   /** YYYY-MM-DD, the month's first day. */
   periodStart: string;
   createdAt: Date;

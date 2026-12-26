@@ -219,7 +219,7 @@ done
 
 初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)で整理してやり直します。
 
-3. 任意: 初回セッションの起動待ちを減らすため worker イメージをノードへ事前取得できます（イメージは数百 MB あり、取得済みノードでは再取得されません）。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動し、設置・アップグレード時に必要な worker イメージをすべて取得します。
+3. 任意: 初回セッションの起動待ちを減らすため worker イメージをノードへ事前取得できます（取得するサイズは約 750 MB、展開後は約 1.9 GB で、取得済みノードでは再取得されません）。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動し、設置・アップグレード時に必要な worker イメージをすべて取得します。
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s

@@ -84,7 +84,6 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Keep a stopped session's workspace (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Keep a paused session's workspace (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
 | Keep an idle session's workspace (`workspace_detached_ttl_sec`, no env) | `86400` (`1`d) | `0`–`315360000`s | Reclaims the workspace of an open session whose worker left, if its checkpoint covers its last turn |
-| Reuse the disk left from before (`workspace_reuse`, no env) | `true` | `true`·`false` | Uses the workspace left behind as it is where it matches the last checkpoint. Off, marked ones are not used either and are restored |
 | Never clear a workspace younger than (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`h) | `0`–`315360000`s | Skips reclaiming workspaces younger than threshold |
 | Catch-up batch size on reconnect (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | Chunk size for SSE catch-up replay |
 | Traces: what a trace carries (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |
@@ -94,7 +93,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Traces: largest whole trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
 | Wait for a web message to appear in Slack (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
 | Time to route a reply during work (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
-| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)) |
+| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems and Go. Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub |
 | Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
 | Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
 | Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |

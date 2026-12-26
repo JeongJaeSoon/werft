@@ -34,6 +34,8 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   personName: string | null;
   /** When a stop was made, in epoch seconds; null for any other state. */
   since: number | null;
+  /** Whether a person may move the work to a code channel from here. */
+  movable: boolean;
 };
 
 /** What may follow the mark in a `state`, to its end, in the words of a regular expression. */
@@ -57,6 +59,11 @@ export type SurfacePostFoot = {
   rendered: `foot:${string}`;
   /** Whom the work waits for, under the thread's newest post alone. */
   waits: { for: "question" | "review"; personName: string | null } | null;
+  /**
+   * Whom the turn's work needs an account of, asked alone beside this post,
+   * and whether they declined all of it; said in place of `waits`.
+   */
+  asked: { slackUserId: string; servers: string[]; declined: boolean } | null;
   /** The post that asks the question waited on. */
   questionTs: string | null;
   /** The thread's progress message, once it is up. */

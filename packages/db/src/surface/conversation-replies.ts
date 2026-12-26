@@ -3,13 +3,14 @@ import type {
   SlackEmojiAsk,
   UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  ConversationProposalStore,
-  ConversationReplyEffect,
-  ConversationReplyStore,
-  ConversationRoutineProposalStore,
-  StoredSourceSet,
-  SurfaceOutboxWriter,
+import {
+  type ConversationProposalStore,
+  type ConversationReplyEffect,
+  type ConversationReplyStore,
+  type ConversationRoutineProposalStore,
+  type StoredSourceSet,
+  type SurfaceOutboxWriter,
+  textLanguage,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
@@ -19,7 +20,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnNoticeLocale } from "./notice-locale.ts";
+import { answeredPersonLocale, turnNoticeLocale } from "./notice-locale.ts";
 import {
   agentAppInstallJoin,
   slackDmTurnedOff,
@@ -38,7 +39,9 @@ export const replyKeyOf = (turnId: SQL) =>
  * row of no session. Everything the row holds is the server's: the answer the
  * decision recorded, the topic's channel and thread, the turn's sources
  * (checked for deletes at send), and the requester the turn was written with.
- * Its closing AI line reads the language the thread's notices do (`noticeLocale`).
+ * Its closing AI line reads the language the thread's notices do (`noticeLocale`),
+ * of whoever the answer is for (`answeredPersonLocale`), or the answer's own
+ * where neither the agent nor a person has one.
  * An agent's own turn's "propose_task" decision is said here too, by
  * `proposals`, its effect, and a person's "propose_routine" by `routines`.
  */
@@ -86,7 +89,7 @@ export function createPostgresConversationReplies(
                 AND x.ts = e.ts
               WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
               LIMIT 1) AS requested_with,
-            ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
+            ${turnNoticeLocale(sql`t`, answeredPersonLocale(sql`t`))} AS locale,
             ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
             tp.muted_at IS NOT NULL AS muted,
             -- An emergency stop gave up what the turn decided to say.
@@ -150,6 +153,7 @@ export function createPostgresConversationReplies(
         return turn.awaits_mirror ? "mirror_pending" : "no_thread";
       }
       const channelsRead = (await answerChannelsRead(db, [turnId])).get(turnId);
+      const locale = turn.locale ?? textLanguage(turn.answer_text);
       const name = turn.requester_name?.replace(/\s+/g, " ").trim();
       const enqueued = await outbox.enqueue({
         workspaceId: turn.workspace_id,
@@ -164,7 +168,7 @@ export function createPostgresConversationReplies(
         sessionId: null,
         body: {
           text: turn.answer_text,
-          ...(turn.locale === null ? {} : { locale: turn.locale }),
+          ...(locale === null ? {} : { locale }),
           ...(name ? { requested_by: name } : {}),
           ...(turn.requested_with === null
             ? {}

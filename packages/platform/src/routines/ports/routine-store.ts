@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   LookAroundSource,
   NamedPerson,
   RoutineHold,
@@ -15,6 +16,7 @@ import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
+import type { LookAroundPlaceRead } from "./look-around-read-store.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -46,6 +48,11 @@ export type RoutineRecord = {
   createdByUserId: string | null;
   name: string;
   instructions: string;
+  /**
+   * The channels a search found the posts in that the instructions were
+   * written from; null for none, and once a person changes them.
+   */
+  foundBySearch: AnswerChannelsRead | null;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   installationId: string;
@@ -90,7 +97,8 @@ export type RoutineCreateInput = Pick<
   | "kind"
   | "sources"
   | "nextRunAt"
->;
+> &
+  Partial<Pick<RoutineRecord, "foundBySearch">>;
 
 export type RoutineRunRecord = {
   id: string;
@@ -162,6 +170,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
     LookAroundChannel,
     "channelId" | "name" | "state" | "reason" | "posts"
   >[];
+  /** Which places it read; null when it was not judged. */
+  placeReads: LookAroundPlaceRead[] | null;
 };
 
 /**
@@ -233,6 +243,8 @@ export type RoutineTeam = {
   changedAt: string | null;
   /** It was made before that change: whoever made it may stop it, not start. */
   madeForEarlier: boolean;
+  /** Its agent was deleted, so it runs no more. */
+  agentDeleted: boolean;
 };
 
 export type ClaimedRoutine = {
@@ -343,7 +355,9 @@ export interface RoutineStore {
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
    * of that latest run: nobody saw it, so the next run looks again. Null too
-   * when that run left a target to the next one.
+   * when that run left a target to the next one, or is not on record to have
+   * read every place, but for one it asked nothing of once the channel was
+   * told so: what changed there since it was last read is not seen.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**

@@ -133,6 +133,20 @@ export const turnUnreadFileSchema = z.object({
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
 
+const mcpRefusalSchema = z.union([
+  z.object({
+    server: z.string(),
+    reason: z.enum(["reconnect", "forbidden"]),
+    account: z.enum(["own", "agent", "workspace"]).meta({
+      description: "Whose account the call was to go out on.",
+    }),
+  }),
+  z.object({
+    server: z.string(),
+    reason: z.enum(["not_connected", "no_account", "blocked", "unavailable"]),
+  }),
+]);
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -141,6 +155,10 @@ export const turnSummarySchema = z.object({
       "needs_input is derived when read, as for the session: a running turn with a pending request a client can still answer.",
   }),
   message: z.string(),
+  message_withheld: z.literal(true).optional().meta({
+    description:
+      "Present when `message` is empty because it holds what agents wrote in sessions the caller cannot see: what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs` gives such a handoff with `readable` false). The session's events then leave out what its handoff tools were given and returned. Absent otherwise, and from a server before the field.",
+  }),
   person_message: z.string().nullable().optional().meta({
     description:
       "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
@@ -170,6 +188,10 @@ export const turnSummarySchema = z.object({
       id: z.string().min(1),
       auth_method: z.string().min(1).nullable(),
       carried: z.boolean(),
+      by_agent: z.literal(true).optional().meta({
+        description:
+          "Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.",
+      }),
       name: z.string().min(1).optional().meta({
         description:
           "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
@@ -259,6 +281,10 @@ export const turnSummarySchema = z.object({
       description:
         "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. `reason`, and an entry whose `used` is `none`, are only in what the person who asked for the turn reads, signed in.",
     }),
+  mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
+    description:
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -276,6 +302,7 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
 /**
  * One server a turn used another account than the person's own on, or none,
  * as that person is told of it.

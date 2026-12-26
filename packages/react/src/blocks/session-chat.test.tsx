@@ -339,6 +339,11 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
     ["conversation_hidden", "failed", "session.event.conversationHidden"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
     ["source_deleted", "interrupted", "session.event.sourceDeleted"],
+    [
+      "code_channel_archived",
+      "interrupted",
+      "session.event.codeChannelArchived",
+    ],
   ] as const)(
     "a turn ended for %s says so, running or still queued, and offers no way on",
     (terminal_reason, ended, text) => {

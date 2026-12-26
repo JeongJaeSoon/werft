@@ -126,7 +126,10 @@ describe("HttpConversationTurnSource", () => {
           "reads_first",
           "repository_read_tools",
           "wait_tools",
+          "scheduled_work_tools",
+          "handoff_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",
@@ -280,6 +283,27 @@ describe("HttpConversationTurnSource", () => {
           turn_id: turn.turn_id,
           lease_id: turn.lease_id,
           args: WAIT,
+          local_until: true,
+        },
+      },
+    ]);
+  });
+
+  test("a scheduled work tool call names the turn, its lease and its arguments, and its answer is read as the control host gave it", async () => {
+    const answered = { outcome: "refused", reason: "a_later_reason" };
+    const args = { action: "stop", id: crypto.randomUUID() } as const;
+    const { calls, source: s } = source(() => Response.json(answered));
+    expect<unknown>(await s.scheduledWorkTool(turn, args, live)).toEqual(
+      answered,
+    );
+    expect(calls).toMatchObject([
+      {
+        url: "http://api:3000/internal/conversation-runtime/scheduled-work-tool",
+        body: {
+          runtime_id: runtimeId,
+          turn_id: turn.turn_id,
+          lease_id: turn.lease_id,
+          args,
         },
       },
     ]);
@@ -398,6 +422,8 @@ describe("what the runtime asks the control host again", () => {
         s.decisionTool(turn, { tool: "no_reply", reason: "not for me" }, live),
       waitTool: (s: ReturnType<typeof source>["source"]) =>
         s.waitTool(turn, WAIT, live),
+      scheduledWorkTool: (s: ReturnType<typeof source>["source"]) =>
+        s.scheduledWorkTool(turn, { action: "list" }, live),
     };
     for (const [name, call] of Object.entries(calls)) {
       for (const [status, again] of [

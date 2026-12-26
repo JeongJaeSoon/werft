@@ -63,6 +63,7 @@ export type CreateApiConnectionInput = {
   name: string;
   methods: readonly (typeof EGRESS_ENTRY_METHODS)[number][] | null;
   pathPatterns: readonly string[];
+  followsAllowed: boolean;
   createdByUserId: UserId | null;
   hosts: readonly { host: string; port: number }[];
   fields: readonly ApiConnectionField[];
@@ -189,6 +190,7 @@ export async function createApiConnection(
     opensHosts: input.opensHosts,
     methods: input.methods === null ? null : [...input.methods],
     pathPatterns: [...input.pathPatterns],
+    followsAllowed: input.followsAllowed,
     createdByUserId: input.createdByUserId,
   });
   const scope = { connectionId: input.id, workspaceId: input.workspaceId };

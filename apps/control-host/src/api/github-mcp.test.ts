@@ -68,6 +68,7 @@ import {
   SecretKey,
   type SessionCatalog,
   signBuiltinMcpGrant,
+  WERFT_CODE_CHANNEL_TOOL,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
   WERFT_PROPOSE_TASK_TOOL,
@@ -209,7 +210,12 @@ beforeEach(async () => {
           throw new Error("not used");
         },
       },
+      waitEndTextOf: async (_asker, at) => at.toISOString(),
       logger: { warn() {} },
+      channels: {
+        sharing: { sharingOf: async () => null },
+        guests: { guestsIn: async () => "unknown" },
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -1357,7 +1363,11 @@ describe("the built-in werft MCP server on stored rows", () => {
       werftMcpToolNames(werftParts).filter(
         (name) =>
           name !== WERFT_PROPOSE_TASK_TOOL &&
-          name !== "report_repository_commands",
+          name !== "report_repository_commands" &&
+          // This session answers in no channel's thread, and has none to move
+          // from.
+          name !== "needs_own_account" &&
+          name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );
     const called = await relay(

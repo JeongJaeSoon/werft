@@ -142,6 +142,7 @@ describe("a row that threw", () => {
 
   test.each([
     ["progress", { kind: "progress", progressKey: "progress:1" }],
+    ["handoff_line", { kind: "handoff_line", progressKey: "handoff:1" }],
     ["reaction", { kind: "reaction" }],
   ] as const)("holds no row of its thread when it is a %s", async (_, more) => {
     await enqueue("first", more);

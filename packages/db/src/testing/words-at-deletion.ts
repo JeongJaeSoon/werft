@@ -46,11 +46,11 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
-  routine_proposals: "channel_id thread_ts -draft state",
+  routine_proposals: "channel_id thread_ts -draft state found_by_search",
   task_proposal_sources: "team_id channel_id ts",
   task_proposals:
     "source_ts -draft withdrawn_reason start_reply_ts source_kind target_key importance start_post_ts target_state undated_changes",
@@ -58,6 +58,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // What Slack sent and was sent. A post's row goes with its session's purge,
   // its web message or its look-around proposal, and one of the thread is
   // emptied.
+  code_channels:
+    "origin_channel_id origin_thread_ts requested_slack_user_id locale refusal channel_id pull_request_shown",
   deleted_sources: "team_id channel_id ts",
   edited_sources: "team_id channel_id ts",
   judgment_batches: "slack_team_id slack_channel_id release_id state",
@@ -81,7 +83,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // Its sessions. The branch is the one a session began on.
   sessions:
-    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search",
+    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
     "-message status -result_json attempt_id -terminal_reason slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
@@ -110,7 +112,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_links:
     "owner_id surface_ref channel_id thread_id opened_by_ts release_id report_mode",
   session_model_usage: "model",
-  thread_personal_sessions: "channel_id thread_ts",
+  thread_personal_sessions: "channel_id thread_ts unmarked_attempt_id",
   tool_call_outcomes: "name outcome",
   tool_calls: "attempt_key tool_use_id name",
   // How the engine describes the tool.
@@ -118,6 +120,13 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   worker_image_refusals:
     "image assumed_engine assumed_sdk_version assumed_cli_version claimed execution_id",
   workers: "pod_id",
+
+  // What they handed to another agent, and what the two wrote.
+  agent_handoffs:
+    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason",
+  handoff_lines: "channel_id look",
+  handoff_messages: "written_key -body sources text_authors",
+  handoff_wakes: "told",
 
   // What they wrote in GitHub, which has it as well.
   agent_pushed_branches: "+branch",
@@ -143,9 +152,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_channels: "channel_id channel_name state reason findings",
   // How far a repository had come: a commit, a digest, or a number and a time.
   look_around_marks: "repository_id mark",
-  routine_runs: "state reason notice_ts marks unread_targets",
+  routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
 
   // Audits.
   audit_export_backfills: "table_name",
@@ -274,6 +283,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   retired_catalog_mcp: "name url credential_ref",
   secret_values: "owner_ref purpose nonce ciphertext last4",
   setup_links: "token_hash email",
+  // Asked of the agent's introduction alone, which a person typed.
+  slack_app_questions: "tried_of made_of questions sent",
   slack_apps:
     "app_id client_id redirect_url created_by_token_user signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
   slack_channel_kind_checks: "channel_id",
@@ -287,7 +298,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   user_photos: "bytes version",
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
-  workspace_egress_destinations: "host network",
   workspace_mcp_connections:
     "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list",
   workspace_mcp_servers:

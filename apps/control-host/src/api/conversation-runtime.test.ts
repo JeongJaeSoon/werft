@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   FOLLOW_UP_WAKING,
+  givingToolDefinitions,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import {
@@ -30,6 +31,7 @@ describe("a mention's conversation turn", () => {
     const on = (kind: string) => {
       const issued: unknown[] = [];
       const mentions = createMentionConversationTurns({
+        slackGrant: async () => null,
         calls: {
           async issueMentionTurn(input) {
             issued.push(input);
@@ -94,6 +96,7 @@ describe("a mention's conversation turn", () => {
   test("a mention queues its turn as called, for the person who mentioned the agent", async () => {
     const queued: unknown[] = [];
     const mentions = createMentionConversationTurns({
+      slackGrant: async () => null,
       calls: {
         issueMentionTurn: async () =>
           ({
@@ -182,6 +185,7 @@ describe("a mention's conversation turn", () => {
         surfaceSubject,
       };
       const mentions = createMentionConversationTurns({
+        slackGrant: async () => null,
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -268,9 +272,11 @@ describe("a mention's conversation turn", () => {
     const mentionsIn = (
       place: "channel" | "dm",
       waking?: typeof FOLLOW_UP_WAKING,
+      botScopes: readonly string[] = [],
     ) =>
       createMentionConversationTurns({
         ...(waking === undefined ? {} : { waking }),
+        slackGrant: async () => ({ botScopes }),
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -339,8 +345,20 @@ describe("a mention's conversation turn", () => {
       wait,
       wait,
     ]);
+    const work = ["scheduled_work"];
+    expect(queuedTurns.map((turn) => turn.scheduled_work_tools)).toEqual([
+      work,
+      work,
+      work,
+    ]);
+    // Refused there too where it may not, with why.
+    const handing = givingToolDefinitions().map(({ name }) => name);
+    expect(handing.length).toBeGreaterThan(0);
+    expect(
+      queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
+    ).toEqual([handing, handing, handing]);
     // One who called may ask of another channel, from a channel or their DM.
-    // The search is not among them while no app asks for its scope.
+    // This agent's app was approved for no search, nor for files.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
       ["read_channel"],
       ["read_channel"],
@@ -357,6 +375,24 @@ describe("a mention's conversation turn", () => {
     // A person's turn reads no repository, wherever it is.
     for (const turn of queuedTurns) {
       expect(turn).not.toHaveProperty("repository_read_tools");
+      expect(turn).not.toHaveProperty("tasks_read_files");
     }
+
+    queuedTurns.length = 0;
+    for (const scope of ["search:read.public", "files:read"]) {
+      await mentionsIn("channel", undefined, [scope]).start(
+        mention as never,
+        async () => {},
+      );
+    }
+    expect(
+      queuedTurns.map((turn) => [
+        turn.channel_read_tools,
+        turn.tasks_read_files,
+      ]),
+    ).toEqual([
+      [["read_channel", "search_channels"], undefined],
+      [["read_channel"], true],
+    ]);
   });
 });

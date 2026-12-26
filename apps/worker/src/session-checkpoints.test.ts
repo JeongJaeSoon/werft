@@ -2316,13 +2316,19 @@ describe.skipIf(!existsSync("/proc/self/fd"))("files under out/", () => {
       expect.objectContaining({
         bytes: report.byteLength,
         key: reportKey,
+        lines: 1,
         path: "out/copy.md",
         sha256: sha256(report),
         version: expect.any(String),
       }),
-      expect.objectContaining({ key: reportKey, path: "out/report.md" }),
+      expect.objectContaining({
+        key: reportKey,
+        lines: 1,
+        path: "out/report.md",
+      }),
       expect.objectContaining({
         bytes: 8,
+        lines: 2,
         path: "out/tables/q3.csv",
         sha256: sha256(new TextEncoder().encode("a,b\n1,2\n")),
       }),

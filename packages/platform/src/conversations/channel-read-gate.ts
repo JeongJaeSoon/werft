@@ -12,6 +12,7 @@ import {
   conversationViewerFor,
 } from "../access-control/index.ts";
 import type { ConversationViewer } from "../access-control/ports/conversation-access.ts";
+import { withFoundBefore } from "../sessions/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import type {
@@ -76,8 +77,8 @@ export interface ChannelReadAudience {
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
  * own, whether all it read may go where it answers, the channels it read,
- * null when that is not known, and those a search found posts in, null for
- * none.
+ * null when that is not known, and those a search found posts in, for it or
+ * for what woke it, null for none.
  */
 export type ChannelReadStanding = {
   elsewhere: boolean;
@@ -417,7 +418,12 @@ export function createChannelReadGate(deps: {
      */
     async standing(turnId: ConversationTurnId): Promise<ChannelReadStanding> {
       try {
-        return await judgeAgain(turnId, await deps.store.channelsRead(turnId));
+        const stands = await judgeAgain(
+          turnId,
+          await deps.store.channelsRead(turnId),
+        );
+        const before = await deps.store.foundBefore(turnId);
+        return { ...stands, found: withFoundBefore(stands.found, before) };
       } catch {
         return CLOSED;
       }

@@ -7,7 +7,13 @@ import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
   releaseNotice,
+  sessionRefusedNotice,
 } from "./slack-start-refusals.ts";
+
+test("a session its asker may not see is not told as one to try again", () => {
+  expect(sessionRefusedNotice("NOT_FOUND")).toEqual({ message: "outOfShare" });
+  expect(sessionRefusedNotice("CONFLICT")).toEqual({ message: "failed" });
+});
 
 const AGENT = {
   workspaceId: "workspace",

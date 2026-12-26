@@ -14,7 +14,7 @@ import {
   withNamedAdmins,
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
-
+import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -135,6 +135,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
   ...SLACK_THREAD_NOTICES.ko,
+  ...SLACK_CODE_CHANNEL_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -390,6 +391,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again for the task's first turn.
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
+  // To its presser alone, when what was said in the thread after the card
+  // could not be read. A mention there surely reaches the work; a reply
+  // without one is judged first.
+  proposalLaterPostsUnread:
+    "카드 뒤에 스레드에서 한 말을 읽지 못해서, 제안에 있던 내용만으로 시작했어요. 바뀐 것이 있으면 이 스레드에서 멘션해 다시 써 주세요",
+  // The same where nothing said in the thread is read: another organization
+  // shares the channel.
+  proposalLaterPostsNotRead:
+    "이 채널에서는 스레드에서 한 말을 읽지 않아서, 제안에 있던 내용만으로 시작했어요. 더할 것이 있으면 이 스레드에서 멘션해 써 주세요.",
   // A look-around run's post over what it proposed, `{name}` its routine and
   // `{count}` the proposals, each a card in its thread.
   lookAroundPostHeading:
@@ -486,6 +496,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of [Stop] on a look back alone is told.
+  followUpStopped: "한 번 다시 보기로 한 일을 멈췄어요",
+  followUpStopRefused: "권한이 없거나 이미 끝난 일이라 멈추지 못했어요",
+  followUpStopUnlinked: "Slack 계정을 연결한 사람만 멈출 수 있어요",
+  followUpStopUnavailable: "지금은 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -506,7 +521,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenMentionOnly: "이 채널에서는 부를 때만 답",
   listenUndo: "되돌리기",
   listenChanged:
-    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}으로 부르면 그대로 답할게요.",
+    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}에게 말을 걸면 그대로 답할게요.",
   listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
   listenUndoneAgentOff:
     "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
@@ -631,6 +646,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
     ...SLACK_THREAD_NOTICES.ja,
+    ...SLACK_CODE_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -800,6 +816,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
+    proposalLaterPostsUnread:
+      "カードのあとにスレッドで書かれた内容を読めなかったため、提案の内容だけで始めました。変わったことがあれば、このスレッドでメンションしてもう一度書いてください",
+    proposalLaterPostsNotRead:
+      "このチャンネルではスレッドで書かれた内容を読まないため、提案の内容だけで始めました。付け加えることがあれば、このスレッドでメンションして書いてください。",
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
     lookAroundStartPost:
@@ -875,6 +895,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
+    followUpStopped: "一度だけの見直しを停止しました",
+    followUpStopRefused:
+      "権限がないか、すでに終了しているため、停止できませんでした",
+    followUpStopUnlinked: "Slackアカウントを連携した人だけが停止できます",
+    followUpStopUnavailable:
+      "今は停止できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -1003,6 +1029,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
     ...SLACK_THREAD_NOTICES.en,
+    ...SLACK_CODE_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -1170,6 +1197,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
+    proposalLaterPostsUnread:
+      "What was said in the thread after the card couldn't be read, so this started from the proposal alone. If anything changed, mention me in this thread and write it again",
+    proposalLaterPostsNotRead:
+      "What people say in threads isn't read in this channel, so this started from the proposal alone. If there's anything to add, mention me in this thread and write it.",
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
     lookAroundStartPost:
@@ -1248,6 +1279,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The routine couldn't be turned back on right now. Press again in a moment",
+    followUpStopped: "The one-time follow-up is stopped",
+    followUpStopRefused:
+      "It wasn't stopped: it is over, or you don't have permission",
+    followUpStopUnlinked:
+      "Only someone who linked their Slack account can stop it",
+    followUpStopUnavailable:
+      "It couldn't be stopped right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1305,6 +1343,7 @@ const NOTICE_FOR: Record<
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
   member_approval_only: "memberApprovalOnly",
+  code_channel_only: "codeChannelOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.
@@ -1352,6 +1391,8 @@ export type SlackNotice = {
   time?: Date;
   /** What a message's `{admins}` stands for. */
   admins?: NamedAdmins;
+  /** The Slack channel a message's `{channel}` names, by its id. */
+  channel?: string;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1386,10 +1427,13 @@ export function slackDateTime(at: Date): string {
   return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
+/** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
+  notice: Pick<
+    SlackNotice,
+    "message" | "count" | "time" | "admins" | "channel"
+  >,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],
@@ -1397,6 +1441,9 @@ export function slackNoticeText(
   );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
+  }
+  if (notice.channel !== undefined) {
+    text = text.replaceAll("{channel}", `<#${notice.channel}>`);
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {

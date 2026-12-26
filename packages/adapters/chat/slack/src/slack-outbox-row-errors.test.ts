@@ -98,6 +98,7 @@ async function drain(
     progressLink: async () => null,
     postedCard: async () => null,
     unpromptedRequests: async () => [],
+    unpromptedOwnerRequests: async () => [],
     expireSending: async () => [],
     closeUnaddressed: async () => [],
     closeOverdueHeld: async () => 0,
@@ -246,11 +247,16 @@ describe("a row working on which throws", () => {
 
   test("a progress update that throws keeps nothing waiting", async () => {
     const threadTs = "1700000000.000100";
-    const pass = await drain(
-      [row("a", { threadTs, kind: "progress" }), row("b", { threadTs })],
-      { throws: { a: "before" } },
-    );
-    expect(pass.posted).toEqual(["b"]);
+    for (const kind of ["progress", "handoff_line"] as const) {
+      const pass = await drain(
+        [
+          row("a", { threadTs, kind, progressKey: "one" }),
+          row("b", { threadTs }),
+        ],
+        { throws: { a: "before" } },
+      );
+      expect(pass.posted).toEqual(["b"]);
+    }
   });
 
   test("leaves a row whose settle throws to its lease, and goes on", async () => {

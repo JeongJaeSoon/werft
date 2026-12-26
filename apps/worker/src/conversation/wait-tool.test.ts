@@ -42,14 +42,12 @@ function waiting(answer: () => Answer = () => ({ outcome: "none_set" })) {
       calls.push({ of, args });
       return answer();
     },
+    scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
+    handoffTool: async () => ({ outcome: "turn_not_held" }),
   });
-  const server = t.server(
-    "key-1",
-    ["reply"],
-    [],
-    CHANNEL_READ_TOOL_VALUES,
-    true,
-  );
+  const server = t.server("key-1", ["reply"], [], CHANNEL_READ_TOOL_VALUES, [
+    CONVERSATION_WAIT_TOOL,
+  ]);
   const call = (name: string, input: Record<string, unknown>) => {
     const tool = server.tools.find((each) => each.name === name);
     if (tool === undefined) throw new Error(`no tool ${name}`);
@@ -62,7 +60,13 @@ describe("the tool a conversation turn waits with", () => {
   test("is there only for a session started with it, which is another tool server", () => {
     const { t } = waiting();
     const without = t.server("key-2", ["reply"]);
-    const given = t.server("key-3", ["reply"], [], [], true);
+    const given = t.server(
+      "key-3",
+      ["reply"],
+      [],
+      [],
+      [CONVERSATION_WAIT_TOOL],
+    );
     const names = (server: typeof given) =>
       server.tools.map(({ name }) => name);
     expect(names(without)).not.toContain(CONVERSATION_WAIT_TOOL);
@@ -81,6 +85,11 @@ describe("the tool a conversation turn waits with", () => {
     expect(on.isError).toBe(false);
     expect(on.text).toContain(until);
     expect(calls).toEqual([{ of: turn, args: ASKED }]);
+    const until_local = "2026-12-31 09:00 (Asia/Seoul)";
+    answer = { outcome: "waiting", until, until_local };
+    const local = await call(CONVERSATION_WAIT_TOOL, ASKED);
+    expect(local.text).toContain(until_local);
+    expect(local.text).not.toContain(until);
     answer = { outcome: "already_happened", facts: { failed: ["unit"] } };
     const happened = await call(CONVERSATION_WAIT_TOOL, ASKED);
     expect(happened.isError).toBe(false);

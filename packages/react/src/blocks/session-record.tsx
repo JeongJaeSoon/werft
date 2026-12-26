@@ -17,12 +17,9 @@ import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
 import { ownAccountKey } from "./own-account-lines.tsx";
-import {
-  chatItems,
-  destinationOf,
-  groupTools,
-  sessionEndedAt,
-} from "./session-chat.tsx";
+import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
+import { groupTools } from "./session-chat-lines.ts";
+import { isByAgent } from "./session-handoff-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -150,6 +147,33 @@ export function SessionRecord({
           ...(used === "none" ? { signIn: true as const } : {}),
         });
       }
+      for (const refusal of turn.mcp_refusals ?? []) {
+        const { server, reason } = refusal;
+        const toConnect =
+          reason === "not_connected" ||
+          (refusal.reason === "reconnect" && refusal.account === "own");
+        // The line above already asks to sign in there again.
+        if (
+          toConnect &&
+          turn.own_accounts_unused?.some(
+            (own) => own.server === server && own.reason === "sign_in_again",
+          )
+        ) {
+          continue;
+        }
+        notices.push({
+          kind: "notice",
+          id: `mcp-refusal:${turn.turn_id}:${server}:${reason}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            "account" in refusal
+              ? `session.record.mcpRefusal.${refusal.reason}.${refusal.account}`
+              : `session.record.mcpRefusal.${refusal.reason}`,
+            { server },
+          ),
+          ...(toConnect ? { signIn: true as const } : {}),
+        });
+      }
       if (turn.workspace_tools_skipped === undefined) continue;
       notices.push({
         kind: "notice",
@@ -182,9 +206,9 @@ export function SessionRecord({
           started = true;
           continue;
         }
-        // The agent's own turn is no person's message: it says what it went
-        // on from, when the reader may know.
-        if (kind === "agent") {
+        // The agent's own turn, or another agent's, is no person's message:
+        // it says what it went on from, when the reader may know.
+        if (kind === "agent" || isByAgent(item.turn)) {
           const from = watching?.continued.get(item.turn.turn_id);
           if (from !== undefined) {
             out.push({

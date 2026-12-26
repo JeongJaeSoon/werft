@@ -7,13 +7,20 @@ import {
 import type { BudgetAmount } from "./ports/budget-ledger.ts";
 
 /**
+ * A line of an agent's budget the account reached, or, `short`, work stopped
+ * before the line because one call costs more than is left under it.
+ */
+export type BudgetAlert = { line: AgentBudgetAlertLine; short: boolean };
+
+/**
  * The lines of an agent's budget one reserve reached, judged as the reserve
- * judged it. 80: what the account spent and holds, this reserve included when
- * it was held, reaches the line of the agent's own work, or a call of that
- * work was refused by the budget. 100: a call held to the whole budget (a
- * person's, a key's, a Slack bot's) was refused by it. A held reserve never
- * reaches 100, as admitsBudgetReserve refuses one that would. A budget of 0
- * has no line: its agent never ran, so nothing of it stopped.
+ * judged it. Reached: what the account spent and holds, this reserve included
+ * when it was held, comes to the line of the agent's own work (80) or to the
+ * whole budget (100), which no held reserve does, as admitsBudgetReserve
+ * refuses it. Short: the account is under the line, and a call held to it (80:
+ * the agent's own; 100: a person's, a key's, a Slack bot's) was refused for
+ * its own size. A budget of 0 has no line: its agent never ran, so nothing of
+ * it stopped.
  */
 export function budgetAlertLines(input: {
   rootKind: BudgetRootKind;
@@ -21,8 +28,9 @@ export function budgetAlertLines(input: {
   held: BudgetHeld | null;
   /** What this reserve added to the account; nothing when refused. */
   reserved: BudgetAmount;
-  refusedByBudget: boolean;
-}): AgentBudgetAlertLine[] {
+  /** The reserve was refused though money is left: it is less than the call. */
+  refusedShort: boolean;
+}): BudgetAlert[] {
   const { limit } = input;
   if (!limit?.costUsd) return [];
   // The reserve goes in as one more amount, summed as the reserve summed it.
@@ -34,8 +42,10 @@ export function budgetAlertLines(input: {
       reserve: input.reserved,
     });
   const own = input.rootKind === "none";
-  const lines: AgentBudgetAlertLine[] = [];
-  if (reached("none") || (own && input.refusedByBudget)) lines.push(80);
-  if (reached("user") || (!own && input.refusedByBudget)) lines.push(100);
-  return lines;
+  const alerts: BudgetAlert[] = [];
+  if (reached("none")) alerts.push({ line: 80, short: false });
+  else if (own && input.refusedShort) alerts.push({ line: 80, short: true });
+  if (reached("user")) alerts.push({ line: 100, short: false });
+  else if (!own && input.refusedShort) alerts.push({ line: 100, short: true });
+  return alerts;
 }

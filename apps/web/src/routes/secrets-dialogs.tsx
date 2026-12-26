@@ -8,15 +8,18 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
   formatTableDateTime,
   Input,
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
+  RadioGroup,
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
@@ -28,9 +31,15 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { blockedOver } from "./network-access-rules.tsx";
+import {
+  blockedOver,
+  Choice,
+  ENTRY_METHODS,
+  narrowedRow,
+} from "./network-access-rules.tsx";
 import {
   covers,
+  names,
   neverUsed,
   parseAddress,
   type Secret,
@@ -109,16 +118,63 @@ function useSecretWrite<V>(
   };
 }
 
+type Attached = "read_only" | "all";
+const ATTACHED_HINTS = {
+  read_only: "secrets.requestsFor.readOnlyHint",
+  all: "secrets.requestsFor.allHint",
+} as const satisfies Record<Attached, MessageKey>;
+
+/** The choice a saved secret stands for; null for limits of its own. */
+const attachedOf = (secret: Secret): Attached | null =>
+  secret.follows_allowed ? "read_only" : narrowedRow(secret) ? null : "all";
+
+/** With no methods named, a secret also goes as its address is allowed. */
+const methodsOf = (choice: Attached) =>
+  choice === "all" ? [...ENTRY_METHODS] : null;
+
+/** Which requests a workspace's secret is attached to. */
+function AttachedTo({
+  choice,
+  onChange,
+  children,
+}: {
+  readonly choice: Attached | null;
+  readonly onChange: (choice: Attached) => void;
+  readonly children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const legendId = useId();
+  return (
+    <FieldSet>
+      <FieldLegend id={legendId} variant="label">
+        {t("secrets.requestsFor")}
+      </FieldLegend>
+      {children}
+      <RadioGroup
+        aria-labelledby={legendId}
+        value={choice ?? ""}
+        onValueChange={(value) => onChange(value as Attached)}
+      >
+        {(Object.keys(ATTACHED_HINTS) as Attached[]).map((one) => (
+          <Choice key={one} choice={one} hint={ATTACHED_HINTS[one]} />
+        ))}
+      </RadioGroup>
+    </FieldSet>
+  );
+}
+
 function SecretValue({
   name,
   label,
   hint,
   problem,
+  optional = false,
 }: {
   readonly name: string;
   readonly label: string;
   readonly hint: string;
   readonly problem: MessageKey | undefined;
+  readonly optional?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -127,7 +183,7 @@ function SecretValue({
       <Input
         name={name}
         type="password"
-        aria-required
+        aria-required={!optional}
         autoComplete="off"
         spellCheck={false}
       />
@@ -203,6 +259,7 @@ function AddSecret({
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [header, setHeader] = useState(false);
+  const [attached, setAttached] = useState<Attached>("read_only");
   const { error, pending, send } = useSecretWrite(
     owner,
     (client, form: FormData) => {
@@ -225,7 +282,11 @@ function AddSecret({
         ],
       };
       return owner === null
-        ? unwrap(client.POST("/v1/workspace/api-connections", { body }))
+        ? unwrap(
+            client.POST("/v1/workspace/api-connections", {
+              body: { ...body, methods: methodsOf(attached) },
+            }),
+          )
         : unwrap(
             client.POST("/v1/agents/{id}/api-connections", {
               params: { path: { id: owner.id } },
@@ -370,6 +431,9 @@ function AddSecret({
             <FieldError>{problems.header && t(problems.header)}</FieldError>
           </Field>
         ) : null}
+        {owner === null ? (
+          <AttachedTo choice={attached} onChange={setAttached} />
+        ) : null}
       </div>
     </FormDialog>
   );
@@ -383,7 +447,10 @@ const headerOf = (form: FormData) =>
 const placementText = (field: Secret["fields"][number]) =>
   field.placement === "bearer" ? BEARER : (field.param_name ?? field.placement);
 
-/** A new value for a saved secret, or its end; nothing else of it changes. */
+/**
+ * A new value for a saved secret, or its end; of a workspace's also which
+ * requests it is attached to, without its value typed again.
+ */
 function ChangeSecret({
   owner,
   secret,
@@ -407,15 +474,30 @@ function ChangeSecret({
   const numbered = secret.fields.flatMap(({ field_no, env_name }) =>
     field_no === undefined ? [] : [{ field_no, env_name }],
   );
+  // An older API tells no methods and takes no change of them.
+  const attachable = owner === null && secret.methods !== undefined;
+  const saved = attachable ? attachedOf(secret) : null;
+  const [attached, setAttached] = useState(saved);
+  const mayKeep = attachable && !withoutValue(secret);
+  const typedIn = (form: FormData) =>
+    numbered.map(({ field_no }) => ({
+      field_no,
+      value: String(form.get(`value-${field_no}`)),
+    }));
+  const keeps = (form: FormData) =>
+    mayKeep && typedIn(form).every(({ value }) => value === "");
   const { error, pending, send } = useSecretWrite(
     owner,
-    (client, form: FormData) => {
-      const body = {
-        fields: numbered.map(({ field_no }) => ({
-          field_no,
-          value: String(form.get(`value-${field_no}`)),
-        })),
-      };
+    async (client, form: FormData) => {
+      if (attached !== null && attached !== saved)
+        await unwrap(
+          client.PATCH("/v1/workspace/api-connections/{id}", {
+            params: { path: { id: secret.id } },
+            body: { methods: methodsOf(attached) },
+          }),
+        );
+      if (keeps(form)) return;
+      const body = { fields: typedIn(form) };
       return owner === null
         ? unwrap(
             client.PUT("/v1/workspace/api-connections/{id}/key", {
@@ -447,11 +529,15 @@ function ChangeSecret({
           : t(
               withoutValue(secret)
                 ? "secrets.replace.first"
-                : "secrets.replace.description",
+                : attachable
+                  ? "secrets.replace.workspace"
+                  : "secrets.replace.description",
             )
       }
       error={error}
-      submitLabel={t("secrets.replace.submit")}
+      submitLabel={t(
+        attachable ? "secrets.form.save" : "secrets.replace.submit",
+      )}
       pendingLabel={t("secrets.form.saving")}
       blocked={numbered.length < secret.fields.length}
       lead={
@@ -467,11 +553,12 @@ function ChangeSecret({
         </Button>
       }
       onSubmit={(form) => {
-        const names = numbered.map(({ field_no }) => `value-${field_no}`);
-        const found = names.map((field) => [
-          field,
-          valueProblem(String(form.get(field))),
-        ]);
+        const found = keeps(form)
+          ? []
+          : typedIn(form).map(({ field_no, value }) => [
+              `value-${field_no}`,
+              valueProblem(value),
+            ]);
         if (settle(Object.fromEntries(found))) send(form);
       }}
     >
@@ -513,18 +600,43 @@ function ChangeSecret({
                 ? t("secrets.replace.value")
                 : t("secrets.replace.valueOf", { name: env_name })
             }
-            hint={t("secrets.form.valueHint")}
+            hint={t(
+              mayKeep ? "secrets.replace.keepHint" : "secrets.form.valueHint",
+            )}
             problem={problems[`value-${field_no}`]}
+            optional={mayKeep}
           />
         ))}
+        {attachable ? (
+          <AttachedTo choice={attached} onChange={setAttached}>
+            {saved === null ? (
+              <Text variant="meta" className="wrap-anywhere">
+                {[
+                  secret.methods &&
+                    t("secrets.requestsFor.methods", {
+                      methods: secret.methods.join(", "),
+                    }),
+                  secret.path_patterns?.length &&
+                    t("secrets.requestsFor.paths", {
+                      paths: secret.path_patterns.join(", "),
+                    }),
+                  t("secrets.requestsFor.keeps"),
+                ]
+                  .filter(Boolean)
+                  .map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))}
+              </Text>
+            ) : null}
+          </AttachedTo>
+        ) : null}
       </div>
       <Text variant="meta">{t("secrets.replace.fixed")}</Text>
     </FormDialog>
   );
 }
-
-const names = (agents: WorkspaceSecret["used_by"]) =>
-  agents.map(({ name }) => name).join(", ");
 
 function DeleteSecret({
   owner,
@@ -570,6 +682,12 @@ function DeleteSecret({
   );
   // The server's answers: what stays open is the egress proxy's to judge.
   const closing = secret.hosts.filter((host) => host.closes_on_delete);
+  const same = secret.hosts.filter(
+    (host) =>
+      !host.closes_on_delete &&
+      !host.stays_open_to?.length &&
+      !host.closes_to_new_agents,
+  );
   const keeps = replaced_by.filter((agent) => !agent.closes_on_delete.length);
   const shuts = replaced_by.filter((agent) => agent.closes_on_delete.length);
   // Goes with no request now, so none goes without it after.
@@ -607,14 +725,19 @@ function DeleteSecret({
         address: closing.map(secretAddress).join(", "),
       }),
     );
-  for (const { stays_open_to: agents = [], ...host } of secret.hosts)
+  for (const { stays_open_to: agents = [], ...host } of secret.hosts) {
+    const address = secretAddress(host);
     if (agents.length > 0)
       lines.push(
-        t("secrets.delete.closesSome", {
-          address: secretAddress(host),
-          agents: names(agents),
-        }),
+        t("secrets.delete.closesSome", { address, agents: names(agents) }),
       );
+    else if (host.closes_to_new_agents)
+      lines.push(t("secrets.delete.closesNew", { address }));
+  }
+  if (same.length > 0 && !idle)
+    lines.push(
+      t("secrets.delete.same", { address: same.map(secretAddress).join(", ") }),
+    );
   return (
     <ConfirmDialog
       open

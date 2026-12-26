@@ -111,7 +111,6 @@ import {
   lastTurnSequence,
   nobodyAsked,
   parentConversationOf,
-  parkedGroupWaits,
   pendingRequestsJoined,
   previousAfterTurnResult,
   questionAskedAgain,
@@ -140,6 +139,8 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
+import { approvalWaits } from "./approval-wait-notices.ts";
+import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -147,6 +148,7 @@ import {
   untoldBudgetAlerts,
 } from "./budget-notices.ts";
 import { calledMembers } from "./called-people.ts";
+import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
 import {
   detachLinks,
   linkDetached,
@@ -213,6 +215,11 @@ import {
   type WorkReportRow,
   workReportsOf,
 } from "./slack-outbox-entry.ts";
+import {
+  attachedRowGoes,
+  conversationScopeOf,
+  unpromptedOwnerRequests,
+} from "./slack-owner-prompts.ts";
 import {
   cardReadsOf,
   noWaitEnded,
@@ -291,9 +298,9 @@ const workLocale = sessionNoticeLocale(
   sql`${sessionLinks.createdBy}`,
 );
 
-// The request id of a card's key: whatever follows the link id, which holds
-// no colon (slackPromptDedupeKey).
-const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
+// The request id of a card's key: whatever follows the link id, or the session
+// id, neither of which holds a colon (slackPromptDedupeKey).
+const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
@@ -356,7 +363,7 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  )))
+  )) OR (${row}.session_link_id IS NULL AND ${attachedRowGoes(row)}))
 )`;
 };
 
@@ -390,24 +397,6 @@ const outboxRow = (alias: OutboxAlias) =>
         ? sql.raw("c")
         : sql.raw('"slack_outbox"');
 
-// An approval wait's row (approvalWaitDedupeKey) goes while its group still
-// waits: a parked request of the turn unanswered, and the session paused by
-// the platform on it, not by a person. The expiry's line is written once the
-// group waits no more, so it goes regardless. A direct message also needs its
-// person still the agent's admin (or, told as the requester, still a member)
-// with the Slack account it goes to still linked. Whether they are in a
-// private channel was read when it was written, from the cached list; one
-// that list could not say carries the channels (`member_of`), and the
-// sender asks Slack before it goes.
-const approvalWaits = (db: Database, row: SQL) => sql`(
-  ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
-  AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(
-    sql`${row}.session_id`,
-    sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
-  )})
-  AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
-)`;
-
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
@@ -422,6 +411,8 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
@@ -449,23 +440,6 @@ const CARD_RELEASED = sql`
 // change, an end state is final.
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN coalesce(${rendered}, 'open') IN ${CHOICES} THEN NULL ELSE 'settled' END`;
-
-/**
- * A session's parent conversation as the outbox claim reads it; a DM
- * conversation keeps no team of its own, so its install's is it.
- */
-const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
-  sql<SurfaceConversationScope | null>`(
-    SELECT json_build_object(
-      'kind', cv.kind,
-      'teamId', COALESCE(cv.team_id, si.team_id),
-      'channelId', cv.channel_id
-    )
-    ${fromSessions("s")}
-    JOIN conversations cv ON cv.id = s.parent_conversation_id
-    JOIN slack_installations si ON si.id = ${installationId}
-    WHERE s.id = ${sessionId}
-  )`;
 
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
@@ -569,12 +543,11 @@ function createPostgresSlackCardSettleStore(
             FOR UPDATE OF o SKIP LOCKED
           ) pick
           WHERE st.id = pick.id
-          RETURNING st.id, st.settle_claim_token, st.workspace_id,
-            st.slack_app_id, st.session_id, st.channel_id, st.slack_ts,
-            st.kind = 'reply' AS reply,
+          RETURNING st.id, st.settle_claim_token, st.workspace_id, st.slack_app_id,
+            st.session_id, st.channel_id, st.slack_ts, st.kind = 'reply' AS reply,
+            json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
-            st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
-            pick.inherited, st.settle_attempts,
+            st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
             NOT ${stillShared(db, sql.raw("st"))} AS detached,
             ${toldPlaceOf("st")} AS told,
             ${aiLabelOf("st")} AS ai_label,
@@ -588,6 +561,7 @@ function createPostgresSlackCardSettleStore(
           appId: row.slack_app_id as string,
           sessionId: (row.session_id as string | null) ?? null,
           channelId: row.channel_id as string,
+          install: row.install as NonNullable<SurfaceCardClaim["install"]>,
           messageTs: row.slack_ts as string,
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
@@ -900,7 +874,11 @@ export function createPostgresSlackOutboxStore(
           .values({ ...values, ...place, sources, id: randomUUID() })
           .onConflictDoNothing({ target: t.dedupeKey })
           .returning({ id: t.id });
-        return row ? "enqueued" : "duplicate";
+        return row ||
+          (input.kind === "notice" &&
+            (await reopenClosedByOlderImage(tx, input.dedupeKey)) > 0)
+          ? "enqueued"
+          : "duplicate";
       });
     },
 
@@ -1383,6 +1361,7 @@ export function createPostgresSlackOutboxStore(
           .map((row) => row.turnRowId),
       );
       const outside = await outsideRoutinesOf(db, rows);
+      const asked = await askedInOrigin(db, rows);
       return rows.map(
         ({
           turnRowId,
@@ -1393,6 +1372,7 @@ export function createPostgresSlackOutboxStore(
           ...row
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(row),
+          ...asked.get(turnRowId),
           ...(startedOver === null
             ? {}
             : { startedOver: { outsideUnknown: startedOver } }),
@@ -1454,6 +1434,7 @@ export function createPostgresSlackOutboxStore(
             -- nor an answer from after it closed.
             AND et.created_at >= l.created_at
             AND (l.closed_at IS NULL OR e.created_at < l.closed_at)
+            AND NOT ${underEarlierLink(sql.raw("l"), sql`e.created_at`)}
             -- Nor, where only the work's ends are told, one from before such
             -- threads took them.
             AND (e.created_at >= l.after_turn_since
@@ -1508,6 +1489,14 @@ export function createPostgresSlackOutboxStore(
         LIMIT ${limit}`),
       );
       const replies: SurfaceAfterTurnReply[] = [];
+      const asked = await askedInOrigin(
+        db,
+        found.map((row) => ({
+          turnRowId: row.turn_row_id,
+          sessionLinkId: row.session_link_id,
+          threadTs: row.thread_ts,
+        })),
+      );
       for (const row of found) {
         // What the engine said after the previous such result of the turn,
         // newest first: the text that counts comes after the last tool call,
@@ -1534,6 +1523,7 @@ export function createPostgresSlackOutboxStore(
           installationId: row.installation_id,
           channelId: row.channel_id,
           threadTs: row.thread_ts,
+          ...asked.get(row.turn_row_id),
           locale: row.locale,
           turnId: row.turn_id,
           sources: row.sources,
@@ -1711,6 +1701,8 @@ export function createPostgresSlackOutboxStore(
       return workReportsOf(db, rows);
     },
 
+    unpromptedOwnerRequests: (limit) => unpromptedOwnerRequests(db, limit),
+
     async unpromptedRequests(limit) {
       const target = {
         sessionLinkId: sessionLinks.id,
@@ -1877,8 +1869,8 @@ export function createPostgresSlackOutboxStore(
           threadId: l.threadId,
         })
         .from(l)
-        // As keepsProgressMessage reads a link; the newest when there were
-        // several. A revoked link takes no more input (as a message there).
+        // As keepsProgressMessage reads a link; the open one, else the newest
+        // when there were several. A revoked link takes no more input (as a message there).
         .where(
           and(
             eq(l.sessionId, sessionId.toLowerCase()),
@@ -1887,7 +1879,11 @@ export function createPostgresSlackOutboxStore(
             isNull(l.revokedAt),
           ),
         )
-        .orderBy(sql`${l.createdAt} DESC`, sql`${l.id} DESC`)
+        .orderBy(
+          sql`${l.closedAt} IS NULL DESC`,
+          sql`${l.createdAt} DESC`,
+          sql`${l.id} DESC`,
+        )
         .limit(1);
       return row ?? null;
     },
@@ -1996,6 +1992,7 @@ export function createPostgresSlackOutboxStore(
     async closeUnaddressed() {
       await detachLinks(db);
       return db.transaction(async (tx) => {
+        await reopenClosedByOlderImage(tx);
         const late = lateAnswer(
           outboxRow('"slack_outbox"'),
           expression(sql`"slack_outbox".session_id`),
@@ -2011,7 +2008,7 @@ export function createPostgresSlackOutboxStore(
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
             ) THEN ${SLACK_OUTBOX_APP_DELETED}
             WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
-            ELSE 'not_addressed' END`,
+            ELSE ${closedAs(outboxRow('"slack_outbox"'))} END`,
             // Kept on the row, as the event itself may be archived.
             body: sql`${t.body} || jsonb_strip_nulls(
               jsonb_build_object('late_event_id', ${late}::text))`,
@@ -2092,7 +2089,7 @@ export function createPostgresSlackOutboxStore(
           lease_expires_at = NULL
         WHERE o.id IN (
           SELECT p.id FROM slack_outbox p
-          WHERE p.kind = 'progress' AND p.status = 'pending'
+          WHERE p.progress_key IS NOT NULL AND p.status = 'pending'
             AND (p.claim_token IS NULL OR p.lease_expires_at <= now())
             AND EXISTS (
               SELECT 1 FROM slack_outbox n
@@ -2155,7 +2152,7 @@ export function createPostgresSlackOutboxStore(
               -- A progress message's newest update alone (the close's counts
               -- as newest), one send at a time, none before the interval after
               -- the last send or a Retry-After an update it overtook was told.
-              AND (c.kind <> 'progress' OR NOT EXISTS (
+              AND (c.progress_key IS NULL OR NOT EXISTS (
                 SELECT 1 FROM slack_outbox p
                 WHERE p.installation_id = c.installation_id AND p.progress_key = c.progress_key AND p.id <> c.id
                   AND ((p.seq > c.seq AND (c.dedupe_key NOT LIKE 'progress:%:closed:%'
@@ -2554,7 +2551,7 @@ export function createPostgresSlackOutboxStore(
               // have left the channel before it was posted.
               settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,
               // The next update of a progress message waits this long.
-              nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + ${ms(progressIntervalMs)} ELSE ${t.nextAttemptAt} END`,
+              nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + ${ms(progressIntervalMs)} ELSE ${t.nextAttemptAt} END`,
             }
           : outcome.status === "pending"
             ? {
@@ -2562,14 +2559,14 @@ export function createPostgresSlackOutboxStore(
                 errorCode: outcome.errorCode,
                 // A progress message's next call, a retry too, waits the
                 // interval at least.
-                nextAttemptAt: sql`now() + CASE WHEN ${t.kind} = 'progress' THEN greatest(${ms(outcome.retryInMs)}, ${ms(progressIntervalMs)}) ELSE ${ms(outcome.retryInMs)} END`,
+                nextAttemptAt: sql`now() + CASE WHEN ${t.progressKey} IS NOT NULL THEN greatest(${ms(outcome.retryInMs)}, ${ms(progressIntervalMs)}) ELSE ${ms(outcome.retryInMs)} END`,
               }
             : {
                 status: outcome.status,
                 errorCode: outcome.errorCode,
                 // A call that ended a progress row still spaces the next, by
                 // the Retry-After it was given up on too.
-                nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
+                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
       return db.transaction(async (tx) => {
         // A retry put back while the channel's agent is emergency-stopped
