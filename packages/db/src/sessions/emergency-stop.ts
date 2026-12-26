@@ -522,6 +522,7 @@ async function cutRunningTurns(
       status: "failed",
       endedAt: now,
       terminalReason: cause,
+      errorCode: "SESSION_STOPPED",
     })
     .where(
       and(

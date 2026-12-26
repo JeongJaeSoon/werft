@@ -56,6 +56,7 @@ import {
   sessions,
   storageUsage,
   toolCallAudits,
+  turnFailedTotals,
   turnSettledTotals,
   turns,
   unassignedSessions,
@@ -227,6 +228,8 @@ export type PlatformMetricsSnapshot = {
     seconds: number;
     le: number[];
   }[];
+  /** The `failed` ones of those by their error code, `none` without one. */
+  failedTurns: { code: string; count: number }[];
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
@@ -360,6 +363,7 @@ export async function readPlatformMetrics(
     openSessions,
     sessionRows,
     settledTurns,
+    failedTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
     warmSeats,
@@ -389,6 +393,7 @@ export async function readPlatformMetrics(
     readOpenSessions(db),
     readSessions(db),
     readSettledTurns(db, options.buckets),
+    readFailedTurns(db),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
     readWarmSeats(db),
@@ -421,6 +426,7 @@ export async function readPlatformMetrics(
     recentToolDenials,
     sessions: sessionRows,
     settledTurns,
+    failedTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
     warmSeats,
@@ -716,6 +722,14 @@ async function readSessions(db: Database) {
  * bound reads `upto <= bound`.
  */
 export const SETTLED_TURN_BOUND_MAX_SECONDS = 3600;
+
+function readFailedTurns(db: Database) {
+  return db
+    .select({ code: turnFailedTotals.errorCode, count: turnFailedTotals.turns })
+    .from(turnFailedTotals)
+    .where(gt(turnFailedTotals.turns, 0))
+    .orderBy(turnFailedTotals.errorCode);
+}
 
 // The totals the turns' triggers keep, never the turns: a scrape reads a
 // few thousand rows however many turns there are.

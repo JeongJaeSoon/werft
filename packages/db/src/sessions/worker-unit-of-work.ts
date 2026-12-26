@@ -195,6 +195,7 @@ import {
   signalNextWorker,
   writeExitSession,
 } from "./execution-gone.ts";
+import { failedTurnCode } from "./failed-turn-code.ts";
 import {
   type AttemptRow,
   acquireFence,
@@ -2658,6 +2659,11 @@ export function createPostgresWorkerUnitOfWork(
             status: input.terminal.status,
             endedAt: now,
             terminalReason: ended.reason,
+            errorCode: await failedTurnCode(tx, {
+              sessionId: fence.sessionId,
+              turnSequence: turn.sequence,
+              terminal: ended,
+            }),
             outcomeUnknown: unknownOutcome,
             resultJson: {
               finalize_key: input.finalizeKey,

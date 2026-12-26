@@ -581,6 +581,7 @@ export async function endLostWorkerTurns(
       status: "failed",
       endedAt: now,
       terminalReason: end.reason,
+      errorCode: "WORKER_OWNERSHIP_LOST",
     })
     .where(
       and(

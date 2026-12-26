@@ -387,6 +387,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       })),
     },
     {
+      name: "turns_failed_total",
+      type: "counter",
+      help: "Turns that ended failed, by their error code; they add up to turns_total's failed. code none is a turn without one: a failure no code names, or one from before turns had them.",
+      samples: snapshot.failedTurns.map((row) => ({
+        labels: { code: row.code },
+        value: row.count,
+      })),
+    },
+    {
       name: "turn_duration_seconds",
       type: "histogram",
       help: "Wall-clock time from start to end of the turns in turns_total that started.",

@@ -1614,12 +1614,16 @@ describe("PostgresSchedulerStore", () => {
     expect(await store.desiredStateOf(intent)).toBe("terminated");
 
     const failed = await db
-      .select({ status: turns.status, reason: turns.terminalReason })
+      .select({
+        status: turns.status,
+        reason: turns.terminalReason,
+        code: turns.errorCode,
+      })
       .from(turns)
       .where(eq(turns.sessionId, sessionId));
     expect(failed).toEqual([
-      { status: "failed", reason: "launch_failed" },
-      { status: "failed", reason: "launch_failed" },
+      { status: "failed", reason: "launch_failed", code: "LAUNCH_FAILED" },
+      { status: "failed", reason: "launch_failed", code: "LAUNCH_FAILED" },
     ]);
     expect(
       await db

@@ -627,6 +627,7 @@ async function figures(s: Seeded, period: { since: Date; until: Date }) {
     ),
     session: await usage.sessionUsage(s.ownerId, s.sessionId),
     settledTurns: metrics.settledTurns,
+    failedTurns: metrics.failedTurns,
     outcomeUnknownTurns: metrics.outcomeUnknownTurns,
     toolCalls: metrics.toolCalls,
     providerUsage: metrics.providerUsage,
