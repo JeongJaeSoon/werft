@@ -331,6 +331,152 @@ describe("a conversation turn's reply decision", () => {
     },
   );
 
+  describe("the AI line of a turn no one asked now", () => {
+    /** What a wait of the person woke the turn for, delivered to it. */
+    const waited =
+      (kind: "pr_merged" | "slack_reply") =>
+      async (turnId: string, person: string) => {
+        const wait = crypto.randomUUID();
+        const [repository, number, thread] =
+          kind === "pr_merged"
+            ? ["acme/app", 7, null]
+            : [null, null, `${TEAM}:${ROOM}:${nextTs()}`];
+        await client.query(
+          `INSERT INTO agent_waits (id, workspace_id, agent_id, topic_id,
+             armed_turn_id, source_ts, target_kind, repository_id,
+             pull_request_number, slack_thread_key, note, state,
+             asked_by_kind, asked_by_id, expires_at)
+           SELECT $1, workspace_id, agent_id, topic_id, gen_random_uuid(), $2,
+             $3, $4, $5, $6, 'look again', 'waiting', 'user', $7,
+             now() + interval '9 days'
+           FROM conversation_turns WHERE id = $8`,
+          [wait, nextTs(), kind, repository, number, thread, person, turnId],
+        );
+        await client.query(
+          `INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind,
+             dedupe_key, target_kind, target_id, facts, state, settled_at,
+             conversation_turn_id)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::text, 'wait',
+             $5::uuid, '{}', 'delivered', now(), $6)`,
+          [
+            WORKSPACE,
+            AGENT,
+            kind === "pr_merged" ? "github_read" : "slack",
+            kind,
+            wait,
+            turnId,
+          ],
+        );
+      };
+
+    const reminded = (turnId: string, person: string) =>
+      client.query(
+        `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+           conversation_id, topic_id, armed_turn_id, asked_by_kind,
+           asked_by_id, source_ts, created_at, due_at, state, note,
+           woken_turn_id)
+         SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id,
+           topic_id, gen_random_uuid(), 'user', $1, $2,
+           now() - interval '2 hours', now() - interval '1 minute', 'pending',
+           'look again', id
+         FROM conversation_turns WHERE id = $3`,
+        [person, nextTs(), turnId],
+      );
+
+    /** The agent spoke to a post of the person, in a thread another opened. */
+    const overheard = async (turnId: string, person: string) => {
+      const other = crypto.randomUUID();
+      await seedRequester(client, { userId: other, locale: "ja" });
+      const [opened, answered] = [nextTs(), nextTs()];
+      for (const [ts, author] of [
+        [opened, other],
+        [answered, person],
+      ] as const) {
+        const account = `U${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        await client.query(
+          `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+             external_tenant, external_user_id, verified_via, verified_at)
+           VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'slack_oidc',
+             now())`,
+          [WORKSPACE, author, TEAM, account],
+        );
+        await client.query(
+          `INSERT INTO slack_post_authors (workspace_id, team_id, channel_id,
+             ts, author_kind, author_id)
+           VALUES ($1, $2, $3, $4, 'slack_user', $5)`,
+          [WORKSPACE, TEAM, ROOM, ts, account],
+        );
+      }
+      await client.query(
+        `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+           conversation_id, grade, slack_team_id, slack_channel_id, refs,
+           prompt_version, outcome, decision, reason, judged_at, target_ts,
+           turn_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'buffer_m1', $4, $5,
+           ARRAY[$6::text, $7::text], 3, 'judged', 'speak', 'needs_agent',
+           now(), $7, $8)`,
+        [WORKSPACE, AGENT, CONVERSATION, TEAM, ROOM, opened, answered, turnId],
+      );
+    };
+
+    test.each([
+      ["whoever asked for the pull request it waited for", waited("pr_merged")],
+      ["whoever asked for the reply it waited for", waited("slack_reply")],
+      ["whoever asked for the reminder", reminded],
+      ["whoever wrote the post it answers", overheard],
+    ])(
+      "reads the language of %s, after the agent card's and before the answer's",
+      async (_, wake) => {
+        const read: (string | undefined)[] = [];
+        try {
+          for (const one of NOTICE_LOCALE_CASES) {
+            const releaseId = `rel-${crypto.randomUUID()}`;
+            await seedCardRelease(client, {
+              releaseId,
+              agentId: AGENT,
+              card: one.card,
+            });
+            await client.query(
+              "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+              [AGENT, releaseId],
+            );
+            const person = crypto.randomUUID();
+            await seedRequester(client, {
+              userId: person,
+              locale: one.requester,
+            });
+            const turnId = await turnOf({
+              threadTs: nextTs(),
+              answer: "表の整理が終わりました。",
+            });
+            await client.query(
+              "UPDATE conversation_turns SET requester_kind = 'agent', requester_id = $2 WHERE id = $1",
+              [turnId, AGENT],
+            );
+            await wake(turnId, person);
+            await replies().post(turnId);
+            const [row] = await rowsOfTurn(turnId);
+            expect(row?.body).toMatchObject({ unasked: true });
+            // The language alone: no one is named as who asked.
+            expect(row?.body).not.toHaveProperty("requested_by");
+            read.push(row?.body.locale);
+            // Not left for a later test's claim.
+            await client.query(
+              "DELETE FROM slack_outbox WHERE conversation_turn_id = $1",
+              [turnId],
+            );
+          }
+        } finally {
+          await client.query(
+            "UPDATE agents SET active_release_id = NULL, activation_revision = -1 WHERE id = $1",
+            [AGENT],
+          );
+        }
+        expect(read).toEqual(["en", "ja", "ko", "ja"]);
+      },
+    );
+  });
+
   test("posts nothing for any other decision, none, or one a delete voided", async () => {
     for (const turn of [
       { decision: "no_reply" as const },
