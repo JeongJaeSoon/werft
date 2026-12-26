@@ -236,7 +236,7 @@ function FacetMark({
     case "model":
       return <ModelMark />;
     case "agent":
-      return <AgentMark label={option.label} />;
+      return <AgentMark id={option.value} label={option.label} />;
     case "work":
       return <WorkMark work={option.value as CallWork} />;
     case "connection":

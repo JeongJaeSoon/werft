@@ -2,6 +2,7 @@ import * as SwitchPrimitive from "@radix-ui/react-switch";
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 import { useFieldControl } from "./field.tsx";
 
 export type SwitchProps = ComponentProps<typeof SwitchPrimitive.Root>;
@@ -30,6 +31,7 @@ export function Switch({
       data-slot="switch"
       className={cn(
         "peer inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-[background-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring aria-disabled:cursor-progress aria-disabled:opacity-50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-control-checked data-[state=unchecked]:bg-control-unchecked data-[state=checked]:enabled:not-aria-disabled:hover:bg-control-checked/80 data-[state=unchecked]:enabled:not-aria-disabled:hover:bg-subtle-foreground motion-reduce:transition-none",
+        TOUCH_CLASS,
         className,
       )}
       onClick={(event) => {

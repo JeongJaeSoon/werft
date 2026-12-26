@@ -1029,12 +1029,20 @@ describe("팀 화면", () => {
     expect(api.calls.some((c) => c.path === "/v1/my-teams")).toBe(false);
   });
 
-  test("팀 목록은 한 쪽씩 읽고 더 보기로 다음 쪽을 읽으며 검색은 서버에 맡긴다. 내가 속한 팀은 다음 쪽까지 모두 읽는다", async () => {
+  test("팀 목록은 한 쪽씩 읽고 다음을 누르면 다음 쪽을 읽으며 검색은 서버에 맡긴다. 내가 속한 팀은 다음 쪽까지 모두 읽는다", async () => {
     const SECOND_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
     const server = teamServer();
-    const { items } = await server.routes["GET /v1/teams"]().json();
-    const second = { ...items[0], id: SECOND_ID, name: "지원팀" };
-    const { api } = renderAt("/members/teams", {
+    const [first] = (await server.routes["GET /v1/teams"]().json()).items;
+    const items = [
+      first,
+      ...Array.from({ length: 9 }, (_, n) => ({
+        ...first,
+        id: crypto.randomUUID(),
+        name: `팀 ${n}`,
+      })),
+    ];
+    const second = { ...first, id: SECOND_ID, name: "지원팀" };
+    const { api, history } = renderAt("/members/teams", {
       ...server.routes,
       "GET /v1/teams": () => json(200, { items, next_cursor: "c2" }),
       "GET /v1/teams?cursor=c2": () =>
@@ -1047,13 +1055,12 @@ describe("팀 화면", () => {
       screen.queryByRole("link", { name: `팀 열기: ${name}` }) !== null;
     expect(shown("지원팀")).toBe(false);
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "더 보기" }));
+    await user.click(screen.getByRole("button", { name: "다음" }));
     expect(
       await screen.findByRole("link", { name: "팀 열기: 지원팀" }),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "더 보기" }) === null).toBe(
-      true,
-    );
+    expect(shown("결제팀")).toBe(false);
+    expect(history.location.search).toBe("?from=11");
     await user.type(
       screen.getByRole("searchbox", { name: "이름으로 팀 찾기" }),
       "지원",

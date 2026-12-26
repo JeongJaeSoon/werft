@@ -14,9 +14,6 @@ import {
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   DetailLayout,
@@ -45,6 +42,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
   StatusLabel,
@@ -952,12 +950,7 @@ export function SessionDetail({
                   status comes first under it, as the design draws it. */}
               <span className="flex min-w-0 items-center gap-3 max-md:sr-only">
                 {detail.agent ? (
-                  <Avatar
-                    size="lg"
-                    shape="square"
-                    tone={avatarTone(detail.agent.name)}
-                    initials={avatarInitials(detail.agent.name)}
-                  />
+                  <AgentFace agent={detail.agent} size="lg" />
                 ) : null}
                 <span data-page-name="">{title}</span>
               </span>
@@ -1005,7 +998,7 @@ export function SessionDetail({
                   />
                 )}
                 {detail.preview ? (
-                  <Badge variant="violet" className="shrink-0">
+                  <Badge variant="gray" className="shrink-0">
                     {t("session.preview")}
                   </Badge>
                 ) : null}

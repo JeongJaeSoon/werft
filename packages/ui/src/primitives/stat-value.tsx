@@ -9,9 +9,9 @@ export type StatValueProps = ComponentProps<"span"> & {
 };
 
 /*
- * A headline figure: Geist Mono at the number size, medium, with tabular
- * digits so a changing count does not shift its row. Only the figure; a unit
- * or the meta line under it stays in the sans face.
+ * A headline figure: the text face at the number size, semibold and tight,
+ * with tabular digits so a changing count does not shift its row. Only the
+ * figure; a unit beside it is small and grey.
  */
 export function StatValue({
   className,
@@ -22,10 +22,7 @@ export function StatValue({
   return (
     <Comp
       data-slot="stat-value"
-      className={cn(
-        "font-medium font-mono text-number tracking-normal tabular-nums",
-        className,
-      )}
+      className={cn("font-semibold text-number tabular-nums", className)}
       {...props}
     />
   );

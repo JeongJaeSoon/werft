@@ -68,7 +68,7 @@ describe("Tabs", () => {
     expect(list).not.toContain("group-data-[orientation=horizontal]/tabs:h-9");
     const tab = getByRole("tab", { name: "개요" }).className.split(" ");
     for (const name of [
-      "group-data-[variant=line]/tabs-list:px-0.5",
+      "group-data-[variant=line]/tabs-list:px-0",
       "group-data-[variant=line]/tabs-list:py-2",
       "group-data-[variant=line]/tabs-list:border-0",
     ]) {
@@ -153,7 +153,7 @@ describe("Tabs", () => {
     expect(list.getAttribute("data-variant")).toBe("default");
     const classes = list.className.split(" ");
     expect(classes).toContain("bg-segment-track");
-    expect(classes).toContain("p-[3px]");
+    expect(classes).toContain("p-0.5");
     expect(classes).toContain(
       "group-data-[orientation=horizontal]/tabs:h-[var(--werft-control-height)]",
     );

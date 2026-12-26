@@ -78,6 +78,13 @@ import {
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
+import {
+  CursorListFailure,
+  ListFrame,
+  ListPagination,
+  useCursorPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   LONG_CELL,
@@ -85,7 +92,6 @@ import {
   SummaryDot,
 } from "../components/member-table.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
-import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import {
   SEARCH_MAX,
   SEARCH_SETTLE_MS,
@@ -128,10 +134,16 @@ export function TeamsScreen() {
     ...teamPagesQuery(client, q),
     enabled: manages,
   });
-  const items = teams.data?.pages.flatMap((page) => page.items) ?? [];
+  const [from, goTo] = useListFrom();
+  const listed = useCursorPage({ list: teams, from, goTo });
+  const { items } = listed;
   const search = useRef<HTMLInputElement>(null);
+  const find = (next: string) => {
+    setQuery(next);
+    if (from > 1) goTo(1, { replace: true });
+  };
   const clear = () => {
-    setQuery("");
+    find("");
     search.current?.focus();
   };
 
@@ -158,7 +170,7 @@ export function TeamsScreen() {
             placeholder={t("teams.listSearch")}
             maxLength={SEARCH_MAX}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => find(event.target.value)}
           />
         </div>
       )}
@@ -180,10 +192,11 @@ export function TeamsScreen() {
       ) : items.length === 0 ? (
         <EmptyState title={t("teams.empty")} />
       ) : (
-        <div className="flex flex-col gap-4">
+        <ListFrame list={listed}>
           <TeamTable items={items} />
-          <PagedListFooter list={teams} />
-        </div>
+          <CursorListFailure list={teams} />
+          <ListPagination list={listed} />
+        </ListFrame>
       )}
     </div>
   );
@@ -213,7 +226,11 @@ function useManagedAgents() {
   };
 }
 
-function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
+function TeamTable({
+  items,
+}: {
+  readonly items: readonly ListTeamsResponse["items"][number][];
+}) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { managedBy } = useManagedAgents();

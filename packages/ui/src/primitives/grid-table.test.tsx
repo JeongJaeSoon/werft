@@ -492,10 +492,10 @@ describe("GridTable framed", () => {
     );
     const [framed, plain] = getAllByRole("table") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    for (const name of ["rounded-card", "border", "bg-card"])
+    for (const name of ["rounded-card", "shadow-card", "bg-card"])
       expect(framed?.classList.contains(name)).toBe(true);
     expect(plain?.hasAttribute("data-framed")).toBe(false);
-    expect(plain?.classList.contains("border")).toBe(false);
+    expect(plain?.classList.contains("shadow-card")).toBe(false);
   });
 
   test("칠해진 마지막 행도 카드 틀의 아래 모서리를 따라 둥글다", () => {

@@ -13,6 +13,12 @@ export {
   type TimestampLocale,
 } from "./format-timestamp.ts";
 export {
+  PHONE_QUERY,
+  type PhoneWindow,
+  type WindowHistory,
+  WindowHistoryContext,
+} from "./phone-window.ts";
+export {
   type TimeDisplay,
   TimeDisplayProvider,
   useTimeFormat,

@@ -3,15 +3,19 @@ import { type ComponentProps, type JSX, useState } from "react";
 
 import { cn } from "../foundations/cn.ts";
 
-/** Initials on a fill, under the photo when there is one. */
+/**
+ * Two letters on grey, under the photo when there is one. One grey for
+ * everyone: colour is the agents' (patterns/character.tsx), so a person and an
+ * agent are told apart at a glance.
+ */
 export const avatarVariants = cva(
-  "inline-grid flex-none select-none place-items-center font-medium tracking-[-0.02em]",
+  "inline-grid flex-none select-none place-items-center bg-person font-medium text-person-foreground tracking-[-0.02em]",
   {
     variants: {
       // The line height follows the text size class: written before it, the
       // merge in `cn` would drop it.
       size: {
-        default: "size-6 text-2xs leading-5",
+        default: "size-6 text-3xs leading-5",
         lg: "size-8 text-caption leading-5",
         // Beside a 20px line over a 16px one, spanning both; pinned to the
         // first line when the text wraps past two.
@@ -20,17 +24,10 @@ export const avatarVariants = cva(
       },
       shape: {
         circle: "rounded-full",
-        square: "rounded-control",
-      },
-      tone: {
-        default: "bg-active text-muted-foreground",
-        1: "bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg)",
-        2: "bg-(color:--werft-avatar-2-bg) text-(color:--werft-avatar-2-fg)",
-        3: "bg-(color:--werft-avatar-3-bg) text-(color:--werft-avatar-3-fg)",
-        4: "bg-(color:--werft-avatar-4-bg) text-(color:--werft-avatar-4-fg)",
+        square: "rounded-sm",
       },
     },
-    defaultVariants: { size: "default", shape: "circle", tone: "default" },
+    defaultVariants: { size: "default", shape: "circle" },
   },
 );
 
@@ -39,9 +36,9 @@ export type AvatarProps = Omit<ComponentProps<"span">, "children"> &
     /** One or two letters; the name itself goes in `label` or beside it. */
     readonly initials: string;
     /**
-     * The person or agent's name, for an avatar shown without its name
-     * beside it. Left out, the avatar is decoration and screen readers skip
-     * it, so the visible name is not read twice.
+     * The person's name, for an avatar shown without its name beside it. Left
+     * out, the avatar is decoration and screen readers skip it, so the visible
+     * name is not read twice.
      */
     readonly label?: string | undefined;
     /** A photo's address. The initials show until it loads, or when it fails. */
@@ -52,7 +49,6 @@ export function Avatar({
   className,
   size,
   shape,
-  tone,
   initials,
   label,
   photo,
@@ -65,7 +61,7 @@ export function Avatar({
     <span
       data-slot="avatar"
       className={cn(
-        avatarVariants({ size, shape, tone }),
+        avatarVariants({ size, shape }),
         photo && "relative",
         className,
       )}
@@ -99,13 +95,6 @@ export function Avatar({
   );
 }
 
-/** The same name gets the same colour on every screen and visit. */
-export function avatarTone(key: string): 1 | 2 | 3 | 4 {
-  let sum = 0;
-  for (const char of key) sum += char.codePointAt(0) ?? 0;
-  return ((sum % 4) + 1) as 1 | 2 | 3 | 4;
-}
-
 /**
  * Up to two letters: the first of the first two words, or the first two.
  * Words with no letter or digit (brackets, emoji) are skipped; a name with
@@ -124,4 +113,15 @@ export function avatarInitials(name: string) {
     return letters.join("").toUpperCase();
   };
   return pick((char) => /[\p{L}\p{N}]/u.test(char)) || pick(() => true);
+}
+
+/**
+ * A person's two letters. A Korean name is written family name first and read
+ * by the given name, so one of three or four syllables gives its last two.
+ */
+export function personInitials(name: string) {
+  const whole = name.trim();
+  return /^\p{Script=Hangul}{3,4}$/u.test(whole)
+    ? whole.slice(-2)
+    : avatarInitials(whole);
 }

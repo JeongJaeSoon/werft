@@ -106,7 +106,7 @@ export function PhoneNavExamples(): JSX.Element {
               lead={<Avatar initials="서윤" size="lg" />}
               title="정서윤"
               description="seoyun@hanbit.example"
-              end={<Badge variant="violet">어드민</Badge>}
+              end={<Badge variant="gray">어드민</Badge>}
             />
           </li>
           <li>

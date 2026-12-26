@@ -200,13 +200,13 @@ describe("SettingRow", () => {
     );
     for (const text of ["컨트롤 있는 설명", "컨트롤 없는 설명"]) {
       const classes = getByText(text).className.split(" ");
-      expect(classes).toContain("text-control");
+      expect(classes).toContain("text-description");
       expect(classes).toContain("leading-5");
       expect(classes).not.toContain("text-caption");
       expect(classes).not.toContain("leading-4");
       // The line-height class comes after the size class, or tailwind-merge drops it.
       expect(classes.indexOf("leading-5")).toBeGreaterThan(
-        classes.indexOf("text-control"),
+        classes.indexOf("text-description"),
       );
     }
   });

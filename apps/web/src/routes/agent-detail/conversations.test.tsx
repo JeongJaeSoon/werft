@@ -392,7 +392,7 @@ describe("에이전트 상세의 대화 목록", () => {
   });
 
   test("the next page reads on with the cursor", async () => {
-    const { api } = renderAt(TAB, {
+    const { api, history } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TURNS}`]: (request) =>
@@ -411,10 +411,10 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     const user = await setupUser();
     await table();
-    await user.click(
-      await screen.findByRole("button", { name: "다음 페이지" }),
-    );
+    for (let page = 2; page <= 6; page++)
+      await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("답하지 않음")).toBeDefined();
+    expect(history.location.search).toContain("from=51");
     expect(
       reads(api).map((c) => new URLSearchParams(c.search).get("cursor")),
     ).toEqual([null, "next"]);
@@ -470,9 +470,8 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     const user = await setupUser();
     await table();
-    await user.click(
-      await screen.findByRole("button", { name: "다음 페이지" }),
-    );
+    for (let page = 2; page <= 6; page++)
+      await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("답하지 않음")).toBeDefined();
     await user.click(screen.getByRole("button", { name: /시작한 쪽/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));

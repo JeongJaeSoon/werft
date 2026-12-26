@@ -314,7 +314,8 @@ describe("AppNav", () => {
       "data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)]",
     );
     expect(rail).toContain("p-2");
-    expect(container.innerHTML).not.toContain("translate");
+    // A phone's press layer is centred that way; it moves nothing one sees.
+    expect(container.innerHTML).not.toMatch(/(?<!max-md:after:-)translate/);
     // The fold button's 28px box starts 2 before the tile's, so its 16px icon
     // is on the line too.
     expect(

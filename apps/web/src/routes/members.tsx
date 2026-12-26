@@ -32,7 +32,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { Shield } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import {
   firstMembersQuery,
   invitesQuery,
@@ -51,6 +51,12 @@ import {
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
+import {
+  CursorListFailure,
+  ListPagination,
+  useCursorPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   LONG_CELL,
@@ -58,7 +64,6 @@ import {
   SummaryDot,
 } from "../components/member-table.tsx";
 import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
-import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -322,16 +327,28 @@ export function MembersScreen() {
   // The head's invite button reads this too (same cache entry); when only it
   // fails, the button is gone and this screen says why.
   const probe = useQuery({ ...firstMembersQuery(client), enabled: manages });
+  const [from, goTo] = useListFrom();
+  const keep = useCallback(
+    (member: { role: string }) =>
+      roleFilter === "all" || member.role === roleFilter,
+    [roleFilter],
+  );
+  const listed = useCursorPage({ list: members, from, keep, goTo });
 
   if (!manages) return null;
 
-  const items = (members.data?.pages.flatMap((page) => page.items) ?? []).map(
-    (member) => ({ ...member, actions: offeredActions(member) }),
-  );
-  const shown =
-    roleFilter === "all"
-      ? items
-      : items.filter((member) => member.role === roleFilter);
+  const toFirstPage = () => {
+    if (from > 1) goTo(1, { replace: true });
+  };
+  const find = (next: string) => {
+    setQuery(next);
+    toFirstPage();
+  };
+  const items = members.data?.pages.flatMap((page) => page.items) ?? [];
+  const shown = listed.items.map((member) => ({
+    ...member,
+    actions: offeredActions(member),
+  }));
   const retry = () => {
     if (members.error) void members.refetch();
     if (probe.error) void probe.refetch();
@@ -343,9 +360,12 @@ export function MembersScreen() {
       <PeopleToolbar
         searchLabel={t("members.search")}
         query={query}
-        onQuery={setQuery}
+        onQuery={find}
         role={roleFilter}
-        onRole={setRoleFilter}
+        onRole={(role) => {
+          setRoleFilter(role);
+          toFirstPage();
+        }}
       />
       {members.isPending ? (
         <StatusScreen kind="loading" />
@@ -364,13 +384,12 @@ export function MembersScreen() {
                 title={t(q === undefined ? "members.empty" : "members.noMatch")}
                 searched={q !== undefined}
                 role={roleFilter}
-                onClear={() => setQuery("")}
+                onClear={() => find("")}
               />
             }
           />
-          {/* The role choice sees only the pages read so far: the rest may
-              still hold matches. */}
-          <PagedListFooter list={members} />
+          <CursorListFailure list={members} />
+          <ListPagination list={listed} />
           <Text variant="meta" className="flex items-start gap-1.5">
             <Shield aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             {t("members.primaryOwnerRole")}
@@ -599,7 +618,7 @@ function MemberTable({
                       </Text>
                     ) : null}
                     {member.primary_owner ? (
-                      <Badge variant="violet">{t("permissions.owner")}</Badge>
+                      <Badge variant="gray">{t("permissions.owner")}</Badge>
                     ) : member.role === "member" ? null : (
                       <RoleBadge role={member.role} />
                     )}

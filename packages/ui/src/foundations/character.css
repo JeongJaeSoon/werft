@@ -1,0 +1,432 @@
+/*
+ * The characters (patterns/character.tsx). Every movement is inside the one
+ * `no-preference` block, so under reduced motion a character simply stands:
+ * styles.test.ts fails on an animation outside it. Only transform and opacity
+ * move. The colours are the character's own, set on the element.
+ */
+
+@layer werft {
+  .werft-character-tile {
+    padding: 7%;
+    border-radius: 25%;
+    background: color-mix(
+      in oklab,
+      var(--char-body) var(--werft-character-tint),
+      var(--werft-character-ground)
+    );
+  }
+
+  /* Where smoke rests when nothing moves. */
+  .werft-character .c-puff {
+    transform: translate(44px, -4px) scale(1.1);
+  }
+  .werft-character .c-puff.p2 {
+    transform: translate(30px, -12px) scale(1.4);
+  }
+  .werft-character .c-puff.p3 {
+    transform: translate(18px, -16px) scale(1.6);
+    opacity: 0;
+  }
+  .werft-character[data-kind="crab"][data-state="wait"] .c-claw.is-right {
+    transform: translateY(-6px) rotate(14deg);
+  }
+  .werft-character[data-kind="crab"][data-state="done"] .c-claw {
+    transform: translateY(-3px) rotate(5deg);
+  }
+  .werft-character[data-state="stuck"] .c-all {
+    transform: scale(1.02, 0.96);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .werft-character[data-state] .c-eye {
+      animation: werft-char-blink 5.2s linear infinite;
+    }
+    .werft-character[data-state="stuck"] .c-eye {
+      animation-duration: 8s;
+    }
+
+    /* At work: what swims bobs, what floats rocks, and the part each kind is
+       known by does the work. */
+    .werft-character[data-state="work"] .c-all {
+      animation: werft-char-bob 2.2s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"]:is(
+        [data-kind="boat"],
+        [data-kind="buoy"],
+        [data-kind="penguin"],
+        [data-kind="lifebuoy"],
+        [data-kind="anchor"]
+      )
+      .c-all {
+      animation: werft-char-rock 2.5s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"][data-kind="crab"] .c-all {
+      animation: werft-char-side 1.4s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"][data-kind="lighthouse"] .c-all {
+      animation: werft-char-turn 3.2s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"][data-kind="starfish"] .c-all {
+      animation: werft-char-tilt 1.8s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"][data-kind="container"] .c-all {
+      animation: werft-char-hoist 2.8s ease-in-out infinite;
+    }
+    /* The crane's cab stands; its arm swings. */
+    .werft-character[data-state="work"][data-kind="crane"] .c-all {
+      animation: none;
+    }
+    .werft-character[data-state="work"] .c-boom {
+      animation: werft-char-turn 2.8s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"] .c-hook {
+      animation: werft-char-hook 2.8s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"] .c-fin {
+      animation: werft-char-flap 1s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"] .c-arm {
+      animation: werft-char-tilt 1s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"] :is(.a2, .a4, .a5) {
+      animation-delay: -0.5s;
+    }
+    .werft-character[data-state="work"] .c-pinch {
+      animation: werft-char-pinch 0.7s ease-in-out infinite;
+    }
+    .werft-character[data-state="work"] .c-spin {
+      animation: werft-char-spin 0.5s ease-in-out infinite;
+    }
+    .werft-character .c-puff {
+      animation: werft-char-puff 2.7s linear infinite backwards;
+    }
+    .werft-character .c-puff.p2 {
+      animation-delay: 0.9s;
+    }
+    .werft-character .c-puff.p3 {
+      animation-delay: 1.8s;
+    }
+    .werft-character .c-wave {
+      animation: werft-char-wave 1.8s ease-in-out infinite;
+    }
+    .werft-character .c-spray {
+      animation: werft-char-spray 1.1s ease-in-out infinite;
+    }
+    .werft-character .c-drop {
+      animation: werft-char-drop 1.1s ease-in infinite;
+    }
+    .werft-character .c-drop.up {
+      animation: werft-char-rise 1.8s ease-in infinite;
+    }
+    .werft-character .c-drop.p2 {
+      animation-delay: 0.5s;
+    }
+    .werft-character .c-drop.p3 {
+      animation-delay: 1s;
+    }
+    .werft-character .c-buzz {
+      animation: werft-char-flash 0.9s linear infinite;
+    }
+    .werft-character .c-snap {
+      animation: werft-char-flash 0.7s linear infinite;
+    }
+    .werft-character .c-beam {
+      animation: werft-char-beam 3.2s ease-in-out infinite;
+    }
+    .werft-character .c-ball {
+      animation: werft-char-ball 1.1s cubic-bezier(0.33, 0, 0.67, 1) infinite;
+    }
+
+    /* Waiting for a person: one part goes up like a hand, waves, and rests. */
+    .werft-character[data-state="wait"] .c-raise,
+    .werft-character[data-state="wait"][data-kind="lighthouse"] .c-all {
+      animation: werft-char-hail 3.6s ease-in-out infinite;
+    }
+    .werft-character[data-state="wait"] .c-claw.is-right {
+      animation: werft-char-hail-claw 3.6s ease-in-out infinite;
+    }
+    .werft-character[data-state="wait"] .c-snap {
+      animation: werft-char-lamp 1.8s linear infinite;
+    }
+
+    /* Done: one hop. */
+    .werft-character[data-state="done"] .c-all {
+      animation: werft-char-hop 760ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+    }
+    .werft-character[data-state="done"] .c-ground {
+      animation: werft-char-ground 760ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+    }
+    .werft-character .c-spark {
+      animation: werft-char-spark 760ms ease-out 1 backwards;
+    }
+    .werft-character .c-spark.s2 {
+      animation-delay: 0.1s;
+    }
+    .werft-character .c-spark.s3 {
+      animation-delay: 0.2s;
+    }
+
+    /* Stuck: it sinks a little and stays. */
+    .werft-character[data-state="stuck"] .c-all {
+      animation: werft-char-sink 520ms ease-out 1;
+    }
+  }
+
+  @keyframes werft-char-blink {
+    0%,
+    91%,
+    95%,
+    100% {
+      transform: none;
+    }
+    93% {
+      transform: scaleY(0.08);
+    }
+  }
+  @keyframes werft-char-rock {
+    0%,
+    100% {
+      transform: rotate(-3.5deg);
+    }
+    50% {
+      transform: rotate(3.5deg) translateY(-2px);
+    }
+  }
+  @keyframes werft-char-bob {
+    0%,
+    100% {
+      transform: translateY(1px);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
+  @keyframes werft-char-side {
+    0%,
+    100% {
+      transform: translateX(-3px);
+    }
+    50% {
+      transform: translateX(3px);
+    }
+  }
+  @keyframes werft-char-turn {
+    0%,
+    100% {
+      transform: rotate(-2deg);
+    }
+    50% {
+      transform: rotate(2.5deg);
+    }
+  }
+  @keyframes werft-char-tilt {
+    0%,
+    100% {
+      transform: rotate(-9deg);
+    }
+    50% {
+      transform: rotate(9deg);
+    }
+  }
+  @keyframes werft-char-hoist {
+    0%,
+    100% {
+      transform: translateY(3px);
+    }
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes werft-char-hook {
+    0%,
+    100% {
+      transform: scaleY(1);
+    }
+    50% {
+      transform: scaleY(1.22);
+    }
+  }
+  @keyframes werft-char-flap {
+    0%,
+    100% {
+      transform: none;
+    }
+    50% {
+      transform: rotate(22deg);
+    }
+  }
+  @keyframes werft-char-pinch {
+    0%,
+    100% {
+      transform: none;
+    }
+    50% {
+      transform: rotate(-32deg);
+    }
+  }
+  @keyframes werft-char-spin {
+    0%,
+    100% {
+      transform: scaleY(1);
+    }
+    50% {
+      transform: scaleY(0.35);
+    }
+  }
+  @keyframes werft-char-puff {
+    0% {
+      transform: translate(58px, 4px) scale(0.5);
+      opacity: 0;
+    }
+    12% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(18px, -16px) scale(1.6);
+      opacity: 0;
+    }
+  }
+  @keyframes werft-char-wave {
+    0%,
+    100% {
+      transform: translateX(-2px);
+    }
+    50% {
+      transform: translateX(4px);
+    }
+  }
+  @keyframes werft-char-spray {
+    0%,
+    100% {
+      transform: scaleY(0.86);
+    }
+    50% {
+      transform: scaleY(1.06);
+    }
+  }
+  @keyframes werft-char-drop {
+    0% {
+      transform: translateY(-6px);
+      opacity: 0;
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(12px);
+      opacity: 0;
+    }
+  }
+  @keyframes werft-char-rise {
+    0% {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-14px);
+      opacity: 0;
+    }
+  }
+  @keyframes werft-char-flash {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.15;
+    }
+  }
+  @keyframes werft-char-beam {
+    0%,
+    100% {
+      transform: scaleX(0.7);
+      opacity: 0.35;
+    }
+    50% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes werft-char-ball {
+    0%,
+    100% {
+      transform: translateY(5px);
+    }
+    50% {
+      transform: translateY(-9px);
+    }
+  }
+  @keyframes werft-char-hail {
+    0%,
+    40%,
+    100% {
+      transform: none;
+    }
+    8%,
+    24% {
+      transform: rotate(9deg);
+    }
+    16%,
+    32% {
+      transform: rotate(-9deg);
+    }
+  }
+  @keyframes werft-char-hail-claw {
+    0%,
+    40%,
+    100% {
+      transform: translateY(-6px) rotate(14deg);
+    }
+    8%,
+    24% {
+      transform: translateY(-9px) rotate(24deg);
+    }
+    16%,
+    32% {
+      transform: translateY(-5px) rotate(6deg);
+    }
+  }
+  @keyframes werft-char-lamp {
+    0%,
+    45% {
+      opacity: 1;
+    }
+    55%,
+    95% {
+      opacity: 0;
+    }
+  }
+  @keyframes werft-char-hop {
+    0% {
+      transform: translateY(8px) scale(1.06, 0.9);
+    }
+    40% {
+      transform: translateY(-9px) scale(0.97, 1.05);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes werft-char-ground {
+    0% {
+      transform: scaleX(1.35);
+    }
+    40% {
+      transform: scaleX(0.7);
+    }
+  }
+  @keyframes werft-char-spark {
+    from {
+      transform: scale(0);
+      opacity: 0;
+    }
+  }
+  @keyframes werft-char-sink {
+    from {
+      transform: none;
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
@@ -15,7 +16,7 @@ import {
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { EndedFold } from "../components/ended-fold.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
@@ -168,7 +169,11 @@ function WatchItems({
                   key: "agent",
                   node: (
                     <span className="inline-flex items-center gap-1.5">
-                      {agent ? <AgentTile name={agent} /> : <HiddenAgentTile />}
+                      {agent ? (
+                        <AgentFace agent={{ id: agentId, name: agent }} />
+                      ) : (
+                        <HiddenAgentTile />
+                      )}
                       {agent ?? t("session.agent.hidden")}
                     </span>
                   ),

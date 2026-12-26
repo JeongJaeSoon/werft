@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -12,6 +12,7 @@ import type {
   SlackMissingFeature,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -49,15 +50,15 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import { Dash } from "../components/agent-columns.tsx";
 import {
-  type GoToPage,
   ListPagination,
-  pageParam,
+  rowOrLastPage,
+  useListFrom,
+  usePerPage,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -93,8 +94,6 @@ const STATES = [
 type StateFilter = (typeof STATES)[number];
 
 export interface SlackAppApprovalsSearch {
-  /** Absent on the first page. */
-  readonly page?: number;
   /** Absent for the apps left. */
   readonly state?: StateFilter;
   readonly feature?: string;
@@ -103,10 +102,8 @@ export interface SlackAppApprovalsSearch {
 export function slackAppApprovalsSearch(
   search: Record<string, unknown>,
 ): SlackAppApprovalsSearch {
-  const page = pageParam(search.page);
   const state = STATES.find((one) => one === search.state);
   return {
-    ...(page ? { page } : {}),
     ...(state ? { state } : {}),
     // Held against the features some app waits for once those are read.
     ...(search.feature ? { feature: String(search.feature) } : {}),
@@ -422,42 +419,46 @@ function FilteredApps({
   const feature = all.missing_features.find(
     (one) => one.feature === search.feature,
   )?.feature;
-  const page = search.page ?? 1;
-  const list = useQuery(
-    slackApprovalsQuery(client, workspaceId, {
-      ...(q ? { q } : {}),
-      ...(state === "all" ? {} : { state }),
-      ...(feature ? { feature } : {}),
-      page,
-    }),
-  );
+  const [from, goTo] = useListFrom();
+  const perPage = usePerPage();
+  // The API's pages that hold the rows asked for.
+  const firstRead = Math.floor((from - 1) / PAGE_SIZE) + 1;
+  const lastRead = Math.floor((from + perPage - 2) / PAGE_SIZE) + 1;
+  const reads = useQueries({
+    queries: Array.from({ length: lastRead - firstRead + 1 }, (_, index) =>
+      slackApprovalsQuery(client, workspaceId, {
+        ...(q ? { q } : {}),
+        ...(state === "all" ? {} : { state }),
+        ...(feature ? { feature } : {}),
+        page: firstRead + index,
+      }),
+    ),
+  });
   const narrow = (next: SlackAppApprovalsSearch) =>
     void navigate({ to: SLACK_APPROVALS_PATH, search: next, replace: true });
-  const goToPage = useCallback<GoToPage>(
-    (next, options) => {
-      const { page: _, ...rest } = search;
-      void navigate({
-        to: SLACK_APPROVALS_PATH,
-        search: next > 1 ? { ...rest, page: next } : rest,
-        replace: options?.replace ?? false,
-      });
-    },
-    [navigate, search],
-  );
-  const pageCount = list.data
-    ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE))
-    : page;
-  const past = !list.isPlaceholderData && page > pageCount;
+  const read = reads.every((one) => one.data);
+  const busy = reads.some((one) => one.isPlaceholderData);
+  const failure = reads.find((one) => one.isError)?.error;
+  const total = reads[0]?.data?.total ?? 0;
+  const start = rowOrLastPage(from, total, perPage);
+  const past = read && !busy && start < from;
   useEffect(() => {
-    if (past) goToPage(pageCount, { replace: true });
-  }, [past, pageCount, goToPage]);
+    if (past) goTo(start, { replace: true });
+  }, [past, start, goTo]);
+  const skipped = from - 1 - (firstRead - 1) * PAGE_SIZE;
+  const items = reads
+    .flatMap((one) => one.data?.items ?? [])
+    .slice(skipped, skipped + perPage);
   const other =
     state === "left" && all.counts.approved > 0
       ? ("approved" as const)
       : state === "approved" && left > 0
         ? ("left" as const)
         : null;
-  const { page: _, ...filters } = search;
+  const filters: SlackAppApprovalsSearch = {
+    ...(search.state ? { state: search.state } : {}),
+    ...(search.feature ? { feature: search.feature } : {}),
+  };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -470,7 +471,7 @@ function FilteredApps({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            if (search.page) narrow(filters);
+            if (from > 1) narrow(filters);
           }}
         />
         <NativeSelect
@@ -512,39 +513,40 @@ function FilteredApps({
           ))}
         </NativeSelect>
       </div>
-      {list.isError ? (
+      {failure ? (
         <LoadFailure
-          error={list.error}
-          kept={list.data !== undefined}
-          onRetry={() => void list.refetch()}
+          error={failure}
+          kept={read}
+          onRetry={() => {
+            for (const one of reads) if (one.isError) void one.refetch();
+          }}
         />
       ) : null}
-      {list.data ? (
+      {read ? (
         <div
-          aria-busy={list.isPlaceholderData}
+          aria-busy={busy}
           className="flex flex-col gap-4 transition-opacity aria-busy:opacity-60 aria-busy:delay-150"
         >
-          {list.data.items.length > 0 ? (
-            <AppTable items={list.data.items} {...rows} />
+          {items.length > 0 ? (
+            <AppTable items={items} {...rows} />
           ) : (
             <EmptyState size="sm" title={t("slackApprovals.noMatch")} />
           )}
           <ListPagination
             list={{
-              items: list.data.items,
-              page,
-              pageCount,
-              hasMore: false,
-              start: (page - 1) * PAGE_SIZE + 1,
-              total: list.data.total,
-              busy: list.isPlaceholderData,
-              goTo: goToPage,
+              items,
+              start: from,
+              total,
+              hasNext: total >= from + perPage,
+              perPage,
+              busy,
+              goTo,
             }}
           />
         </div>
-      ) : list.isPending ? (
+      ) : failure ? null : (
         <StatusScreen kind="loading" />
-      ) : null}
+      )}
       {other ? (
         <MoreLink asChild size="control" arrow className="self-start">
           <Link to={SLACK_APPROVALS_PATH} search={{ state: other }}>
@@ -660,7 +662,7 @@ function AppTable({
                   }
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <AgentTile name={app.agent.name} />
+                    <AgentFace agent={app.agent} />
                     <TextLink asChild variant="table">
                       <Link
                         to="/agents/$id"

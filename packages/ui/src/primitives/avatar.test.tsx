@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { useId } from "react";
 
 import { setupDom } from "../test-support/dom.ts";
-import { Avatar, avatarInitials } from "./avatar.tsx";
+import { Avatar, avatarInitials, personInitials } from "./avatar.tsx";
 
 const { fireEvent, render } = await setupDom();
 
@@ -81,17 +81,17 @@ describe("Avatar", () => {
     );
   });
 
-  test("기본은 24px 원, 11px 글자, active 바탕이다", () => {
+  test("기본은 24px 원, 가장 작은 글자, 사람마다 같은 회색 바탕이다", () => {
     const { container } = render(<Avatar initials="A" />);
     const classes = (
       container.querySelector("[data-slot=avatar]")?.className ?? ""
     ).split(" ");
     for (const name of [
       "size-6",
-      "text-2xs",
+      "text-3xs",
       "rounded-full",
-      "bg-active",
-      "text-muted-foreground",
+      "bg-person",
+      "text-person-foreground",
       "font-medium",
     ])
       expect(classes).toContain(name);
@@ -99,7 +99,7 @@ describe("Avatar", () => {
 
   test("이니셜은 글자 간격 -0.02em, 줄 높이 20px이고 줄 높이가 글자 크기 클래스 뒤에 온다", () => {
     for (const [size, text] of [
-      [undefined, "text-2xs"],
+      [undefined, "text-3xs"],
       ["lg", "text-caption"],
       ["two-line", "text-control"],
     ] as const) {
@@ -116,22 +116,16 @@ describe("Avatar", () => {
     }
   });
 
-  test("lg·square·tone이 32px·6px 모서리·아바타 토큰을 고른다", () => {
+  test("lg·square가 32px·6px 모서리를 고른다", () => {
     const { container } = render(
-      <Avatar initials="A" size="lg" shape="square" tone={3} />,
+      <Avatar initials="A" size="lg" shape="square" />,
     );
     const classes = (
       container.querySelector("[data-slot=avatar]")?.className ?? ""
     ).split(" ");
-    for (const name of [
-      "size-8",
-      "text-caption",
-      "rounded-control",
-      "bg-(color:--werft-avatar-3-bg)",
-      "text-(color:--werft-avatar-3-fg)",
-    ])
+    for (const name of ["size-8", "text-caption", "rounded-sm"])
       expect(classes).toContain(name);
-    for (const name of ["size-6", "text-2xs", "rounded-full", "bg-active"])
+    for (const name of ["size-6", "text-3xs", "rounded-full"])
       expect(classes).not.toContain(name);
   });
 
@@ -150,6 +144,12 @@ describe("Avatar", () => {
       expect(classes).toContain(name);
     expect(classes).not.toContain("size-6");
   });
+});
+
+test("사람은 이름의 두 글자로 부른다: 한글 세 글자 이름은 뒤의 둘이다", () => {
+  expect(personInitials("정서윤")).toBe("서윤");
+  expect(personInitials("Mina Park")).toBe("MP");
+  expect(personInitials("이준")).toBe("이준");
 });
 
 describe("avatarInitials", () => {

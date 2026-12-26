@@ -8,6 +8,7 @@ import { unwrap } from "@werft-ai/client";
 import type { AgentListItem, ListSessionsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   shortSessionId,
 } from "@werft-ai/react/components";
@@ -42,7 +43,6 @@ import {
   scopedKey,
 } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import {
   AgentLastChange,
   agentTeamText,
@@ -372,7 +372,7 @@ function RosterRow({
         }
       >
         <span className="flex min-w-0 items-center gap-2">
-          <AgentTile name={agent.name} />
+          <AgentFace agent={agent} />
           {/* The row is picked, not opened: the conversation opens from the
               details. The link still holds its address. */}
           <RouterLink
@@ -452,7 +452,7 @@ function AgentPanel({
     <div className="flex flex-col gap-3" data-slot="roster-panel">
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-2">
-          <AgentTile name={agent.name} />
+          <AgentFace agent={agent} />
           <Heading level={2} className="min-w-0 truncate" title={agent.name}>
             {agent.name}
           </Heading>

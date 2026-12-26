@@ -16,19 +16,17 @@ export function expectStackGap(zone: Element | null, gap: string): void {
   );
 }
 
-/** A settings pane's sections sit 40px apart from 768px up, gap and stack gap alike. */
+/** A settings pane's sections sit 32px apart at every width, gap and stack gap alike. */
 export function expectPaneGap(zone: Element | null): void {
-  const parent = zone?.parentElement?.className.split(" ");
-  expect(parent).toContain("md:gap-[var(--werft-space-settings-section)]");
-  expect(parent).toContain(
-    "md:[--werft-stack-gap:var(--werft-space-settings-section)]",
+  const parent = zone?.parentElement?.className;
+  expect(parent).toMatch(/(^| )gap-(8|\[var\(--werft-space-section\)\])( |$)/);
+  expect(parent).toMatch(
+    /\[--werft-stack-gap:var\(--werft-space-(8|section)\)\]/,
   );
+  expect(parent).not.toContain("md:gap-");
 }
 
-/**
- * The whole `SECTIONS` rule on a parent: 32px apart below 768px (what the
- * 390px screen shows) and 40px from there up, gap and stack gap alike.
- */
+/** The whole `SECTIONS` rule on a parent: 32px apart, gap and stack gap alike. */
 export function expectSectionsGap(parent: Element | null | undefined): void {
   const classes = parent?.className.split(" ");
   // `flex-col` and `gap` only act on a flex box.
@@ -36,8 +34,4 @@ export function expectSectionsGap(parent: Element | null | undefined): void {
   expect(classes).toContain("flex-col");
   expect(classes).toContain("gap-[var(--werft-space-section)]");
   expect(classes).toContain("[--werft-stack-gap:var(--werft-space-section)]");
-  expect(classes).toContain("md:gap-[var(--werft-space-settings-section)]");
-  expect(classes).toContain(
-    "md:[--werft-stack-gap:var(--werft-space-settings-section)]",
-  );
 }

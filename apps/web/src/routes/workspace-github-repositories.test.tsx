@@ -81,15 +81,15 @@ const page = (installation: number, number: number) => ({
   installations,
   installation_id: installation,
   page: number,
-  per_page: 20,
-  total_count: installation === 77 ? 21 : 1,
+  per_page: 10,
+  total_count: installation === 77 ? 11 : 1,
   repositories:
     installation === 78
       ? [repository(90, "beta/site", null)]
       : number === 1
         ? [
             repository(11, "acme/api", "api"),
-            ...Array.from({ length: 19 }, (_, at) =>
+            ...Array.from({ length: 9 }, (_, at) =>
               repository(100 + at, `acme/r${at}`, null),
             ),
           ]
@@ -233,11 +233,11 @@ describe("GitHub 연결 › 저장소 시트", () => {
       name: "acme · werft-agent 설치의 저장소",
     });
     const rows = within(table).getAllByRole("row");
-    expect(rows).toHaveLength(21);
+    expect(rows).toHaveLength(11);
     for (const row of rows) {
       expect(row.children).toHaveLength(4);
     }
-    expect(within(sheet).getByText("21개 중 1–20")).toBeDefined();
+    expect(within(sheet).getByText("11개 가운데 1–10")).toBeDefined();
     await user.click(within(sheet).getByRole("button", { name: "다음" }));
     expect(await within(sheet).findByText("acme/last")).toBeDefined();
 
@@ -249,7 +249,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
     const lists = api.calls
       .filter((call) => call.method === "GET" && call.path === LIST)
       .map((call) => call.search);
-    expect(lists.at(-1)).toBe("?installation_id=78&page=1&per_page=20");
+    expect(lists.at(-1)).toBe("?installation_id=78&page=1&per_page=10");
   });
 
   test("좁은 폭에서 접히는 기본 브랜치·상태는 이름 칸 안에 들어 있다", async () => {
@@ -395,7 +395,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       .filter((call) => call.method === "GET" && call.path === LIST)
       .map((call) => call.search);
     expect(new Set(searches)).toEqual(
-      new Set(["?installation_id=77&page=1&per_page=20"]),
+      new Set(["?installation_id=77&page=1&per_page=10"]),
     );
   });
 
@@ -427,7 +427,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       .filter((call) => call.method === "GET" && call.path === LIST)
       .map((call) => call.search);
     expect(new Set(searches)).toEqual(
-      new Set(["?installation_id=78&page=1&per_page=20"]),
+      new Set(["?installation_id=78&page=1&per_page=10"]),
     );
   });
 

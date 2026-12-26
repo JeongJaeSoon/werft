@@ -215,11 +215,14 @@ describe("installed software", () => {
     };
     open([many]);
     const user = await openAll();
-    await user.click(screen.getByRole("button", { name: "3쪽" }));
+    expect(names(screen.getByRole("table")).length).toBe(10);
+    for (let page = 2; page <= 5; page++)
+      await user.click(screen.getByRole("button", { name: "다음" }));
     expect(names(screen.getByRole("table")).length).toBe(5);
     screen.getByText("45개 가운데 41–45");
     await user.type(await searchBox(), "lib");
     expect(names(screen.getByRole("table"))[0]).toBe("lib00");
+    screen.getByText("45개 가운데 1–10");
   });
 
   test("a name with no line written for it is still found; one not there says so by name", async () => {

@@ -61,7 +61,7 @@ function server(sessions: readonly SessionSummary[]) {
       const limit = Number(searchParams.get("limit") ?? 50);
       const from = Number(searchParams.get("cursor") ?? 0);
       // The sidebar's own lists ask for fewer.
-      if (limit === 12) asked.push(searchParams.toString());
+      if (limit === 50) asked.push(searchParams.toString());
       const all = matching(searchParams);
       return json(200, {
         items: all.slice(from, from + limit),
@@ -379,20 +379,28 @@ describe("my sessions (/my-sessions)", () => {
     );
   });
 
-  test("my sessions page by twelve", async () => {
+  test("my sessions page by what the window holds", async () => {
     const user = await setupUser();
     const { asked, routes } = server(
       Array.from({ length: 15 }, (_, at) => session(`일 ${at + 1}`, "idle")),
     );
     const { history } = renderAt("/my-sessions", routes);
-    expect(await titles()).toHaveLength(12);
-    expect(await screen.findByText("15개 가운데 1–12")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^2/ }));
+    expect(await titles()).toHaveLength(10);
+    expect(await screen.findByText("15개 가운데 1–10")).toBeTruthy();
+    expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(async () =>
-      expect(await titles()).toEqual(["일 13", "일 14", "일 15"]),
+      expect(await titles()).toEqual([
+        "일 11",
+        "일 12",
+        "일 13",
+        "일 14",
+        "일 15",
+      ]),
     );
-    expect(history.location.search).toBe("?page=2");
-    expect(asked.at(-1)).toContain("cursor=12");
+    expect(history.location.search).toBe("?from=11");
+    // One read held both pages.
+    expect(asked).toHaveLength(1);
   });
 
   test("with no session at all it says how one begins", async () => {
@@ -458,12 +466,9 @@ describe("my sessions (/my-sessions)", () => {
 });
 
 describe("the address", () => {
-  test("keeps a known tab and a page past the first, and drops the rest", () => {
-    expect(mySessionsSearch({ tab: "ended", page: "3" })).toEqual({
-      tab: "ended",
-      page: 3,
-    });
-    expect(mySessionsSearch({ tab: "all", page: 1 })).toEqual({});
+  test("keeps a known tab and drops the rest", () => {
+    expect(mySessionsSearch({ tab: "ended" })).toEqual({ tab: "ended" });
+    expect(mySessionsSearch({ tab: "all" })).toEqual({});
     expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({
       tab: "watching",
     });

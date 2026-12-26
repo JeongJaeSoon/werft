@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { AuthMeResponse, SessionSummary } from "@werft-ai/contracts";
-import { avatarTone, avatarVariants } from "@werft-ai/ui";
+import { avatarVariants } from "@werft-ai/ui";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -239,7 +239,7 @@ describe("the admin sessions table's columns", () => {
     expect(classes(gone)).not.toContain("font-mono");
   });
 
-  test("the agent: a square avatar in its name's tone, the name cut short, none in grey; preview and archived badges", async () => {
+  test("the agent: letters on a square when the agents are not read, the name cut short, none in grey; preview and archived badges", async () => {
     const withAgent = summary({
       title: "보관된 에이전트",
       agent: agent(true),
@@ -249,10 +249,7 @@ describe("the admin sessions table's columns", () => {
     show([withAgent, without]);
     const cell = cellsOf(await rowOf(withAgent))[1] as HTMLElement;
     const avatar = cell.querySelector("[data-slot=avatar]");
-    for (const token of avatarVariants({
-      shape: "square",
-      tone: avatarTone(AGENT),
-    }).split(" ")) {
+    for (const token of avatarVariants({ shape: "square" }).split(" ")) {
       expect(classes(avatar)).toContain(token);
     }
     expect(avatar?.textContent).toBe("RH");
@@ -275,7 +272,7 @@ describe("the admin sessions table's columns", () => {
     const preview = within(cellsOf(await rowOf(withAgent))[0] as HTMLElement)
       .getAllByText("미리보기")
       .find((element) => element.getAttribute("data-slot") === "badge");
-    for (const token of ["bg-(color:--werft-tone-violet-bg)", "shrink-0"]) {
+    for (const token of ["bg-(color:--werft-tone-neutral-bg)", "shrink-0"]) {
       expect(classes(preview)).toContain(token);
     }
     const none = within(

@@ -5,8 +5,6 @@ import type {
   SeatSession,
 } from "@werft-ai/contracts/execution-queue";
 import {
-  Avatar,
-  avatarInitials,
   KeyValueList,
   Table,
   TableBody,
@@ -20,6 +18,7 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import { useWerft } from "../../provider.tsx";
+import { AgentFace } from "../agent-face.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { SessionStatusLabel } from "../session/session-status-label.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
@@ -383,12 +382,7 @@ export function AgentsNowCard({
                         </span>
                       ) : (
                         <span className="flex min-w-0 items-center gap-2">
-                          <Avatar
-                            shape="square"
-                            tone={1}
-                            initials={avatarInitials(agent.name)}
-                            className="rounded-[var(--werft-radius-sm)]"
-                          />
+                          <AgentFace agent={agent} />
                           {agentLink(agent.id, {
                             className:
                               "truncate text-foreground no-underline hover:underline",

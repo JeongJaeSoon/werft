@@ -124,7 +124,7 @@ describe("model prices table", () => {
     ).toBeDefined();
   });
 
-  test("rows show the provider's mark and the table's rates, 25 a page", async () => {
+  test("rows show the provider's mark and the table's rates, as many as the window holds", async () => {
     const { user, table } = await open();
     const [, , opus] = within(table).getAllByRole("row");
     expect(
@@ -159,9 +159,10 @@ describe("model prices table", () => {
         .getByRole("img")
         .getAttribute("aria-label"),
     ).toBe("anthropic");
-    expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
+    expect(screen.getByText("29개 가운데 1–10")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(screen.getByText("전체 29개 중 26–29")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(screen.getByText("29개 가운데 21–29")).toBeDefined();
   });
 
   test("an operator rate of zero shows $0/M with the operator tag", async () => {
@@ -190,7 +191,7 @@ describe("model prices table", () => {
     // A changed filter starts again at the first page.
     for (const name of ["시리즈", "제공 회사"])
       await user.selectOptions(screen.getByRole("combobox", { name }), "");
-    expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
+    expect(screen.getByText("29개 가운데 1–10")).toBeDefined();
   });
 
   test("prices are searched by model name", async () => {
@@ -199,7 +200,7 @@ describe("model prices table", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.type(search, "a");
     await user.clear(search);
-    expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
+    expect(screen.getByText("29개 가운데 1–10")).toBeDefined();
     await user.type(search, " OPUS ");
     expect(models()).toEqual(["claude-opus-5-5"]);
     await user.clear(search);

@@ -12,19 +12,30 @@
 
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @theme inline {
-  --text-2xs: var(--werft-text-2xs);
+  /* The line under each text size, by Tailwind's step for its height on a PC:
+     on a phone, where the text is larger, `leading-5` grows with it. */
+  --leading-4: var(--werft-leading-caption);
+  --leading-5: var(--werft-leading-body);
+  --leading-6: var(--werft-leading-part);
+  --text-3xs: var(--werft-text-3xs);
   --text-caption: var(--werft-text-xs);
-  --text-control: var(--werft-text-sm);
-  --text-body: var(--werft-text-label);
-  --text-description: var(--werft-text-sm);
+  --text-description: var(--werft-text-note);
   --text-description--line-height: var(--werft-leading-body);
+  --text-control: var(--werft-text-sm);
+  --text-body: var(--werft-text-sm);
+  --text-part: var(--werft-text-part);
+  --text-part--line-height: var(--werft-leading-part);
   --text-title: var(--werft-text-title);
   --text-title--line-height: var(--werft-leading-title);
-  --text-title--letter-spacing: -0.025rem;
+  --text-title--letter-spacing: var(--werft-tracking-title);
   --text-number: var(--werft-text-number);
   --text-number--line-height: var(--werft-leading-number);
+  --text-number--letter-spacing: var(--werft-tracking-figure);
+  --text-total: var(--werft-text-total);
+  --text-total--line-height: var(--werft-leading-total);
+  --text-total--letter-spacing: var(--werft-tracking-figure);
 
-  --color-background: var(--werft-color-surface);
+  --color-background: var(--werft-color-canvas);
   --color-foreground: var(--werft-color-foreground);
   --color-card: var(--werft-color-surface);
   --color-card-foreground: var(--werft-color-foreground);
@@ -53,6 +64,9 @@
   --color-sidebar-selected-text: var(--werft-color-sidebar-selected-text);
   --color-hover: var(--werft-color-hover);
   --color-active: var(--werft-color-active);
+  --color-picked: var(--werft-color-picked);
+  --color-person: var(--werft-color-person);
+  --color-person-foreground: var(--werft-color-person-foreground);
   --color-segment-track: var(--werft-color-segment-track);
   --color-segment-thumb: var(--werft-color-segment-thumb);
   --color-skeleton: var(--werft-color-skeleton);
@@ -73,11 +87,16 @@
   --color-series-2: var(--werft-color-series-2);
   --color-series-3: var(--werft-color-series-3);
   --color-series-4: var(--werft-color-series-4);
+  --color-series-5: var(--werft-color-series-5);
   --color-series-rest: var(--werft-color-series-rest);
   --font-sans: var(--werft-font-sans);
   --font-mono: var(--werft-font-mono);
   --radius-control: var(--werft-radius-control);
+  --radius-row: var(--werft-radius-row);
   --radius-card: var(--werft-radius-card);
+  --shadow-card: var(--werft-shadow-card);
+  --shadow-control: var(--werft-shadow-control);
+  --shadow-drawer: var(--werft-shadow-drawer);
   --shadow-pop: var(--werft-shadow-pop);
   --shadow-segment-thumb: var(--werft-shadow-segment-thumb);
   /* Every `transition-*` without its own duration or ease: one curve, and

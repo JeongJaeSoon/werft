@@ -565,7 +565,7 @@ describe("UsageFilters", () => {
     );
     for (const name of ["내 사용량", "설치 전체", "7일", "30일", "90일"]) {
       const item = getByRole("button", { name }).className.split(" ");
-      for (const sm of ["h-6", "px-2", "text-caption"]) {
+      for (const sm of ["h-6", "px-2", "text-description"]) {
         expect(item).toContain(sm);
       }
     }

@@ -267,7 +267,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       PAGE,
       server([...many(11, app), approved("끝난 봇"), approved("또 끝난 봇")]),
     );
-    await screen.findByRole("link", { name: "봇 11" });
+    await screen.findByRole("link", { name: "봇 10" });
     // The apps left come first; the approved are one link away.
     expect(count("link", "끝난 봇")).toBe(0);
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("2");
@@ -286,27 +286,34 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
         .map((option) => option.textContent),
     ).toEqual(["남은 앱 11", "승인 필요 11", "승인됨 2", "모든 앱 13"]);
     await user.selectOptions(states, "모든 앱 13");
-    await screen.findByRole("link", { name: "봇 11" });
-    await user.click(screen.getByRole("button", { name: "2페이지" }));
+    await screen.findByRole("link", { name: "봇 10" });
+    // The window holds ten; the API's pages of twelve are cut to it.
+    await screen.findByText("13개 가운데 1–10");
+    await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "또 끝난 봇" });
-    expect(history.location.search).toBe("?state=all&page=2");
+    screen.getByRole("link", { name: "봇 11" });
+    expect(count("link", "봇 10")).toBe(0);
+    screen.getByText("13개 가운데 11–13");
+    expect(history.location.search).toBe("?state=all&from=11");
     // A new search starts over on its first page.
     await user.type(screen.getByRole("searchbox"), "봇 7");
     await screen.findByRole("link", { name: "봇 7" });
-    await waitFor(() => expect(count("link", "봇 11")).toBe(0));
+    await waitFor(() => expect(count("link", "봇 1")).toBe(0));
     expect(history.location.search).toBe("?state=all");
-    expect(api.calls.at(-1)?.search).toContain("page=1");
+    expect(
+      new URLSearchParams(api.calls.at(-1)?.search ?? "").get("page"),
+    ).toBe("1");
   });
 
-  test("a page past the end moves to the last one, and a feature no app waits for narrows nothing", async () => {
+  test("a first row past the end moves to the last page, and a feature no app waits for narrows nothing", async () => {
     const { history } = renderAt(
-      `${PAGE}?page=9&feature=base`,
+      `${PAGE}?from=97&feature=base`,
       server(many(13, app)),
     );
     await screen.findByRole("link", { name: "봇 13" });
     await waitFor(() =>
-      expect(new URLSearchParams(history.location.search).get("page")).toBe(
-        "2",
+      expect(new URLSearchParams(history.location.search).get("from")).toBe(
+        "11",
       ),
     );
     expect(

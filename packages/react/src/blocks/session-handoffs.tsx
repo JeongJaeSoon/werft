@@ -5,9 +5,6 @@ import type {
   TurnSummary,
 } from "@werft-ai/contracts";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Button,
   ChatMessage,
   ConfirmDialog,
@@ -28,6 +25,7 @@ import {
   useState,
 } from "react";
 import {
+  AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
   shortSessionId,
@@ -453,11 +451,7 @@ function HandedRow({
     : t("session.handoff.withheld");
   const row = (
     <>
-      <Avatar
-        shape="square"
-        tone={avatarTone(agent)}
-        initials={avatarInitials(agent)}
-      />
+      <AgentFace agent={{ id: handoff.receiver.agent_id, name: agent }} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={cn(

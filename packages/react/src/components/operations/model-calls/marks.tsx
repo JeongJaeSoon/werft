@@ -1,11 +1,5 @@
 import type { ModelCallResult } from "@werft-ai/contracts";
-import {
-  Avatar,
-  avatarInitials,
-  cn,
-  StatusDot,
-  type StatusDotStatus,
-} from "@werft-ai/ui";
+import { cn, StatusDot, type StatusDotStatus } from "@werft-ai/ui";
 import {
   Box,
   Check,
@@ -24,6 +18,7 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import { useWerft } from "../../../provider.tsx";
+import { AgentFace } from "../../agent-face.tsx";
 import {
   CALL_PIECES,
   type CallConnection,
@@ -135,12 +130,16 @@ export function ConnectionDot({
   return <StatusDot status={STATE_DOT[state]} />;
 }
 
-export function AgentMark({ label }: { readonly label: string }): JSX.Element {
+export function AgentMark({
+  id,
+  label,
+}: {
+  readonly id: string | null;
+  readonly label: string;
+}): JSX.Element {
   return (
-    <Avatar
-      shape="square"
-      tone={1}
-      initials={avatarInitials(label)}
+    <AgentFace
+      agent={{ id, name: label }}
       className="size-5 rounded-(--werft-radius-key)"
     />
   );

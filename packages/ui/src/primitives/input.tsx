@@ -9,6 +9,16 @@ import { useFieldControl } from "./field.tsx";
  * of transparent so it reads on the canvas, there are no `dark:` variants, and
  * transitions stop under reduced motion.
  */
+
+/**
+ * The edge of a field, the same for an input, a textarea and a select: the
+ * control shadow at rest, a line under the pointer or when invalid. It cannot
+ * hold a TOUCH_CLASS layer, so one line of it is 44px tall on a phone. Its text
+ * is 16px there; under that iOS zooms the page on focus.
+ */
+export const FIELD_CLASS =
+  "rounded-control border border-transparent bg-card text-control shadow-control enabled:not-aria-invalid:hover:border-subtle-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring aria-invalid:border-destructive";
+
 export function Input({
   className,
   type,
@@ -19,9 +29,8 @@ export function Input({
       type={type}
       data-slot="input"
       className={cn(
-        "h-[var(--werft-control-height)] w-full min-w-0 rounded-control border border-input bg-card px-3 py-0 text-control transition-[color,border-color] selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-[var(--werft-control-height-sm)] file:border-0 file:bg-transparent file:font-medium file:text-foreground file:text-body placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ",
-        "enabled:not-aria-invalid:hover:border-subtle-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-        "aria-invalid:border-destructive",
+        FIELD_CLASS,
+        "h-[var(--werft-control-height)] w-full min-w-0 max-md:h-11 px-3 py-0 transition-[color,border-color] selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-[var(--werft-control-height-sm)] file:border-0 file:bg-transparent file:font-medium file:text-control file:text-foreground placeholder:text-subtle-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
         className,
       )}
       {...useFieldControl(props)}

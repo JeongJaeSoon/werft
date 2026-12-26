@@ -23,43 +23,41 @@ function parts(): {
 
 /*
  * A card's height is its parts' line heights, the gaps and the padding, each
- * a whole number of px. The prototype card has no border: 32 padding + 16
- * label + 32 figure + 16 description + 2 × 4 gap = 104; on a phone 24 padding
- * and a 28 figure make 92.
+ * a whole number of px. The card's edge is a shadow, so it adds nothing: 32
+ * padding + 20 label + 32 figure + 16 description + 2 × 4 gap = 108.
  */
 describe("StatCard 높이", () => {
-  test("데스크톱 카드는 테두리 없이 안쪽 16·간격 4·라벨 16·숫자 32·설명 16이라 104px이다", () => {
+  test("데스크톱 카드는 테두리 없이 안쪽 16·간격 4·라벨 20·숫자 32·설명 16이라 108px이다", () => {
     const { card, parts: rows, value } = parts();
     expect(rows).toHaveLength(3);
     const cardClasses = card.className.split(" ");
     expect(cardClasses).toContain("py-4");
     expect(cardClasses).toContain("gap-1");
-    expect(cardClasses).toContain("border-0");
+    expect(cardClasses).not.toContain("border");
+    expect(cardClasses).toContain("shadow-card");
     expect(cardClasses).not.toContain("gap-3");
     expect(cardClasses).toContain("min-w-0");
-    expect(cardClasses).toContain("bg-surface-sunken");
+    expect(cardClasses).toContain("bg-card");
     expect(cardClasses).toContain("rounded-card");
     expect(cardClasses).not.toContain("rounded-none");
-    expect(rows[0]?.classList.contains("text-caption")).toBe(true);
+    expect(rows[0]?.classList.contains("text-description")).toBe(true);
     expect(rows[0]?.classList.contains("text-muted-foreground")).toBe(true);
-    expect(rows[0]?.classList.contains("leading-4")).toBe(true);
+    expect(rows[0]?.classList.contains("leading-5")).toBe(true);
     expect(rows[2]?.classList.contains("leading-4")).toBe(true);
     expect(rows[2]?.classList.contains("text-subtle-foreground")).toBe(true);
     for (const row of rows) {
       expect(row.classList.contains("px-4")).toBe(true);
     }
     expect(value.classList.contains("text-number")).toBe(true);
-    expect(2 * 16 + 16 + 32 + 16 + 2 * 4).toBe(104);
   });
 
-  test("폰(max-md)에서는 안쪽 12, 숫자는 제목 크기 28이라 92px이다", () => {
+  test("폰(max-md)에서는 안쪽만 12로 줄고 숫자 크기는 그대로다", () => {
     const { card, parts: rows, value } = parts();
     expect(card.classList.contains("max-md:py-3")).toBe(true);
-    expect(value.classList.contains("max-md:text-title")).toBe(true);
+    expect(value.className).not.toContain("max-md:text-");
     for (const row of rows) {
       expect(row.classList.contains("max-md:px-3")).toBe(true);
     }
-    expect(2 * 12 + 16 + 28 + 16 + 2 * 4).toBe(92);
   });
 
   test("차트 줄도 폰에서 안쪽 12다", () => {

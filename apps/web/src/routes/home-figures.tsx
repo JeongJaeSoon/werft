@@ -9,6 +9,7 @@ import type {
 import { readOnceMore, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   CostLine,
   costWithUnknownPrice,
   OPERATIONS_MESSAGES,
@@ -29,7 +30,6 @@ import {
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
@@ -389,7 +389,7 @@ export function HomeCost() {
                     params={{ id: row.id }}
                     className="flex min-w-0 items-center gap-2 text-foreground no-underline hover:underline"
                   >
-                    <AgentTile name={row.name} />
+                    <AgentFace agent={{ id: row.id, name: row.name }} />
                     <span className="truncate">{row.name}</span>
                   </Link>
                   <span

@@ -499,7 +499,8 @@ describe("에이전트 목록", () => {
       "12월 2일",
       "$96.40",
     ]);
-    // The model is a mono tag; the avatar beside the name is decoration.
+    // The model is a mono tag; the letters that stand in for a character are
+    // decoration.
     const on = rowOf("배포 지기");
     expect(on.querySelector("[data-slot=badge]")?.textContent).toBe(
       "claude-sonnet-5-5",
@@ -507,12 +508,9 @@ describe("에이전트 목록", () => {
     expect(
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
-    // As designed: a 6px avatar corner, a plus on the new-agent button, a
-    // search that says "이름으로 찾기", a phone toolbar with the search on top
-    // and a phone sum row that keeps the header row's height.
-    expect(on.querySelector("[data-slot=avatar]")?.className).toContain(
-      "rounded-[var(--werft-radius-sm)]",
-    );
+    // As designed: a plus on the new-agent button, a search that says
+    // "이름으로 찾기", a phone toolbar with the search on top and a phone sum
+    // row that keeps the header row's height.
     const add = screen.getByRole("button", { name: "새 에이전트" });
     expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
@@ -608,28 +606,28 @@ describe("에이전트 목록", () => {
     expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
   });
 
-  test("아바타는 24px이고 모든 에이전트가 같은 색이다", async () => {
+  test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
     const { agents, costs } = costedAgents();
+    const drawn = agents.map((agent, index) => ({
+      ...agent,
+      character: {
+        kind: (["gull", "whale", "lighthouse"] as const)[index % 3],
+        color: "blue" as const,
+      },
+    }));
     renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: drawn, next_cursor: null }),
       "GET /v1/usage/agent-costs": costs,
     });
     await screen.findByRole("table");
-    const avatars = ["배포 지기", "정산 도우미", "리뷰 도우미"].map(
-      (name) => rowOf(name).querySelector("[data-slot=avatar]") as HTMLElement,
-    );
-    for (const avatar of avatars) {
-      expect(avatar.className.split(" ")).toContain("size-6");
-      expect(avatar.className.split(" ")).not.toContain("size-8");
-    }
-    expect(new Set(avatars.map((avatar) => avatar.className)).size).toBe(1);
-    // The design's colour is the first tone, not just one shared colour.
-    for (const avatar of avatars) {
-      const classes = avatar.className.split(" ");
-      expect(classes).toContain("bg-(color:--werft-avatar-1-bg)");
-      expect(classes).toContain("text-(color:--werft-avatar-1-fg)");
-      expect(avatar.className).not.toContain("--werft-avatar-2-");
+    for (const agent of drawn) {
+      const row = rowOf(agent.name);
+      const tile = row.querySelector<HTMLElement>("[data-slot=character]");
+      expect(tile?.dataset.kind).toBe(agent.character.kind);
+      expect(tile?.className.split(" ")).toContain("size-6");
+      expect(row.querySelector("[data-slot=character-figure]")).toBeNull();
+      expect(row.querySelector("[data-slot=avatar]")).toBeNull();
     }
   });
 
@@ -1599,117 +1597,116 @@ describe("에이전트 목록 페이지", () => {
   const range = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, n) => `에이전트 ${from + n}`);
 
-  test("전체 탭은 한 페이지에 15개씩 읽어 보이고, 이전·다음과 주소의 page로 오간다", async () => {
+  test("전체 탭은 창에 맞는 만큼 보이고, 이전·다음과 주소의 from으로 오간다", async () => {
     const user = await setupUser();
     const { api, history } = renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": agentsRoute(many(40)),
+      "GET /v1/agents": agentsRoute(many(55)),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
-      ...counted(40),
+      ...counted(55),
     });
-    await screen.findByRole("link", { name: "에이전트 15" });
-    expect(listedNames()).toEqual(range(1, 15));
-    expect(screen.getByText("40개 가운데 1–15")).toBeDefined();
-    expect(
-      screen
-        .getByRole("button", { name: "1페이지" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+    await screen.findByRole("link", { name: "에이전트 10" });
+    expect(listedNames()).toEqual(range(1, 10));
+    expect(screen.getByText("55개 가운데 1–10")).toBeDefined();
+    expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
 
-    await user.click(screen.getByRole("button", { name: "다음 페이지" }));
-    await screen.findByRole("link", { name: "에이전트 30" });
-    expect(listedNames()).toEqual(range(16, 30));
-    expect(history.location.search).toBe("?page=2");
-    expect(screen.getByText("40개 가운데 16–30")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await screen.findByRole("link", { name: "에이전트 20" });
+    expect(listedNames()).toEqual(range(11, 20));
+    expect(history.location.search).toBe("?from=11");
+    expect(screen.getByText("55개 가운데 11–20")).toBeDefined();
 
-    await user.click(screen.getByRole("button", { name: "3페이지" }));
-    await screen.findByRole("link", { name: "에이전트 40" });
-    expect(listedNames()).toEqual(range(31, 40));
-    expect(history.location.search).toBe("?page=3");
+    for (const last of [30, 40, 50, 55]) {
+      await user.click(screen.getByRole("button", { name: "다음" }));
+      await screen.findByRole("link", { name: `에이전트 ${last}` });
+    }
+    expect(listedNames()).toEqual(range(51, 55));
+    expect(history.location.search).toBe("?from=51");
 
-    await user.click(screen.getByRole("button", { name: "이전 페이지" }));
-    await screen.findByRole("link", { name: "에이전트 16" });
-    expect(history.location.search).toBe("?page=2");
+    await user.click(screen.getByRole("button", { name: "이전" }));
+    await screen.findByRole("link", { name: "에이전트 41" });
+    expect(history.location.search).toBe("?from=41");
     // Each page is its own history entry.
     act(() => history.back());
-    await screen.findByRole("link", { name: "에이전트 31" });
-    expect(history.location.search).toBe("?page=3");
+    await screen.findByRole("link", { name: "에이전트 51" });
+    expect(history.location.search).toBe("?from=51");
 
-    const reads = api.calls.filter((call) => call.path === "/v1/agents");
+    // The rows past the first read come when they are asked for, and once.
     expect(
-      reads.every(
-        (call) => new URLSearchParams(call.search).get("limit") === "15",
-      ),
-    ).toBe(true);
-    expect(
-      reads.map((call) => new URLSearchParams(call.search).get("cursor")),
-    ).toEqual([null, "c15", "c30"]);
+      api.calls
+        .filter((call) => call.path === "/v1/agents")
+        .map((call) => new URLSearchParams(call.search))
+        .map((search) => [search.get("limit"), search.get("cursor")]),
+    ).toEqual([
+      ["50", null],
+      ["50", "c50"],
+    ]);
   });
 
   test("한 페이지에 다 들어가면 페이지 이동을 보이지 않는다", async () => {
     const { api } = renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": agentsRoute(many(15)),
+      "GET /v1/agents": agentsRoute(many(10)),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
-      ...counted(15),
+      ...counted(10),
     });
-    await screen.findByRole("link", { name: "에이전트 15" });
-    expect(listedNames()).toHaveLength(15);
+    await screen.findByRole("link", { name: "에이전트 10" });
+    expect(listedNames()).toHaveLength(10);
     expect(nav()).toBeNull();
-    // Read at the page size: fifteen rows, and nothing past them.
+    expect(screen.queryByText("이 쪽 비용 합계")).toBeNull();
     expect(
       api.calls
         .filter((call) => call.path === "/v1/agents")
         .map((call) => call.search),
-    ).toEqual(["?include=summary&limit=15"]);
+    ).toEqual(["?include=summary&limit=50"]);
   });
 
-  test("주소의 page가 끝을 넘으면 마지막 페이지로 옮긴다", async () => {
-    const { history } = renderAt("/agents?page=9", {
+  test("주소의 from이 끝을 넘으면 마지막 페이지로 옮긴다", async () => {
+    const { history } = renderAt("/agents?from=91", {
       ...meOk,
       "GET /v1/agents": agentsRoute(many(20)),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
       ...counted(20),
     });
     await screen.findByRole("link", { name: "에이전트 20" });
-    expect(listedNames()).toEqual(range(16, 20));
-    await waitFor(() => expect(history.location.search).toBe("?page=2"));
+    expect(listedNames()).toEqual(range(11, 20));
+    await waitFor(() => expect(history.location.search).toBe("?from=11"));
   });
 
   test("검색이나 탭을 바꾸면 첫 페이지로 돌아간다", async () => {
     const user = await setupUser();
     const agents = many(40);
-    const { history } = renderAt("/agents?page=2", {
+    const { history } = renderAt("/agents?from=11", {
       ...meOk,
       "GET /v1/agents": agentsRoute(agents),
       "GET /v1/administered-agents": () =>
         json(200, { items: agents.slice(0, 20) }),
       ...counted(40, 20),
     });
-    await screen.findByRole("link", { name: "에이전트 16" });
+    await screen.findByRole("link", { name: "에이전트 11" });
     await user.type(
       screen.getByRole("searchbox", { name: "이름으로 찾기" }),
-      "에이전트 1",
+      "에이전트 4",
     );
     await waitFor(() => expect(history.location.search).toBe(""));
-    // "에이전트 1" and 10–19: eleven, so one page and no page links.
+    // "에이전트 4" and 40: two, so one page and no page links.
     await waitFor(
-      () => expect(listedNames()).toEqual(["에이전트 1", ...range(10, 19)]),
+      () => expect(listedNames()).toEqual(["에이전트 4", "에이전트 40"]),
       { timeout: 3000 },
     );
     expect(nav()).toBeNull();
 
     await user.clear(screen.getByRole("searchbox", { name: "이름으로 찾기" }));
-    await screen.findByRole("link", { name: "에이전트 15" }, { timeout: 3000 });
-    await user.click(screen.getByRole("button", { name: "다음 페이지" }));
-    await screen.findByRole("link", { name: "에이전트 30" });
-    expect(history.location.search).toBe("?page=2");
+    await screen.findByRole("link", { name: "에이전트 10" }, { timeout: 3000 });
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await screen.findByRole("link", { name: "에이전트 20" });
+    expect(history.location.search).toBe("?from=11");
     await showList(user, "관리하는 에이전트 20");
     await waitFor(() => expect(history.location.search).toBe(""));
-    await waitFor(() => expect(listedNames()).toEqual(range(1, 15)));
+    await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
   });
 
-  test("관리하는 에이전트 탭은 받은 목록을 15개씩 나눠 보인다", async () => {
+  test("관리하는 에이전트 탭도 받은 목록을 창에 맞는 만큼 나눠 보인다", async () => {
     const user = await setupUser();
     const agents = many(20);
     const { history } = renderAt("/agents", {
@@ -1719,12 +1716,12 @@ describe("에이전트 목록 페이지", () => {
       ...counted(20, 20),
     });
     await showList(user, "관리하는 에이전트 20");
-    await waitFor(() => expect(listedNames()).toEqual(range(1, 15)));
-    expect(screen.getByText("20개 가운데 1–15")).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "다음 페이지" }));
-    await waitFor(() => expect(listedNames()).toEqual(range(16, 20)));
-    expect(history.location.search).toBe("?page=2");
-    expect(screen.getByText("20개 가운데 16–20")).toBeDefined();
+    await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
+    expect(screen.getByText("20개 가운데 1–10")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await waitFor(() => expect(listedNames()).toEqual(range(11, 20)));
+    expect(history.location.search).toBe("?from=11");
+    expect(screen.getByText("20개 가운데 11–20")).toBeDefined();
   });
 });
 

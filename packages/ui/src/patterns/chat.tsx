@@ -69,7 +69,7 @@ export function ChatMessage({
         <div
           data-slot="chat-bubble"
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere]",
+            "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere]",
             "whitespace-pre-wrap",
             self
               ? "bg-primary text-primary-foreground"

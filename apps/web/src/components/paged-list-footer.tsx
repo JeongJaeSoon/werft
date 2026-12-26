@@ -65,10 +65,12 @@ export function PagedListFooter({
 /** A later page that failed: the rows already shown stay above it. */
 export function MoreFailure({
   error,
+  title,
   busy,
   onRetry,
 }: {
   readonly error: unknown;
+  readonly title?: string | undefined;
   /** A read is on its way; pressing again must not ask a second time. */
   readonly busy: boolean;
   readonly onRetry: () => void;
@@ -76,7 +78,7 @@ export function MoreFailure({
   const { t } = useI18n();
   return (
     <Alert variant="red" role="alert">
-      <AlertTitle>{t("status.loadFailed")}</AlertTitle>
+      <AlertTitle>{title ?? t("status.loadFailed")}</AlertTitle>
       <AlertDescription>
         {t(error instanceof ApiError ? errorKey(error.code) : "error.UNKNOWN")}
       </AlertDescription>

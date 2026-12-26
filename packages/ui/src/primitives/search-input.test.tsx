@@ -21,7 +21,7 @@ describe("SearchInput", () => {
     expect((input as HTMLInputElement).value).toBe("배포");
   });
 
-  test("v4 .grow 치수: 래퍼 160px에서 140–320px, 아이콘 left 10·top 8, 입력 왼쪽 여백 32px", () => {
+  test("v4 .grow 치수: 래퍼 160px에서 140–320px, 아이콘은 left 10에 세로 가운데, 입력 왼쪽 여백 32px", () => {
     const { getByRole } = render(
       <SearchInput
         aria-label="세션 검색"
@@ -45,7 +45,8 @@ describe("SearchInput", () => {
     for (const name of [
       "absolute",
       "left-2.5",
-      "top-2",
+      "top-1/2",
+      "-translate-y-1/2",
       "size-4",
       "text-subtle-foreground",
       "pointer-events-none",
@@ -55,11 +56,9 @@ describe("SearchInput", () => {
     const classes = input.className.split(" ");
     expect(classes).toContain("pl-8");
     expect(classes).toContain("extra-input");
-    // Still Input: its height, hover and focus stay; at rest its edge is the
-    // card line, like the toolbar controls beside it.
+    // Still Input: its height, edge, hover and focus stay.
     expect(input.getAttribute("data-slot")).toBe("input");
-    expect(classes).toContain("border-border");
-    expect(classes).not.toContain("border-input");
+    expect(classes).toContain("shadow-control");
     expect(classes).toContain(
       "enabled:not-aria-invalid:hover:border-subtle-foreground",
     );

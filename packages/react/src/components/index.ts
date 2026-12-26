@@ -1,6 +1,11 @@
 // Moved to @werft-ai/ui; kept here for importers of this entry point.
 export { MoreLink } from "@werft-ai/ui";
 export {
+  AgentFace,
+  type AgentFaceProps,
+  type FacedAgent,
+} from "./agent-face.tsx";
+export {
   ApiErrorState,
   type ApiErrorStateProps,
 } from "./feedback/api-error-state.tsx";

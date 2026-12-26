@@ -501,7 +501,7 @@ describe("tokens.css", () => {
     );
     const themed = [...light].filter(
       (name) =>
-        /^--werft-(color|tone|shadow|avatar)-/.test(name) && !aliases.has(name),
+        /^--werft-(color|tone|shadow)-/.test(name) && !aliases.has(name),
     );
     expect(themed.length).toBeGreaterThan(0);
     for (const name of themed) {
@@ -520,10 +520,14 @@ describe("tokens.css", () => {
     const reduced = tokenDeclarations.filter((d) =>
       d.atRules.includes(REDUCED_MOTION),
     );
-    expect(reduced.map((d) => d.property).sort()).toEqual([
-      "--werft-motion-fast",
-      "--werft-motion-normal",
-    ]);
+    // Every length there is, so a new one cannot be left out.
+    const all = tokenDeclarations.filter(
+      (d) => d.atRules.length === 0 && /ms$/.test(d.value),
+    );
+    expect(all.length).toBe(4);
+    expect(reduced.map((d) => d.property).sort()).toEqual(
+      all.map((d) => d.property).sort(),
+    );
     for (const declaration of reduced) {
       expect(declaration.value).toBe("0ms");
     }
@@ -660,7 +664,8 @@ describe("styles.css", () => {
 
   test("모션을 쓰는 선택자마다 reduced-motion 짝이 있다", () => {
     const animated = motionDeclarations(
-      (d) => !d.atRules.includes(REDUCED_MOTION),
+      // `none` stills a window for everyone: it needs no twin.
+      (d) => !d.atRules.includes(REDUCED_MOTION) && d.value !== "none",
     );
     const stilled = motionDeclarations((d) =>
       d.atRules.includes(REDUCED_MOTION),

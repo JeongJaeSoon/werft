@@ -41,21 +41,15 @@ import {
   TabsTrigger,
   Text,
 } from "@werft-ai/ui";
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
 import {
+  COUNT_STOPS,
   CursorListFailure,
-  type GoToPage,
   isPaged,
   ListPagination,
-  pageParam,
   useCursorPage,
+  useListFrom,
 } from "../components/list-pages.tsx";
 import { isPlainClick } from "../components/row-link.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -72,7 +66,6 @@ import {
 } from "./session-overview.tsx";
 import {
   loadError,
-  SESSIONS_PAGE_SIZE,
   sessionCountsQuery,
   useListedSessions,
   useSessionCounts,
@@ -95,18 +88,13 @@ const STARTED = { relation: "started" } as const;
 
 export interface MySessionsSearch {
   readonly tab?: Exclude<MySessionsTab, "all">;
-  readonly page?: number;
 }
 
 export function mySessionsSearch(
   search: Record<string, unknown>,
 ): MySessionsSearch {
   const tab = TABS.find((name) => name === search.tab);
-  const page = pageParam(search.page);
-  return {
-    ...(tab && tab !== "all" ? { tab } : {}),
-    ...(page ? { page } : {}),
-  };
+  return tab && tab !== "all" ? { tab } : {};
 }
 
 function tabCounts(
@@ -131,9 +119,10 @@ function tabCounts(
 export function MySessionsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const { tab = "all", page = 1 } = mySessionsSearch(
+  const { tab = "all" } = mySessionsSearch(
     useSearch({ from: "/authed/my-sessions" }),
   );
+  const [from, goTo] = useListFrom();
   const navigate = useNavigate({ from: "/my-sessions" });
   const started = useSessionCounts(STARTED);
   const ended = useQuery(
@@ -145,28 +134,15 @@ export function MySessionsScreen() {
   const sessions = useListedSessions({ ...STARTED, ...TAB_FILTER[tab] });
   const stale = sessions.isPlaceholderData;
   const total = counts[tab];
-  const goToPage = useCallback<GoToPage>(
-    (next, options) =>
-      void navigate({
-        search: {
-          ...(tab === "all" ? {} : { tab }),
-          ...(next > 1 ? { page: next } : {}),
-        },
-        replace: options?.replace ?? false,
-      }),
-    [navigate, tab],
-  );
   const listed = useCursorPage({
     list: sessions,
-    page,
-    pageSize: SESSIONS_PAGE_SIZE,
+    from,
     // "1,000+" is no total: the pages run on by the list alone.
-    total:
-      total === undefined || typeof piledCountText(total) === "string"
-        ? undefined
-        : total,
+    ...(total !== undefined && typeof piledCountText(total) === "string"
+      ? { over: COUNT_STOPS }
+      : { total }),
     stale,
-    onPageChange: goToPage,
+    goTo,
   });
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -259,7 +235,7 @@ export function MySessionsScreen() {
                     setPicks((n) => n + 1);
                   }}
                 />
-                <CursorListFailure list={sessions} page={listed} />
+                <CursorListFailure list={sessions} />
                 {stale ? null : <ListPagination list={listed} />}
               </div>
             )}
@@ -374,6 +350,7 @@ function MySessionsTable({
   const now = useMinute(true);
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const cost = pageCost(sessions);
+  const costSum = t(paged ? "pagination.costSum" : "sessionList.admin.costSum");
   return (
     <TableContainer label={t("shell.mySessions")} className="w-full">
       <Table stackOnPhone={true}>
@@ -413,11 +390,9 @@ function MySessionsTable({
               })}
             </TableCell>
             <TableCell />
-            <TableCell variant="numeric">
-              {t("sessionList.admin.costSum")}
-            </TableCell>
+            <TableCell variant="numeric">{costSum}</TableCell>
             <TableCell variant="numeric" keepOnPhone={true}>
-              <TableSum label={t("sessionList.admin.costSum")}>
+              <TableSum label={costSum}>
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
             </TableCell>

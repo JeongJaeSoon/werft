@@ -426,7 +426,7 @@ function SystemLine({ row }: { readonly row: SystemRow }) {
   const who = row.by === undefined ? row.meta : [...row.meta, row.by];
   const head = (
     <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4.5 tabular-nums">
-      <Badge variant="gray" className="h-4.5 text-2xs">
+      <Badge variant="gray" className="h-4.5">
         {row.tag}
       </Badge>
       {row.status ? (

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
 import type { InstallationLimitsResponse } from "@werft-ai/contracts";
 import type {
@@ -6,6 +7,7 @@ import type {
   ExecutionQueueFlow,
   SeatSession,
 } from "@werft-ai/contracts/execution-queue";
+import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
@@ -14,17 +16,24 @@ const { WerftProvider } = await import("../../provider.tsx");
 const { AgentsNowCard, QueueLineCard, SeatSessionsCard, StorageCard } =
   await import("./running-now.tsx");
 
+const client = withQueryScope({} as ApiClient, {
+  actor: "user:u-1",
+  workspace: "w-1",
+});
+
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
-    <WerftProvider
-      client={{} as ApiClient}
-      locale={locale}
-      renderLink={({ children, ...link }) => (
-        <a href={"id" in link ? `/sessions/${link.id}` : "/"}>{children}</a>
-      )}
-    >
-      {node}
-    </WerftProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={client}
+        locale={locale}
+        renderLink={({ children, ...link }) => (
+          <a href={"id" in link ? `/sessions/${link.id}` : "/"}>{children}</a>
+        )}
+      >
+        {node}
+      </WerftProvider>
+    </QueryClientProvider>,
   );
 }
 

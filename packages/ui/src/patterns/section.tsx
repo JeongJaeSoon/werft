@@ -48,7 +48,7 @@ export function Section({
               {...titleProps}
               id={titleId}
               className={cn(
-                "m-0 font-medium text-body leading-5",
+                "m-0 font-semibold text-part tracking-[-0.01em]",
                 titleProps?.className,
               )}
             >
@@ -57,7 +57,7 @@ export function Section({
             {badge}
           </div>
           {description ? (
-            <p className="m-0 text-caption text-subtle-foreground leading-normal">
+            <p className="m-0 text-description text-muted-foreground leading-5">
               {description}
             </p>
           ) : null}

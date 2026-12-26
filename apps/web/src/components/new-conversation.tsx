@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import { agentSessionListsFilter, sessionListsFilter } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavItem,
   Button,
@@ -46,7 +47,6 @@ import { useMe, useScopeReason } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
-import { AgentTile } from "./agent-avatar.tsx";
 import {
   EmergencyStopWord,
   listedAgentState,
@@ -333,7 +333,7 @@ export function NewConversation({
                       htmlFor={`${itemId}-${each.id}`}
                       className="flex min-w-0 flex-1 items-center gap-2 font-normal"
                     >
-                      <AgentTile name={each.name} />
+                      <AgentFace agent={each} />
                       <span className="truncate font-medium">{each.name}</span>
                       <Text
                         as="span"

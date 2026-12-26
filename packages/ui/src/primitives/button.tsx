@@ -3,37 +3,39 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps, JSX, KeyboardEvent, MouseEvent } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 /*
  * shadcn/ui new-york Button. Changed from upstream: no `dark:` variants (the
  * tokens already switch theme, including the manual `data-theme` toggle that
  * Tailwind's `dark:` cannot see), `destructive` uses its own foreground token
- * instead of white, transitions stop under reduced motion, its own sizing (no
- * shadow, 32px or 28px tall and no `lg`), and its own focus outline, hovers,
- * outlined `danger` and 28px `icon-sm`. No `outline-none`: Tailwind 4 carries
+ * instead of white, transitions stop under reduced motion, its own sizing (32px
+ * or 28px tall and no `lg`), and its own focus outline, hovers, `danger` and
+ * 28px `icon-sm`. No `outline-none`: Tailwind 4 carries
  * its `none` into `outline-2`. `aria-disabled` fades like `disabled` but keeps
  * pointer events, so a busy button keeps its focus.
  */
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_CLASS}`,
   {
     variants: {
       variant: {
-        // A filled button keeps the 1px border an outlined one has, in its own
-        // fill, so every variant is as wide as the next with the same label.
+        // Every variant keeps a 1px border, in its own fill or clear, so each
+        // is as wide as the next with the same label. A button on the page
+        // draws its edge with the control shadow.
         default:
           "border border-primary bg-primary text-primary-foreground hover:bg-primary-hover",
         destructive:
           "border border-destructive-solid bg-destructive-solid text-destructive-foreground hover:brightness-92",
         outline:
-          "border border-border bg-card hover:bg-hover hover:text-accent-foreground",
+          "border border-transparent bg-card shadow-control hover:bg-hover hover:text-accent-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
           "border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground",
         link: "text-link underline-offset-4 hover:underline",
         danger:
-          "border border-[var(--werft-tone-danger-border)] bg-card text-destructive hover:bg-[var(--werft-tone-danger-bg)]",
+          "border border-transparent bg-card text-destructive shadow-control hover:bg-[var(--werft-tone-danger-bg)]",
       },
       size: {
         default: "h-[var(--werft-control-height)] px-3",
@@ -96,6 +98,7 @@ export function Button({
     <Comp
       data-slot="button"
       data-size={size ?? undefined}
+      data-variant={variant ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
         if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);

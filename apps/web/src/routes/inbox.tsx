@@ -14,7 +14,11 @@ import {
   InboxContext,
   InboxRequest,
 } from "@werft-ai/react/blocks";
-import { shortSessionId, useMinute } from "@werft-ai/react/components";
+import {
+  AgentFace,
+  shortSessionId,
+  useMinute,
+} from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -54,7 +58,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import {
   SLACK_APPROVALS_PATH,
@@ -825,7 +829,16 @@ const dockerTarget = (agentId: string) =>
   }) as const;
 
 const RowAgentTile = ({ row }: { readonly row: Row }) =>
-  row.agentHidden ? <HiddenAgentTile /> : <AgentTile name={row.agent} />;
+  row.agentHidden ? (
+    <HiddenAgentTile />
+  ) : (
+    <AgentFace
+      agent={{
+        id: row.setup?.agent.id ?? row.docker?.agentId,
+        name: row.agent,
+      }}
+    />
+  );
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

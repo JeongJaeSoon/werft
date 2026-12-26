@@ -55,12 +55,15 @@ import {
   REPOSITORY_BRANCH_PATTERN,
 } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
+import { useLocalFrom, usePerPage } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
+  InstalledPageNav,
   installationUnusable,
   installedUnavailableKey,
+  pageHolding,
   retryUnlessUnusable,
 } from "./installed-repositories.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
@@ -68,7 +71,6 @@ import type { OnOutcome } from "./workspace-settings.tsx";
 export const repositoriesKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "github-repositories");
 
-const PER_PAGE = 20;
 const NAME_CELL = "whitespace-normal py-2";
 
 // The repository takes the leftover; the branch or the status, which a phone
@@ -115,19 +117,22 @@ function RepositoryTable({
 
 type CatalogRow = ListGitHubRepositoriesResponse["catalog"][number];
 
-/** One page of one installation, and the whole catalog beside it. */
+/** The page of one installation that holds row `from`, and the whole catalog beside it. */
 export function useRepositoryPage(
   installation: number | undefined,
-  page: number,
+  from: number,
   enabled = true,
 ) {
   const { client } = useWerft();
+  const perPage = usePerPage();
+  const page = pageHolding(from, perPage);
   const workspaceId = useMe()?.workspace?.id ?? "";
   return useQuery({
     queryKey: [
       ...repositoriesKey(client, workspaceId),
       installation ?? null,
       page,
+      perPage,
     ],
     queryFn: () =>
       unwrap(
@@ -139,7 +144,7 @@ export function useRepositoryPage(
                 ? {}
                 : { installation_id: installation }),
               page,
-              per_page: PER_PAGE,
+              per_page: perPage,
             },
           },
         }),
@@ -199,7 +204,7 @@ export function RepositorySheet({
 }) {
   const { t } = useI18n();
   const [installation, setInstallation] = useState<number | undefined>();
-  const [page, setPage] = useState(1);
+  const [from, setFrom] = useLocalFrom();
   const [editing, setEditing] = useState<{
     readonly row: CatalogRow;
     readonly what: "branch" | "pins";
@@ -218,7 +223,7 @@ export function RepositorySheet({
   const outsideId = useId();
   const list = useRepositoryPage(
     installation ?? defaultInstallation(connections),
-    page,
+    from,
     open,
   );
   // The picked installation is gone or suspended: back to the first one.
@@ -230,8 +235,8 @@ export function RepositorySheet({
   useEffect(() => {
     if (!gone) return;
     setInstallation(undefined);
-    setPage(1);
-  }, [gone]);
+    setFrom(1);
+  }, [gone, setFrom]);
 
   const appName = (connectionId: string) =>
     connections.find((held) => held.connection_id === connectionId)?.name ?? "";
@@ -245,8 +250,6 @@ export function RepositorySheet({
   const unavailable = data
     ? installedUnavailableKey(data.unavailable, true)
     : null;
-  const from = data ? (data.page - 1) * data.per_page + 1 : 0;
-  const to = data ? from + data.repositories.length - 1 : 0;
   const current = data?.installations.find(
     (held) => held.id === data.installation_id,
   );
@@ -311,7 +314,7 @@ export function RepositorySheet({
                   value={String(data.installation_id ?? "")}
                   onChange={(event) => {
                     setInstallation(Number(event.target.value));
-                    setPage(1);
+                    setFrom(1);
                   }}
                 >
                   {data.installation_id === null ? (
@@ -386,38 +389,11 @@ export function RepositorySheet({
                     );
                   })}
                 </RepositoryTable>
-                {data.total_count > data.per_page || data.page > 1 ? (
-                  <nav
-                    aria-label={tableName}
-                    className="flex items-center justify-end gap-2"
-                  >
-                    <Text as="span" variant="meta">
-                      {t("github.repo.pageOf", {
-                        from: Math.min(from, data.total_count),
-                        to: Math.max(to, 0),
-                        total: data.total_count,
-                      })}
-                    </Text>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={data.page <= 1}
-                      onClick={() => setPage(data.page - 1)}
-                    >
-                      {t("github.repo.previousPage")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={data.page * data.per_page >= data.total_count}
-                      onClick={() => setPage(data.page + 1)}
-                    >
-                      {t("github.repo.nextPage")}
-                    </Button>
-                  </nav>
-                ) : null}
+                <InstalledPageNav
+                  page={data}
+                  busy={list.isPlaceholderData}
+                  goTo={setFrom}
+                />
               </>
             )}
             {outside.length > 0 ? (

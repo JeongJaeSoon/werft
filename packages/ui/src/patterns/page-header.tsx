@@ -108,7 +108,7 @@ const STACK = {
 
 /**
  * The head of a console page: a breadcrumb line when the page has a way up, a
- * 20/28 title, a 13/20 description 4px under it, actions on the right, no
+ * 24/32 title, a 13/20 description 4px under it, actions on the right, no
  * divider, 16px between its parts and, from 768px, 24px above the content
  * (16px below that).
  */
@@ -130,7 +130,7 @@ export function PageHeader({
     <h1
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
-      className="m-0 font-medium text-foreground text-title tracking-normal"
+      className="m-0 font-semibold text-foreground text-title"
       aria-describedby={hasDescription ? descriptionId : undefined}
     >
       {title}

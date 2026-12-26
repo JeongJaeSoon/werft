@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   StatusLabel,
   shortSessionId,
   useMinute,
@@ -33,7 +34,6 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -288,9 +288,7 @@ export function HomeTimeline() {
                     </TableCell>
                     <TableCell className="max-md:hidden">
                       <span className="flex min-w-0 items-center gap-2">
-                        {item.agent ? (
-                          <AgentTile name={item.agent.name} />
-                        ) : null}
+                        {item.agent ? <AgentFace agent={item.agent} /> : null}
                         <span className="truncate">{agent}</span>
                       </span>
                     </TableCell>

@@ -132,28 +132,35 @@ describe("SideNav, from 768px", () => {
     );
   });
 
-  test("목록 줄은 안쪽 10에 지금 줄만 굵기 500에 hover 바탕이고, 테두리는 줄 안쪽으로 그린다", () => {
+  test("목록 줄은 안쪽 10에 지금 줄만 굵기 500에 고른 색이고, 테두리는 줄 안쪽으로 그린다", () => {
     const { getByRole } = render(settings());
     const here = getByRole("link", { name: "Slack 앱" }).className.split(" ");
     expect(here).toContain("font-medium");
-    expect(here).toContain("bg-hover");
-    expect(here).toContain("text-foreground");
+    expect(here).toContain("bg-sidebar-selected");
+    expect(here).toContain("text-sidebar-selected-text");
     const other = getByRole("link", { name: "일반" }).className.split(" ");
     expect(other).toContain("font-normal");
     expect(other).not.toContain("font-medium");
     expect(other).toContain("px-2.5");
     // No 1px border: it would push the text 1px in from the 10px padding.
     expect(other).toContain("border-0");
-    expect(other).not.toContain("bg-hover");
+    expect(other).not.toContain("bg-sidebar-selected");
   });
 
-  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 자리는 그대로 둔다", () => {
+  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 글자는 왼쪽 끝에 맞춘다", () => {
     const { getByRole } = render(settings());
     const list = getByRole("navigation", { name: "설정" }).querySelector(
       "[data-slot=side-nav-list]",
     );
     expect(list?.className.split(" ")).toEqual(
-      expect.arrayContaining(["md:overflow-y-auto", "md:p-1", "md:-m-1"]),
+      expect.arrayContaining([
+        "md:overflow-y-auto",
+        "md:p-1",
+        "md:-my-1",
+        "md:-mr-1",
+        // Further left by the row's own 10, so the words start on the edge.
+        "md:-ml-3.5",
+      ]),
     );
   });
 

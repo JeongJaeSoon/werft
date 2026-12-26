@@ -13,7 +13,6 @@ import {
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
-  Pagination,
   SearchInput,
   SettingsSection,
   Sheet,
@@ -30,13 +29,16 @@ import {
 } from "@werft-ai/ui";
 import { useMemo, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import {
+  ListPagination,
+  useClientPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
-
-const PAGE_SIZE = 25;
 
 // A phone lists these two under the model; pressing the row shows the rest.
 const PHONE_RATES: readonly string[] = ["input", "output"];
@@ -82,7 +84,10 @@ export function ModelPrices() {
   const [search, setSearch] = useState("");
   const [provider, setProvider] = useState("");
   const [series, setSeries] = useState("");
-  const [page, setPage] = useState(1);
+  const [from, goTo] = useListFrom();
+  const toFirstPage = () => {
+    if (from > 1) goTo(1, { replace: true });
+  };
   const [picked, setPicked] = useState<ModelPrice | null>(null);
 
   const rows = useMemo(
@@ -103,9 +108,11 @@ export function ModelPrices() {
       (series === "" || row.series === series) &&
       row.price.model.toLowerCase().includes(query),
   );
-  const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
-  const start = (Math.min(page, pageCount) - 1) * PAGE_SIZE;
-  const shown = found.slice(start, start + PAGE_SIZE);
+  const page = useClientPage({
+    items: prices.data ? found : undefined,
+    from,
+    goTo,
+  });
 
   const filter = (
     label: MessageKey,
@@ -118,7 +125,7 @@ export function ModelPrices() {
       value={value}
       onChange={(event) => {
         set(event.target.value);
-        setPage(1);
+        toFirstPage();
       }}
     >
       <NativeSelectOption value="">
@@ -156,7 +163,7 @@ export function ModelPrices() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(1);
+                toFirstPage();
               }}
             />
             {filter(
@@ -172,7 +179,7 @@ export function ModelPrices() {
               choices((row) => row.series),
             )}
           </div>
-          {shown.length === 0 ? (
+          {page.items.length === 0 ? (
             <EmptyState framed title={t("settings.prices.empty")} />
           ) : (
             <>
@@ -196,7 +203,7 @@ export function ModelPrices() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {shown.map(({ price, provider }) => (
+                    {page.items.map(({ price, provider }) => (
                       <TableRow
                         key={`${price.operator_connection ?? ""}:${price.model}`}
                         className={`${PHONE_ROW} cursor-pointer`}
@@ -245,22 +252,7 @@ export function ModelPrices() {
                   </TableBody>
                 </Table>
               </TableContainer>
-              <Pagination
-                page={Math.min(page, pageCount)}
-                pageCount={pageCount}
-                onPageChange={setPage}
-                range={t("settings.prices.range", {
-                  total: COUNT.format(found.length),
-                  from: COUNT.format(start + 1),
-                  to: COUNT.format(start + shown.length),
-                })}
-                messages={{
-                  label: t("settings.prices.pages"),
-                  previous: t("settings.prices.previous"),
-                  next: t("settings.prices.next"),
-                  page: (n) => t("settings.prices.page", { page: n }),
-                }}
-              />
+              <ListPagination list={page} />
             </>
           )}
         </>

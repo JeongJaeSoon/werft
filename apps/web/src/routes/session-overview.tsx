@@ -3,6 +3,7 @@ import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
 import { QUIET_ADMISSION_STATES } from "@werft-ai/core";
 import { usePendingRequests } from "@werft-ai/react";
 import {
+  AgentFace,
   OPERATIONS_MESSAGES,
   sessionReminderOf,
   sessionState,
@@ -13,9 +14,6 @@ import {
   useShownWait,
 } from "@werft-ai/react/components";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   Code,
@@ -63,10 +61,14 @@ export function pageCost(sessions: readonly SessionSummary[]): number | null {
  */
 export function SessionsOverview({
   sessions,
+  paged,
 }: {
   readonly sessions: readonly SessionSummary[];
+  /** More sessions than these: the sum is then the page's. */
+  readonly paged: boolean;
 }) {
   const { t, locale } = useI18n();
+  const costSum = t(paged ? "pagination.costSum" : "sessionList.admin.costSum");
   const now = useMinute(true);
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const cost = pageCost(sessions);
@@ -124,11 +126,9 @@ export function SessionsOverview({
             <TableCell />
             <TableCell />
             <TableCell />
-            <TableCell variant="numeric">
-              {t("sessionList.admin.costSum")}
-            </TableCell>
+            <TableCell variant="numeric">{costSum}</TableCell>
             <TableCell variant="numeric" keepOnPhone={true}>
-              <TableSum label={t("sessionList.admin.costSum")}>
+              <TableSum label={costSum}>
                 {cost === null ? t("sessionList.unknown") : usd(cost)}
               </TableSum>
             </TableCell>
@@ -339,19 +339,13 @@ function Row({
             {session.title ?? withheld ?? shortId}
           </Link>
           {session.preview ? (
-            <Badge variant="violet">{t("session.preview")}</Badge>
+            <Badge variant="gray">{t("session.preview")}</Badge>
           ) : null}
         </span>
       </TableCell>
       <TableCell {...NO_STOP}>
         <span className="flex min-w-0 items-center gap-2">
-          {session.agent ? (
-            <Avatar
-              shape="square"
-              tone={avatarTone(session.agent.name)}
-              initials={avatarInitials(session.agent.name)}
-            />
-          ) : null}
+          {session.agent ? <AgentFace agent={session.agent} /> : null}
           <span
             className={cn(
               "min-w-0 truncate",

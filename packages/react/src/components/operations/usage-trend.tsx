@@ -171,7 +171,7 @@ export function TrendLine({
       <div
         data-axis="y"
         className={cn(
-          "relative w-9 text-right text-2xs text-subtle-foreground leading-4",
+          "relative w-9 text-right text-caption text-subtle-foreground leading-4",
           height,
         )}
       >

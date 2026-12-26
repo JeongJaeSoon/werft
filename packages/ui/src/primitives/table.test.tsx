@@ -320,7 +320,7 @@ describe("Table 칸", () => {
     expect(frame.hasAttribute("data-framed")).toBe(false);
   });
 
-  test("framed 틀은 테두리 상자이고 가장자리를 16으로, 마지막 줄 선을 없앤다", () => {
+  test("framed 틀은 카드이고 가장자리를 16으로, 마지막 줄 선을 없앤다", () => {
     const { getByRole, container } = render(
       <TableContainer label="채널" framed={true}>
         <Table>
@@ -334,7 +334,12 @@ describe("Table 칸", () => {
     );
     const frame = getByRole("region", { name: "채널" });
     expect(frame.getAttribute("data-framed")).toBe("true");
-    for (const name of ["border", "rounded-card", "bg-card", "group/frame"])
+    for (const name of [
+      "shadow-card",
+      "rounded-card",
+      "bg-card",
+      "group/frame",
+    ])
       expect(frame.classList.contains(name)).toBe(true);
     const cell = container.querySelector("td");
     for (const name of [
@@ -346,7 +351,7 @@ describe("Table 칸", () => {
       expect(cell?.classList.contains(name)).toBe(true);
   });
 
-  test("머리는 바탕 없이 40 높이, 12 흐린 글자, 굵기 400이다", () => {
+  test("머리는 바탕 없이 40 높이, 12 흐린 글자, 굵기 500이다", () => {
     const { container } = render(<MembersTable />);
     const head = container.querySelector("thead");
     const th = container.querySelector("th");
@@ -354,12 +359,11 @@ describe("Table 칸", () => {
     for (const name of [
       "h-[var(--werft-row-head-min-height)]",
       "text-caption",
-      "text-subtle-foreground",
-      "font-normal",
+      "text-muted-foreground",
+      "font-medium",
       "border-b",
     ])
       expect(th?.classList.contains(name)).toBe(true);
-    expect(th?.classList.contains("font-medium")).toBe(false);
     expect(TOKENS).toContain("--werft-row-head-min-height: 2.5rem;");
   });
 
@@ -610,15 +614,15 @@ describe("Table 칸", () => {
     expect(picked?.getAttribute("data-selected")).toBe("true");
     expect(other?.hasAttribute("data-selected")).toBe(false);
     const classes = picked?.className.split(/\s+/) ?? [];
-    expect(classes).toContain("@min-[70rem]:[&>td]:bg-active");
+    expect(classes).toContain("@min-[70rem]:[&>td]:bg-picked");
     expect(classes).toContain(
-      "@min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
+      "@min-[70rem]:data-[selected]:[&:hover>td]:bg-picked",
     );
     // 시트로 열리는 폭(md~70rem)과 폰에서는 어떤 바탕도 그리지 않는다.
-    expect(classes.filter((name) => name.includes("bg-active"))).toEqual(
+    expect(classes.filter((name) => name.includes("bg-picked"))).toEqual(
       classes.filter((name) => name.startsWith("@min-[70rem]:")),
     );
-    expect(other?.className).not.toMatch(/bg-active|rounded/);
+    expect(other?.className).not.toMatch(/bg-picked|rounded/);
   });
 });
 
@@ -996,10 +1000,11 @@ describe("RowList", () => {
     );
     const [framed, bare, separate] = getAllByRole("list") as HTMLElement[];
     expect(framed?.getAttribute("data-framed")).toBe("true");
-    for (const name of ["rounded-card", "border", "bg-card", "overflow-hidden"])
+    const frame = ["rounded-card", "shadow-card", "bg-card", "overflow-hidden"];
+    for (const name of frame)
       expect(framed?.classList.contains(name)).toBe(true);
     expect(bare?.hasAttribute("data-framed")).toBe(false);
-    for (const name of ["rounded-card", "border", "bg-card", "overflow-hidden"])
+    for (const name of frame)
       expect(bare?.classList.contains(name)).toBe(false);
     expect(bare?.classList.contains("[&>li]:border-b")).toBe(true);
     // A separate list draws its cards per row, framed or not.

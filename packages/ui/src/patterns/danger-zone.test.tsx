@@ -112,7 +112,7 @@ describe("DangerZone", () => {
     for (const name of [
       "flex",
       "flex-col",
-      "gap-4",
+      "gap-(--werft-space-heading)",
       "[--werft-row-padding-x:var(--werft-space-4)]",
     ]) {
       expect(inner.className.split(" ")).toContain(name);
@@ -210,7 +210,7 @@ describe("DangerZone", () => {
     expect(button.textContent).toBe("삭제");
     const classes = button.className.split(" ");
     expect(classes).toContain("text-destructive");
-    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).toContain("shadow-control");
     expect(classes).not.toContain("bg-destructive-solid");
     expect(classes).not.toContain("text-destructive-foreground");
     // A RowAction: 28px, width from the label down to the 48px floor.

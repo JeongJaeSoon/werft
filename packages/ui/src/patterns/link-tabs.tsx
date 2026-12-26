@@ -117,7 +117,7 @@ export function LinkTab({
         asChild={child !== null}
         className={cn(
           "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
-          "hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:after:opacity-100",
+          "hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text aria-[current=page]:after:opacity-100",
           underlineTabClassName,
           className,
         )}

@@ -23,13 +23,8 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
-const {
-  AUDIT_EXPORT_MEDIA_TYPE,
-  AUDIT_PAGE_SIZE,
-  exportEnd,
-  queryOf,
-  readExport,
-} = await import("./audit-log.tsx");
+const { AUDIT_EXPORT_MEDIA_TYPE, exportEnd, queryOf, readExport } =
+  await import("./audit-log.tsx");
 
 const PAGE = "/audit-log";
 const API = "GET /v1/audit/events";
@@ -154,9 +149,7 @@ describe("설정 › 감사 기록", () => {
     await screen.findByText("이 조건에 맞는 기록이 없습니다.");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "거르기 지우기" }));
-    await waitFor(() =>
-      expect(lastRead(api).toString()).toBe(`limit=${AUDIT_PAGE_SIZE}`),
-    );
+    await waitFor(() => expect(lastRead(api).toString()).toBe("limit=50"));
     await screen.findByText("이 조건에 맞는 기록이 없습니다.");
     expect(document.activeElement === filter("기간")).toBe(true);
     expect(
@@ -164,14 +157,40 @@ describe("설정 › 감사 기록", () => {
     ).toBe(true);
   });
 
-  test("처음에는 거름 없이 보존 기간 전체를 읽고, 다섯 거르기 옆에 건수가 없으며 건수를 읽지 않는다", async () => {
+  test("수는 거르기와 같은 조건으로 읽어 쪽 옆에 적고, 1,000에서 멈춘 수는 1,000개 넘음이다", async () => {
+    const many = Array.from({ length: 50 }, () => row({}));
+    for (const [total, said] of [
+      [{ count: 242, more: false }, "242개 가운데 1–10"],
+      [{ count: 1_000, more: true }, "1,000개 넘음 · 1–10"],
+      [undefined, "1–10"],
+    ] as const) {
+      const { api } = renderAt(`${PAGE}?kind=receipt`, {
+        ...routes(() => page(many, "next-1")),
+        "GET /v1/audit/events/counts": () =>
+          total
+            ? json(200, {
+                counts: { decision: { count: 0, more: false }, receipt: total },
+                total,
+              })
+            : apiError(503, "BACKEND_UNAVAILABLE", "down"),
+      });
+      expect(await screen.findByText(said)).toBeDefined();
+      expect(
+        api.calls.find((call) => call.path === "/v1/audit/events/counts")
+          ?.search,
+      ).toBe("?kind=receipt");
+      cleanup();
+    }
+  });
+
+  test("처음에는 거름 없이 보존 기간 전체를 읽고, 다섯 거르기 옆에 건수가 없다", async () => {
     const { api } = renderAt(
       PAGE,
       routes(() => page([row({})])),
     );
     await table();
     expect(reads(api).map((read) => read.query.toString())).toEqual([
-      `limit=${AUDIT_PAGE_SIZE}`,
+      "limit=50",
     ]);
     await waitFor(() => expect(filter("에이전트").options).toHaveLength(3));
     expect(
@@ -199,9 +218,6 @@ describe("설정 › 감사 기록", () => {
       ],
     ]);
     expect(screen.queryByRole("searchbox") === null).toBe(true);
-    expect(
-      api.calls.some((call) => call.path === "/v1/audit/events/counts"),
-    ).toBe(false);
   });
 
   test("거르기 다섯이 저마다 목록과 내보내기의 query가 된다", async () => {

@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 export type RemoveButtonProps = Omit<
   ComponentProps<"button">,
@@ -26,6 +27,7 @@ export function RemoveButton({
       data-slot="remove-button"
       className={cn(
         "inline-grid size-5 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground transition-[background-color,color] enabled:hover:bg-hover enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-50 motion-reduce:transition-none",
+        TOUCH_CLASS,
         className,
       )}
       {...props}

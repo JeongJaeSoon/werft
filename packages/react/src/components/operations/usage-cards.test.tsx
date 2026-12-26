@@ -387,7 +387,7 @@ describe("세션 수·실행 시간 카드", () => {
       const yAxis = box?.querySelector("[data-axis=y]");
       const xAxis = box?.querySelector("[data-axis=x]");
       expect(classes(yAxis)).toEqual(
-        expect.arrayContaining(["w-9", "text-2xs"]),
+        expect.arrayContaining(["w-9", "text-caption"]),
       );
       expect(classes(xAxis?.firstElementChild)).toContain("top-1");
       // "2.0時間" is wider than 36px: it runs left in one line, as in the mockup.

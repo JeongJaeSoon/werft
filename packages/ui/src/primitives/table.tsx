@@ -17,10 +17,11 @@ import { cn } from "../foundations/cn.ts";
  * equally between the columns (gapShares), or, in a list with a long title, by
  * the ratios its headers declare. A cell never wraps: it ends in "…" and
  * carries its whole text, so every row is one line: 48px in a list, 40px in a
- * `framed` or `compact` table. The first and last cells sit
- * --werft-table-padding-x inside the edge, neighbours
- * --werft-table-cell-padding-x from each side. There is no frame and no header
- * ground, unless the container is `framed` (a table inside a bordered group).
+ * `framed` or `compact` table. The words of the first and last cells stand on
+ * the page's own edges and a row's ground reaches --werft-table-padding-x past
+ * them; neighbours sit --werft-table-cell-padding-x from each side. There is no
+ * frame and no header ground, unless the container is `framed` (a card of its
+ * own, inside a settings group). The lines between rows: styles.css.
  */
 
 /*
@@ -284,8 +285,8 @@ const COMPACT =
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
   /**
-   * A table inside a bordered group (a settings group, a chat message): the
-   * frame, edges 16px in, no line under the last row.
+   * A table that is a card of its own (in a settings group, a chat message):
+   * the card's edge, words 16px in, no line under the last row.
    */
   readonly framed?: boolean | undefined;
 };
@@ -313,7 +314,9 @@ export function TableContainer({
       tabIndex={0}
       className={cn(
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
-        framed && ["rounded-card border bg-card", COMPACT],
+        framed
+          ? ["rounded-card bg-card shadow-card", COMPACT]
+          : "md:-mx-(--werft-table-padding-x)",
         className,
       )}
       {...props}
@@ -450,8 +453,7 @@ export function TableBody({
     <tbody
       data-slot="table-body"
       className={cn(
-        // Square and edge to edge, so the pointer's row and the selected one
-        // beside it stay two. The motion token is 0ms under reduced motion.
+        // The motion token is 0ms under reduced motion.
         "max-md:group-data-[stack]/table:block md:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
@@ -522,8 +524,7 @@ export type TableRowProps = ComponentProps<"tr"> & {
    */
   readonly inactive?: boolean | undefined;
   /**
-   * The row whose detail is open beside the table: a darker ground than the
-   * pointer's. Drawn only where DetailLayout shows its panel as a column (its
+   * The row whose detail is open beside the table: a pale blue ground. Drawn only where DetailLayout shows its panel as a column (its
    * container is 70rem wide): below that the detail is a sheet that hides what
    * it was opened from, so no row is marked.
    */
@@ -546,7 +547,7 @@ export function TableRow({
         // The second class keeps the ground under the pointer: without the
         // attribute in it, the body's hover rule would win.
         selected &&
-          "@min-[70rem]:[&>td]:bg-active @min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
+          "@min-[70rem]:[&>td]:bg-picked @min-[70rem]:data-[selected]:[&:hover>td]:bg-picked",
         className,
       )}
       {...props}
@@ -606,7 +607,7 @@ export function TableHead({
       data-ratio={ratio}
       className={cn(
         CELL,
-        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground leading-5",
+        "h-[var(--werft-row-head-min-height)] text-left font-medium text-caption text-muted-foreground leading-5",
         CELL_VARIANT[variant],
         className,
       )}
@@ -656,7 +657,7 @@ export function TableCell({
       {summary === undefined ? null : (
         <div
           data-slot="table-summary"
-          className="mt-1 hidden truncate font-normal text-caption text-subtle-foreground leading-[var(--werft-leading-caption)] max-md:group-data-[stack]/table:block"
+          className="mt-1 hidden truncate font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
         >
           {summary}
         </div>

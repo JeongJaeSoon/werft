@@ -240,6 +240,9 @@ function AuthedShell() {
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
+  // Agents are drawn by the characters this list holds. The sidebar reads it
+  // where there is one.
+  useQuery({ ...agentsQuery(client), enabled: phone });
   const tabs =
     phone &&
     ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>

@@ -309,7 +309,7 @@ export function SessionOverviewRow({
             {session.title ?? withheld ?? shortId}
           </Text>
           {session.preview && messages.preview ? (
-            <Badge variant="violet" className="shrink-0">
+            <Badge variant="gray" className="shrink-0">
               {messages.preview}
             </Badge>
           ) : null}

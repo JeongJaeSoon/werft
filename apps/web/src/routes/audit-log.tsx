@@ -9,6 +9,7 @@ import type {
   AuditEventKind,
   AuditExportEnd,
   AuditExportWaiting,
+  CountAuditEventsResponse,
   ListAuditEventsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -24,8 +25,10 @@ import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
   CursorListFailure,
+  LIST_READ,
   ListPagination,
   useCursorPage,
+  useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -39,8 +42,6 @@ import { AuditTable } from "./audit-log-table.tsx";
 import { AuditRetention } from "./audit-retention.tsx";
 import { AuditTabs, CATEGORY } from "./audit-view.tsx";
 
-/** Rows on one page of the list. */
-export const AUDIT_PAGE_SIZE = 50;
 // The contract's; the web takes contracts as types only, so a test pins it.
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
 
@@ -215,7 +216,7 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
           params: {
             query: {
               ...query,
-              limit: AUDIT_PAGE_SIZE,
+              limit: LIST_READ,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -227,6 +228,22 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
     gcTime: 0,
     retry: false,
   });
+}
+
+/** How many records the filters match; the API stops counting at 1,000. */
+function auditCountQuery(client: ApiClient, filter: Filter) {
+  const query = queryOf(filter);
+  return {
+    queryKey: scopedKey(client, "audit-events", "count", query),
+    queryFn: async () =>
+      (
+        (await unwrap(
+          client.GET("/v1/audit/events/counts", { params: { query } }),
+        )) as CountAuditEventsResponse
+      ).total,
+    gcTime: 0,
+    retry: false,
+  };
 }
 
 /** Every member a person can be picked from. */
@@ -290,14 +307,16 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   const [filter, setFilter] = useState<Filter>(() =>
     filterOf(search, Date.now()),
   );
-  const [page, setPage] = useState(1);
+  const [from, goTo] = useListFrom();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pages = useInfiniteQuery(auditPagesQuery(client, filter));
+  // Failed or not answered yet, the list only does not say how many.
+  const count = useQuery(auditCountQuery(client, filter)).data;
   const listed = useCursorPage({
     list: pages,
-    page,
-    pageSize: AUDIT_PAGE_SIZE,
-    onPageChange: setPage,
+    from,
+    ...(count?.more ? { over: count.count } : { total: count?.count }),
+    goTo,
   });
   // A person no longer in the workspace is shown by id.
   const people = useQuery(auditActorsQuery(client));
@@ -311,7 +330,7 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   );
   const pick = (next: Partial<Filter>) => {
     setFilter((current) => ({ ...current, ...next }));
-    setPage(1);
+    if (from > 1) goTo(1, { replace: true });
     setOutcome(null);
   };
   const filters = useRef<HTMLDivElement>(null);
@@ -426,7 +445,7 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
             people={nameOf}
             agents={agentNameOf}
           />
-          <CursorListFailure list={pages} page={listed} />
+          <CursorListFailure list={pages} />
           <ListPagination list={listed} />
         </div>
       )}

@@ -53,16 +53,16 @@ export function DangerZone({
     >
       {/* A page may zero the row padding so unframed rows sit on its edge;
           rows inside the red box need it back, as in SettingsSection. */}
-      <div className="flex flex-col gap-4 [--werft-row-padding-x:var(--werft-space-4)]">
+      <div className="flex flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
         <Heading
           id={headingId}
-          className="m-0 font-medium text-body text-destructive leading-5"
+          className="m-0 font-semibold text-destructive text-part tracking-[-0.01em]"
         >
           {title}
         </Heading>
         <RowList
           variant="joined"
-          className="border-destructive [&>li]:border-b-[var(--werft-tone-danger-border)]"
+          className="border border-destructive shadow-none [&>li]:border-b-[var(--werft-tone-danger-border)]"
         >
           {children}
         </RowList>

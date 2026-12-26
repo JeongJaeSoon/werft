@@ -109,6 +109,7 @@ export function CommandSearch({
       <DialogContent
         data-slot="command-search"
         aria-describedby={undefined}
+        keepFocus={true}
         // Under the top of the screen rather than centred, so the box stays
         // put while its list grows and shrinks. Its shadow alone sets it off.
         className="top-[12vh] translate-y-0 gap-0 overflow-hidden border-0 p-0 sm:max-w-[var(--werft-layout-command-width)]"
@@ -300,7 +301,7 @@ function CommandSearchBody({
                 data-slot="command-search-item"
                 data-active={index === at || undefined}
                 className={cn(
-                  "flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
+                  "flex min-h-9 max-md:min-h-11 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
                   "data-[active]:bg-hover",
                   "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground [&>[data-slot=avatar]]:shrink-0",
                 )}

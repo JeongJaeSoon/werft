@@ -100,12 +100,7 @@ import { PhoneNavExamples } from "./phone-nav-examples.tsx";
 function noop(): void {}
 
 const searchAvatar = (name: string) => (
-  <Avatar
-    shape="square"
-    tone={1}
-    initials={avatarInitials(name)}
-    className="rounded-[var(--werft-radius-sm)]"
-  />
+  <Avatar shape="square" initials={avatarInitials(name)} />
 );
 
 // The menu search's rows: agents and sessions, then the menus, then the
@@ -635,17 +630,10 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           </Table>
         </TableContainer>
         <Pagination
-          className="mt-3"
-          page={2}
-          pageCount={26}
-          onPageChange={noop}
           range="312개 가운데 13–24"
-          messages={{
-            label: "쪽 이동",
-            previous: "이전",
-            next: "다음",
-            page: (page) => `${page}쪽`,
-          }}
+          onPrevious={noop}
+          onNext={noop}
+          messages={{ label: "쪽 이동", previous: "이전", next: "다음" }}
         />
       </div>
       <TableContainer label="채널" framed={true}>

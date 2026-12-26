@@ -94,7 +94,8 @@ export function DetailLayout({
             "grid grid-cols-[minmax(0,1fr)] items-start gap-6",
             beside === "chat"
               ? "lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]"
-              : "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
+              : // A picked row's ground hangs into the gap: 24px are left beside it.
+                "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)] @min-[70rem]:gap-x-9",
           )}
         >
           {children}
@@ -213,7 +214,7 @@ export function DetailPanel({
         data-slot="detail-panel"
         aria-label={label}
         className={cn(
-          "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card border px-4 pb-4",
+          "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-card px-4 pb-4 shadow-card",
           chat ? "pt-1 lg:block" : "pt-4 @min-[70rem]:block",
           className,
         )}
@@ -226,6 +227,7 @@ export function DetailPanel({
         title={label}
         closeLabel={closeLabel}
         side={drawer ? "right" : "bottom"}
+        phone="page"
         showTitle={!chat}
       >
         {children}

@@ -229,7 +229,9 @@ function CallRow({
         <TwoLines first={model} second={connection} />
       </td>
       <td className={cn(CELL, ROOMY)} title={agent}>
-        <Marked mark={<AgentMark label={agent} />}>{agent}</Marked>
+        <Marked mark={<AgentMark id={call.agent_id} label={agent} />}>
+          {agent}
+        </Marked>
       </td>
       <td className={cn(CELL, WIDE, "py-2")}>
         <TwoLines whole first={place} second={<CallWorkText call={call} />} />

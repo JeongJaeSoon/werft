@@ -40,7 +40,7 @@ export function MenuItem({
       data-tone={tone}
       {...(asChild ? {} : { type: "button" as const })}
       className={cn(
-        "flex h-[var(--werft-control-height)] w-full items-center gap-2 rounded-control border-0 bg-transparent px-2 text-start text-control text-foreground no-underline transition-[background-color] not-disabled:not-aria-disabled:hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:opacity-50 aria-disabled:opacity-50 motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
+        "flex h-[var(--werft-control-height)] w-full items-center gap-2 max-md:h-11 rounded-control border-0 bg-transparent px-2 text-start text-control text-foreground no-underline transition-[background-color] not-disabled:not-aria-disabled:hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:opacity-50 aria-disabled:opacity-50 motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
         tone === "danger" && "text-destructive",
         className,
       )}

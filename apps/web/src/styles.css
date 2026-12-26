@@ -34,10 +34,10 @@ html {
 
 body {
   margin: 0;
-  background: var(--werft-color-surface);
+  background: var(--werft-color-canvas);
   color: var(--werft-color-foreground);
   font-family: var(--werft-font-sans);
-  font-size: var(--werft-text-label);
+  font-size: var(--werft-text-sm);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   /* Korean breaks between words, not syllables; a word too long still wraps. */

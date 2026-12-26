@@ -246,7 +246,7 @@ export function CallPlot({
       aria-hidden="true"
       width={width}
       height={PLOT_HEIGHT}
-      className="block overflow-visible text-2xs [&_text]:fill-(--werft-color-subtle-foreground)"
+      className="block overflow-visible text-caption[&_text]:fill-(--werft-color-subtle-foreground)"
     >
       <defs>
         <pattern

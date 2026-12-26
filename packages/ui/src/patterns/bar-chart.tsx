@@ -225,7 +225,7 @@ export function ChartXAxis({
       ref={axis}
       aria-hidden="true"
       data-axis="x"
-      className="relative col-start-2 h-5.5 text-2xs text-subtle-foreground leading-4"
+      className="relative col-start-2 h-5.5 text-caption text-subtle-foreground leading-4"
     >
       {fittedLabelIndexes(labels, place, plot).map((index) => {
         const { at, align } = labelAnchor(index, labels.length, place);
@@ -443,8 +443,8 @@ function FullChart({
         aria-hidden="true"
         data-axis="y"
         className={cn(
-          "relative text-right text-subtle-foreground leading-4",
-          small ? "h-27 w-9 text-2xs" : "h-40 text-caption tabular-nums",
+          "relative text-right text-caption text-subtle-foreground leading-4",
+          small ? "h-27 w-9" : "h-40 tabular-nums",
         )}
       >
         {ticks.map((tick, index) => (

@@ -16,13 +16,13 @@ function bubble(side: "self" | "other"): HTMLElement {
 }
 
 describe("ChatMessage 말풍선", () => {
-  test("모서리는 카드 모서리, 안쪽은 8·12, 줄 높이는 1.35rem이다", () => {
+  test("모서리는 카드 모서리, 안쪽은 8·12, 줄 높이는 말풍선 토큰이다", () => {
     const classes = bubble("other").className.split(" ");
     expect(classes).toContain("rounded-card");
     expect(classes).not.toContain("rounded-2xl");
     expect(classes).toContain("px-3");
     expect(classes).toContain("py-2");
-    expect(classes).toContain("leading-[1.35rem]");
+    expect(classes).toContain("leading-(--werft-leading-bubble)");
   });
 
   test.each(["self", "other"] as const)(

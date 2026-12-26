@@ -20,8 +20,10 @@ import {
 } from "../i18n/i18n.tsx";
 import {
   CursorListFailure,
+  LIST_READ,
   ListPagination,
   useCursorPage,
+  useLocalFrom,
 } from "./list-pages.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import { TurnOffWatchDialog } from "./turn-off-watch.tsx";
@@ -45,7 +47,6 @@ export type WatchScope =
   | { readonly session_id: string }
   | Record<string, never>;
 
-export const WATCH_PAGE_SIZE = 50;
 const WATCH_READ_LIMIT = 100;
 
 // A value a later server adds still lists, as unknown.
@@ -107,7 +108,7 @@ function watchPagesQuery(
   return infiniteQueryOptions({
     queryKey: [...watchesKey(client), "pages", scope, show],
     queryFn: ({ pageParam }) =>
-      readWatches(client, scope, show, WATCH_PAGE_SIZE, pageParam),
+      readWatches(client, scope, show, LIST_READ, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
@@ -363,13 +364,9 @@ export function WatchPages({
   readonly empty: ReactNode;
   readonly children: (rows: readonly Watch[]) => ReactNode;
 }) {
-  const [page, setPage] = useState(1);
-  const listed = useCursorPage({
-    list: pages,
-    page,
-    pageSize: WATCH_PAGE_SIZE,
-    onPageChange: setPage,
-  });
+  // The open and the ended stand on one screen, so neither has the address.
+  const [from, goTo] = useLocalFrom();
+  const listed = useCursorPage({ list: pages, from, goTo });
   if (pages.isPending) return loading;
   if (pages.error && !pages.data?.pages.some((one) => one.items.length > 0)) {
     return (
@@ -384,7 +381,7 @@ export function WatchPages({
       className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
     >
       {children(listed.items)}
-      <CursorListFailure list={pages} page={listed} />
+      <CursorListFailure list={pages} />
       <ListPagination list={listed} />
     </div>
   );

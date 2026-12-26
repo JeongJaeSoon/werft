@@ -40,13 +40,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
 import {
@@ -56,12 +50,14 @@ import {
 import { DockerGuide } from "../components/docker-guide.tsx";
 import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
+  COUNT_STOPS,
   CursorListFailure,
-  type GoToPage,
+  type GoTo,
   isPaged,
+  LIST_READ,
   ListPagination,
-  pageParam,
   useCursorPage,
+  useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
@@ -172,28 +168,18 @@ export interface SessionsSearch {
    * agent's page links to them.
    */
   readonly left?: 1;
-  /** Absent on the first page. */
-  readonly page?: number;
 }
-
-/** Rows on one page of the sessions list. */
-export const SESSIONS_PAGE_SIZE = 12;
-
-/**
- * The list's filters as the address holds them; a screen beside the list
- * applies one by navigating to /sessions with these.
- */
-export type SessionsFilterState = Omit<SessionsSearch, "page">;
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * The address after a filter change: a field left out keeps its value, null
- * clears it, and the page goes back to the first. `left` is of the agent it
- * came with, so another agent, or none, ends it.
+ * clears it. The list's `from` is not carried over, so it opens on the first
+ * page. `left` is of the agent it came with, so another agent, or none, ends
+ * it.
  */
 export function withSessionsFilter(
-  current: SessionsFilterState,
+  current: SessionsSearch,
   change: {
     readonly status?: SessionFilter | null;
     readonly relation?: SessionRelationFilter | null;
@@ -226,7 +212,6 @@ export function sessionsSearch(
   const status = filterNamed(search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
   const agentId = search.agent_id;
-  const page = pageParam(search.page);
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
@@ -236,7 +221,6 @@ export function sessionsSearch(
           ...(search.left === 1 ? { left: 1 as const } : {}),
         }
       : {}),
-    ...(page ? { page } : {}),
   };
 }
 
@@ -376,7 +360,8 @@ export function SessionsScreen() {
   const hidden = counts.data ? hiddenCount(counts.data, tab) : 0;
   // Everyone else's counts are of the sessions they can see.
   const countsAll = useHasPermission("session.admin_list");
-  // A new filter leaves `page` out, so it opens on the first page.
+  const [from, goTo] = useListFrom();
+  // A new filter leaves `from` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
       search: next,
@@ -384,21 +369,6 @@ export function SessionsScreen() {
       // the back button with filter entries.
       replace: true,
     });
-  // Each page is its own entry, so the back button returns to the last one.
-  const goToPage = useCallback<GoToPage>(
-    (page, options) =>
-      void navigate({
-        search: {
-          ...(status ? { status } : {}),
-          ...(relation ? { relation } : {}),
-          ...(agentId ? { agent_id: agentId } : {}),
-          ...(left ? { left } : {}),
-          ...(page > 1 ? { page } : {}),
-        },
-        replace: options?.replace ?? false,
-      }),
-    [navigate, status, relation, agentId, left],
-  );
   const pickRelation = (next: string) =>
     go(
       withSessionsFilter(address, {
@@ -438,7 +408,7 @@ export function SessionsScreen() {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                if (address.page) goToPage(1, { replace: true });
+                if (from > 1) goTo(1, { replace: true });
               }}
               wrapperClassName="w-full max-w-none flex-none sm:w-65"
             />
@@ -482,16 +452,16 @@ export function SessionsScreen() {
               ...(status ? { status } : {}),
               ...narrowed,
             }}
-            total={
-              // "1,000+" is no total: the pages run on by the list alone.
-              counts.isPlaceholderData ||
-              listed === undefined ||
-              typeof countText(listed, tab) === "string"
-                ? undefined
-                : listed
+            count={
+              counts.isPlaceholderData || listed === undefined
+                ? {}
+                : // "1,000+" is no total: the pages run on by the list alone.
+                  typeof countText(listed, tab) === "string"
+                  ? { over: COUNT_STOPS }
+                  : { total: listed }
             }
-            page={address.page ?? 1}
-            onPageChange={goToPage}
+            from={from}
+            goTo={goTo}
             onClear={clear}
             note={
               hidden > 0 ? (
@@ -595,8 +565,7 @@ function useFollowListRefresh() {
   }, [client, queryClient]);
 }
 
-interface SessionsFilter
-  extends Pick<SessionsFilterState, "relation" | "agent_id"> {
+interface SessionsFilter extends Pick<SessionsSearch, "relation" | "agent_id"> {
   /** One status, or several with commas between, as the API takes them. */
   readonly status?: string;
   readonly admission_state?: string;
@@ -621,7 +590,7 @@ export function useListedSessions(filter: SessionsFilter) {
             query: {
               ...filter,
               ...(pageParam ? { cursor: pageParam } : {}),
-              limit: SESSIONS_PAGE_SIZE,
+              limit: LIST_READ,
             },
           },
         }),
@@ -665,9 +634,9 @@ export function useSessionCounts(filter: Omit<SessionsFilter, "status"> = {}) {
 /** The caller's sessions for the filters picked, a page at a time. */
 function SessionsView({
   filter,
-  total,
-  page,
-  onPageChange,
+  count,
+  from,
+  goTo,
   onClear,
   note,
 }: {
@@ -675,9 +644,9 @@ function SessionsView({
   readonly note: ReactNode;
   readonly filter: SessionsFilter;
   /** The tab's count, for the same relation and search. */
-  readonly total: number | undefined;
-  readonly page: number;
-  readonly onPageChange: GoToPage;
+  readonly count: { readonly total?: number; readonly over?: number };
+  readonly from: number;
+  readonly goTo: GoTo;
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
@@ -688,11 +657,10 @@ function SessionsView({
   const stale = sessions.isPlaceholderData;
   const listed = useCursorPage({
     list: sessions,
-    page,
-    pageSize: SESSIONS_PAGE_SIZE,
-    total,
+    from,
+    ...count,
     stale,
-    onPageChange,
+    goTo,
   });
   const busy = stale || listed.busy;
 
@@ -740,16 +708,16 @@ function SessionsView({
       data-busy={busy}
       className="flex flex-col items-start gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
     >
-      <SessionsOverview sessions={listed.items} />
+      <SessionsOverview sessions={listed.items} paged={isPaged(listed)} />
       {isApiError(sessions.error, "FORBIDDEN") ? (
         // Asking again would be refused again: say who may see it instead.
         <StatusScreen kind="forbidden" />
       ) : (
-        <CursorListFailure list={sessions} page={listed} />
+        <CursorListFailure list={sessions} />
       )}
       {note}
       {/* The last filter's pages would lead past the new one's rows. */}
-      {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
+      {stale ? null : <ListPagination list={listed} />}
     </div>
   );
 }

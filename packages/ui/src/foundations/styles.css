@@ -6,6 +6,7 @@
 
 @import "./fonts.css";
 @import "./tokens.css";
+@import "./character.css";
 
 /* Rules live in the `werft` layer; tokens.css explains its place in the cascade. */
 @layer werft {
@@ -118,6 +119,62 @@
     color: var(--werft-color-subtle-foreground);
   }
 
+  /*
+   * A table on the page (TableContainer without `framed`) hangs its edge
+   * padding outside the words, so a row's ground has round ends there while
+   * the words keep the title's edge. The thin line under a row is drawn, not a
+   * border, so it can end where the words end, and it gives way to a ground on
+   * either side of it. A phone's stacked rows keep their own line (table.tsx).
+   */
+  @media (min-width: 48rem) {
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > :is(thead, tbody)
+      > tr {
+      > :is(th, td) {
+        border-bottom-color: transparent;
+        background-image: linear-gradient(
+          var(--werft-color-border),
+          var(--werft-color-border)
+        );
+        background-position: 0 100%;
+        background-repeat: no-repeat;
+        background-size: 100% 1px;
+      }
+      > :first-child {
+        background-position-x: var(--werft-table-padding-x);
+      }
+      > :last-child {
+        background-size: calc(100% - var(--werft-table-padding-x)) 1px;
+      }
+      > td:first-child {
+        border-start-start-radius: var(--werft-radius-row);
+        border-end-start-radius: var(--werft-radius-row);
+      }
+      > td:last-child {
+        border-start-end-radius: var(--werft-radius-row);
+        border-end-end-radius: var(--werft-radius-row);
+      }
+    }
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > tbody
+      > :is(tr:hover, tr:has(+ tr:hover), tr:last-child)
+      > td {
+      background-image: none;
+    }
+  }
+  /* As wide as the detail panel's column needs: only there is a row picked. */
+  @container (min-width: 70rem) {
+    [data-slot="table-container"]:not([data-framed])
+      > [data-slot="table"]
+      > tbody
+      > :is(tr[data-selected], tr:has(+ tr[data-selected]))
+      > td {
+      background-image: none;
+    }
+  }
+
   .werft-visually-hidden {
     position: absolute;
     width: 1px;
@@ -219,9 +276,9 @@
     flex-direction: column;
     gap: var(--werft-space-2);
     padding: var(--werft-space-4);
-    border: 1px solid var(--werft-color-border);
     border-radius: var(--werft-radius-card);
     background: var(--werft-color-surface);
+    box-shadow: var(--werft-shadow-card);
     font-family: var(--werft-font-sans);
     color: var(--werft-color-foreground);
     font-size: var(--werft-text-sm);
@@ -387,7 +444,7 @@
   .werft-state__title {
     margin: 0;
     color: var(--werft-color-foreground);
-    font-size: var(--werft-text-label);
+    font-size: var(--werft-text-sm);
     font-weight: var(--werft-weight-medium);
   }
 
@@ -488,7 +545,6 @@
     overflow-y: auto;
     padding: var(--werft-space-4);
     transform: translate(-50%, -50%);
-    border: 1px solid var(--werft-color-border);
     border-radius: var(--werft-radius-card);
     background: var(--werft-color-surface);
     box-shadow: var(--werft-shadow-pop);
@@ -502,8 +558,8 @@
 
   .werft-dialog__title {
     margin: 0;
-    font-size: var(--werft-text-label);
-    font-weight: var(--werft-weight-medium);
+    font-size: var(--werft-text-sm);
+    font-weight: var(--werft-weight-strong);
   }
 
   .werft-dialog__consequence {
@@ -542,6 +598,124 @@
     from {
       opacity: 0;
       transform: translate(-50%, calc(-50% + var(--werft-space-2)));
+    }
+  }
+
+  /*
+   * Windows on a phone ------------------------------------------------------
+   * Every dialog and sheet, whatever its own classes say: what is done rises
+   * from the bottom, as tall as what is in it; what is looked at covers the
+   * screen. The behaviour is in phone-window.ts.
+   */
+  @media (width < 48rem) {
+    [data-phone-window] {
+      --werft-window-foot: max(
+        var(--werft-space-4),
+        env(safe-area-inset-bottom, 0px)
+      );
+      inset: auto 0 0;
+      width: 100%;
+      max-width: none;
+      max-height: calc(100dvh - var(--werft-space-6));
+      margin: 0;
+      padding-bottom: var(--werft-window-foot);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      /* What takes the focus scrolls clear of the head and the buttons. */
+      scroll-padding-block: 4rem 5.5rem;
+      translate: none;
+      transform: none;
+      border-radius: var(--werft-radius-sheet) var(--werft-radius-sheet) 0 0;
+      outline: none;
+    }
+    [data-phone-window="sheet"] {
+      animation: werft-sheet-in var(--werft-motion-slow)
+        var(--werft-motion-ease-panel);
+    }
+    [data-phone-window="page"] {
+      display: flex;
+      flex-direction: column;
+      inset: 0;
+      height: 100dvh;
+      max-height: none;
+      padding-top: 0;
+      border-radius: 0;
+      animation: werft-page-in var(--werft-motion-normal)
+        var(--werft-motion-ease-panel);
+    }
+    [data-phone-window="page"] > * {
+      flex: none;
+    }
+    [data-phone-window="sheet"][data-keyboard] {
+      bottom: var(--werft-keyboard);
+      height: calc(var(--werft-seen) - var(--werft-space-2));
+      max-height: calc(var(--werft-seen) - var(--werft-space-2));
+      animation: none;
+    }
+    /* One window at a time: the one it came from waits, with what is in it. */
+    [data-phone-window][data-covered],
+    [data-slot="dialog-overlay"]:has(+ [data-covered]) {
+      visibility: hidden;
+    }
+    [data-phone-window] textarea {
+      resize: none;
+    }
+
+    [data-slot="window-back"] {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: var(--werft-space-1);
+      min-height: 3.5rem;
+      margin-inline: calc(-1 * var(--werft-space-4));
+      padding-inline: var(--werft-space-1) var(--werft-space-4);
+      background: var(--werft-color-surface);
+    }
+
+    /* The buttons stay at the window's foot while what is above scrolls. */
+    [data-phone-window] :is([data-slot="dialog-footer"], [data-window-foot]) {
+      position: sticky;
+      bottom: calc(-1 * var(--werft-window-foot));
+      z-index: 2;
+      display: flex;
+      flex-flow: row wrap;
+      gap: var(--werft-space-2);
+      margin: auto calc(-1 * var(--werft-space-4))
+        calc(-1 * var(--werft-window-foot));
+      padding: var(--werft-space-3) var(--werft-space-4)
+        var(--werft-window-foot);
+      background: var(--werft-color-surface);
+    }
+    [data-phone-window="page"]
+      :is([data-slot="dialog-footer"], [data-window-foot]) {
+      border-top: 1px solid var(--werft-color-border);
+    }
+    [data-phone-window]
+      :is([data-slot="dialog-footer"], [data-window-foot])
+      > [data-werft-button] {
+      flex: 1 1 auto;
+      height: 2.75rem;
+    }
+    [data-phone-window]
+      [data-slot="dialog-footer"]
+      > [data-werft-button][data-variant="ghost"] {
+      box-shadow: var(--werft-shadow-control);
+      color: var(--werft-color-foreground);
+    }
+  }
+
+  @keyframes werft-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  @keyframes werft-page-in {
+    from {
+      opacity: 0;
+      transform: translateX(var(--werft-space-6));
     }
   }
 
@@ -611,7 +785,9 @@
     .werft-button__spinner,
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
-    .werft-dialog {
+    .werft-dialog,
+    [data-phone-window="sheet"],
+    [data-phone-window="page"] {
       animation: none;
     }
 

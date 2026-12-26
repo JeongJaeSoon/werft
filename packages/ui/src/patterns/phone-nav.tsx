@@ -42,7 +42,7 @@ export function PhoneHeader({
     <header
       data-slot="phone-header"
       className={cn(
-        "sticky top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-1 border-b bg-surface pr-2 pl-4 md:hidden",
+        "sticky top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-1 bg-background pr-2 pl-4 md:hidden",
         className,
       )}
       {...props}
@@ -50,7 +50,7 @@ export function PhoneHeader({
       {back ? <span className="-ml-2 flex flex-none">{back}</span> : null}
       <span
         data-slot="phone-header-title"
-        className="min-w-0 flex-1 truncate font-medium text-body leading-5"
+        className="min-w-0 flex-1 truncate font-semibold text-part tracking-[-0.015em]"
       >
         {title}
       </span>
@@ -106,7 +106,7 @@ export function PhoneTabBar({
     <nav
       data-slot="phone-tab-bar"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-20 grid h-(--werft-layout-mobile-tabbar-height) auto-cols-fr grid-flow-col border-t bg-surface md:hidden",
+        "fixed inset-x-0 bottom-0 z-20 grid h-(--werft-layout-mobile-tabbar-height) auto-cols-fr grid-flow-col border-t bg-background md:hidden",
         className,
       )}
       {...props}
@@ -172,7 +172,7 @@ export function PhoneTab({
     ...child?.props,
     "data-slot": "phone-tab",
     className: cn(
-      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-2xs text-subtle-foreground leading-4 no-underline",
+      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-caption text-subtle-foreground leading-4 no-underline",
       "hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text",
       FOCUS,
       className,
@@ -252,7 +252,7 @@ export function PhoneMenuRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         {description ? (
-          <span className="text-caption text-subtle-foreground leading-5">
+          <span className="text-description text-subtle-foreground leading-5">
             {description}
           </span>
         ) : null}

@@ -7,13 +7,12 @@ import {
 import type { AgentListItem } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
 } from "@werft-ai/react/components";
 import {
-  Avatar,
-  avatarInitials,
   Button,
   DetailLayout,
   DetailPanel,
@@ -126,12 +125,7 @@ function AgentConversation({
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               {/* On a phone the header line already says the name. */}
               <h1 className="m-0 flex min-w-0 items-center gap-3 font-medium text-title max-md:sr-only">
-                <Avatar
-                  size="lg"
-                  shape="square"
-                  tone={1}
-                  initials={avatarInitials(agent.name)}
-                />
+                <AgentFace agent={agent} size="lg" />
                 <span className="[overflow-wrap:anywhere]">{agent.name}</span>
               </h1>
               <RosterStateText state={rosterState(agent)} />

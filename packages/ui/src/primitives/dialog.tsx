@@ -1,8 +1,17 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import type { ComponentProps, JSX } from "react";
+import { ChevronLeft } from "lucide-react";
+import {
+  type ComponentProps,
+  createContext,
+  type JSX,
+  type ReactNode,
+  useContext,
+  useState,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { holdRepeats } from "./button.tsx";
+import { useMergedRef, usePhoneWindow } from "../foundations/phone-window.ts";
+import { Button, holdRepeats } from "./button.tsx";
 
 /*
  * shadcn/ui new-york Dialog — with sheet.tsx, the only place packages/ui
@@ -12,13 +21,37 @@ import { holdRepeats } from "./button.tsx";
  * comes from the caller's styles, which also own reduced-motion. The overlay
  * reads the overlay token instead of `bg-black/50`: colours live in tokens.css.
  * 480px wide, 16px padding, a 14px title: one width for form and confirm
- * dialogs, unless a dialog passes its own.
+ * dialogs, unless a dialog passes its own. On a phone none of that holds: a
+ * dialog rises from the bottom, or with `phone="page"` covers the screen
+ * (foundations/phone-window.ts).
  */
 
-export function Dialog(
-  props: ComponentProps<typeof DialogPrimitive.Root>,
-): JSX.Element {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+/** Closes the window around it, as its own close button would. */
+export const CloseWindowContext = createContext<() => void>(() => {});
+
+export function Dialog({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Root>): JSX.Element {
+  // Held here rather than by Radix, whose own state has no way in for the
+  // phone's Back.
+  const [own, setOwn] = useState(defaultOpen);
+  const change = (next: boolean) => {
+    if (open === undefined) setOwn(next);
+    onOpenChange?.(next);
+  };
+  return (
+    <CloseWindowContext.Provider value={() => change(false)}>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        open={open ?? own}
+        onOpenChange={change}
+        {...props}
+      />
+    </CloseWindowContext.Provider>
+  );
 }
 
 export function DialogTrigger(
@@ -52,25 +85,76 @@ export function DialogOverlay({
   );
 }
 
+/** The line at the top of a phone's page window: the way back, then its name. */
+export function WindowBack({
+  label,
+  children,
+}: {
+  /** The button's name, in the screen's language: "뒤로". */
+  readonly label: string;
+  readonly children?: ReactNode;
+}): JSX.Element {
+  return (
+    <div data-slot="window-back" className="md:hidden">
+      <DialogClose asChild>
+        <Button type="button" variant="ghost" size="icon" aria-label={label}>
+          <ChevronLeft aria-hidden="true" className="size-5" />
+        </Button>
+      </DialogClose>
+      {children}
+    </div>
+  );
+}
+
+export type DialogContentProps = ComponentProps<
+  typeof DialogPrimitive.Content
+> & {
+  readonly overlayClassName?: string | undefined;
+  /** A search, whose field keeps the focus as it opens on a phone. */
+  readonly keepFocus?: boolean | undefined;
+} & (
+    | { readonly phone?: "sheet" | undefined; readonly backLabel?: undefined }
+    // For what is only looked at; give it an address, which Back leaves.
+    | { readonly phone: "page"; readonly backLabel: string }
+  );
+
 export function DialogContent({
   className,
   overlayClassName,
+  keepFocus,
+  phone = "sheet",
+  backLabel,
+  ref,
   children,
+  onOpenAutoFocus,
+  onInteractOutside,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & {
-  readonly overlayClassName?: string | undefined;
-}): JSX.Element {
+}: DialogContentProps): JSX.Element {
+  const close = useContext(CloseWindowContext);
+  const onPhone = usePhoneWindow({ kind: phone, close, keepFocus });
+  const mergedRef = useMergedRef(onPhone.ref, ref);
   return (
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-card border bg-background p-4 shadow-pop sm:max-w-[30rem]",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-card bg-popover p-4 shadow-pop sm:max-w-[30rem]",
           className,
         )}
+        {...onPhone.props}
         {...props}
+        ref={mergedRef}
+        onOpenAutoFocus={(event) => {
+          onOpenAutoFocus?.(event);
+          onPhone.onOpenFocus(event);
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (onPhone.holds()) event.preventDefault();
+        }}
       >
+        {backLabel === undefined ? null : <WindowBack label={backLabel} />}
         {children}
       </DialogPrimitive.Content>
     </DialogPortal>
@@ -114,7 +198,7 @@ export function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-medium text-body leading-5", className)}
+      className={cn("font-semibold text-control leading-5", className)}
       {...props}
     />
   );

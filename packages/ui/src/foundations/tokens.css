@@ -1,6 +1,7 @@
 /*
  * The single source of design tokens. Light is the default and dark is derived
- * here; no other file in the repo may define a colour.
+ * here; no other file in the repo may define a colour. The values are the
+ * reference design's rules (README, "토큰"), and styles.test.ts holds them.
  *
  * Tokens are plain custom properties under `--werft-*` rather than a Tailwind 4
  * `@theme` block, because `@theme` only survives Tailwind's compiler and this
@@ -23,81 +24,64 @@
     color-scheme: light dark;
 
     /*
-     * Greys lean towards blueprint ink: a white surface, slate-tinted sidebar,
-     * lines and text, and the blue accent unchanged. Every text grey holds
-     * 4.5:1 on every surface and tone background it can sit on (styles.test.ts
-     * measures them).
-     *
-     * The sidebar sits on `sidebar`, the main column and its cards on one
-     * `surface`. A sidebar nav row takes `sidebar-hover` under the pointer and
-     * `sidebar-selected` when it is the current page.
+     * One ground, `canvas`. Lists and tables lie on it with thin lines; what
+     * stands by itself (a figure, a chart, a group of settings, the panel
+     * beside a list) is a card on `surface`, which in dark is a step lighter.
+     * Greys have no blue in them. Blue is what can be pressed or is picked,
+     * and the dot of work in progress. Every text grey holds 4.5:1 on every
+     * surface and tone background it can sit on.
      */
-    --werft-color-sidebar: #f5f7fa;
-    --werft-color-sidebar-hover: #edf0f5;
-    --werft-color-sidebar-accent: #e4e8ef;
-    /* The current page's row: accent at 10% over `sidebar`, its text and icon
-     in accent (4.71:1). Hover stays neutral. */
-    --werft-color-sidebar-selected: #dce8f6;
-    --werft-color-sidebar-selected-text: #0060d1;
+    --werft-color-canvas: #ffffff;
     --werft-color-surface: #ffffff;
-    /* The main background's old name, still read by apps/docs. */
-    --werft-color-canvas: var(--werft-color-surface);
-    --werft-color-surface-sunken: #f5f7fa;
-    /* Any row or button under the pointer, and the selected one. */
-    --werft-color-hover: var(--werft-color-sidebar-hover);
+    --werft-color-surface-sunken: #f6f6f7;
+    --werft-color-sidebar: #f4f4f5;
+    --werft-color-sidebar-hover: #ebebed;
+    --werft-color-sidebar-accent: #e8e8ea;
+    /* The current page in the sidebar and in a page's own contents list. */
+    --werft-color-sidebar-selected: #e5eefc;
+    --werft-color-sidebar-selected-text: #1c5dc7;
+    /* Any row or button under the pointer, and a pressed one. */
+    --werft-color-hover: #f1f1f2;
     --werft-color-active: var(--werft-color-sidebar-accent);
+    /* The row whose detail is open: paler than a selected menu row. */
+    --werft-color-picked: #f1f6fe;
     /*
      * A segmented control (and the default tab list): a borderless grey track
-     * with the picked item raised on it. The thumb is the page white in
-     * light; in dark it is a step above the track, since a shadow barely
-     * shows on near-black.
+     * with the picked item raised on it.
      */
-    --werft-color-segment-track: var(--werft-color-hover);
-    --werft-color-segment-thumb: var(--werft-color-surface);
-    --werft-color-skeleton: #e8ecf2;
+    --werft-color-segment-track: #ececee;
+    --werft-color-segment-thumb: #ffffff;
+    --werft-color-skeleton: #ebebed;
 
-    --werft-color-border: #e5e9ef;
-    --werft-color-border-strong: #cdd3dd;
-    /* A form control's edge: selects, text fields and textareas on all four
-     edges. At rest it is border-strong, one step over the table and card
-     lines, because 3:1 (WCAG 1.4.11) made a form heavier than its card and
-     the card line itself left an empty field lost in its card; the pointer
-     takes it to subtle-foreground (over 3:1) and focus draws the ring.
-     Toolbar controls (search, filter chip, toolbar segments) rest on the
-     card line instead: their icon, placeholder or label names them. */
-    --werft-color-border-input: #cdd3dd;
+    --werft-color-border: #ececee;
+    --werft-color-border-strong: #cfcfd4;
+    /* The edge of a checkbox, a radio or a dashed box. Fields and buttons draw
+     theirs with shadow-control; the pointer takes a field's edge to
+     subtle-foreground (over 3:1) and focus draws the ring. */
+    --werft-color-border-input: #cfcfd4;
     --werft-color-foreground: #111827;
     --werft-color-muted-foreground: #454f60;
-    /* The faintest text, still 4.5:1 on sidebar and surface
-     and on the selected row (sidebar-accent, 4.78:1). */
+    /* The faintest text, still 4.5:1 on every surface. */
     --werft-color-subtle-foreground: #5c6576;
 
-    /*
-     * The single primary action, in the blue of links and checked controls, not
-     * near-black: the console read as black and grey. White holds 4.5:1 on it
-     * and on its hover.
-     */
+    /* The single primary action, in the blue of links and checked controls.
+     White holds 4.5:1 on it and on its hover. */
     --werft-color-accent: #0060d1;
     --werft-color-accent-hover: #0050b0;
     --werft-color-accent-foreground: #ffffff;
     /*
-     * Icon tiles: one quiet ink tile for every card and section mark, so the
-     * session status dot stays the only small colour on a page. The glyph holds
-     * 3:1 on the tile (WCAG 1.4.11).
+     * Icon tiles: one quiet tile for every card and section mark. The glyph
+     * holds 3:1 on the tile (WCAG 1.4.11).
      */
-    --werft-color-tile: #e4e8ef;
+    --werft-color-tile: #ebebed;
     --werft-color-tile-foreground: #454f60;
     /* 4.6:1 on surface; the one focus outline every part draws. */
     --werft-color-focus-ring: #0070f3;
     --werft-color-link: #0060d1;
-    /*
-     * A switch that is on. Not the accent: a near-black "on" beside a grey
-     * "off" did not read as a state change. 3:1 on every surface, and the
-     * surface-coloured thumb 3:1 on it.
-     */
+    /* A switch that is on: 3:1 on every surface, and the thumb 3:1 on it. */
     --werft-color-control-checked: #0060d1;
     /* A switch that is off: its track is the state, so it keeps 3:1 on
-     every surface while control edges (border-input) are lighter. */
+     every surface while control edges are lighter. */
     --werft-color-control-unchecked: #838a97;
     /*
      * A filled destructive button, white text on red, the same in dark: a
@@ -110,78 +94,75 @@
      * Status dots, one per session state. Only the dot is coloured; the label
      * beside it keeps the text colour. 3:1 on surface as a graphic.
      */
-    --werft-color-status-dot-wait: #9a4f00;
+    --werft-color-status-dot-wait: #bd6a00;
     --werft-color-status-dot-run: #0060d1;
-    --werft-color-status-dot-idle: #868d9a;
-    --werft-color-status-dot-done: #0f7a33;
-    --werft-color-status-dot-failed: #c4282d;
+    --werft-color-status-dot-idle: #7a8190;
+    --werft-color-status-dot-done: #1a8a42;
+    --werft-color-status-dot-failed: #d13438;
 
     /*
-     * A chart split by name: the four largest in these, in this order, and
-     * everything past them stacked in the grey rest.
+     * A chart split by name: the largest in these, in this order, and
+     * everything past them stacked in the grey rest. None is a status colour.
      */
-    --werft-color-series-1: #257de0;
-    --werft-color-series-2: #f47230;
-    --werft-color-series-3: #00b894;
-    --werft-color-series-4: #f2a600;
-    --werft-color-series-rest: #868d9a;
+    --werft-color-series-1: #2f6fdb;
+    --werft-color-series-2: #6fb7f2;
+    --werft-color-series-3: #f0a63c;
+    --werft-color-series-4: #1aa596;
+    --werft-color-series-5: #8f86d8;
+    --werft-color-series-rest: #8792a2;
 
-    /* Avatar fills, picked per person so neighbours tell apart. */
-    --werft-avatar-1-bg: #e6f0ff;
-    --werft-avatar-1-fg: #0a4fb3;
-    --werft-avatar-2-bg: #f3e8ff;
-    --werft-avatar-2-fg: #6b21a8;
-    --werft-avatar-3-bg: #e7f6ec;
-    --werft-avatar-3-fg: #166534;
-    --werft-avatar-4-bg: #fff1e0;
-    --werft-avatar-4-fg: #9a4f00;
+    /* A person without a photo: grey letters, so the agents' characters and
+     the status dots are what has colour. */
+    --werft-color-person: #e6e6e9;
+    --werft-color-person-foreground: #4b4b52;
+    /* A small character's tile: this much of its own colour over this. */
+    --werft-character-tint: 18%;
+    --werft-character-ground: #ffffff;
 
     /*
      * Status tones. A tone is a meaning, not a colour name: components pick a
      * tone from the state vocabulary, never a hex value. neutral is grey;
      * progress is blue, positive green and danger red. attention (waiting on
      * a person) and unknown (outcome not confirmed) both ask the reader to
-     * look, so they share caution's amber. positive and Badge's green share
-     * one set of values: the five Badge colours are the only hues there are.
+     * look, so they share caution's amber.
      */
-    --werft-tone-neutral-fg: #3a4352;
-    --werft-tone-neutral-bg: #eef1f5;
-    --werft-tone-neutral-border: #dde2ea;
+    --werft-tone-neutral-fg: #4b4b52;
+    --werft-tone-neutral-bg: #f1f1f3;
+    --werft-tone-neutral-border: #dedee2;
 
     --werft-tone-progress-fg: #0060d1;
     --werft-tone-progress-bg: #ebf4ff;
     --werft-tone-progress-border: #bcd9ff;
 
-    --werft-tone-attention-fg: #9a4f00;
-    --werft-tone-attention-bg: #fff7e8;
-    --werft-tone-attention-border: #f5cf8a;
+    --werft-tone-attention-fg: #8f4a00;
+    --werft-tone-attention-bg: #fdf5e6;
+    --werft-tone-attention-border: #ecd5a8;
 
-    --werft-tone-caution-fg: #9a4f00;
-    --werft-tone-caution-bg: #fff7e8;
-    --werft-tone-caution-border: #f5cf8a;
+    --werft-tone-caution-fg: #8f4a00;
+    --werft-tone-caution-bg: #fdf5e6;
+    --werft-tone-caution-border: #ecd5a8;
 
     --werft-tone-danger-fg: #c4282d;
     --werft-tone-danger-bg: #fff0f0;
     --werft-tone-danger-border: #f6c3c5;
 
-    --werft-tone-success-fg: #0f7a33;
+    --werft-tone-success-fg: #0d7030;
     --werft-tone-success-bg: #eaf7ee;
     --werft-tone-success-border: #b6e3c3;
 
-    --werft-tone-unknown-fg: #9a4f00;
-    --werft-tone-unknown-bg: #fff7e8;
-    --werft-tone-unknown-border: #f5cf8a;
+    --werft-tone-unknown-fg: #8f4a00;
+    --werft-tone-unknown-bg: #fdf5e6;
+    --werft-tone-unknown-border: #ecd5a8;
 
-    --werft-tone-positive-fg: #0f7a33;
+    --werft-tone-positive-fg: #0d7030;
     --werft-tone-positive-bg: #eaf7ee;
     --werft-tone-positive-border: #b6e3c3;
 
-    /* A role that outranks the rest (the owner badge). */
+    /* Category tones no status uses. */
     --werft-tone-violet-fg: #6d28d9;
     --werft-tone-violet-bg: #f3effe;
     --werft-tone-violet-border: #d9cbfb;
 
-    /* A category tone no badge holds fixed. */
     --werft-tone-teal-fg: #0b6e69;
     --werft-tone-teal-bg: #e6f6f4;
     --werft-tone-teal-border: #a9ddd7;
@@ -196,34 +177,47 @@
       "Pretendard Variable", monospace;
 
     /*
-     * These sizes only: 11 counts and avatars, 12 meta, 13 body, 14 section, 20
-     * page title, 24 figures. 10 is only for a count badge on an icon's corner
-     * (the folded sidebar, the phone tab line), where the number is also in
-     * the tooltip and the accessible name.
+     * Six sizes, each with one job: 12 labels (badges, times, table heads,
+     * axes), 13 notes (what explains the line above it) and commands, 14 the
+     * text itself, 16 titles of parts, 24 page titles and figures, 32 the one
+     * total of a page. 3xs is only for the letters in a face without a photo
+     * and a count badge on an icon's corner.
      */
     --werft-text-3xs: 0.625rem;
-    --werft-text-2xs: 0.6875rem;
     --werft-text-xs: 0.75rem;
-    --werft-text-sm: 0.8125rem;
-    --werft-text-label: 0.875rem;
+    --werft-text-note: 0.8125rem;
+    --werft-text-sm: 0.875rem;
+    --werft-text-part: 1rem;
+    --werft-text-title: 1.5rem;
+    --werft-text-number: 1.5rem;
+    --werft-text-total: 2rem;
 
     --werft-leading-tight: 1.35;
     --werft-leading-normal: 1.7;
-    /* 13px body copy, such as a page description, on a 20px line. */
+    --werft-leading-caption: 1rem;
+    /* 13 and 14px text on a 20px line; a conversation reads on 24px. */
     --werft-leading-body: 1.25rem;
-    /* A chat bubble's line, roomier than a row's. */
-    --werft-leading-bubble: 1.35rem;
+    --werft-leading-bubble: 1.5rem;
+    --werft-leading-part: 1.5rem;
+    --werft-leading-title: 2rem;
+    --werft-leading-number: 2rem;
+    --werft-leading-total: 2.5rem;
 
-    /* Two weights only: titles and labels are medium, never semibold. */
+    /* Body 400, buttons and the current menu row 500, titles and figures 600.
+     700 is only bold inside an answer and a command's name. */
     --werft-weight-regular: 400;
     --werft-weight-medium: 500;
+    --werft-weight-strong: 600;
+
+    --werft-tracking-title: -0.015em;
+    --werft-tracking-figure: -0.03em;
 
     /*
      * Spacing: 4, 8, 12, 16, 24 and 32. 2 is between sidebar and contents
      * rows and inside small parts; 6 and 10 are for space inside a part (a
-     * button's icon gap, a field's sides); 20, 40 and 64 are for the named
-     * page gaps below. Each name is Tailwind's step for the same value
-     * (`gap-1.5` is 0.375rem too); theme.css does not link the two.
+     * button's icon gap, a field's sides); 20 and 64 are for the named page
+     * gaps below. Each name is Tailwind's step for the same value (`gap-1.5`
+     * is 0.375rem too); theme.css does not link the two.
      */
     --werft-space-0: 0;
     --werft-space-0-5: 0.125rem;
@@ -239,26 +233,27 @@
     --werft-space-10: 2.5rem;
     --werft-space-16: 4rem;
 
-    /* Vertical rhythm of a page: above and below the content, under the page header,
-     between sections and between blocks inside one. */
+    /* Vertical rhythm of a page: above and below the content, under the page
+     header, between sections, between blocks inside one, and from a part's
+     title to what it names. */
     --werft-space-page-top: var(--werft-space-6);
     --werft-space-page-bottom: var(--werft-space-16);
     --werft-space-page-head: var(--werft-space-6);
     --werft-space-section: var(--werft-space-8);
     --werft-space-block: var(--werft-space-4);
-    /* Between line tabs, between a settings page's sections, and above its
-     danger zone. */
+    --werft-space-heading: var(--werft-space-3);
+    /* Between line tabs, and above a settings page's danger zone. */
     --werft-space-tab-gap: var(--werft-space-5);
-    --werft-space-settings-section: var(--werft-space-10);
     --werft-space-danger-zone: var(--werft-space-16);
 
-    /* A key hint (⌘K) and other boxes 16 to 24px tall 4px; small marks (an
-     org mark, a square avatar) and menu rows 6px; controls 8px; cards, menus
-     and dialogs 12px; a phone sheet's top corners 16px; pills. */
+    /* A key hint (⌘K) and other boxes 16 to 24px tall 4px; small marks and
+     segments 6px; controls 8px; the ends of a row's ground and a code box
+     10px; cards, menus, dialogs, bubbles and a phone sheet's top 16px; pills. */
     --werft-radius-key: 0.25rem;
     --werft-radius-sm: 0.375rem;
     --werft-radius-control: 0.5rem;
-    --werft-radius-card: 0.75rem;
+    --werft-radius-row: 0.625rem;
+    --werft-radius-card: 1rem;
     --werft-radius-sheet: 1rem;
     --werft-radius-pill: 999px;
 
@@ -268,20 +263,30 @@
      * A tile beside two stacked lines (a 20px line, the row line gap, a 16px
      * line) spans both, so its top and bottom meet theirs.
      */
-    --werft-leading-caption: 1rem;
     --werft-size-tile-two-line: calc(
       var(--werft-leading-body) +
       var(--werft-row-line-gap) +
       var(--werft-leading-caption)
     );
 
-    /* One shadow, for what floats (menus, dialogs, toasts). */
+    /* What stands on the page: a hairline and a faint drop, no border. */
+    --werft-shadow-card:
+      0 0 0 1px rgb(24 24 27 / 0.07), 0 1px 2px rgb(24 24 27 / 0.03), 0 6px 20px
+      -10px rgb(24 24 27 / 0.1);
+    /* The hairline of a button, a select or a field. */
+    --werft-shadow-control:
+      0 0 0 1px rgb(17 24 39 / 0.09), 0 1px 2px rgb(17 24 39 / 0.06);
+    /* What floats: menus, dialogs, toasts. */
     --werft-shadow-pop:
-      0 0 0 1px rgb(0 0 0 / 0.06), 0 8px 24px -6px rgb(0 0 0 / 0.12);
+      0 0 0 1px rgb(17 24 39 / 0.05), 0 4px 12px -2px rgb(17 24 39 / 0.08), 0
+      20px 48px -12px rgb(17 24 39 / 0.2);
+    /* A panel against the window's edge. */
+    --werft-shadow-drawer:
+      0 0 0 1px rgb(17 24 39 / 0.04), -24px 0 64px -16px rgb(17 24 39 / 0.22);
     /* The raised segment thumb: a soft drop and a hairline edge. */
     --werft-shadow-segment-thumb:
       0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.04);
-    --werft-color-overlay: rgb(0 0 0 / 0.24);
+    --werft-color-overlay: rgb(17 24 39 / 0.22);
 
     /*
      * Motion. Every animated rule reads these, so the reduced-motion block
@@ -289,8 +294,12 @@
      */
     --werft-motion-fast: 120ms;
     --werft-motion-normal: 200ms;
+    --werft-motion-slow: 320ms;
+    --werft-motion-chart: 420ms;
     /* Ease-out: things arrive quickly and settle, nothing winds up first. */
     --werft-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* For what travels far (a drawer, the sidebar). */
+    --werft-motion-ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
 
     /*
      * Layout: every page's column grows to --werft-w-page and centres, settings
@@ -299,7 +308,7 @@
     --werft-w-page: 90rem;
     --werft-w-wide: 75rem;
     --werft-w-narrow: 52.5rem;
-    --werft-gutter: 2rem;
+    --werft-gutter: 1.5rem;
     --werft-topbar-h: 3.25rem;
     /* What the console shell shows above the page, measured. */
     --werft-shell-notice-h: 0px;
@@ -335,8 +344,8 @@
      */
     --werft-row-padding-x: var(--werft-space-4);
     --werft-row-padding-y: var(--werft-space-4);
-    /* A <table>'s first and last cell sit table-padding-x inside its edge,
-     which row hover still fills; each cell keeps cell-padding-x on both sides. */
+    /* On the page a <table>'s words start on the title's edge, and the ground
+     of a row under the pointer or picked hangs this far outside it. */
     --werft-table-padding-x: var(--werft-space-3);
     --werft-table-cell-padding-x: var(--werft-space-3);
     --werft-grid-row-padding-y: var(--werft-space-2);
@@ -356,20 +365,16 @@
     --werft-row-text-min-width: 10rem;
     --werft-control-height: 2rem;
     --werft-control-height-sm: 1.75rem;
-    --werft-text-title: 1.25rem;
-    --werft-leading-title: 1.75rem;
-    --werft-text-number: 1.5rem;
-    --werft-leading-number: 2rem;
 
     /*
-     * Charts draw one series in the accent: aliases of existing colours, so
-     * they turn dark with them. A part a reader picks or points at takes
-     * mark-active. Only a chart split by name takes the series hues.
+     * A chart that counts one thing draws it in one blue. A part a reader
+     * picks or points at takes mark-active. Only a chart split by name takes
+     * the series hues.
      */
-    --werft-chart-mark: var(--werft-color-accent);
-    --werft-chart-mark-active: var(--werft-color-foreground);
-    --werft-chart-track: var(--werft-color-sidebar-accent);
-    --werft-chart-grid: var(--werft-color-border);
+    --werft-chart-mark: #2f6fdb;
+    --werft-chart-mark-active: #27303f;
+    --werft-chart-track: #ededf0;
+    --werft-chart-grid: #ededf0;
     /* Hatch lines over a stacked bar: visible on every series hue. */
     --werft-chart-hatch: color-mix(
       in srgb,
@@ -379,93 +384,119 @@
   }
 
   /*
-   * Dark is a night drafting table: a near-black ink sidebar, an ink surface,
-   * edges one or two ink steps up, and each tone a saturated foreground over a
-   * very dark background of the same hue, so red reads as red rather than
-   * brown.
+   * A phone is read closer and pressed with a thumb: text is one step larger
+   * (labels 13, notes 14, text and buttons 16, titles of parts 18; page titles
+   * and totals stay), every line height is at least 1.5 times its text, and
+   * controls are taller. foundations/touch.ts makes what is still drawn under
+   * 44px pressable over 44px.
+   */
+  @media (width < 48rem) {
+    :root {
+      --werft-text-xs: 0.8125rem;
+      --werft-text-note: 0.875rem;
+      --werft-text-sm: 1rem;
+      --werft-text-part: 1.125rem;
+
+      --werft-leading-tight: 1.5;
+      --werft-leading-caption: 1.25rem;
+      --werft-leading-body: 1.5rem;
+      --werft-leading-part: 1.75rem;
+      --werft-leading-title: 2.25rem;
+
+      --werft-control-height: 2.5rem;
+      --werft-control-height-sm: 2.25rem;
+      --werft-row-action-button-min-width: 3.5rem;
+      --werft-layout-mobile-tabbar-height: 3.75rem;
+    }
+  }
+
+  /*
+   * Dark: a near-black ground, cards one step lighter, and each tone a
+   * saturated foreground over a very dark background of the same hue, so red
+   * reads as red rather than brown.
    */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --werft-color-sidebar: #07080d;
-      --werft-color-sidebar-hover: #141720;
-      --werft-color-sidebar-accent: #1c202b;
-      /* Accent at 16% over the sidebar; the text is lighter than accent,
-       which falls under 4.5:1 here (6.19:1 this way). */
-      --werft-color-sidebar-selected: #061932;
-      --werft-color-sidebar-selected-text: #4d9aff;
-      --werft-color-surface: #0b0d14;
-      --werft-color-surface-sunken: #11141c;
-      --werft-color-skeleton: #1a1e28;
+      --werft-color-canvas: #111113;
+      --werft-color-surface: #18181b;
+      --werft-color-surface-sunken: #202024;
+      --werft-color-sidebar: #18181b;
+      --werft-color-sidebar-hover: #222226;
+      --werft-color-sidebar-accent: #2a2a2e;
+      --werft-color-sidebar-selected: #18294a;
+      --werft-color-sidebar-selected-text: #8fbcff;
+      --werft-color-hover: #26262a;
+      --werft-color-picked: #172136;
+      --werft-color-segment-track: #1f1f22;
+      --werft-color-segment-thumb: #36363c;
+      --werft-color-skeleton: #26262a;
 
-      --werft-color-border: #20242f;
-      --werft-color-border-strong: #353b49;
-      --werft-color-border-input: #353b49;
+      --werft-color-border: #29292d;
+      --werft-color-border-strong: #45454c;
+      --werft-color-border-input: #45454c;
       --werft-color-foreground: #eef0f5;
-      --werft-color-muted-foreground: #a3a9b8;
-      --werft-color-subtle-foreground: #8a92a5;
+      --werft-color-muted-foreground: #a8afbd;
+      --werft-color-subtle-foreground: #959db0;
 
-      --werft-color-accent: #0070f3;
-      --werft-color-accent-hover: #0060d1;
+      --werft-color-accent: #2a6cd6;
+      --werft-color-accent-hover: #245fbf;
       --werft-color-accent-foreground: #ffffff;
-      --werft-color-tile: #1c202b;
-      --werft-color-tile-foreground: #a3a9b8;
+      --werft-color-tile: #28282c;
+      --werft-color-tile-foreground: #a8afbd;
       --werft-color-focus-ring: #3291ff;
-      --werft-color-link: #52a8ff;
-      --werft-color-control-checked: #3291ff;
-      --werft-color-control-unchecked: #5d6475;
+      --werft-color-link: #6cb2fb;
+      --werft-color-control-checked: #3f82e0;
+      --werft-color-control-unchecked: #6a7182;
       --werft-color-destructive-solid: #c4282d;
       --werft-color-destructive-foreground: #ffffff;
 
-      --werft-color-status-dot-wait: #f1a33b;
-      --werft-color-status-dot-run: #52a8ff;
-      --werft-color-status-dot-idle: #666e80;
-      --werft-color-status-dot-done: #5cc77a;
-      --werft-color-status-dot-failed: #ff6b6f;
+      --werft-color-status-dot-wait: #e0a04a;
+      --werft-color-status-dot-run: #5ea6f2;
+      --werft-color-status-dot-idle: #747d90;
+      --werft-color-status-dot-done: #5cb879;
+      --werft-color-status-dot-failed: #ec7276;
 
-      --werft-color-series-1: #338ced;
-      --werft-color-series-2: #e76624;
-      --werft-color-series-3: #00a888;
-      --werft-color-series-4: #d28e05;
-      --werft-color-series-rest: #666e80;
+      --werft-color-series-1: #3371e0;
+      --werft-color-series-2: #5aa5e0;
+      --werft-color-series-3: #c98d2b;
+      --werft-color-series-4: #159a8b;
+      --werft-color-series-5: #8c80d8;
+      --werft-color-series-rest: #626e84;
 
-      --werft-avatar-1-bg: #0b2547;
-      --werft-avatar-1-fg: #8cc2ff;
-      --werft-avatar-2-bg: #2a1342;
-      --werft-avatar-2-fg: #d4b0ff;
-      --werft-avatar-3-bg: #0e2a17;
-      --werft-avatar-3-fg: #86e0a3;
-      --werft-avatar-4-bg: #2d1b04;
-      --werft-avatar-4-fg: #f5c27a;
+      --werft-color-person: #34343a;
+      --werft-color-person-foreground: #c3c3ca;
+      --werft-character-tint: 13%;
+      --werft-character-ground: #1c1c20;
 
-      --werft-tone-neutral-fg: #d0d5df;
-      --werft-tone-neutral-bg: #1a1e28;
-      --werft-tone-neutral-border: #3d4454;
+      --werft-tone-neutral-fg: #c3c3ca;
+      --werft-tone-neutral-bg: #26262a;
+      --werft-tone-neutral-border: #3d3d44;
 
-      --werft-tone-progress-fg: #52a8ff;
-      --werft-tone-progress-bg: #071a30;
+      --werft-tone-progress-fg: #6cb2fb;
+      --werft-tone-progress-bg: #14263f;
       --werft-tone-progress-border: #0f3a66;
 
-      --werft-tone-attention-fg: #f1a33b;
-      --werft-tone-attention-bg: #231503;
-      --werft-tone-attention-border: #5a3a08;
+      --werft-tone-attention-fg: #eba94f;
+      --werft-tone-attention-bg: #271c0c;
+      --werft-tone-attention-border: #54401d;
 
-      --werft-tone-caution-fg: #f1a33b;
-      --werft-tone-caution-bg: #231503;
-      --werft-tone-caution-border: #5a3a08;
+      --werft-tone-caution-fg: #eba94f;
+      --werft-tone-caution-bg: #271c0c;
+      --werft-tone-caution-border: #54401d;
 
-      --werft-tone-danger-fg: #ff6b6f;
+      --werft-tone-danger-fg: #f4797d;
       --werft-tone-danger-bg: #2a0d0f;
       --werft-tone-danger-border: #5c1b1f;
 
-      --werft-tone-success-fg: #5cc77a;
+      --werft-tone-success-fg: #64c281;
       --werft-tone-success-bg: #0a1f10;
       --werft-tone-success-border: #16452a;
 
-      --werft-tone-unknown-fg: #f1a33b;
-      --werft-tone-unknown-bg: #231503;
-      --werft-tone-unknown-border: #5a3a08;
+      --werft-tone-unknown-fg: #eba94f;
+      --werft-tone-unknown-bg: #271c0c;
+      --werft-tone-unknown-border: #54401d;
 
-      --werft-tone-positive-fg: #5cc77a;
+      --werft-tone-positive-fg: #64c281;
       --werft-tone-positive-bg: #0a1f10;
       --werft-tone-positive-border: #16452a;
 
@@ -477,12 +508,20 @@
       --werft-tone-teal-bg: #062420;
       --werft-tone-teal-border: #0f4a44;
 
+      --werft-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+      --werft-shadow-control: 0 0 0 1px rgb(255 255 255 / 0.12);
       --werft-shadow-pop:
-        0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 24px -6px rgb(0 0 0 / 0.6);
-      --werft-color-segment-thumb: #262b38;
+        0 0 0 1px rgb(255 255 255 / 0.09), 0 20px 48px -12px rgb(0 0 0 / 0.7);
+      --werft-shadow-drawer:
+        0 0 0 1px rgb(255 255 255 / 0.07), -24px 0 64px -16px rgb(0 0 0 / 0.7);
       --werft-shadow-segment-thumb:
         0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.06);
-      --werft-color-overlay: rgb(0 0 0 / 0.6);
+      --werft-color-overlay: rgb(0 0 0 / 0.55);
+
+      --werft-chart-mark: #3371e0;
+      --werft-chart-mark-active: #e6eaf1;
+      --werft-chart-track: #2c2c30;
+      --werft-chart-grid: #29292d;
     }
   }
 
@@ -490,87 +529,90 @@
     color-scheme: light;
   }
 
+  /* The same values as the block above, for the switch in the console. */
   :root[data-theme="dark"] {
     color-scheme: dark;
 
-    --werft-color-sidebar: #07080d;
-    --werft-color-sidebar-hover: #141720;
-    --werft-color-sidebar-accent: #1c202b;
-    --werft-color-sidebar-selected: #061932;
-    --werft-color-sidebar-selected-text: #4d9aff;
-    --werft-color-surface: #0b0d14;
-    --werft-color-surface-sunken: #11141c;
-    --werft-color-skeleton: #1a1e28;
+    --werft-color-canvas: #111113;
+    --werft-color-surface: #18181b;
+    --werft-color-surface-sunken: #202024;
+    --werft-color-sidebar: #18181b;
+    --werft-color-sidebar-hover: #222226;
+    --werft-color-sidebar-accent: #2a2a2e;
+    --werft-color-sidebar-selected: #18294a;
+    --werft-color-sidebar-selected-text: #8fbcff;
+    --werft-color-hover: #26262a;
+    --werft-color-picked: #172136;
+    --werft-color-segment-track: #1f1f22;
+    --werft-color-segment-thumb: #36363c;
+    --werft-color-skeleton: #26262a;
 
-    --werft-color-border: #20242f;
-    --werft-color-border-strong: #353b49;
-    --werft-color-border-input: #353b49;
+    --werft-color-border: #29292d;
+    --werft-color-border-strong: #45454c;
+    --werft-color-border-input: #45454c;
     --werft-color-foreground: #eef0f5;
-    --werft-color-muted-foreground: #a3a9b8;
-    --werft-color-subtle-foreground: #8a92a5;
+    --werft-color-muted-foreground: #a8afbd;
+    --werft-color-subtle-foreground: #959db0;
 
-    --werft-color-accent: #0070f3;
-    --werft-color-accent-hover: #0060d1;
+    --werft-color-accent: #2a6cd6;
+    --werft-color-accent-hover: #245fbf;
     --werft-color-accent-foreground: #ffffff;
-    --werft-color-tile: #1c202b;
-    --werft-color-tile-foreground: #a3a9b8;
+    --werft-color-tile: #28282c;
+    --werft-color-tile-foreground: #a8afbd;
     --werft-color-focus-ring: #3291ff;
-    --werft-color-link: #52a8ff;
-    --werft-color-control-checked: #3291ff;
-    --werft-color-control-unchecked: #5d6475;
+    --werft-color-link: #6cb2fb;
+    --werft-color-control-checked: #3f82e0;
+    --werft-color-control-unchecked: #6a7182;
     --werft-color-destructive-solid: #c4282d;
     --werft-color-destructive-foreground: #ffffff;
 
-    --werft-color-status-dot-wait: #f1a33b;
-    --werft-color-status-dot-run: #52a8ff;
-    --werft-color-status-dot-idle: #666e80;
-    --werft-color-status-dot-done: #5cc77a;
-    --werft-color-status-dot-failed: #ff6b6f;
+    --werft-color-status-dot-wait: #e0a04a;
+    --werft-color-status-dot-run: #5ea6f2;
+    --werft-color-status-dot-idle: #747d90;
+    --werft-color-status-dot-done: #5cb879;
+    --werft-color-status-dot-failed: #ec7276;
 
-    --werft-color-series-1: #338ced;
-    --werft-color-series-2: #e76624;
-    --werft-color-series-3: #00a888;
-    --werft-color-series-4: #d28e05;
-    --werft-color-series-rest: #666e80;
+    --werft-color-series-1: #3371e0;
+    --werft-color-series-2: #5aa5e0;
+    --werft-color-series-3: #c98d2b;
+    --werft-color-series-4: #159a8b;
+    --werft-color-series-5: #8c80d8;
+    --werft-color-series-rest: #626e84;
 
-    --werft-avatar-1-bg: #0b2547;
-    --werft-avatar-1-fg: #8cc2ff;
-    --werft-avatar-2-bg: #2a1342;
-    --werft-avatar-2-fg: #d4b0ff;
-    --werft-avatar-3-bg: #0e2a17;
-    --werft-avatar-3-fg: #86e0a3;
-    --werft-avatar-4-bg: #2d1b04;
-    --werft-avatar-4-fg: #f5c27a;
+    --werft-color-person: #34343a;
+    --werft-color-person-foreground: #c3c3ca;
+    --werft-character-tint: 13%;
+    --werft-character-ground: #1c1c20;
 
-    --werft-tone-neutral-fg: #d0d5df;
-    --werft-tone-neutral-bg: #1a1e28;
-    --werft-tone-neutral-border: #3d4454;
+    --werft-tone-neutral-fg: #c3c3ca;
+    --werft-tone-neutral-bg: #26262a;
+    --werft-tone-neutral-border: #3d3d44;
 
-    --werft-tone-progress-fg: #52a8ff;
-    --werft-tone-progress-bg: #071a30;
+    --werft-tone-progress-fg: #6cb2fb;
+    --werft-tone-progress-bg: #14263f;
     --werft-tone-progress-border: #0f3a66;
 
-    --werft-tone-attention-fg: #f1a33b;
-    --werft-tone-attention-bg: #231503;
-    --werft-tone-attention-border: #5a3a08;
+    --werft-tone-attention-fg: #eba94f;
+    --werft-tone-attention-bg: #271c0c;
+    --werft-tone-attention-border: #54401d;
 
-    --werft-tone-caution-fg: #f1a33b;
-    --werft-tone-caution-bg: #231503;
-    --werft-tone-caution-border: #5a3a08;
+    --werft-tone-caution-fg: #eba94f;
+    --werft-tone-caution-bg: #271c0c;
+    --werft-tone-caution-border: #54401d;
 
-    --werft-tone-danger-fg: #ff6b6f;
+    --werft-tone-danger-fg: #f4797d;
     --werft-tone-danger-bg: #2a0d0f;
     --werft-tone-danger-border: #5c1b1f;
 
-    --werft-tone-success-fg: #5cc77a;
+    --werft-tone-success-fg: #64c281;
     --werft-tone-success-bg: #0a1f10;
     --werft-tone-success-border: #16452a;
 
-    --werft-tone-unknown-fg: #f1a33b;
-    --werft-tone-unknown-bg: #231503;
-    --werft-tone-unknown-border: #5a3a08;
+    --werft-tone-unknown-fg: #eba94f;
+    --werft-tone-unknown-bg: #271c0c;
+    --werft-tone-unknown-border: #54401d;
 
-    --werft-tone-positive-fg: #5cc77a;
+    --werft-tone-positive-fg: #64c281;
     --werft-tone-positive-bg: #0a1f10;
     --werft-tone-positive-border: #16452a;
 
@@ -582,18 +624,28 @@
     --werft-tone-teal-bg: #062420;
     --werft-tone-teal-border: #0f4a44;
 
+    --werft-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+    --werft-shadow-control: 0 0 0 1px rgb(255 255 255 / 0.12);
     --werft-shadow-pop:
-      0 0 0 1px rgb(255 255 255 / 0.08), 0 8px 24px -6px rgb(0 0 0 / 0.6);
-    --werft-color-overlay: rgb(0 0 0 / 0.6);
-    --werft-color-segment-thumb: #262b38;
+      0 0 0 1px rgb(255 255 255 / 0.09), 0 20px 48px -12px rgb(0 0 0 / 0.7);
+    --werft-shadow-drawer:
+      0 0 0 1px rgb(255 255 255 / 0.07), -24px 0 64px -16px rgb(0 0 0 / 0.7);
     --werft-shadow-segment-thumb:
       0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    --werft-color-overlay: rgb(0 0 0 / 0.55);
+
+    --werft-chart-mark: #3371e0;
+    --werft-chart-mark-active: #e6eaf1;
+    --werft-chart-track: #2c2c30;
+    --werft-chart-grid: #29292d;
   }
 
   @media (prefers-reduced-motion: reduce) {
     :root {
       --werft-motion-fast: 0ms;
       --werft-motion-normal: 0ms;
+      --werft-motion-slow: 0ms;
+      --werft-motion-chart: 0ms;
     }
   }
 }

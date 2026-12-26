@@ -36,7 +36,9 @@ const WIDE = {
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
-  list: "max-md:hidden md:-m-1 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
+  // The list hangs a row's side padding (10px) out, so its words start on the
+  // page title's edge.
+  list: "max-md:hidden md:-my-1 md:-mr-1 md:-ml-3.5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
 } as const;
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
@@ -138,7 +140,7 @@ export function SideNav({
       data-slot="side-nav"
       aria-label={label}
       className={cn(
-        "sticky z-10 border-b bg-surface",
+        "sticky z-10 border-b bg-background",
         FOLDED_BAR_TOP,
         FOLDED_BAR_BLEED,
         WIDE.nav,
@@ -245,7 +247,8 @@ export function SideNavLink({
       variant="ghost"
       className={cn(
         "w-full justify-start border-0 px-2.5 font-normal",
-        current && "bg-hover font-medium text-foreground",
+        current &&
+          "bg-sidebar-selected font-medium text-sidebar-selected-text hover:bg-sidebar-selected hover:text-sidebar-selected-text",
         className,
       )}
       data-slot="side-nav-link"

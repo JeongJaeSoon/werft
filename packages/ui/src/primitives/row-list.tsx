@@ -50,10 +50,10 @@ export function RowList({
       className={cn(
         "m-0 flex list-none flex-col p-0",
         variant === "separate"
-          ? "gap-2 [&>li]:rounded-card [&>li]:border [&>li]:bg-card"
+          ? "gap-2 [&>li]:rounded-card [&>li]:bg-card [&>li]:shadow-card"
           : cn(
               "[&>li:last-child]:border-b-0 [&>li]:border-b",
-              framed && "overflow-hidden rounded-card border bg-card",
+              framed && "overflow-hidden rounded-card bg-card shadow-card",
             ),
         className,
       )}

@@ -40,7 +40,7 @@ import { WorkspaceNameRow } from "./workspace-name.tsx";
 // GitHub-style settings: one column of sections, each a title over a rule,
 // labels above their fields and help under them.
 export const SECTIONS =
-  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
+  "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]";
 export const SETTINGS_CARD = "flex flex-col gap-4";
 
 export type OnOutcome = (outcome: Outcome | null) => void;

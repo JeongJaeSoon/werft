@@ -105,7 +105,7 @@ export function ItemCount({
           "tabular-nums",
           badge
             ? cn(
-                "inline-flex items-center justify-center rounded-full border font-medium text-2xs",
+                "inline-flex items-center justify-center rounded-full border font-medium text-caption",
                 // 18px with a 14px line and a 1px edge each side fits the
                 // 32px sidebar row without moving it. The danger pill keeps
                 // its icon, 16px high, so the two tones differ without colour.

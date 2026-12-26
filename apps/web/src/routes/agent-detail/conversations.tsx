@@ -36,8 +36,10 @@ import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import {
   CursorListFailure,
+  LIST_READ,
   ListPagination,
   useCursorPage,
+  useListFrom,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
@@ -52,9 +54,6 @@ import {
   WAITING_LABEL,
 } from "./conversation-turn-detail.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
-
-/** Rows on one page of the list. */
-export const TURN_PAGE_SIZE = 50;
 
 type Turn = ConversationTurnItem;
 type Show = "all" | Initiator;
@@ -141,7 +140,7 @@ function turnPagesQuery(
             params: {
               path: { id: agentId },
               query: {
-                limit: TURN_PAGE_SIZE,
+                limit: LIST_READ,
                 ...(initiator ? { initiator } : {}),
                 ...(pageParam ? { cursor: pageParam } : {}),
               },
@@ -175,15 +174,14 @@ export function ConversationsTab({
   const { t } = useI18n();
   const { client } = useWerft();
   const [show, setShow] = useState<Show>("all");
-  const [page, setPage] = useState(1);
+  const [from, goTo] = useListFrom();
   const pages = useInfiniteQuery(
     turnPagesQuery(client, agentId, show, mounted),
   );
   const listed = useCursorPage({
     list: pages,
-    page,
-    pageSize: TURN_PAGE_SIZE,
-    onPageChange: setPage,
+    from,
+    goTo,
   });
   const forbidden = isApiError(pages.error, "FORBIDDEN");
   // The agent went away after the page read it: no rows of it stay.
@@ -217,7 +215,7 @@ export function ConversationsTab({
                 value={show}
                 onValueChange={(value) => {
                   setShow(value as Show);
-                  setPage(1);
+                  if (from > 1) goTo(1, { replace: true });
                 }}
               />
             </div>
@@ -249,7 +247,7 @@ export function ConversationsTab({
                     pages.data?.pages.flatMap((one) => one.people ?? []) ?? []
                   }
                 />
-                <CursorListFailure list={pages} page={listed} />
+                <CursorListFailure list={pages} />
                 <ListPagination list={listed} />
               </div>
             )}

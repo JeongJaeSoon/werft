@@ -3,6 +3,7 @@ import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { useFieldControl } from "./field.tsx";
+import { FIELD_CLASS } from "./input.tsx";
 
 /*
  * shadcn/ui new-york NativeSelect: a styled <select>, chosen over the Radix
@@ -27,9 +28,8 @@ export function NativeSelect({
         data-slot="native-select"
         data-size={size}
         className={cn(
-          "h-[var(--werft-control-height)] w-full min-w-0 appearance-none rounded-control border border-input bg-card px-3 py-0 pr-10 text-control transition-[color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-[var(--werft-control-height-sm)] data-[size=sm]:text-caption motion-reduce:transition-none",
-          "enabled:not-aria-invalid:hover:border-subtle-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
-          "aria-invalid:border-destructive",
+          FIELD_CLASS,
+          "h-[var(--werft-control-height)] w-full min-w-0 appearance-none max-md:h-11 px-3 py-0 pr-10 transition-[color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed md:data-[size=sm]:h-[var(--werft-control-height-sm)] md:data-[size=sm]:text-description motion-reduce:transition-none",
           className,
         )}
         {...useFieldControl(props)}

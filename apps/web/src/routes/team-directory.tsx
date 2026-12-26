@@ -12,10 +12,8 @@ import type {
   TeamMemberRole,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
   Badge,
   Button,
   DetailLayout,
@@ -43,6 +41,7 @@ import {
   teamsQuery,
 } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -345,11 +344,7 @@ function TeamDetail({
                   key={person.user_id}
                   className="flex min-h-8 items-center gap-2"
                 >
-                  <Avatar
-                    initials={avatarInitials(name)}
-                    tone={avatarTone(person.user_id)}
-                    photo={person.photo_url}
-                  />
+                  <MemberPhoto name={name} photo={person.photo_url} />
                   <span className="min-w-0 flex-1 truncate">
                     {name}
                     {person.user_id === meId ? (
@@ -403,11 +398,7 @@ function TeamDetail({
           <ul className="m-0 grid list-none gap-0.5 p-0">
             {row.agents.map((agent) => (
               <li key={agent.id} className="flex min-h-8 items-center gap-2">
-                <Avatar
-                  shape="square"
-                  initials={avatarInitials(agent.name)}
-                  tone={avatarTone(agent.id)}
-                />
+                <AgentFace agent={agent} />
                 <RouterLink
                   to="/agents/$id"
                   params={{ id: agent.id }}

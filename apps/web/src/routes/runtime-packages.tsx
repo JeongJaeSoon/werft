@@ -13,7 +13,6 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
-  Pagination,
   RowLines,
   RowList,
   SearchInput,
@@ -48,6 +47,12 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import {
+  type GoTo,
+  ListPagination,
+  useClientPage,
+  useListFrom,
+} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -64,15 +69,6 @@ import {
   taskTools,
   toolsOf,
 } from "./runtime-packages-data.ts";
-
-const PAGE_SIZE = 20;
-
-/** Which of the found tools are on screen; another search starts over. */
-interface View {
-  readonly kind: ToolKind | "all";
-  readonly page: number;
-}
-const FIRST_VIEW: View = { kind: "all", page: 1 };
 
 const ICONS: Record<Task["id"], TileIcon> = {
   pdf: FileText,
@@ -148,7 +144,13 @@ function RuntimePackages() {
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
-  const [view, setView] = useState(FIRST_VIEW);
+  const [kind, setKind] = useState<ToolKind | "all">("all");
+  const [from, goTo] = useListFrom();
+  // Which of the found tools are on screen; another search starts over.
+  const show = (next: ToolKind | "all") => {
+    setKind(next);
+    if (from > 1) goTo(1, { replace: true });
+  };
   const imageId = useId();
 
   if (listed.isPending) return <StatusScreen kind="loading" />;
@@ -186,7 +188,7 @@ function RuntimePackages() {
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
-              setView(FIRST_VIEW);
+              show("all");
             }}
           />
           <Button
@@ -195,7 +197,7 @@ function RuntimePackages() {
             aria-expanded={all}
             onClick={() => {
               setAll(!all);
-              setView(FIRST_VIEW);
+              show("all");
             }}
           >
             {t("runtimePackages.all")}
@@ -220,7 +222,7 @@ function RuntimePackages() {
                 value={item.digest}
                 onChange={(event) => {
                   setChosen(event.target.value);
-                  setView(FIRST_VIEW);
+                  show("all");
                 }}
               >
                 {items.map((one) => (
@@ -247,8 +249,10 @@ function RuntimePackages() {
       </div>
       {term !== "" || all ? (
         <PackageTable
-          view={view}
-          onView={setView}
+          kind={kind}
+          onKind={show}
+          from={from}
+          goTo={goTo}
           title={t(
             term === "" ? "runtimePackages.whole" : "runtimePackages.found",
           )}
@@ -339,22 +343,25 @@ function PackageTable({
   title,
   tools,
   term,
-  view: { kind, page },
-  onView,
+  kind,
+  onKind,
+  from,
+  goTo,
 }: {
   readonly title: string;
   readonly tools: readonly Tool[];
   readonly term: string;
-  readonly view: View;
-  readonly onView: (view: View) => void;
+  readonly kind: ToolKind | "all";
+  readonly onKind: (kind: ToolKind | "all") => void;
+  readonly from: number;
+  readonly goTo: GoTo;
 }) {
   const { t, locale } = useI18n();
   const number = new Intl.NumberFormat(locale);
   const of = (one: ToolKind) =>
     tools.filter((tool) => tool.kinds.includes(one));
   const found = kind === "all" ? tools : of(kind);
-  const start = (page - 1) * PAGE_SIZE;
-  const shown = found.slice(start, start + PAGE_SIZE);
+  const page = useClientPage({ items: found, from, goTo });
 
   if (tools.length === 0)
     return <Text role="status">{t("runtimePackages.noMatch", { term })}</Text>;
@@ -370,9 +377,7 @@ function PackageTable({
       <SegmentedControl
         aria-label={t("runtimePackages.kind")}
         value={kind}
-        onValueChange={(next) =>
-          onView({ kind: next as View["kind"], page: 1 })
-        }
+        onValueChange={(next) => onKind(next as ToolKind | "all")}
       >
         <SegmentedControlItem value="all" count={tools.length}>
           {t("runtimePackages.kind.all")}
@@ -407,7 +412,7 @@ function PackageTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.map((tool) => (
+            {page.items.map((tool) => (
               <TableRow key={tool.name} className={PHONE_ROW}>
                 <TableCell className={PHONE_LINE}>
                   <Code className="wrap-anywhere">{tool.name}</Code>
@@ -437,24 +442,7 @@ function PackageTable({
           </TableBody>
         </Table>
       </TableContainer>
-      {found.length > PAGE_SIZE ? (
-        <Pagination
-          page={page}
-          pageCount={Math.ceil(found.length / PAGE_SIZE)}
-          onPageChange={(next) => onView({ kind, page: next })}
-          range={t("runtimePackages.range", {
-            total: number.format(found.length),
-            from: number.format(start + 1),
-            to: number.format(start + shown.length),
-          })}
-          messages={{
-            label: t("runtimePackages.pages"),
-            previous: t("runtimePackages.previous"),
-            next: t("runtimePackages.next"),
-            page: (n) => t("runtimePackages.page", { page: n }),
-          }}
-        />
-      ) : null}
+      <ListPagination list={page} />
     </SettingsSection>
   );
 }

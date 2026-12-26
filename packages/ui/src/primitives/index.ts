@@ -11,8 +11,8 @@ export {
   Avatar,
   type AvatarProps,
   avatarInitials,
-  avatarTone,
   avatarVariants,
+  personInitials,
 } from "./avatar.tsx";
 export { Badge, type BadgeProps } from "./badge.tsx";
 export {

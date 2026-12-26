@@ -231,9 +231,6 @@ export const githubKo = {
   "github.repo.installationReviewer": "{account} (리뷰 승인용 App)",
   "github.repo.installationChoose": "설치를 고르세요",
   "github.repo.installation": "설치",
-  "github.repo.pageOf": "{total}개 중 {from}–{to}",
-  "github.repo.previousPage": "이전",
-  "github.repo.nextPage": "다음",
   "github.repo.private": "비공개",
   "github.repo.branch": "기본 브랜치",
   "github.repo.branchHint":
@@ -572,9 +569,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.repo.installationReviewer": "{account} (reviewer App)",
   "github.repo.installationChoose": "Choose an installation",
   "github.repo.installation": "Installation",
-  "github.repo.pageOf": "{from}–{to} of {total}",
-  "github.repo.previousPage": "Previous",
-  "github.repo.nextPage": "Next",
   "github.repo.private": "Private",
   "github.repo.branch": "Default branch",
   "github.repo.branchHint":
@@ -915,9 +909,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.repo.installationReviewer": "{account}(レビュー承認用 App)",
   "github.repo.installationChoose": "インストール先を選んでください",
   "github.repo.installation": "インストール先",
-  "github.repo.pageOf": "{total} 件中 {from}–{to}",
-  "github.repo.previousPage": "前へ",
-  "github.repo.nextPage": "次へ",
   "github.repo.private": "非公開",
   "github.repo.branch": "デフォルトブランチ",
   "github.repo.branchHint":

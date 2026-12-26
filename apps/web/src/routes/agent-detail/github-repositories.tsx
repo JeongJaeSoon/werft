@@ -19,15 +19,16 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useId, useState } from "react";
 import { useHasPermission } from "../../auth/guard.tsx";
+import { useLocalFrom, usePerPage } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
-  INSTALLED_PER_PAGE,
   InstallationSelect,
   InstalledPageNav,
   type InstalledRepository,
   installationUnusable,
   installedUnavailableKey,
+  pageHolding,
   retryUnlessUnusable,
 } from "../installed-repositories.tsx";
 import type {
@@ -192,7 +193,9 @@ export function RepositoryList({
   const { client } = useWerft();
   const cut = useTeamCut(agentId)?.repositories;
   const [installation, setInstallation] = useState<number | undefined>();
-  const [page, setPage] = useState(1);
+  const [from, setFrom] = useLocalFrom();
+  const perPage = usePerPage();
+  const page = pageHolding(from, perPage);
   const list = useQuery({
     queryKey: [
       ...queryKeysOf(client).agent(agentId),
@@ -200,6 +203,7 @@ export function RepositoryList({
       "repositories",
       installation ?? null,
       page,
+      perPage,
     ],
     queryFn: () =>
       unwrap(
@@ -211,7 +215,7 @@ export function RepositoryList({
                 ? {}
                 : { installation_id: installation }),
               page,
-              per_page: INSTALLED_PER_PAGE,
+              per_page: perPage,
             },
           },
         }),
@@ -224,8 +228,8 @@ export function RepositoryList({
   useEffect(() => {
     if (!gone) return;
     setInstallation(undefined);
-    setPage(1);
-  }, [gone]);
+    setFrom(1);
+  }, [gone, setFrom]);
 
   const own =
     list.data?.unavailable === "ceiling_listed" ||
@@ -256,7 +260,7 @@ export function RepositoryList({
           page={list.data}
           onInstallation={(next) => {
             setInstallation(next);
-            setPage(1);
+            setFrom(1);
           }}
         />
       ) : null}
@@ -380,8 +384,8 @@ export function RepositoryList({
       {list.data && !own ? (
         <InstalledPageNav
           page={list.data}
-          shown={list.data.repositories.length}
-          onPage={setPage}
+          busy={list.isPlaceholderData}
+          goTo={setFrom}
         />
       ) : null}
     </div>

@@ -61,7 +61,7 @@ describe("PageHeader", () => {
     expect(head).not.toContain("mb-[var(--werft-space-page-head)]");
   });
 
-  test("v35 크기 클래스를 쓴다: 제목 20/28, 설명 13/20, 아래 24", () => {
+  test("크기 토큰을 쓴다: 제목 24/32, 설명 13/20, 아래는 화면 머리 간격", () => {
     const { container, getByRole } = render(
       <PageHeader title="홈" description="요약" />,
     );
@@ -75,11 +75,12 @@ describe("PageHeader", () => {
     );
   });
 
-  test("제목은 글자 간격을 줄이지 않는다(시안 .page-head h1은 normal)", () => {
+  test("제목은 굵기 600이고 글자 간격은 제목 크기의 토큰을 따른다", () => {
     const { getByRole } = render(<PageHeader title="홈" description="요약" />);
-    const title = getByRole("heading", { level: 1 }).className.split(" ");
-    expect(title).toContain("text-title");
-    expect(title).toContain("tracking-normal");
+    const title = getByRole("heading", { level: 1 }).className;
+    expect(title.split(" ")).toContain("text-title");
+    expect(title.split(" ")).toContain("font-semibold");
+    expect(title).not.toContain("tracking-");
   });
 
   test("좁은 폭에서는 동작이 제목·설명 아래로 가고, 넓으면 오른쪽에 선다", () => {

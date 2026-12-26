@@ -8,6 +8,7 @@ import {
 import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -31,7 +32,6 @@ import {
   useAgentAccess,
   useAgentAdmin,
 } from "../components/agent-access.tsx";
-import { AgentAvatar } from "../components/agent-avatar.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
 import {
   DepartedRequesterSessions,
@@ -87,9 +87,9 @@ import {
 } from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// 24px under the tabs, sections 32px apart (40px from 768px up).
+// 24px under the tabs, sections 32px apart.
 const PANEL =
-  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
+  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)]";
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });
@@ -329,7 +329,7 @@ function AgentView({
       stackBelow="lg"
       title={
         <span className="flex min-w-0 items-center gap-3">
-          <AgentAvatar name={agent.name} />
+          <AgentFace agent={agent} size="lg" />
           <span
             ref={agentName}
             data-page-name=""

@@ -221,7 +221,7 @@ describe("LinkTabs", () => {
       " ",
     );
     for (const name of [
-      "group-data-[variant=line]/tabs-list:px-0.5",
+      "group-data-[variant=line]/tabs-list:px-0",
       "group-data-[variant=line]/tabs-list:py-2",
       "gap-2",
       "aria-[current=page]:font-medium",
@@ -229,7 +229,7 @@ describe("LinkTabs", () => {
       "text-muted-foreground",
       "no-underline!",
       "hover:text-foreground",
-      "aria-[current=page]:text-foreground",
+      "aria-[current=page]:text-sidebar-selected-text",
       "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
       "group-data-[orientation=horizontal]/tabs:after:bottom-[-1px]",
       "group-data-[orientation=horizontal]/tabs:after:h-0.5",

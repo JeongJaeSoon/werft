@@ -7,17 +7,22 @@ const twMerge = extendTailwindMerge({
       "font-size": [
         {
           text: [
+            "3xs",
             "caption",
+            "description",
             "control",
             "body",
-            "description",
+            "part",
             "title",
             "number",
+            "total",
           ],
         },
       ],
-      rounded: [{ rounded: ["control", "card"] }],
-      shadow: [{ shadow: ["pop"] }],
+      rounded: [{ rounded: ["control", "row", "card"] }],
+      shadow: [
+        { shadow: ["card", "control", "drawer", "pop", "segment-thumb"] },
+      ],
     },
   },
 });

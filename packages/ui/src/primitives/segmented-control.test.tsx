@@ -317,7 +317,7 @@ describe("SegmentedControl", () => {
       "gap-1.5",
       "rounded-[var(--werft-radius-sm)]",
       "font-normal",
-      "text-control",
+      "text-description",
       "whitespace-nowrap",
       "text-muted-foreground",
       "hover:text-foreground",
@@ -335,7 +335,7 @@ describe("SegmentedControl", () => {
     expect(item).not.toContain("text-subtle-foreground");
   });
 
-  test("size=sm은 시안 seg-sm 값(막대 28 = 2+24+2, 항목 높이 24·좌우 8·글자 12)이고 기본은 그대로다", () => {
+  test("size=sm은 시안 seg-sm 값(막대 28 = 2+24+2, 항목 높이 24·좌우 8)이고 글자는 같은 13이며 기본은 그대로다", () => {
     function Bar({ size }: { readonly size?: "sm" }): JSX.Element {
       return (
         <SegmentedControl
@@ -351,15 +351,10 @@ describe("SegmentedControl", () => {
     const sm = render(<Bar size="sm" />);
     const smTrack = sm.getByRole("group").className.split(" ");
     const smItem = sm.getByRole("button").className.split(" ");
-    // 12px text is --text-caption, 13px is --text-control.
-    for (const name of ["h-6", "px-2", "text-caption"]) {
+    for (const name of ["h-6", "px-2", "text-description"]) {
       expect(smItem).toContain(name);
     }
-    for (const name of [
-      "h-[var(--werft-control-height-sm)]",
-      "px-3",
-      "text-control",
-    ]) {
+    for (const name of ["h-[var(--werft-control-height-sm)]", "px-3"]) {
       expect(smItem).not.toContain(name);
     }
     // 2px padding around 24px items is the 28px bar.
@@ -371,11 +366,11 @@ describe("SegmentedControl", () => {
     for (const name of [
       "h-[var(--werft-control-height-sm)]",
       "px-3",
-      "text-control",
+      "text-description",
     ]) {
       expect(item).toContain(name);
     }
-    for (const name of ["h-6", "px-2", "text-caption"]) {
+    for (const name of ["h-6", "px-2"]) {
       expect(item).not.toContain(name);
     }
   });

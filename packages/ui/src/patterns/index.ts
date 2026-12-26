@@ -41,6 +41,20 @@ export {
   SlackMark,
 } from "./brand-marks.tsx";
 export {
+  type Character,
+  CharacterFigure,
+  type CharacterFigureProps,
+  CharacterTile,
+  type CharacterTileProps,
+} from "./character.tsx";
+export {
+  CHARACTER_COLORS,
+  CHARACTER_KINDS,
+  type CharacterColor,
+  type CharacterKind,
+  type CharacterState,
+} from "./character-drawings.ts";
+export {
   ChatList,
   ChatMessage,
   type ChatMessageProps,
@@ -148,7 +162,6 @@ export {
   Pagination,
   type PaginationMessages,
   type PaginationProps,
-  paginationItems,
 } from "./pagination.tsx";
 export {
   PhoneHeader,
