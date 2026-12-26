@@ -127,6 +127,7 @@ function harness(
         githubLinkable: true,
       };
     },
+    codeChannels: async () => new Set(),
     unlink: async (person, at, linkedAccountId) => {
       acted.push(["unlink", person.kind, at, linkedAccountId]);
       return options.unlinked ?? "unlinked";

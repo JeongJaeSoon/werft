@@ -1,6 +1,8 @@
 import {
   type AccountNeedStore,
   type AuthorizationPolicy,
+  type CodeChannelAsker,
+  codeChannelPart,
   docsPart,
   guidePart,
   type LookAroundChangeReader,
@@ -34,6 +36,7 @@ export type WerftMcpPartDeps = {
   statusStore: WerftStatusStore;
   progressNotes: ProgressNoteStore;
   threadPeople: ThreadPeopleReader;
+  codeChannels: CodeChannelAsker;
   repositoryCommands: RepositoryCommandStore;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
@@ -80,6 +83,8 @@ export function werftMcpParts(
     // that thread has to ask.
     progressPart(deps.progressNotes),
     threadPeoplePart(deps.threadPeople),
+    // Where a person had the work moved to.
+    codeChannelPart(deps.codeChannels),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({

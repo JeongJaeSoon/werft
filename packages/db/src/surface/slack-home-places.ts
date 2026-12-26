@@ -7,6 +7,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   behindPrivateChannel,
   channelKindOf,
+  codeChannelAsked,
   sessionRelationIs,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -79,7 +80,8 @@ export function createPostgresSlackHomePlaces(db: Database) {
      * The private channels where the agent has work on for the person that they
      * started or that waits for an answer, and with `lookBacks` where it is to
      * look back for them. Each with the agent that is in the channel, which for
-     * work handed on is the one that handed it.
+     * work handed on is the one that handed it. Work a private channel moved to
+     * a code channel stands in both.
      */
     async privateChannelsOf(asked: {
       workspaceId: string;
@@ -87,6 +89,26 @@ export function createPostgresSlackHomePlaces(db: Database) {
       userId: string;
       lookBacks: boolean;
     }): Promise<{ agentId: string; channelId: string }[]> {
+      const theirs = and(
+        eq(sessions.ownerId, asked.workspaceId),
+        or(
+          and(
+            sessionRelationIs(
+              db,
+              { userId: asked.userId, apiKeyId: null, keyAgentId: null },
+              "started",
+            ),
+            inArray(sessions.status, ["queued", ...IN_FLIGHT_STATUSES]),
+            eq(conversations.agentId, asked.agentId),
+          ),
+          and(
+            eq(sessions.createdByUserId, asked.userId),
+            eq(agentIdOfRelease(sessions.agentReleaseId), asked.agentId),
+            sessionNeedsInput(db),
+          ),
+        ),
+        eq(conversations.kind, "channel"),
+      );
       const started = await db
         .selectDistinct({
           agentId: conversations.agentId,
@@ -97,29 +119,25 @@ export function createPostgresSlackHomePlaces(db: Database) {
           conversations,
           eq(conversations.id, sessions.parentConversationId),
         )
-        .where(
-          and(
-            eq(sessions.ownerId, asked.workspaceId),
-            or(
-              and(
-                sessionRelationIs(
-                  db,
-                  { userId: asked.userId, apiKeyId: null, keyAgentId: null },
-                  "started",
-                ),
-                inArray(sessions.status, ["queued", ...IN_FLIGHT_STATUSES]),
-                eq(conversations.agentId, asked.agentId),
-              ),
-              and(
-                eq(sessions.createdByUserId, asked.userId),
-                eq(agentIdOfRelease(sessions.agentReleaseId), asked.agentId),
-                sessionNeedsInput(db),
-              ),
-            ),
-            eq(conversations.kind, "channel"),
-            behindPrivateChannel,
+        .where(and(theirs, behindPrivateChannel));
+      const moved = await db
+        .selectDistinct({
+          agentId: sql<string>`cc.agent_id`,
+          channelId: sql<string | null>`cc.channel_id`,
+        })
+        .from(sessions)
+        .innerJoin(
+          conversations,
+          eq(conversations.id, sessions.parentConversationId),
+        )
+        .innerJoin(
+          sql`code_channels cc`,
+          codeChannelAsked(
+            sql`${sessions.id}`,
+            sql`${sessions.handedFromSessionId}`,
           ),
-        );
+        )
+        .where(theirs);
       const lookedBack = asked.lookBacks
         ? rowsOf<{ channel_id: string | null }>(
             await db.execute(sql`
@@ -136,6 +154,7 @@ export function createPostgresSlackHomePlaces(db: Database) {
         : [];
       const places = [
         ...started,
+        ...moved,
         ...lookedBack.map((row) => ({
           agentId: asked.agentId,
           channelId: row.channel_id,
@@ -148,6 +167,21 @@ export function createPostgresSlackHomePlaces(db: Database) {
           places.map((place) => [`${place.agentId} ${place.channelId}`, place]),
         ).values(),
       ];
+    },
+
+    /** Of the channels, those opened as code channels, for any agent's work. */
+    async codeChannelsOf(
+      workspaceId: string,
+      channelIds: readonly string[],
+    ): Promise<ReadonlySet<string>> {
+      if (channelIds.length === 0) return new Set();
+      const rows = rowsOf<{ channel_id: string }>(
+        await db.execute(sql`
+          SELECT DISTINCT channel_id FROM code_channels
+          WHERE workspace_id = ${workspaceId}::uuid AND channel_id IN (
+            SELECT jsonb_array_elements_text(${JSON.stringify(channelIds)}::jsonb))`),
+      );
+      return new Set(rows.map((row) => row.channel_id));
     },
 
     /** The card each request was posted on, in its session's open thread. */

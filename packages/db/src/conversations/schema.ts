@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   BUDGET_ROOT_KIND_VALUES,
   type BudgetRootKind,
   CHANNEL_READ_METHOD_VALUES,
@@ -338,6 +339,9 @@ export const conversationTurns = pgTable(
     answerText: text("answer_text"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
+    // A woken turn's: the channels a search found posts in for the turn that
+    // armed it. Never what a post said.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.

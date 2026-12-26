@@ -809,6 +809,9 @@ export const createPostgresManagingTeamStore = (db: Database) =>
     },
   });
 
+export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
+export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
+
 /** The session shares: a narrower share detaches the session's channel threads. */
 export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
@@ -820,6 +823,7 @@ export const createPostgresSessionShareStore = (db: Database) =>
  */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
+    ...continuationSources,
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
     ...stopsHandedOn,
@@ -1129,8 +1133,6 @@ export {
 export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { createPostgresSettingsTransferStore } from "./settings/settings-transfer-store.ts";
 export { notDeleted } from "./soft-delete.ts";
-export { createPostgresAccountAskPassStore } from "./surface/account-ask-pass.ts";
-export { createPostgresAccountNeedStore } from "./surface/account-needs.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
 export * from "./surface/bot-talk-facts.ts";
@@ -1138,6 +1140,8 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export * from "./surface/code-channel-asks.ts";
+export * from "./surface/code-channels.ts";
 export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,

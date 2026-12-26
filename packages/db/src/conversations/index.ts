@@ -1,5 +1,6 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
+export { answerChannelsRead, foundBySearchOf } from "./answer-channels.ts";
 export {
   appendChannelSummaryLines,
   createChannelSummaryFoldStore,
@@ -132,6 +133,7 @@ export {
   settleHideRequests,
 } from "./hidden-conversation-rows.ts";
 export {
+  codeChannelHidingOf,
   hiddenExchanges,
   judgmentHidden,
   lockedThreadHiding,
@@ -221,7 +223,6 @@ export {
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
-export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

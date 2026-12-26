@@ -43,7 +43,11 @@ import {
   validateRuntimeConfig,
 } from "./profile.ts";
 import { relayedToolDescriptions } from "./remote-mcp.ts";
-import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
+import {
+  mountsHere,
+  resumeNotice,
+  systemPromptAppend,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
 import { offerableRules } from "./session-rules.ts";
@@ -849,7 +853,7 @@ export function buildSdkOptions(
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
-      append: systemPromptAppend(config),
+      append: systemPromptAppend(config, mountsHere()),
       snapshot: true,
     },
     // The built-in set only; an MCP server's tools come with the server and

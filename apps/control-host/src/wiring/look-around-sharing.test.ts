@@ -66,7 +66,12 @@ const console_: Way = async (heard, sharing) => {
       createAudited: async (input: object) => ({
         outcome: "created",
         receiptId: crypto.randomUUID(),
-        routine: { ...input, state: "on", createdAt: NOW },
+        routine: {
+          ...input,
+          state: "on",
+          createdAt: NOW,
+          foundBySearch: null,
+        },
       }),
       list: async () => [],
       teamChangedAt: async () => null,

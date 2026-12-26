@@ -113,7 +113,7 @@ describe("허용 주소 화면", () => {
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        /에이전트가 직접 여는 주소입니다. 검색은 따로 정합니다:/,
+        /여기서 받는 패키지에는 새 버전을 기다리는 기간이 적용되지 않을 수 있습니다. 검색은 따로 정합니다:/,
       ),
     ).toBeDefined();
     const user = await setupUser();

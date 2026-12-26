@@ -43,6 +43,8 @@ import type { PgSelect } from "drizzle-orm/pg-core";
 import {
   agentsNamedInSessions,
   callerKindOf,
+  channelsToAnswer,
+  codeChannelPlaces,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -676,9 +678,11 @@ export async function openPlaces(
   const behind = [...places.values()].some(
     (at) => at.place === "private_channel",
   );
-  // What privateChannels(owner, session) gives each such session: the
-  // channel conversation it was opened in.
-  const channels = behind ? await ownerPrivateChannels(db, ownerId) : [];
+  // What privateChannels(owner, session) gives each session: the channel
+  // conversation it was opened in, and the code channel its work went to.
+  const moved = await codeChannelPlaces(db, ownerId, null);
+  const channels =
+    behind || moved.length > 0 ? await ownerPrivateChannels(db, ownerId) : [];
   return refs.flatMap((ref) => {
     const at = places.get(ref.turnRowId);
     if (at === undefined) return [];
@@ -686,15 +690,15 @@ export async function openPlaces(
       {
         sessionId: ref.sessionId,
         requestId: ref.requestId,
-        place:
-          at.place === "private_channel"
-            ? {
-                ...at,
-                channels: channels.filter(
-                  (channel) => channel.conversationId === ref.conversationId,
-                ),
-              }
-            : at,
+        place: {
+          ...at,
+          channels: channelsToAnswer(at.place, [
+            ...channels.filter(
+              (channel) => channel.conversationId === ref.conversationId,
+            ),
+            ...moved.filter((channel) => channel.sessionId === ref.sessionId),
+          ]),
+        },
       },
     ];
   });

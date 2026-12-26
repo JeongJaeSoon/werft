@@ -44,6 +44,14 @@ export type HomeMove = {
 export type SlackHome = {
   work(person: ConfirmedPerson, at: HomeAt): Promise<HomeWork>;
   accounts(person: ConfirmedPerson, at: HomeAt): Promise<HomeAccounts>;
+  /**
+   * Of the channels, those opened as code channels: each is one person's work,
+   * named by its title, and no channel the agent is connected to.
+   */
+  codeChannels(
+    workspaceId: string,
+    channelIds: readonly string[],
+  ): Promise<ReadonlySet<string>>;
   /** A request, and the card that asks it in its thread; null with none. */
   cardOf(
     agentId: string,

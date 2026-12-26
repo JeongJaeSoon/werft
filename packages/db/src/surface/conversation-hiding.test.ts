@@ -911,6 +911,7 @@ describe("a request to hide", () => {
     expect(await told(world.member)).toEqual({
       mayAsk: false,
       request: null,
+      inCodeChannel: false,
       hidden: {
         hiddenAt: hidden.hiddenAt,
         requestedAt: asked?.requestedAt ?? null,

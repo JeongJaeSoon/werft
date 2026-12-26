@@ -68,6 +68,7 @@ import {
   SecretKey,
   type SessionCatalog,
   signBuiltinMcpGrant,
+  WERFT_CODE_CHANNEL_TOOL,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
   WERFT_PROPOSE_TASK_TOOL,
@@ -1363,8 +1364,10 @@ describe("the built-in werft MCP server on stored rows", () => {
         (name) =>
           name !== WERFT_PROPOSE_TASK_TOOL &&
           name !== "report_repository_commands" &&
-          // This session answers in no channel's thread.
-          name !== "needs_own_account",
+          // This session answers in no channel's thread, and has none to move
+          // from.
+          name !== "needs_own_account" &&
+          name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );
     const called = await relay(

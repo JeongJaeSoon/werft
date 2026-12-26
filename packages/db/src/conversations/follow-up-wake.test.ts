@@ -59,6 +59,7 @@ import {
 } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { answerChannelsRead } from "./answer-channels.ts";
 import {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
@@ -275,6 +276,86 @@ describe("waking a due follow-up", () => {
       note: "check whether the pull request merged",
       woken_turn_id: turn.turnId,
       ended: false,
+    });
+  });
+
+  test("what a search found for the arming turn stands behind the turn it wakes, and behind the one that wakes next", async () => {
+    const armed = async (followUp: FollowUpRecord) => {
+      const { rows } = await client.query<{ id: ConversationTurnId }>(
+        "SELECT armed_turn_id AS id FROM conversation_follow_ups WHERE id = $1",
+        [followUp.id],
+      );
+      if (rows[0] === undefined) throw new Error("no follow-up");
+      return rows[0].id;
+    };
+    const found = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const foundOf = async (turnId: ConversationTurnId) =>
+      (await answerChannelsRead(db, [turnId])).get(turnId);
+
+    const first = await due();
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', 3, $3)`,
+      [await armed(first), FOLLOW_UP_TEAM, found.found_at],
+    );
+    const woken = turnWrite();
+    expect(await wake(first, { turn: woken })).toMatchObject({
+      outcome: "issued",
+    });
+    expect(await foundOf(woken.turnId)).toEqual(found);
+
+    // One the woken turn armed: that turn searched nothing itself.
+    const next = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+    });
+    await client.query(
+      `UPDATE conversation_turns SET found_by_search = t.found_by_search
+       FROM conversation_turns t
+       WHERE conversation_turns.id = $1 AND t.id = $2`,
+      [await armed(next), woken.turnId],
+    );
+    const again = turnWrite();
+    expect(await wake(next, { turn: again })).toMatchObject({
+      outcome: "issued",
+    });
+    expect(await foundOf(again.turnId)).toEqual(found);
+  });
+
+  test("a turn woken by one that only followed a search says the conversation had searched", async () => {
+    const followUp = await due();
+    const {
+      rows: [earlier],
+    } = await client.query<{ id: string }>(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id,
+         decision, decision_reason, answer_text, ended_at, created_at)
+       SELECT gen_random_uuid(), t.workspace_id, t.agent_id, t.conversation_id,
+         t.topic_id, 'm2', 'decided', 'user', t.requester_id, 'reply', 'asked',
+         'found it', now(), t.created_at - interval '1 minute'
+       FROM conversation_turns t JOIN conversation_follow_ups f
+         ON f.armed_turn_id = t.id WHERE f.id = $1 RETURNING id`,
+      [followUp.id],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', 3, '2026-12-03T04:12:00Z')`,
+      [earlier?.id, FOLLOW_UP_TEAM],
+    );
+    const turn = turnWrite();
+    expect(await wake(followUp, { turn })).toMatchObject({ outcome: "issued" });
+    expect(
+      (await answerChannelsRead(db, [turn.turnId])).get(turn.turnId),
+    ).toEqual({
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+      in_conversation: true,
     });
   });
 

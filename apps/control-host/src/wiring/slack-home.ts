@@ -1,7 +1,9 @@
 import {
+  isChannelThread,
   type ListSessionsResponse,
   listSessionsQuerySchema,
   type RoutineSchedule,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
   createPostgresGitHubOAuthStore,
@@ -183,11 +185,14 @@ export function slackHome(
             session.status === "queued"
               ? null
               : (open.get(session.id)?.since ?? new Date(session.created_at)),
-          // An attached session goes on, and is stopped, on the web alone.
+          // An attached session goes on, and is stopped, on the web alone; one
+          // moved to a code channel goes on there, not where it began.
           permalink:
             attached.has(session.id) && web !== null
               ? null
-              : session.slack_permalink,
+              : link !== undefined && isChannelThread(link.threadId)
+                ? slackMessageUrl(link.channelId, link.threadId)
+                : session.slack_permalink,
           webUrl: web,
           stopLinkId: await stopLinkOf(session.id, link),
         };
@@ -311,6 +316,8 @@ export function slackHome(
         githubLinkable: github !== null,
       };
     },
+
+    codeChannels: places.codeChannelsOf,
 
     async cardOf(agentId, { s: sessionId, r: requestId }) {
       const [card] = await places.cardsOf(agentId, [{ sessionId, requestId }]);

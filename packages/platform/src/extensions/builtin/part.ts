@@ -15,9 +15,9 @@ export type WerftMcpToolResult = {
 
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
- * progress notes, waits, handoffs, what a turn says it needs of its person's
- * accounts and posts to a personal session's thread write to Werft. Every tool answers
- * with no secret value: a token, a key or a credential is never part of a
+ * progress notes, a move to a code channel, waits, handoffs, what a turn says it
+ * needs of its person's accounts and posts to a personal session's thread write
+ * to Werft. Every tool answers with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
  */
