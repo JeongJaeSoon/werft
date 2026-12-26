@@ -249,6 +249,8 @@ export type WorkerHostOptions = {
   ) => Promise<void>;
   /** Puts what those managers download on the prepared workspace's volume. */
   packageDirectories?: () => Promise<void>;
+  /** Leaves them removable by any version's worker, once the engine is gone. */
+  releasePackageDirectories?: () => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
   /** Hands in the image's package list the claim asked for; never throws. */

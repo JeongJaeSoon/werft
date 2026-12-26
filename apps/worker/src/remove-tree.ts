@@ -14,10 +14,10 @@ export async function removeTree(path: string): Promise<void> {
 }
 
 /** Gives the owner back every directory under `path`; a link is not entered. */
-async function openDirectories(path: string): Promise<void> {
+export async function openDirectories(path: string): Promise<void> {
   const found = await lstat(path);
   if (!found.isDirectory()) return;
-  await chmod(path, found.mode | 0o700);
+  if ((found.mode & 0o700) !== 0o700) await chmod(path, found.mode | 0o700);
   for (const entry of await readdir(path, { withFileTypes: true })) {
     if (entry.isDirectory()) await openDirectories(join(path, entry.name));
   }

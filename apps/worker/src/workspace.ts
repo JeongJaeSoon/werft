@@ -704,14 +704,14 @@ export class GitWorkspace implements WorkspacePreparer {
     // The root is the backend's mount point: empty it, keep it.
     for (const entry of await readdir(this.root)) {
       if (entry === ".git") continue;
-      await rm(join(this.root, entry), { force: true, recursive: true });
+      await removeTree(join(this.root, entry));
     }
     for (const entry of await readdir(gitDirectory)) {
       if (entry === CLONE_STAGING) continue;
-      await rm(join(gitDirectory, entry), { force: true, recursive: true });
+      await removeTree(join(gitDirectory, entry));
     }
     for (const entry of await readdir(staging)) {
-      await rm(join(staging, entry), { force: true, recursive: true });
+      await removeTree(join(staging, entry));
     }
     await check(
       git(

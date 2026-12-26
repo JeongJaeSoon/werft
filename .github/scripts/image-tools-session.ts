@@ -236,6 +236,11 @@ if (Number(home.output) > 32) {
   console.log("FAIL the downloads fill HOME, which is memory");
 }
 
+await works(
+  "a plain rm clears the modules Go downloaded",
+  'ls -d "$(go env GOMODCACHE)"/*/*/*@* && rm -r "$(go env GOMODCACHE)"',
+);
+
 // Each tool at an address that is not open: nothing answers it but the proxy.
 const closed = "https://example.com";
 await refused(

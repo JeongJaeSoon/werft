@@ -2973,16 +2973,16 @@ export class WorkerHost {
     });
     // Bounded for the same reason: a wedged engine may never end its stream
     // or finish closing, and the exit check below is what deals with that.
-    const ending = [this.pumping, closing].filter(
-      (step): step is Promise<void> => step !== undefined,
+    await settledWithin(
+      Promise.all([this.pumping, closing]),
+      this.shutdownWait(ENGINE_EXIT_GRACE_MS),
     );
-    if (ending.length > 0) {
-      await settledWithin(
-        Promise.all(ending),
-        this.shutdownWait(ENGINE_EXIT_GRACE_MS),
-      );
-    }
     await this.confirmEngineExit();
+    // Not without the lease: another attempt may be on the volume by now.
+    if (run !== undefined && !this.ownerLost) {
+      const within = this.withinGrace(ENGINE_EXIT_GRACE_MS);
+      await settledWithin(this.startup.releasePackageDirectories(), within);
+    }
     // A restore still replacing the workspace should not outlive the
     // release: the next attempt restores into the same root. The abort
     // reaches it at its next step, and the port starts no file work after

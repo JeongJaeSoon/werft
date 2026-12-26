@@ -96,6 +96,10 @@ function harness(
     },
     logger: silent,
     packageDirectories: async () => step("packageDirectories"),
+    releasePackageDirectories: async () => {
+      step("releasePackageDirectories");
+      throw new Error("the volume is gone");
+    },
     packageManagers: async () => step("packageManagers"),
     repositoryRoutes: async () => {
       step("repositoryRoutes");
@@ -161,7 +165,10 @@ describe("WorkerHost activation", () => {
       // Into the workspace's .git, so not before there is one.
       "packageDirectories",
       "engine",
+      // Before the volume is let go; one that fails holds nothing up.
+      "releasePackageDirectories",
     ]);
+    expect(gateway.calls.at(-1)).toBe("release");
     expect(trail[0]).toBe("gitTrailers after heartbeat");
     expect(gateway.calls.indexOf("heartbeat")).toBe(2);
   });

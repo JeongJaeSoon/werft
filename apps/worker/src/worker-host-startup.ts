@@ -329,6 +329,17 @@ export class WorkerStartup {
     return plan;
   }
 
+  /** The way out's counterpart of `startUp`'s package directories. */
+  async releasePackageDirectories(): Promise<void> {
+    await this.deps.options
+      .releasePackageDirectories?.()
+      .catch((error: unknown) =>
+        this.deps.logger.warn("worker.package_directories.not_released", {
+          reason: describe(error),
+        }),
+      );
+  }
+
   private async prepareWorkspace(
     claim: BootstrapClaimResponse,
   ): Promise<RuntimeResumePlan | undefined> {

@@ -702,6 +702,30 @@ describe("GitWorkspace", () => {
     }
   });
 
+  test("a recreate empties directories nothing can be unlinked from, wherever they are", async () => {
+    const heldIn = async (...path: string[]) => {
+      const held = join(root, ...path, "module@v1");
+      await mkdir(held, { recursive: true });
+      await writeFile(join(held, "m.go"), "package m\n", { mode: 0o444 });
+      await chmod(held, 0o555);
+    };
+    git(["clone", "--quiet", "--depth=1", `file://${origin}`, root], scratch);
+    await heldIn(".git", "werft-packages-AbC123", "go");
+    expect(await prepare(descriptor(`file://${origin}`))).toBe("recreate");
+    expect((await readdir(root)).sort()).toEqual([".git", "README.md"]);
+    expect(await readdir(join(root, ".git"))).not.toContain(
+      "werft-packages-AbC123",
+    );
+
+    // What a clone that never finished left: its staging directory.
+    await heldIn(".git", "agent-platform-clone");
+    await heldIn(".git", "werft-packages-AbC123", "go");
+    await heldIn("vendor");
+    expect(await prepare(descriptor(`file://${origin}`))).toBe("recreate");
+    expect((await readdir(root)).sort()).toEqual([".git", "README.md"]);
+    expect(await prepare(descriptor(`file://${origin}`))).toBe("reuse");
+  });
+
   test("a directory in the tree named like the clone's staging marks nothing", async () => {
     git(["clone", "--quiet", "--depth=1", `file://${origin}`, root], scratch);
     for (const name of [".agent-platform-clone", "agent-platform-clone"]) {
@@ -761,10 +785,11 @@ describe("GitWorkspace", () => {
     git(["commit", "--quiet", "-m", "locked"], seed);
     git(["push", "--quiet", "origin", "HEAD:main"], seed);
     git(["clone", "--quiet", "--depth=1", `file://${origin}`, root], scratch);
-    // Unwritable, so emptying the root fails partway through.
-    await chmod(join(root, "locked"), 0o500);
+    // Unwritable, so emptying the root fails partway through: what is in
+    // `locked` goes, and `locked` itself cannot.
+    await chmod(root, 0o500);
     await expect(prepare(descriptor(`file://${origin}`))).rejects.toThrow();
-    await chmod(join(root, "locked"), 0o700);
+    await chmod(root, 0o700);
 
     expect(await prepare(descriptor(`file://${origin}`))).toBe("recreate");
     expect(git(["rev-parse", "--is-shallow-repository"], root)).toBe("false");

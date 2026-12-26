@@ -55,6 +55,7 @@ import {
 } from "./object-store.ts";
 import {
   placePackageDirectories,
+  releasePackageDirectories,
   writePackageManagerConfig,
 } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
@@ -256,6 +257,8 @@ export function createWorkerHost(
       ),
     packageDirectories: () =>
       placePackageDirectories(config.runtime.home, config.runtime.cwd),
+    releasePackageDirectories: () =>
+      releasePackageDirectories(config.runtime.cwd),
     repositoryRoutes: async (workspace, token) =>
       writeRepositoryRoutes(
         config.runtime.home,

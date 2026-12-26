@@ -9,6 +9,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import {
   PACKAGE_MANAGER_FILES,
   packageManagerFiles,
   placePackageDirectories,
+  releasePackageDirectories,
   writePackageManagerConfig,
 } from "./package-managers.ts";
 import { sweepWorkerScratch } from "./workspace.ts";
@@ -53,7 +55,7 @@ describe("packageManagerFiles", () => {
     expect(env).toEqual({
       GOPROXY: "http://127.0.0.1:41000/packages/go",
       GOSUMDB: "sum.golang.org http://127.0.0.1:41000/packages/gosum",
-      GOFLAGS: "-mod=readonly",
+      GOFLAGS: "-mod=readonly -modcacherw",
       GOTMPDIR: "/home/worker/go/tmp",
     });
   });
@@ -133,6 +135,31 @@ describe("the files and directories under HOME", () => {
     expect(await readdir(join(workspace, ".git"))).toEqual(["objects"]);
     await placePackageDirectories(home, workspace);
     expect(await readdir(join(home, ".npm"))).toEqual([]);
+  });
+
+  test("released, what is left on the volume goes with a plain rm, as an earlier version's worker removes it", async () => {
+    await placePackageDirectories(home, workspace);
+    const cache = join(home, "go", "pkg", "mod");
+    const module = join(cache, "module@v1");
+    await mkdir(join(module, "inner"), { recursive: true });
+    await writeFile(join(module, "inner", "m.go"), "", { mode: 0o444 });
+    const outside = join(base, "outside");
+    await mkdir(outside);
+    await chmod(outside, 0o555);
+    await symlink(outside, join(cache, "link"));
+    for (const path of [join(module, "inner"), module, cache]) {
+      await chmod(path, 0o555);
+    }
+
+    await releasePackageDirectories(workspace);
+    for (const name of await readdir(join(workspace, ".git"))) {
+      await rm(join(workspace, ".git", name), { recursive: true });
+    }
+    expect(await readdir(join(workspace, ".git"))).toEqual([]);
+    expect((await stat(outside)).mode & 0o777).toBe(0o555);
+
+    await rm(join(workspace, ".git"), { recursive: true });
+    await releasePackageDirectories(workspace);
   });
 
   test("a workspace without .git, and a directory already in HOME, stay as they are, and Go still has where to build", async () => {

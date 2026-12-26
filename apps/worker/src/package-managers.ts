@@ -1,12 +1,14 @@
 import {
   lstat,
   mkdir,
+  readdir,
   rename,
   symlink,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { openDirectories } from "./remove-tree.ts";
 import { workerScratch } from "./workspace.ts";
 
 /**
@@ -46,7 +48,8 @@ function bundlerKey(setting: string): string {
  * file holds one. Go gets no `direct` fallback and its checksum database
  * through the route as well, so nothing leaves for a VCS host or
  * sum.golang.org on its own; `-mod=readonly` keeps a build from rewriting
- * go.mod to versions the lockfile does not name.
+ * go.mod to versions the lockfile does not name, and `-modcacherw` leaves the
+ * modules it downloads removable (`releasePackageDirectories`).
  */
 export function packageManagerFiles(
   home: string,
@@ -81,7 +84,7 @@ export function packageManagerFiles(
     go: [
       `GOPROXY=${base}/go`,
       `GOSUMDB=sum.golang.org ${base}/gosum`,
-      "GOFLAGS=-mod=readonly",
+      "GOFLAGS=-mod=readonly -modcacherw",
       // Go runs the tests it builds, and the Docker backend's /tmp runs
       // nothing.
       `GOTMPDIR=${join(home, GO_BUILD_DIRECTORY)}`,
@@ -127,6 +130,25 @@ export async function placePackageDirectories(
     await symlink(join(scratch as string, name), path);
   }
   await mkdir(join(home, GO_BUILD_DIRECTORY), { recursive: true });
+}
+
+/**
+ * Makes what `placePackageDirectories` left on the volume removable by a
+ * plain `rm`, once the engine is gone: after a rollback the next worker may be
+ * of a version that clears it with one, and a session can have replaced the
+ * `GOFLAGS` above.
+ */
+export async function releasePackageDirectories(
+  workspaceRoot: string,
+): Promise<void> {
+  const gitDirectory = join(workspaceRoot, ".git");
+  const found = await lstat(gitDirectory).catch(() => null);
+  if (found?.isDirectory() !== true) return;
+  for (const entry of await readdir(gitDirectory)) {
+    if (entry.startsWith("werft-packages-")) {
+      await openDirectories(join(gitDirectory, entry));
+    }
+  }
 }
 
 /** Writes this claim's package manager configuration under HOME. */
