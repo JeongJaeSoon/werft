@@ -184,11 +184,11 @@ AID=$(printf '%s\n' "$AGENT" | head -1 | jq -r .agent.id)
 printf 'AID=%s\n' "$AID"
 VID=$(printf '%s\n' "$AGENT" | head -1 | jq -r '.versions[0].id')
 printf 'VID=%s\n' "$VID"
-RELEASE=$(ap_web POST "/v1/agents/$AID/releases" "$(jq -nc --arg v "$VID" '{version_id:$v,connection_id:"fake-messages",repository_id:"sample-app"}')")
-printf '%s\n' "$RELEASE"
-REL=$(printf '%s\n' "$RELEASE" | head -1 | jq -r .release.id)
-printf 'REL=%s\n' "$REL"
-ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg r "$REL" '{release_id:$r,expected_revision:-1}')"
+SAVED=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" '{version_id:$v,connection_id:"fake-messages",repository_id:"sample-app"}')")
+printf '%s\n' "$SAVED"
+SETTINGS=$(printf '%s\n' "$SAVED" | head -1 | jq -r .settings.id)
+printf 'SETTINGS=%s\n' "$SETTINGS"
+ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg s "$SETTINGS" '{settings_id:$s,expected_revision:-1}')"
 ap_web GET "/v1/agents/$AID"
 ap_web GET /v1/agents
 ap_web GET /v1/administered-agents
@@ -196,7 +196,7 @@ ap_web POST "/v1/agents/$AID/admins" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
 ap_web GET "/v1/agents/$AID/admins"
 ```
 
-기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. release 200 `release.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
+기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. settings 200 `settings.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
 
 ## P-WEB-AGENTS — 목록·마법사·상세
 
@@ -232,7 +232,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$U" "$RUN" key owner personal sessions:read
 ap_as owner
 ap_get /v1
-ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_id:"sample-app",message:"scope probe"}')"
+ap_post /v1/sessions "$(jq -nc --arg a "$AID" '{agent_id:$a,repository_id:"sample-app",message:"scope probe"}')"
 KID=$(ap_web GET /v1/api-keys | head -1 | jq -r '[.items[] | select(.scopes == ["sessions:read"] and .revoked_at == null)][0].id')
 ap_web DELETE "/v1/api-keys/$KID"
 ap_get /v1
@@ -247,12 +247,12 @@ ap_get /v1/auth/me
 
 ## P-API-SESSIONS-CREATE — 모델 선택·턴·receipt
 
-전제: owner 개인 key, REL. 이 세션은 뒤 절차 끝까지 유지한다.
+전제: owner 개인 key, AID. 이 세션은 뒤 절차 끝까지 유지한다.
 
 ```sh
 # Actor: owner.
 ap_as owner
-CREATED=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{repository_id:"sample-app",agent_release_id:$r,model:"claude-sonnet-5",title:"Verify list target",message:"GATE-SPEC {\"id\":\"verify-list\",\"steps\":[],\"final\":\"hello from verify\"}"}')")
+CREATED=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" '{repository_id:"sample-app",agent_id:$a,model:"claude-sonnet-5",title:"Verify list target",message:"GATE-SPEC {\"id\":\"verify-list\",\"steps\":[],\"final\":\"hello from verify\"}"}')")
 printf '%s\n' "$CREATED"
 SID=$(printf '%s\n' "$CREATED" | head -1 | jq -r .session_id)
 printf 'SID=%s\n' "$SID"
@@ -268,16 +268,16 @@ ap_get "/v1/receipts/$RCPT"
 ap_get "/v1/sessions/$SID"
 ```
 
-기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `agent.release_version_no:1`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
+기대: create 201 `status:"queued"`, `turn_id:"1"`. turn 200 `status:"completed"`, `result.subtype:"success"`. turns `items`. receipt 200. detail `model:"claude-sonnet-5"`, `runtime.model`도 동일, `agent.id==AID`, `agent.settings_version_no:1`, `created_by.display_name:"Verify Owner"`, `channel:"api"`, `repository.id:"sample-app"`, `repository.full_name:"agent/sample-app"`, `repository.branch:"main"`이다.
 
-`model`을 빼면 release 카드 모델이다. 선택은 POST body의 `model`, 가능한 값은 release 연결의 모델 목록(`/v1/connections`, `tests/fixtures/settings/fake-model.json`의 `connections.fake-messages.models`)이다. `agent_release_id`는 언제나 필요하다. `repository.branch`는 clone 기준이며 push 작업 브랜치는 `agent/$SID`다. 상세 정보 탭의 브랜치는 현재 “아직 볼 수 없습니다”이다. 소스: `packages/contracts/src/api/session.ts`, `packages/platform/src/sessions/session-service.ts`, `packages/react/src/blocks/session-detail.tsx`.
+`model`을 빼면 에이전트 카드 모델이다. 선택은 POST body의 `model`, 가능한 값은 지금 설정의 연결이 가진 모델 목록(`/v1/connections`, `tests/fixtures/settings/fake-model.json`의 `connections.fake-messages.models`)이다. `agent_id`는 언제나 필요하다. `repository.branch`는 clone 기준이며 push 작업 브랜치는 `agent/$SID`다. 상세 정보 탭의 브랜치는 현재 “아직 볼 수 없습니다”이다. 소스: `packages/contracts/src/api/session.ts`, `packages/platform/src/sessions/session-service.ts`, `packages/react/src/blocks/session-detail.tsx`.
 
 다음은 허용하지 않은 모델을 거절하는 경로다.
 
 ```sh
 # Actor: owner.
 ap_as owner
-ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_id:"sample-app",model:"verify-unlisted-model",message:"model probe"}')"
+ap_post /v1/sessions "$(jq -nc --arg a "$AID" '{agent_id:$a,repository_id:"sample-app",model:"verify-unlisted-model",message:"model probe"}')"
 ```
 
 기대: 422 `UNSUPPORTED_CAPABILITY`. fake-model 설정 문서의 `fake-messages` 연결은 모델 목록에 claude-sonnet-5 하나만 둔다. 서로 다른 허용 모델 사이의 선택까지 검증하려면 같은 fake provider를 쓰며 models 허용 목록에 두 모델을 둔 별도 설정 문서가 필요하다. 실제 provider로 바꾸지 않는다. source: `tests/fixtures/settings/fake-model.json`, `packages/platform/src/sessions/session-service.ts`, `apps/control-host/src/api/routes/errors.ts`.
@@ -378,12 +378,12 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
-전제: owner key, REL. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 release는 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 절차의 권한 요청은 대본의 `.kube/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다(`.claude/` 아래 쓰기는 `auto`에서 분류기가 보므로 카드가 뜨지 않는다).
+전제: owner key, AID. SID를 덮어쓰지 않고 QSID를 쓴다. fake 연결의 설정은 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 절차의 권한 요청은 대본의 `.kube/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다(`.claude/` 아래 쓰기는 `auto`에서 분류기가 보므로 카드가 뜨지 않는다).
 
 ```sh
 # Actor: owner.
 ap_as owner
-Q=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"alpha\n"}}],"final":"wrote .kube/hello.txt"}' '{agent_release_id:$r,repository_id:"sample-app",message:$m}')")
+Q=$(ap_post /v1/sessions "$(jq -nc --arg a "$AID" --arg m 'GATE-SPEC {"id":"verify-permission","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"alpha\n"}}],"final":"wrote .kube/hello.txt"}' '{agent_id:$a,repository_id:"sample-app",message:$m}')")
 printf '%s\n' "$Q"
 QSID=$(printf '%s\n' "$Q" | head -1 | jq -r .session_id)
 printf 'QSID=%s\n' "$QSID"
@@ -932,7 +932,7 @@ ap_web POST "/v1/agents/$AID/dm/messages/<2의 id>/mirror" '{}'
 
 ## P-GITHUB-SANDBOX — 실제 GitHub 별도 run
 
-전제: 새 run. 기본 run·Slack run과 같이 띄우지 않는다. `up.sh scripts/verify/github-sandbox/overlay.yml`과 버리는 master key로 띄우고, [github-sandbox.md](github-sandbox.md)의 1–7을 순서대로 실행한다(App 등록 → 상한 → 에이전트 릴리스 → 세션 clone·commit → push·PR → dispatch·rerun 거절과 receipt → 자기 PR 닫기·[SKILL.md Cleanup](../SKILL.md#cleanup)). 실제 GitHub에 브랜치와 PR이 생기므로 7의 정리까지가 한 절차다.
+전제: 새 run. 기본 run·Slack run과 같이 띄우지 않는다. `up.sh scripts/verify/github-sandbox/overlay.yml`과 버리는 master key로 띄우고, [github-sandbox.md](github-sandbox.md)의 1–7을 순서대로 실행한다(App 등록 → 상한 → 에이전트 설정 → 세션 clone·commit → push·PR → dispatch·rerun 거절과 receipt → 자기 PR 닫기·[SKILL.md Cleanup](../SKILL.md#cleanup)). 실제 GitHub에 브랜치와 PR이 생기므로 7의 정리까지가 한 절차다.
 
 ## P-DEMO-SEED — 데모 별도 run
 

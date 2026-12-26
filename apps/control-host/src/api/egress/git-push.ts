@@ -5,14 +5,12 @@ import {
   type SessionGitPush,
   verifyBuiltinMcpGrant,
 } from "@werft-ai/platform";
-import { problem, readAtMost } from "./http.ts";
+import { problem } from "./http.ts";
 
 // `/git-push/<repository id>` is the upstream of a push grant; the rest is
 // what git asks of a repository's URL.
 const GIT_PUSH_PATH =
   /^\/git-push\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/(info\/refs|git-receive-pack)$/;
-// The proxy's own largest body for the repository route.
-const MAX_PUSH_BYTES = 32 * 1024 * 1024;
 
 /**
  * The key a push's grants are signed with, derived as the built-in MCP
@@ -63,15 +61,15 @@ export function routeGitPush<
           await deps.push.advertise(grant, repositoryId, request.signal),
         );
       }
-      const result = await deps.push.receive(
-        grant,
-        repositoryId,
-        () => readAtMost(request, MAX_PUSH_BYTES),
-        request.signal,
+      return answer(
+        "result",
+        await deps.push.receive(
+          grant,
+          repositoryId,
+          request.body ?? new Blob().stream(),
+          request.signal,
+        ),
       );
-      return result === null
-        ? problem(413, "PAYLOAD_TOO_LARGE", "The push is too large")
-        : answer("result", result);
     } catch (error) {
       deps.logger.error("Session push failed", {
         session_id: grant.sessionId,

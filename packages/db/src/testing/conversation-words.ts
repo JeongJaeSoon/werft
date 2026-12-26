@@ -1,7 +1,7 @@
 // Test fixtures only: a word put wherever a conversation's words are kept.
 import { randomBytes, randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
-import { recordSessionPush } from "../action/session-pushes.ts";
+import { createPostgresSessionPushes } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import { inputReceiptError } from "../sessions/finalize-terminal.ts";
@@ -300,7 +300,7 @@ export async function putWords(
 
 /**
  * What failed in the session, by its words: a call a person denied, an
- * attempt, the input it was at, and a push that was refused for a file.
+ * attempt, the input it was at, and the pushes that were refused.
  */
 async function failed(
   db: Database,
@@ -335,7 +335,10 @@ async function failed(
     error: inputReceiptError({ status: "failed", reason: said }),
     requestId: null,
   });
-  await recordSessionPush(db, {
+  const commit = () => randomBytes(20).toString("hex");
+  await createPostgresSessionPushes(db).end({
+    id: null,
+    unknown: false,
     ownerId: world.workspaceId,
     sessionId,
     turnId: "1",
@@ -346,15 +349,19 @@ async function failed(
     },
     requestId: randomUUID(),
     repositoryId: "app",
-    command: {
-      ref: "refs/heads/fix/it",
-      commit: randomBytes(20).toString("hex"),
-    },
+    command: { ref: "refs/heads/fix/it", previous: null, commit: commit() },
     policyApproval: null,
     policyFields: null,
     outcome: { state: "failed", refusal: "secret_found", files: [path] },
     reason: `files: ${path}`,
   });
+  // One GitHub turned down, on a branch named after what was said.
+  await db.execute(sql`
+    INSERT INTO session_pushes (id, owner_id, session_id, turn_sequence,
+      request_id, actor, repository_id, ref, commit, state, reason, ended_at)
+    VALUES (gen_random_uuid(), ${world.workspaceId}, ${sessionId}::uuid, 1,
+      ${randomUUID()}, '{}'::jsonb, 'app', ${`refs/heads/fix/${word}`},
+      ${commit()}, 'refused', ${said}, now())`);
 }
 
 /**

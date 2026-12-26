@@ -83,11 +83,6 @@ import {
   agentProposalsKo,
 } from "./agent-proposals.ts";
 import {
-  agentReleasesEn,
-  agentReleasesJa,
-  agentReleasesKo,
-} from "./agent-releases.ts";
-import {
   agentRoutinesEn,
   agentRoutinesJa,
   agentRoutinesKo,
@@ -97,6 +92,11 @@ import {
   agentSettingsJa,
   agentSettingsKo,
 } from "./agent-settings.ts";
+import {
+  agentSettingsHistoryEn,
+  agentSettingsHistoryJa,
+  agentSettingsHistoryKo,
+} from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
@@ -484,16 +484,16 @@ describe("i18n", () => {
     ja: [/モデル接続/, /管理者のいないエージェント/],
   } as const;
   const MENU_WORDS_AS_NOUNS = new Set([
-    "slack.releaseUnavailable.body",
+    "slack.settingsUnavailable.body",
     "home.checklist.agentHint",
     "agents.flow.jobIntro",
     "agent.created",
     "agentCard.connection",
     "agentCard.connectionNone",
-    "agent.releases.field.connection",
-    "agent.releases.field.providerKind",
-    "agent.releases.field.providerEndpoint",
-    "agent.ready.releaseTodo",
+    "agent.settingsHistory.field.connection",
+    "agent.settingsHistory.field.providerKind",
+    "agent.settingsHistory.field.providerEndpoint",
+    "agent.ready.settingsTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
     "settingsTransfer.in.connections",
@@ -503,7 +503,7 @@ describe("i18n", () => {
     "home.setup.connection",
     "home.setup.models",
     "session.blocked.catalogMismatch",
-    "session.release.unapplied.connectionMissing",
+    "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
@@ -746,7 +746,7 @@ describe("i18n", () => {
     };
     for (const locale of LOCALES) {
       for (const [key, text] of Object.entries(catalogs[locale])) {
-        if (key === "agent.tabs.toRelease") continue;
+        if (key === "agent.tabs.toHistory") continue;
         expect([locale, key, pointsAtTab[locale].test(text)]).toEqual([
           locale,
           key,
@@ -756,14 +756,14 @@ describe("i18n", () => {
     }
   });
 
-  test("release changes are written in every locale", () => {
+  test("settings changes are written in every locale", () => {
     const keys = [
-      "agent.releases.changesFirst",
-      "agent.releases.changesNone",
-      "agent.releases.changesSummary",
-      "agent.releases.changesTitle",
-      "agent.releases.changesAgainst",
-      "agent.releases.byUnknown",
+      "agent.settingsHistory.changesFirst",
+      "agent.settingsHistory.changesNone",
+      "agent.settingsHistory.changesSummary",
+      "agent.settingsHistory.changesTitle",
+      "agent.settingsHistory.changesAgainst",
+      "agent.settingsHistory.byUnknown",
       ...[
         "repositories",
         "model",
@@ -771,10 +771,10 @@ describe("i18n", () => {
         "tools",
         "settings",
         "secrets",
-      ].map((area) => `agent.releases.area.${area}`),
-      "agent.releases.absent.workspaceRepositories",
-      "agent.releases.changed",
-      "agent.releases.secretsHidden",
+      ].map((area) => `agent.settingsHistory.area.${area}`),
+      "agent.settingsHistory.absent.workspaceRepositories",
+      "agent.settingsHistory.changed",
+      "agent.settingsHistory.secretsHidden",
     ];
     for (const locale of LOCALES) {
       const catalog = catalogs[locale] as Record<string, string | undefined>;
@@ -862,7 +862,7 @@ describe("i18n", () => {
         agentListKo,
         agentNewKo,
         agentSettingsKo,
-        agentReleasesKo,
+        agentSettingsHistoryKo,
         agentPackagesKo,
         settingsTransferKo,
         agentDockerKo,
@@ -947,7 +947,7 @@ describe("i18n", () => {
         agentListJa,
         agentNewJa,
         agentSettingsJa,
-        agentReleasesJa,
+        agentSettingsHistoryJa,
         agentPackagesJa,
         settingsTransferJa,
         agentDockerJa,
@@ -1032,7 +1032,7 @@ describe("i18n", () => {
         agentListEn,
         agentNewEn,
         agentSettingsEn,
-        agentReleasesEn,
+        agentSettingsHistoryEn,
         agentPackagesEn,
         settingsTransferEn,
         agentDockerEn,

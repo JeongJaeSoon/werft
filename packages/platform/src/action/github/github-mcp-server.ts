@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusalOf } from "../refusal.ts";
+import { retiredTool } from "../retired-tools.ts";
 import {
   createToolDispatcher,
   definedTool,
@@ -241,6 +242,19 @@ export function createGitHubMcpServer(deps: {
             : GITHUB_MCP_FIXED_TOOLS,
         ),
       });
+    }
+    const instead = retiredTool(params.name);
+    if (instead !== null) {
+      return answer(
+        toolAnswer(
+          refused({
+            code: "tool_removed",
+            by: "platform",
+            retryable: false,
+            details: { instead },
+          }),
+        ),
+      );
     }
     const tool = servedTool(params.name);
     if (tool === null) {

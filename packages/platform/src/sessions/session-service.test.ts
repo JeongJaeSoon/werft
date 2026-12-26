@@ -133,16 +133,6 @@ const RUN = {
         body: { message: "hi", mode: "enqueue" },
       }),
   ],
-  push: [
-    "appendInputAtomic",
-    (s: Sessions) =>
-      s.queuePushFollowUp(WORKSPACE, SESSION, {
-        idempotencyKey: KEY,
-        message: "hi",
-        pushRequestId: "p",
-        decision: "approve",
-      }),
-  ],
   terminate: [
     "terminateAtomic",
     (s: Sessions, c: Caller) =>
@@ -421,13 +411,6 @@ const ROWS: Row[] = [
   ["append", { outcome: "replayed", response: RESPONSE }, ANSWERED],
   ["append", { outcome: "conflict" }, IDEMPOTENCY],
   ["append", { outcome: "not_found" }, NOT_FOUND],
-  [
-    "append",
-    { outcome: "already_queued" },
-    { error: "Only a push follow-up is queued once" },
-  ],
-  ["push", { outcome: "already_queued" }, { answer: null }],
-  ["push", { outcome: "accepted", response: RESPONSE }, ANSWERED],
   [
     "append",
     { outcome: "superseded" },

@@ -39,14 +39,20 @@ export function restoreBaseRevision(session: {
   return session.checkpointFallbackRevision ?? session.checkpointRevision;
 }
 
+/**
+ * A turn a worker left unsaved blocks nothing: the thread was told that the
+ * session goes on from the checkpoint before it.
+ */
 export function pauseCoverageBlocker(coverage: {
   lastRanTurn: number | null;
   checkpointedTurn: number | null;
+  unsavedTurn: number | null;
 }): PauseBlockedReason | null {
   if (coverage.lastRanTurn === null) return null;
-  // A turn-less checkpoint proves no turn it was taken after.
-  return coverage.checkpointedTurn !== null &&
-    coverage.checkpointedTurn >= coverage.lastRanTurn
+  // A turn-less checkpoint proves no turn it was taken after. Turn sequences
+  // start at 1, so 0 stands for "none".
+  return Math.max(coverage.checkpointedTurn ?? 0, coverage.unsavedTurn ?? 0) >=
+    coverage.lastRanTurn
     ? null
     : "checkpoint_unavailable";
 }

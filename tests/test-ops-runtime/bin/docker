@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The docker that scripts/test-ops.sh finds in run.sh, which copies it beside
+# an overlay.yml: the real one, with that laid over the installation's own
+# compose files. test-ops.sh takes no overlay of a caller's, clears the
+# environment compose gets, and is run here as it is.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+PATH="${PATH//"${here}:"/}"
+args=()
+for arg in "$@"; do
+  args+=("$arg")
+  case "$arg" in
+    */infra/compose.test-ops.localstack.yml) args+=(-f "$here/overlay.yml") ;;
+  esac
+done
+exec docker "${args[@]}"

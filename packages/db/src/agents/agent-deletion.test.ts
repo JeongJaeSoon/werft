@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresGitHubGateStore,
   createPostgresPendingRequests,
-  createPostgresPushRequests,
+  createPostgresPushTargets,
   createPostgresSessionControl,
   createPostgresSessionForks,
   createPostgresSessionReader,
@@ -329,12 +329,12 @@ test("a session of a deleted agent is read as before", async () => {
   });
 });
 
-test("the GitHub gate and a push request read that the session's agent was deleted", async () => {
+test("the GitHub gate and the push policy read that the session's agent was deleted", async () => {
   const { sessionId } = await running();
   const read = async () => [
     (await createPostgresGitHubGateStore(db).context(sessionId))?.agent
       ?.deleted,
-    (await createPostgresPushRequests(db).findSession(workspaceId, sessionId))
+    (await createPostgresPushTargets(db).findSession(workspaceId, sessionId))
       ?.agentDeleted,
   ];
   expect(await read()).toEqual([false, false]);

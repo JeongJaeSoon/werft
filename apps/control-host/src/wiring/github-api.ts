@@ -120,6 +120,7 @@ export type GitPusher = ReturnType<typeof createGitPusher>;
 export function wireGitPusher(deps: {
   maxGitMemoryBytes: number;
   internalOrigins: readonly string[];
+  roomOf: () => Promise<number>;
   scanner: PushScanner;
 }): GitPusher {
   return createGitPusher(deps);

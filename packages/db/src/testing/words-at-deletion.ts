@@ -53,7 +53,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   routine_proposals: "channel_id thread_ts -draft state",
   task_proposal_sources: "team_id channel_id ts",
   task_proposals:
-    "source_ts -draft withdrawn_reason start_reply_ts source_kind target_key importance start_post_ts target_state",
+    "source_ts -draft withdrawn_reason start_reply_ts source_kind target_key importance start_post_ts target_state undated_changes",
 
   // What Slack sent and was sent. A post's row goes with its session's purge,
   // its web message or its look-around proposal, and one of the thread is
@@ -81,7 +81,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // Its sessions. The branch is the one a session began on.
   sessions:
-    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start env_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp told_channel_ids found_by_search",
+    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search",
   turns:
     "-message status -result_json attempt_id -terminal_reason slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
@@ -95,7 +95,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "owner_id rules -evidence_ids input_digest backend connection_id error_code token_hash",
   // Its note goes as it ends, or with a deletion where a restart ended it.
   agent_waits:
-    "repository_id slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
+    "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
@@ -141,7 +141,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.
   look_around_channels: "channel_id channel_name state reason findings",
-  routine_runs: "state reason notice_ts marks",
+  // How far a repository had come: a commit, a digest, or a number and a time.
+  look_around_marks: "repository_id mark",
+  routine_runs: "state reason notice_ts marks unread_targets",
   routines:
     "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind",
 
@@ -248,7 +250,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_bundle_entries: "kind host methods path_patterns network source",
   egress_bundles: "name note",
   egress_cas: "state certificate fingerprint key_nonce key_ciphertext",
-  env_variables: "name value",
   github_app_manifest_states: "state_hash owner_login",
   github_apps: "slug name html_url api_base permissions client_id",
   github_installation_snapshots: "installations",

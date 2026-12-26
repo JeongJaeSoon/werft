@@ -92,6 +92,11 @@ import {
 } from "./stopped-before-answer.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
+import {
+  pointerWorkspace,
+  volumeIsStale,
+  workspaceDamaged,
+} from "./workspace-volume.ts";
 
 // Control receipts a close supersedes: whichever of these is still open
 // was waiting on an outcome the close makes irrelevant.
@@ -177,6 +182,7 @@ export async function resumableFromStopped(
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
     | "contextResetTurnSequence"
+    | "unsavedTurnSequence"
   >,
 ): Promise<boolean> {
   return (
@@ -718,14 +724,21 @@ export async function openNewContext(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const staleRevision =
+    (await volumeIsStale(tx, session)) && !(await workspaceDamaged(tx, session))
+      ? await pointerWorkspace(tx, session)
+      : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);
   const status = await takeInputAgain(tx, session.id, {
     revision: sql`${sessions.revision} + 1`,
     leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
     ...retired,
     // The operator's decision restores nothing, not a workspace either,
-    // and stands in for a restart still asked for.
+    // and stands in for a restart still asked for: the next worker goes on
+    // from the session's volume. One behind the workspace is written over
+    // with the pointer's.
     ...CONTEXT_RESTART_CLEARED,
+    workspaceRestoreRevision: staleRevision,
     updatedAt: now,
     workspaceReclaimedAt: null,
     workspaceStamp: null,

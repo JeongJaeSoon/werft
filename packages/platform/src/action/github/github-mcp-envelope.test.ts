@@ -5,7 +5,6 @@ import {
   GITHUB_MCP_TOOL_OUTPUTS,
   type GitHubMcpTool,
   type PullRequest,
-  type PushRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
@@ -19,7 +18,6 @@ import { createGitHubMcpServer } from "./github-mcp-server.ts";
 // read against that tool's `outputSchema`.
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
-const ID = "55555555-5555-4555-8555-555555555555";
 const RECEIPT = "66666666-6666-4666-8666-666666666666";
 const NOW = "2026-11-05T00:00:00.000Z";
 const grant = { sessionId: SESSION, attemptId: "att_1" };
@@ -43,7 +41,6 @@ const everything: AgentGitHub = {
 };
 
 const pullRequest: PullRequest = {
-  push_request_id: ID,
   session_id: SESSION,
   repository_id: "app",
   number: 7,
@@ -52,41 +49,6 @@ const pullRequest: PullRequest = {
   base: "main",
   created_at: NOW,
   receipt_id: RECEIPT,
-};
-
-const pushRequest: PushRequest = {
-  id: ID,
-  session_id: SESSION,
-  repository_id: "app",
-  checkpoint_revision: 1,
-  git_commit: "a".repeat(40),
-  target_branch: "agent/x",
-  state: "requested",
-  requested_by: creator,
-  requested_at: NOW,
-  resolved_by: null,
-  resolved_at: null,
-  resolution_reason: null,
-  request_receipt_id: RECEIPT,
-  resolution_receipt_id: null,
-  finished_at: null,
-  push_receipt_id: null,
-  push_error: null,
-  origin: "direct",
-  flow: "legacy",
-  pr_state: null,
-  pr_error: null,
-  pr_number: null,
-  pr_url: null,
-};
-
-const run = {
-  id: 42,
-  path: ".github/workflows/ci.yml",
-  head_branch: "main",
-  status: "completed",
-  conclusion: "success",
-  html_url: "https://github.com/acme/app/actions/runs/42",
 };
 
 /** What one call left in the store and the services, in order. */
@@ -113,68 +75,17 @@ function server(
       return value;
     };
   const services = (): GitHubMcpServices => ({
-    pushRequests: {
-      create: answer(pushRequest),
-      get: answer(pushRequest),
-      snapshot: answer({
-        push_intent_id: null,
-        intent_status: null,
-        intent_refusal: null,
-        push_request_id: ID,
-        push_state: "pushed" as const,
-        push_error: null,
-        repository_id: "app",
-        target_branch: "agent/s",
-        pull_request_scheduled: false,
-        pull_request_stage: null,
-        pull_request_error: null,
-        pull_request: null,
-      }),
-      requestIntent: async (_actor, sessionId, input) => {
-        if (failure !== null) throw failure;
-        return {
-          status: "deferred" as const,
-          intent: {
-            id: "99999999-9999-4999-8999-999999999999",
-            session_id: sessionId,
-            repository_id: "app",
-            target_branch: `agent/${sessionId}`,
-            status: "deferred" as const,
-            refusal_code: null,
-            push_request_id: null,
-            source_ref: input.sourceRef ?? null,
-            created_at: "2026-11-05T00:00:00.000Z",
-          },
-        };
-      },
-    },
     pullRequests: {
-      schedule: answer({
-        pull_request: pullRequest,
-        created: true,
-        body_source: { kind: "platform" as const },
-        receipt_id: RECEIPT,
-      }),
       open: answer({
         pull_request: pullRequest,
         created: true,
         body_source: { kind: "platform" as const },
         receipt_id: RECEIPT,
       }),
-      read: answer({
-        number: 7,
-        url: "https://github.com/acme/app/pull/7",
-        state: "open" as const,
-        title: "Fix",
-        body: "Note",
-        body_truncated: false,
-        body_sha256: "c".repeat(64),
-        head_sha: "a".repeat(40),
-        base: "main",
-        untrusted: true as const,
-      }),
       update: answer({
         pull_request: pullRequest,
+        state: "open" as const,
+        changed: true,
         body_source: null,
         receipt_id: RECEIPT,
       }),
@@ -186,12 +97,6 @@ function server(
           marker: "m",
           created: true,
         },
-        receipt_id: RECEIPT,
-      }),
-      setState: answer({
-        pull_request: pullRequest,
-        state: "closed" as const,
-        changed: true,
         receipt_id: RECEIPT,
       }),
       merge: answer({
@@ -207,35 +112,12 @@ function server(
     githubWork: {
       dispatch: answer({
         receipt_id: RECEIPT,
-        run: { id: 42, html_url: run.html_url },
-      }),
-      getRun: answer(run),
-      ciStatus: answer({
-        head_sha: "a".repeat(40),
-        pull_request_number: 7,
-        check_runs: [
-          {
-            name: "test",
-            status: "completed",
-            conclusion: "success",
-            html_url: null,
-          },
-        ],
-        workflow_runs: [
-          {
-            id: 42,
-            name: "CI",
-            status: "completed",
-            conclusion: "success",
-            html_url: run.html_url,
-          },
-        ],
-        truncated: false,
+        run: {
+          id: 42,
+          html_url: "https://github.com/acme/app/actions/runs/42",
+        },
       }),
       hasBranch: answer(true),
-      readPullRequest: async () => {
-        throw new Error("the sample reads by push request");
-      },
       rerun: answer({ receipt_id: RECEIPT }),
       review: answer({
         receipt_id: RECEIPT,
@@ -282,7 +164,6 @@ function server(
         turnId: "7",
       }),
       recordRequesterRefusal: async () => {},
-      runningTurn: async () => 7,
       recordToolCall: async (record) => {
         options.seen?.push({ record });
         if (options.recordFault !== undefined) throw options.recordFault;
@@ -298,18 +179,11 @@ function server(
 }
 
 const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
-  request_push: {},
-  open_pull_request: { push_request_id: ID, title: "Fix" },
-  get_push_request: { push_request_id: ID },
-  get_pull_request: { push_request_id: ID },
-  update_pull_request: { push_request_id: ID, title: "Fix" },
-  comment_pull_request: { push_request_id: ID, body: "Note" },
-  close_pull_request: { push_request_id: ID },
-  merge_pull_request: { push_request_id: ID },
-  reopen_pull_request: { push_request_id: ID },
+  open_pull_request: { head: "topic", title: "Fix" },
+  update_pull_request: { number: 7, title: "Fix" },
+  comment_pull_request: { number: 7, body: "Note" },
+  merge_pull_request: { number: 7, commit_sha: "a".repeat(40) },
   dispatch_workflow: { workflow: "ci.yml", ref: "main" },
-  get_workflow_run: { run_id: 42 },
-  get_ci_status: { pull_request_number: 7 },
   rerun_workflow: { run_id: 42 },
   submit_review: {
     number: 7,
@@ -418,9 +292,7 @@ describe("the record a write leaves before GitHub is called", () => {
     "open_pull_request",
     "update_pull_request",
     "comment_pull_request",
-    "close_pull_request",
     "merge_pull_request",
-    "reopen_pull_request",
     "dispatch_workflow",
     "rerun_workflow",
     "submit_review",

@@ -151,6 +151,8 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     const resumed = runtime.start(
       {
         ...runtimeConfig,
+        // Fixed since the first run, whose system prompt the engine replays.
+        responseLanguage: "ko",
         correlationId: "actual-resume",
         // This run has no checkpoint behind it: the resume handle points at the
         // transcript the first run just wrote to this container's own disk.
@@ -173,6 +175,11 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     const resumedFrames = [];
     for await (const frame of resumed) resumedFrames.push(frame);
     expect(server.requests).toHaveLength(3);
+    const after = server.requests[2]?.body;
+    expect(JSON.stringify(after?.system)).not.toContain("answer language");
+    expect(JSON.stringify(after?.messages)).toContain(
+      "The answer language of this agent is set to Korean",
+    );
     expect(
       resumedFrames.some(
         (frame) =>

@@ -1515,6 +1515,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref "$TAG"
 
+  # Started here for the same reason: the release as published, installed as
+  # an outside operator does. It reports its own failure.
+  rehearsal-release:
+    needs: [release-detect, release-publish]
+    if: needs.release-detect.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Rehearse the release's installation
+        env:
+          TAG: ${{ needs.release-detect.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run install-rehearsal.yml --ref "$TAG" -f "release_tag=$TAG"
+
   # The daily run's failed verdict as an issue: nobody watches a scheduled
   # run, and a PR's findings are already in its own checks. A manual run
   # reports too, so the path can be exercised on demand.

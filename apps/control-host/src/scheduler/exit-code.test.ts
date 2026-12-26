@@ -26,6 +26,10 @@ const clean: SchedulerRunSummary = {
   killed: [],
   killsStopping: [],
   launched: [],
+  warmGiven: [],
+  warmStarted: [],
+  warmFailed: [],
+  warmRetired: [],
   moreToLaunch: false,
   waitingForCapacity: [],
   slotsReturnedForRoom: [],
@@ -73,6 +77,10 @@ const ref = { executionId: "exec-1", generation: 1 };
 describe("scheduler exit code", () => {
   test("a clean pass exits 0", () => {
     expect(exitCodeFor(clean)).toBe(0);
+  });
+
+  test("a worker started ahead that failed is not a failure: sessions launch on their own", () => {
+    expect(exitCodeFor({ ...clean, warmFailed: [ref] })).toBe(0);
   });
 
   test("a kill still draining is not a failure", () => {

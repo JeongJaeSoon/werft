@@ -1032,6 +1032,7 @@ const unpostedText = (
       made.unposted_sharing_unconfirmed,
     ],
     ["agent.routines.run.unposted.refused", made.unposted_refused ?? 0],
+    ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
 function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {

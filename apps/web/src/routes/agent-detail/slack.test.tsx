@@ -5,7 +5,7 @@ import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
-  seedRelease,
+  seedSettings,
 } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -2332,7 +2332,7 @@ describe("Slack management", () => {
           ...detail,
           agent: {
             ...detail.agent,
-            active_release_id: `sha256:${"a".repeat(64)}`,
+            active_settings_id: `sha256:${"a".repeat(64)}`,
           },
         });
       },
@@ -2359,14 +2359,14 @@ describe("Slack management", () => {
     ).toEqual([`${PATH}/slack/app`, `${PATH}/slack/install/start`]);
   });
 
-  test("warns, with the release, that Slack cannot start a session of a repository-only agent, and still offers to connect", async () => {
+  test("warns, with the settings, that Slack cannot start a session of a repository-only agent, and still offers to connect", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
         json(
           200,
           appResponse(null, [
-            { code: "repository_required", release_id: "sha256:rel-1" },
+            { code: "repository_required", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3260,14 +3260,14 @@ describe("Slack management", () => {
     expect(document.activeElement === channels).toBe(true);
   });
 
-  test("says when the active release's connection cannot run it", async () => {
+  test("says when the active settings' connection cannot run them", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
         json(
           200,
           appResponse(null, [
-            { code: "release_unavailable", release_id: "sha256:rel-1" },
+            { code: "release_unavailable", settings_id: "sha256:rel-1" },
           ]),
         ),
     });
@@ -3279,7 +3279,7 @@ describe("Slack management", () => {
     );
   });
 
-  test("says when no release is active", async () => {
+  test("says when no settings are active", async () => {
     renderAt(DETAIL, {
       ...routes(),
       [`GET ${PATH}/slack/app`]: () =>
@@ -3288,7 +3288,7 @@ describe("Slack management", () => {
     expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
 
-  test("shows no repository warning when the release has no warning", async () => {
+  test("shows no repository warning when the settings have no warning", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("button", { name: "다시 설치" });
     expect(document.body.textContent).not.toContain(
@@ -4068,7 +4068,7 @@ describe("Slack management", () => {
           ...detail,
           agent: {
             ...detail.agent,
-            active_release_id: `sha256:${"a".repeat(64)}`,
+            active_settings_id: `sha256:${"a".repeat(64)}`,
           },
         });
       },
@@ -4585,9 +4585,9 @@ describe("M1 judgment records behind the Slack tab", () => {
       },
     ],
   };
-  const withRelease = (
+  const withSettings = (
     snapshot: NonNullable<
-      ReturnType<ReturnType<typeof agentServer>["detail"]>["active_release"]
+      ReturnType<ReturnType<typeof agentServer>["detail"]>["active_settings"]
     >["instructions_snapshot"],
   ) => {
     const server = agentServer();
@@ -4595,8 +4595,8 @@ describe("M1 judgment records behind the Slack tab", () => {
       [`GET ${PATH}`]: () =>
         json(200, {
           ...server.detail(),
-          active_release: {
-            ...seedRelease(1),
+          active_settings: {
+            ...seedSettings(1),
             instructions_snapshot: snapshot,
           },
         }),
@@ -4607,7 +4607,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     const { services } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
-      ...withRelease({
+      ...withSettings({
         kind: "text",
         repository_id: "repo-1",
         commit: "abcdef0123456789abcdef0123456789abcdef01",
@@ -5272,12 +5272,12 @@ describe("M1 judgment records behind the Slack tab", () => {
     ).toEqual([""]);
   });
 
-  test("says there is nothing to see, and which release has no instructions", async () => {
+  test("says there is nothing to see, and which settings have no instructions", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () =>
         json(200, { ...JUDGMENTS, channels: [], recent: [] }),
-      ...withRelease({ kind: "no_repository" }),
+      ...withSettings({ kind: "no_repository" }),
     });
     expect(
       await screen.findByText("볼 수 있는 판단 기록이 없습니다"),
@@ -5306,7 +5306,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       [`GET ${PATH}/slack/instructions-head`]: () =>
         json(200, { state: "read", commit: "f".repeat(40), newer: true }),
-      ...withRelease(TEXT),
+      ...withSettings(TEXT),
     });
     expect(await screen.findByText(NEWER)).toBeDefined();
     expect(
@@ -5337,7 +5337,7 @@ describe("M1 judgment records behind the Slack tab", () => {
         ...routes(APP, true),
         [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
         [`GET ${PATH}/slack/instructions-head`]: head,
-        ...withRelease(TEXT),
+        ...withSettings(TEXT),
       });
       await screen.findByRole("table", { name: "채널별 판단" });
       await waitFor(() =>
@@ -5377,7 +5377,7 @@ describe("M1 judgment records behind the Slack tab", () => {
               details: { reason_code: reason },
             },
           }),
-        ...withRelease(TEXT),
+        ...withSettings(TEXT),
       });
       expect(await screen.findByText(line)).toBeDefined();
       expect(line).not.toContain("잠시 뒤");
@@ -5392,7 +5392,7 @@ describe("M1 judgment records behind the Slack tab", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
       [`GET ${PATH}/slack/instructions-head`]: () => head(),
-      ...withRelease(TEXT),
+      ...withSettings(TEXT),
     });
     expect(await screen.findByText(NEWER)).toBeDefined();
     const heads = () =>
@@ -5417,7 +5417,7 @@ describe("M1 judgment records behind the Slack tab", () => {
   test("a snapshot with no commit asks GitHub nothing", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      ...withRelease({ kind: "no_repository" }),
+      ...withSettings({ kind: "no_repository" }),
     });
     expect(
       await screen.findByText("볼 수 있는 판단 기록이 없습니다"),

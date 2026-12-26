@@ -7,7 +7,7 @@ import type {
 import { claudeProfileConfig } from "./contract.ts";
 import {
   GITHUB_TOOLS_NOT_GH,
-  HIDING_IS_ASKED_FOR,
+  hidingIsAskedFor,
   instructionsChangedNotice,
   systemPromptAppend,
 } from "./repository-instructions.ts";
@@ -51,20 +51,46 @@ describe("the appended system prompt of a profile", () => {
 
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
-      `${PLATFORM}\n\n${HIDING_IS_ASKED_FOR}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${PLATFORM}\n\n${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
     expect(appended([])).toBe(
-      `${HIDING_IS_ASKED_FOR}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
-    expect(appended([], null)).toBe(HIDING_IS_ASKED_FOR);
+    expect(appended([], null)).toBe(hidingIsAskedFor());
+  });
+});
+
+describe("the words on hiding", () => {
+  const said = {
+    ko: ["이 대화 숨겨 줘", "숨기기 부탁"],
+    ja: ["この会話を非表示にして", "非表示を依頼"],
+    en: ["hide this conversation", "Ask to hide"],
+  } as const;
+  const every = Object.values(said).flat();
+  const quoted = (text: string) =>
+    every.filter((words) => text.includes(words));
+
+  test.each(["ko", "ja", "en"] as const)(
+    "%s: they give that language's words alone, and the button only where there is a page",
+    (locale) => {
+      const at = (page: boolean) =>
+        systemPromptAppend({ hideAsk: { locale, page } });
+      expect(quoted(at(true))).toEqual([...said[locale]]);
+      expect(quoted(at(false))).toEqual([said[locale][0]]);
+      expect(at(false)).not.toContain("console");
+    },
+  );
+
+  test("told of no language, they are in English", () => {
+    expect(quoted(systemPromptAppend({}))).toEqual([...said.en]);
   });
 });
 
 describe("systemPromptAppend", () => {
   test("adds nothing of the repository's unless the config lets it in", () => {
-    expect(systemPromptAppend({})).toBe(HIDING_IS_ASKED_FOR);
+    expect(systemPromptAppend({})).toBe(hidingIsAskedFor());
     expect(systemPromptAppend({ appendSystemPrompt: "platform" })).toBe(
-      `platform\n\n${HIDING_IS_ASKED_FOR}`,
+      `platform\n\n${hidingIsAskedFor()}`,
     );
   });
 
@@ -75,7 +101,7 @@ describe("systemPromptAppend", () => {
         repositoryClaudeMd: { contents: "repo rules" },
       }),
     ).toBe(
-      `platform\n\n${HIDING_IS_ASKED_FOR}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
+      `platform\n\n${hidingIsAskedFor()}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
     );
   });
 
@@ -87,20 +113,20 @@ describe("systemPromptAppend", () => {
         agentInstructions: "be brief",
       }),
     ).toStartWith(
-      `platform\n\n${HIDING_IS_ASKED_FOR}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
+      `platform\n\n${hidingIsAskedFor()}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
     expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(
-      HIDING_IS_ASKED_FOR,
+      hidingIsAskedFor(),
     );
   });
 
   test("an empty or missing file adds nothing", () => {
     expect(systemPromptAppend({ repositoryClaudeMd: { contents: null } })).toBe(
-      HIDING_IS_ASKED_FOR,
+      hidingIsAskedFor(),
     );
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
-    ).toBe(HIDING_IS_ASKED_FOR);
+    ).toBe(hidingIsAskedFor());
   });
 });
 

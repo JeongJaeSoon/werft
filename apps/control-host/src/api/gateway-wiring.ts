@@ -1,4 +1,6 @@
 import {
+  attachedRepositoryEnvironment,
+  createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresWorkerStartups,
   type Database,
@@ -7,6 +9,8 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
+  ConversationCallStore,
+  createConversationRuntimeTurns,
   createWorkerGateway,
   RepositorySkillGate,
 } from "@werft-ai/platform";
@@ -16,6 +20,7 @@ import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import { egressCaStoreOf } from "./egress/egress-ca.ts";
 
 type GatewayDeps = Parameters<typeof createWorkerGateway>[0];
+type TurnDeps = Parameters<typeof createConversationRuntimeTurns>[0];
 
 /** What the worker gateway hands a worker to trust for inspected HTTPS. */
 export function egressTrustSource(
@@ -32,15 +37,43 @@ export function egressTrustSource(
   };
 }
 
-/** The stores behind what a worker reports: packages, startup, volume seal. */
-export function workerReportStores(
+/**
+ * The stores behind what a worker reports (packages, startup, volume seal) and
+ * asks for (the values of an attached repository), and behind what its claim
+ * says of asking for a hide.
+ */
+export function workerStores(
   db: Database,
   logger: StructuredLogger,
-): Pick<GatewayDeps, "imagePackages" | "startups" | "workspaceStamps"> {
+): Pick<
+  GatewayDeps,
+  | "attachedEnvironment"
+  | "imagePackages"
+  | "startups"
+  | "workspaceStamps"
+  | "hideAsk"
+> {
   return {
+    attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
+    hideAsk: createPostgresHideAskReader(db).ofSession,
+  };
+}
+
+/** What a conversation turn is handed with as it is leased. */
+export function turnHandOut(
+  db: Database,
+  calls: Pick<ConversationCallStore, "boundTurnPermitAtomic">,
+): Pick<TurnDeps, "hideAsk" | "leased"> {
+  return {
+    hideAsk: createPostgresHideAskReader(db).ofTurn,
+    leased: (turn) =>
+      calls.boundTurnPermitAtomic({
+        turnId: turn.turn_id,
+        until: new Date(turn.lease_expires_at),
+      }),
   };
 }
 

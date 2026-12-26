@@ -113,7 +113,10 @@ export async function slackHideAsker(
   },
 ): Promise<
   | { told: SlackNotice | null }
-  | { asker: { workspaceId: string; userId: string; ref: HidingRef } }
+  | {
+      asker: { workspaceId: string; userId: string; ref: HidingRef };
+      onConsole: boolean;
+    }
 > {
   const { channelId, threadTs } = asked;
   const requestId = crypto.randomUUID();
@@ -139,12 +142,18 @@ export async function slackHideAsker(
     userId,
     ref: { by: "slack", channelId, ts: threadTs, threadTs } as const,
   };
-  const { mayAsk, request, hidden } = await deps.hides.toldOf({
+  const { mayAsk, request, onConsole, hidden } = await deps.hides.toldOf({
     ...asker,
     ...(await viewerFor(deps.authorization, slackCallerOf(decided, requestId))),
   });
-  if (mayAsk && request === null) return { asker };
-  if (mayAsk) return { told: { message: "hideAlreadyAsked" } };
+  if (mayAsk && request === null) return { asker, onConsole };
+  if (mayAsk) {
+    return {
+      told: {
+        message: onConsole ? "hideAlreadyAsked" : "hideAlreadyAskedNoPage",
+      },
+    };
+  }
   return { told: { message: hidden === null ? "hideNotYours" : "hideFailed" } };
 }
 
@@ -220,7 +229,9 @@ export function createHidePress(
             requestId: crypto.randomUUID(),
           })
         ) {
-          told = { message: "hideAsked" };
+          told = {
+            message: judged.onConsole ? "hideAsked" : "hideAskedNoPage",
+          };
         }
       } catch (error) {
         host.failed(pressed, error);

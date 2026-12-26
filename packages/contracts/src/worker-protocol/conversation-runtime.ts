@@ -24,6 +24,7 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import { hideAskSchema } from "./claim-session.ts";
 import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
@@ -545,6 +546,11 @@ export const conversationRuntimeTurnSchema = z
      * to a runtime that said it takes the field (`takes`).
      */
     telemetry: claimTelemetrySchema.optional(),
+    /**
+     * For a new session of the topic, which keeps it. Only in a turn handed to
+     * a runtime that said it takes the field (`takes`).
+     */
+    hide_ask: hideAskSchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -565,6 +571,7 @@ export const CONVERSATION_TURN_TAKES = [
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
+  "hide_ask",
   "beats_at_once",
   "telemetry",
 ] as const;
@@ -714,6 +721,15 @@ export type ConversationHeartbeatResponse = z.infer<
  * that calls them.
  */
 export const CONVERSATION_TOOL_SERVER = "conversation";
+
+/**
+ * Whether a follow-up that is due wakes a turn. `record`: its pass reads and
+ * judges each due one as it would and writes nothing, the judgment in its log
+ * alone. Until it is `on`, no turn is given the follow-up tool, a set is
+ * refused, and a turn's engine is told that it cannot come back at a set time.
+ */
+export const FOLLOW_UP_WAKING: "record" | "on" = "record";
+
 /**
  * The read tools of a conversation turn, a fixed list. None takes an
  * argument: what each reads is the turn's own conversation and topic, as the

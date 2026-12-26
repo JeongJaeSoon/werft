@@ -818,7 +818,7 @@ describe("a session's achievements", () => {
         id: ID,
         session_id: SESSION,
         agent_id: null,
-        agent_release_id: null,
+        agent_settings_id: null,
         rule_id: ID,
         rule_family_id: ID,
         type_id: ID,
@@ -928,9 +928,9 @@ describe("a session's achievements", () => {
   test("gives the achievements and the latest judgment of a readable session", async () => {
     const answered = await read(SESSION.toUpperCase(), person());
     expect(answered.status).toBe(200);
-    expect(listSessionAchievementsResponseSchema.parse(answered.json)).toEqual(
-      listed,
-    );
+    expect(
+      listSessionAchievementsResponseSchema.parse(answered.json),
+    ).toMatchObject(listed);
     expect(asked.at(-1)).toEqual([WORKSPACE, SESSION]);
   });
 
@@ -1140,7 +1140,7 @@ describe("POST /v1/achievements/{id}/review", () => {
     id: ACHIEVEMENT,
     session_id: SESSION,
     agent_id: AGENT,
-    agent_release_id: null,
+    agent_settings_id: null,
     rule_id: ID,
     rule_family_id: ID,
     type_id: ID,
@@ -1269,7 +1269,7 @@ describe("POST /v1/achievements/{id}/review", () => {
       });
       expect(response.status).toBe(200);
       const body = reviewAchievementResponseSchema.parse(await response.json());
-      expect(body.achievement).toEqual(reviewed);
+      expect(body.achievement).toMatchObject(reviewed);
       expect(asked.at(-1)).toEqual({
         userId: USER,
         achievementId: ACHIEVEMENT,

@@ -200,7 +200,6 @@ export function createPostgresLookAroundPosts(
         enqueue([row.id], {
           ...place,
           sources: await sourcesOf([row.id]),
-          proposalIds: [row.id],
           kind: "look_around_proposal",
           threadTs,
           body: {
@@ -246,7 +245,6 @@ export function createPostgresLookAroundPosts(
       await enqueue(ids, {
         ...place,
         sources: await sourcesOf(ids),
-        proposalIds: ids,
         kind: "look_around_post",
         threadTs: "",
         body: {

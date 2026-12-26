@@ -5,6 +5,7 @@ import {
   pushFollowUps,
   pushIntents,
   pushRequests,
+  sessionPushes,
 } from "../schema.ts";
 import { insertPullRequestOutcome } from "./pull-requests.ts";
 
@@ -75,5 +76,9 @@ export async function purgeSessionPushes(
     .delete(pushRequests)
     .where(eq(pushRequests.sessionId, sessionId))
     .returning({ id: pushRequests.id });
-  return followUps.length + intents.length + requests.length;
+  const pushes = await tx
+    .delete(sessionPushes)
+    .where(eq(sessionPushes.sessionId, sessionId))
+    .returning({ id: sessionPushes.id });
+  return followUps.length + intents.length + requests.length + pushes.length;
 }

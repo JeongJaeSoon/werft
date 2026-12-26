@@ -8,6 +8,7 @@ import type {
   ConversationTurnId,
   OwnAccountUnused,
   ProgressNoteText,
+  PushRequestState,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
@@ -17,7 +18,6 @@ import type {
   UserLocale,
   WaitId,
 } from "@werft-ai/contracts";
-import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
@@ -45,7 +45,7 @@ export type SurfacePromptCard = {
   deciderName?: string | null;
   /** Whom the card may call, whoever asked for the work first. */
   mentionUserIds?: string[];
-  display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
+  display: PendingRequestDisplay | ({ kind: "push" } & SurfacePushDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
@@ -538,8 +538,6 @@ export type SurfaceOutboxEntry = {
    * A row enqueued once the thread is known goes there at once.
    */
   heldForInputId?: ConversationInputId | null;
-  /** The task proposals it tells of: with one of them gone, no row is written. */
-  proposalIds?: readonly TaskProposalId[];
   /**
    * The progress message a `progress` row updates; set on it alone. One key
    * is one message across the installation: name it after what it reports.
@@ -914,6 +912,18 @@ export type SurfaceProgressLink = {
   threadId: string;
 };
 
+/** A push request of an earlier version as its card shows it. */
+export type SurfacePushDisplay = {
+  repositoryId: string;
+  repositoryName: string | null;
+  targetBranch: string;
+  gitCommit: string;
+  state: PushRequestState;
+  /** It waited for a decision until an update ended it, and was not sent. */
+  endedUnsent: boolean;
+  decidedByUserId: string | null;
+};
+
 export type SurfaceOutboxSettle =
   | { status: "sent"; slackTs: string }
   /** `retryInMs`: the wait Slack asked for, kept for a progress message's next update. */
@@ -943,6 +953,7 @@ export type SurfaceCardRendered =
   | "closed"
   | "stopped"
   | "workspaceStopped"
+  | "notPushed"
   | "done"
   | "started"
   // A channel introduction's card: each task's state in its order, so the

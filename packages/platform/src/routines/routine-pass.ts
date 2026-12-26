@@ -42,6 +42,7 @@ import {
 } from "./look-around-channels.ts";
 import {
   type LookAroundSourceMark,
+  lookAroundRoutineMark,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
@@ -214,6 +215,10 @@ export function routineRunInput(
 export const LOOK_AROUND_RUN_FIRST_LINE =
   "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
+// The proxy lets no POST out of the run, and those commands ask by one.
+const LOOK_AROUND_GITHUB_LINE =
+  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.";
+
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,
   issues: (id) => `the issues and pull requests of repository ${id}`,
@@ -267,9 +272,10 @@ function channelWords(
 
 /**
  * What a look-around run's turn starts with: the fixed first line, the places
- * it watches, one per line with the id `propose_task` takes, the scheduled
- * times that did not run, and the routine's instructions. A channel's place
- * says what was found in it, never a post, and how much of it was left out.
+ * it watches, one per line with the id `propose_task` takes, how to read GitHub
+ * when a repository is one of them, the scheduled times that did not run, and
+ * the routine's instructions. A channel's place says what was found in it,
+ * never a post, and how much of it was left out.
  */
 export function lookAroundRunInput(
   routine: Pick<RoutineRecord, "instructions" | "sources">,
@@ -296,8 +302,17 @@ export function lookAroundRunInput(
   const places = (routine.sources ?? []).map(
     (source) => `- ${source.id}: ${placeWords(source)}`,
   );
+  const github = (routine.sources ?? []).some(({ kind }) =>
+    Object.hasOwn(SOURCE_WORDS, kind),
+  );
   return runInput(
-    [LOOK_AROUND_RUN_FIRST_LINE, "", "Places:", ...places],
+    [
+      LOOK_AROUND_RUN_FIRST_LINE,
+      "",
+      "Places:",
+      ...places,
+      ...(github ? [LOOK_AROUND_GITHUB_LINE] : []),
+    ],
     routine.instructions,
     skips,
   );
@@ -627,8 +642,9 @@ export async function runRoutinePass(
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
-    const marks = await deps.watched(routine);
-    if (marks === "unreadable") return { block: "source_unreadable" };
+    const watched = await deps.watched(routine);
+    if (watched === "unreadable") return { block: "source_unreadable" };
+    const marks = [...watched, lookAroundRoutineMark(routine)];
     const open = lookAroundShouldOpen({
       marks,
       previous: await deps.store.lastMarks(routine.id),

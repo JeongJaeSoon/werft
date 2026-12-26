@@ -188,7 +188,7 @@ function harness(
     usage: sessionUsageQuery(client, SESSION_ID).queryKey,
     turns: sessionTurnsQuery(client, SESSION_ID).queryKey,
     restarts: sessionRestartsQuery(client, SESSION_ID).queryKey,
-    github: queryKeysOf(client).sessionGithubWork(SESSION_ID),
+    github: queryKeysOf(client).sessionPushes(SESSION_ID),
     denials: sessionEgressDenialsQuery(client, SESSION_ID).queryKey,
   };
   /** Each invalidation as the key it names and whether it matches exactly. */

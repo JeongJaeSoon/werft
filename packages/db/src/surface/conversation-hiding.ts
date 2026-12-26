@@ -25,6 +25,7 @@ import {
   type HidingRef,
   REQUEST_CANCELLED_BY_HIDING,
   receiptActorOf,
+  type SessionViewer,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -836,14 +837,23 @@ export function createPostgresConversationHiding(
 export function createPostgresHideAsks(db: Database): ConversationHideAsks {
   return {
     async toldOf({ workspaceId, userId, viewer, ref }) {
-      const none = { mayAsk: false, request: null, hidden: null };
+      const none = {
+        mayAsk: false,
+        request: null,
+        onConsole: false,
+        hidden: null,
+      };
       const place = await placeOfRef(db, workspaceId, ref);
       if (place === null) return none;
       const row = await hidingAt(db, place);
       if (row === null) {
-        return (await startedBy(db, place, userId))
-          ? { ...none, mayAsk: true, request: await askedAt(db, place, userId) }
-          : none;
+        if (!(await startedBy(db, place, userId))) return none;
+        return {
+          ...none,
+          mayAsk: true,
+          request: await askedAt(db, place, userId),
+          onConsole: await onConsole(db, place, viewer),
+        };
       }
       const found = await readHidden(
         db,
@@ -935,8 +945,9 @@ async function unhide(tx: Database, hiddenId: string): Promise<void> {
 }
 
 /**
- * Whether the person started the conversation: the first to write in its
- * thread, or whose DM or session it is.
+ * Whether the person started the conversation: who wrote its thread's first
+ * message, agent called or not, or asked the first turn there, or whose DM or
+ * session it is.
  */
 async function startedBy(
   db: Database,
@@ -945,7 +956,18 @@ async function startedBy(
 ): Promise<boolean> {
   const [row] = rowsOf<{ mine: boolean }>(
     await db.execute(sql`
-      SELECT coalesce(
+      SELECT EXISTS (SELECT 1 FROM slack_post_authors post
+          JOIN linked_accounts la ON la.provider = 'slack'
+            AND la.workspace_id = post.workspace_id
+            AND la.external_tenant = post.team_id
+            AND la.external_user_id = post.author_id
+          WHERE post.workspace_id = ${place.workspaceId}::uuid
+            AND post.team_id = ${place.thread?.teamId ?? null}
+            AND post.channel_id = ${place.thread?.channelId ?? null}
+            AND post.ts = ${place.thread?.threadTs ?? null}
+            AND post.author_kind = 'slack_user' AND la.status <> 'revoked'
+            AND la.user_id = ${userId}::uuid)
+        OR coalesce(
         (SELECT CASE WHEN c.kind = 'dm' THEN c.person_user_id = ${userId}::uuid
             ELSE ct.requester_kind = 'user' AND ct.requester_id = ${userId} END
           FROM conversation_turns ct
@@ -956,6 +978,26 @@ async function startedBy(
           WHERE s.id = ${place.sessionId}::uuid)) AS mine`),
   );
   return row?.mine === true;
+}
+
+/**
+ * Whether the console has a page of the conversation for who started it: their
+ * DM, or a session opened from it that they may see.
+ */
+async function onConsole(
+  db: Database,
+  place: HidingPlace,
+  viewer: SessionViewer,
+): Promise<boolean> {
+  const dm = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM conversation_topics tp
+      WHERE tp.id IN (${topicsAt(place)}) AND tp.conversation_kind = 'dm'
+      LIMIT 1`),
+  );
+  if (dm.length > 0) return true;
+  const held = await sessionsOfPlace(db, place, viewer);
+  return held.some(({ relation, visible }) => relation === "own" && visible);
 }
 
 /**

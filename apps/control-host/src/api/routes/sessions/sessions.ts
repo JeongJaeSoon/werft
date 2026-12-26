@@ -1,6 +1,8 @@
 import {
+  agentReleaseIdSchema,
   countSessionsQuerySchema,
   countSessionsResponseSchema,
+  createSessionFieldsSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
   getSessionResponseSchema,
@@ -22,8 +24,11 @@ import {
   updateSessionRequestSchema,
 } from "@werft-ai/contracts";
 import { currentSpanContext, formatTraceparent } from "@werft-ai/observability";
-import type { SessionService } from "@werft-ai/platform";
+import type { SessionService, SessionStartRequest } from "@werft-ai/platform";
+import type { Context } from "hono";
+import { z } from "zod";
 import {
+  type ApiEnvironment,
   ApiHttpError,
   type ApiRouter,
   apiRoute,
@@ -45,13 +50,37 @@ function requestTraceContext(): { traceContext?: string } {
   return span === undefined ? {} : { traceContext: formatTraceparent(span) };
 }
 
+// What a console tab opened on the last release still sends: the agent, or a
+// preview's settings, by a settings id. Taken for one release, and from a
+// signed-in console alone.
+const formerConsoleStartSchema = createSessionFieldsSchema
+  .omit({ agent_id: true, settings_id: true })
+  .extend({ agent_release_id: agentReleaseIdSchema });
+
+async function startOf(
+  context: Context<ApiEnvironment>,
+): Promise<SessionStartRequest> {
+  if (context.get("caller").actor?.webSessionId !== undefined) {
+    const sent = await parseJsonBody(context, z.unknown());
+    if (typeof sent === "object" && sent !== null && "agent_release_id" in sent)
+      return parseJsonBody(context, formerConsoleStartSchema);
+  }
+  const { settings_id: settingsId, ...body } = await parseJsonBody(
+    context,
+    createSessionRequestSchema,
+  );
+  return settingsId === undefined
+    ? body
+    : { ...body, agent_release_id: settingsId };
+}
+
 export function registerSessionRoutes(
   router: ApiRouter,
   service: SessionService,
 ) {
   apiRoute(router, "createSession", async (context) => {
     const key = requireIdempotencyKey(context);
-    const body = await parseJsonBody(context, createSessionRequestSchema);
+    const body = await startOf(context);
     const created = await mapped(() =>
       service.createSession(context.get("caller"), {
         idempotencyKey: key,
@@ -59,9 +88,6 @@ export function registerSessionRoutes(
         ...requestTraceContext(),
       }),
     );
-    if (body.agent_release_id !== undefined) {
-      context.header("Deprecation", "true");
-    }
     return jsonWithSchema(context, createSessionResponseSchema, created, 201);
   });
 

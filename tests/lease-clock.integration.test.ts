@@ -42,9 +42,9 @@ import {
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
-  releaseIn,
   sessionReleases,
   startingInWorkspace,
 } from "../apps/control-host/src/testing/releases.ts";
@@ -108,13 +108,13 @@ integration("worker lease on the monotonic clock end to end", () => {
   let server: ReturnType<typeof Bun.serve>;
   let production: ReturnType<typeof Bun.serve>;
   const owner = crypto.randomUUID();
-  let releaseId = "";
+  let agentId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "lease_clock_e2e" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    releaseId = await releaseIn(db, owner);
+    agentId = await agentIn(db, owner);
     await allowRepositories(db, owner, ["sample-app"]);
     const logger = createLogger({ sinks: [] });
     const sessions = startingInWorkspace(
@@ -207,7 +207,7 @@ integration("worker lease on the monotonic clock end to end", () => {
         Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
-        agent_release_id: releaseId,
+        agent_id: agentId,
         repository_id: "sample-app",
         message: "long task",
       }),

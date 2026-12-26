@@ -597,6 +597,23 @@ function turnEndReturn(open: () => Promise<Opened>) {
     expect((await s.stateOf(a1)).attempt).toBe("running");
   }, 60_000);
 
+  test("a warm worker with no session takes none of the slots counted: the next turn is handed over", async () => {
+    const s = await staged();
+    const a1 = await s.attached("agent:a", { ended: true, heldS: HOLD_S + 1 });
+    const warm = await s.store.reserveWarm({
+      backend: "local_docker",
+      image: "sha256:worker",
+      now: new Date(),
+      resources: RESOURCES,
+      runtime: "standard",
+      slotLimit: 2,
+      warmSeats: 1,
+    });
+    expect(warm).not.toBeNull();
+    await s.inLine("agent:b");
+    expect((await s.turnEnd(a1, 2)).input?.message).toBe("second input");
+  }, 60_000);
+
   test("a turn the attempt already holds is always handed back to it", async () => {
     const s = await staged();
     const a1 = await s.attached("agent:a", { ended: false, heldS: HOLD_S + 1 });

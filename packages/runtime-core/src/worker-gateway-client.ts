@@ -4,6 +4,8 @@ import type {
   ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
+  AttachedEnvironmentRequest,
+  AttachedEnvironmentResponse,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -98,6 +100,13 @@ export interface WorkerGatewayClient {
    * nothing, and nothing waits on the answer.
    */
   startup?(request: StartupReportRequest): Promise<StartupReportResponse>;
+  /**
+   * The values of the repositories the agent attached. Optional: a worker
+   * without it leaves the agent's commands with the claim's values.
+   */
+  attachedEnvironment?(
+    request: AttachedEnvironmentRequest,
+  ): Promise<AttachedEnvironmentResponse>;
   /**
    * Seals the workspace volume on the way out. Optional: a worker without it
    * leaves the volume to be restored over.

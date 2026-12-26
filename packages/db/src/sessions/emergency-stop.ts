@@ -16,7 +16,6 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { settleTurnPushIntents } from "../action/index.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
   OPEN_TURN_STATUSES,
@@ -540,11 +539,6 @@ async function cutRunningTurns(
       terminal: "failed",
       terminalReason: cause,
       at: now,
-    });
-    // The turn left no state to push.
-    await settleTurnPushIntents(tx, participation.notices, {
-      turnRowId: turn.id,
-      completedRevision: null,
     });
   }
   const ids = cut.map((turn) => turn.id);

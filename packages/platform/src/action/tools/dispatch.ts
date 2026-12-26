@@ -8,13 +8,11 @@ import {
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
-  GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
   githubMcpTools,
-  isRecord,
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -27,12 +25,7 @@ import {
   type AttemptRequesterRefusal,
   refusedCallActor,
 } from "../../workers/index.ts";
-import type { PushActor } from "../change-request/push-decision.ts";
-import {
-  type PersonRejection,
-  refusalFromServiceError,
-  refusalOf,
-} from "../refusal.ts";
+import { refusalFromServiceError, refusalOf } from "../refusal.ts";
 import { callApproved } from "./approval.ts";
 import {
   type GitHubMcpServices,
@@ -154,42 +147,6 @@ export function describeTools(tools: readonly GitHubMcpTool[]) {
   }));
 }
 
-/**
- * What the person who rejected a push request wrote, read from the push
- * request itself (the web and Slack decisions both store it there), for a
- * pull request call refused because of that rejection.
- */
-async function personRejection(
-  services: GitHubMcpServices,
-  actor: PushActor,
-  sessionId: string,
-  error: SessionServiceError,
-  args: unknown,
-): Promise<PersonRejection | null> {
-  const { details } = error;
-  if (
-    !isRecord(details) ||
-    details.refusal !== "not_pushed" ||
-    details.push_request_state !== "rejected" ||
-    !isRecord(args)
-  ) {
-    return null;
-  }
-  // A call by intent id learns the request from the refusal's details.
-  const pushRequestId =
-    typeof args.push_request_id === "string"
-      ? args.push_request_id
-      : details.push_request_id;
-  if (typeof pushRequestId !== "string") return null;
-  const request = await services.pushRequests
-    .get(actor, sessionId, pushRequestId)
-    .catch(() => null);
-  return {
-    pushRequestId,
-    reason: request?.resolution_reason ?? null,
-  };
-}
-
 /** What one `tools/call` is, once the session behind it has been read. */
 export type ToolCall = {
   grant: { sessionId: string; attemptId: string };
@@ -238,10 +195,7 @@ export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
   store: Pick<
     GitHubMcpStore,
-    | "runningTurn"
-    | "recordToolCall"
-    | "recordRequesterRefusal"
-    | "spendApproval"
+    "recordToolCall" | "recordRequesterRefusal" | "spendApproval"
   >;
   /** Told when the receipt of a `requesterRefusal` could not be written. */
   onRecordError?: (
@@ -260,8 +214,7 @@ export function createToolDispatcher(deps: {
 }) {
   return async function dispatch(call: ToolCall) {
     const { grant, tool, args, requestId, startedAt, github, state } = call;
-    // A run started directly, reading CI and approving a review each have
-    // their own switch; the code names it, and where it is off. The agent's
+    // A run started directly and approving a review each have their own switch; the code names it, and where it is off. The agent's
     // side is off here (its settings are why the tool is refused); the
     // ceiling may be off too.
     const off = () => {
@@ -303,7 +256,7 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
-    if (state.readsOnly && GITHUB_MCP_TOOL_WRITES[tool]) {
+    if (state.readsOnly && GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool]) {
       return toolAnswer(
         refused(
           refusalOf(tool, "forbidden", {
@@ -371,10 +324,9 @@ export function createToolDispatcher(deps: {
       );
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);
-    const services = deps.services(grant.sessionId);
     const { sessionId } = grant;
     const context: ToolContext = {
-      services,
+      services: deps.services(sessionId),
       actor,
       receiptActor: state.actor,
       sessionId,
@@ -391,7 +343,6 @@ export function createToolDispatcher(deps: {
                 seconds * 1000 - (performance.now() - startedAt),
               ),
             },
-      runningTurn: () => deps.store.runningTurn(grant),
     };
     // Recorded before the handler runs, so a turn cut off mid-call never
     // reads as one that wrote nothing.
@@ -419,11 +370,7 @@ export function createToolDispatcher(deps: {
       return toolAnswer(await handler(context, parsed.data));
     } catch (error) {
       if (error instanceof SessionServiceError) {
-        const refusal = refusalFromServiceError(
-          tool,
-          error,
-          await personRejection(services, actor, sessionId, error, parsed.data),
-        );
+        const refusal = refusalFromServiceError(tool, error);
         // The gate says where merging is off; the switch's name and who
         // turns it on are added here, as for the switches judged above.
         const offIn = refusal.details?.off_in;

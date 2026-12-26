@@ -553,7 +553,7 @@ export const slackActiveReleaseWarning =
     catalog: SessionCatalogView,
   ): SlackServicesStageDeps["activeReleaseWarning"] =>
   async (workspaceId, agentId) => {
-    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    const release = (await agents.get(workspaceId, agentId))?.active_settings;
     if (!release) return { code: "no_active_release" };
     try {
       await resolveAgentRelease(
@@ -566,14 +566,14 @@ export const slackActiveReleaseWarning =
         error instanceof SessionServiceError &&
         error.code === "RELEASE_SPEC_UNAVAILABLE"
       ) {
-        return { code: "release_unavailable", release_id: release.id };
+        return { code: "release_unavailable", settings_id: release.id };
       }
       throw error;
     }
     // Missing and dropped from the catalog take the same fix: a new release.
     return (await releaseStartableIn(db, catalog, workspaceId, release))
       ? null
-      : { code: "repository_required", release_id: release.id };
+      : { code: "repository_required", settings_id: release.id };
   };
 
 /** The binding service, with the introductions store that only closes over `db`. */

@@ -44,7 +44,7 @@ export function agentOf(
             reason: row.emergencyStopReason,
           },
     awaiting_budget: awaiting,
-    active_release_id: row.activeReleaseId,
+    active_settings_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
     auto_model_migration: false,
     packages_enabled: row.packagesEnabled,

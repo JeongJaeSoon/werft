@@ -6,13 +6,18 @@ import {
   type LookAroundTargetKey,
   type LookAroundTargetState,
   type LookAroundWithdrawnReason,
+  PROPOSAL_BODY_MAX,
+  proposalSaysTooMuch,
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { ConversationTaskDraft } from "../../../conversations/index.ts";
 import {
+  LOOK_AROUND_CHANGE_UNREAD,
+  type LookAroundChangeReader,
   type LookAroundProposalSkip,
+  type LookAroundTargetChange,
   type LookAroundTargetReader,
   type LookAroundTargetScope,
   lookAroundTargetKey,
@@ -26,8 +31,11 @@ export type LookAroundProposalInput = {
   proposalId: TaskProposalId;
   sourceId: string;
   item: LookAroundItem;
-  /** When the item last changed, as the model read it from its place. */
-  changedAt: number;
+  /**
+   * How the item changed. An issue's or pull request's as the server read it;
+   * any other item's as the model read it from its place.
+   */
+  change: LookAroundTargetChange;
   draft: ConversationTaskDraft;
   /** Where its run's list puts it among the run's proposals. */
   importance: LookAroundImportance;
@@ -97,6 +105,7 @@ export const LOOK_AROUND_TARGETS_PER_CALL = 3;
 
 const text = z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX);
 const name = z.string().min(1).max(200);
+const OFFER_TOO_LONG = `Not proposed: \`offer\` is all the channel is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`goal\` and call propose_task again.`;
 
 const input = z.strictObject({
   source_id: z
@@ -125,9 +134,15 @@ const input = z.strictObject({
   changed_at: z.iso
     .datetime({ offset: true })
     .describe("When the item last changed, as its place reports it."),
-  offer: text.describe(
-    "What the channel reads on the card: what you suggest and why, in one or two sentences in the channel's language, said politely to a person who may start it (in Korean, 합니다체). Leave out instructions, how it ends, what it will not do and where it answers.",
-  ),
+  offer: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PROPOSAL_BODY_MAX, { error: OFFER_TOO_LONG, abort: true })
+    .refine((offer) => !proposalSaysTooMuch(offer), OFFER_TOO_LONG)
+    .describe(
+      `What the channel reads on the card: what you suggest and why, in one or two sentences on one line, at most ${PROPOSAL_BODY_MAX} characters, in the channel's language, said politely to a person who may start it (in Korean, 합니다체). Leave out instructions, how it ends, what it will not do and where it answers.`,
+    ),
   changes: z
     .boolean()
     .describe(
@@ -175,9 +190,11 @@ const SKIPPED: Record<LookAroundProposalSkip, string> = {
   open_work:
     "Not proposed: work about this item is already running. Do not propose it again in this run.",
   expired_without_change:
-    "Not proposed: an earlier proposal about this item expired and the item has not changed since. Propose it again only after it changes.",
+    "Not proposed: an earlier proposal about this item expired and the item has not changed since; what this workspace's agents did to it does not count. Propose it again only after it changes.",
   started_without_change:
-    "Not proposed: a person already started a task about this item and the item has not changed since. Propose it again only after it changes.",
+    "Not proposed: a person already started a task about this item and the item has not changed since; what this workspace's agents did to it does not count. Propose it again only after it changes.",
+  change_unread:
+    "Not proposed: this item was proposed before, and Werft could not read whether it changed since. Do not propose it again in this run; the next run looks again.",
 };
 
 const REFUSED: Record<
@@ -207,6 +224,7 @@ const DESCRIPTION = [
 export function lookAroundPart(deps: {
   store: LookAroundProposalStore;
   readTarget: LookAroundTargetReader;
+  readChange: LookAroundChangeReader;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 }): WerftMcpPart {
   // The routine's other open proposals whose targets went away since: read
@@ -244,16 +262,29 @@ export function lookAroundPart(deps: {
             const item = itemOf(args.item);
             const run = await deps.store.lookAroundRun(call);
             const target = lookAroundTargetKey(args.source_id, item);
-            const now = run && (await deps.readTarget(run, target));
+            const readChange = () => {
+              switch (item.kind) {
+                case "issue":
+                case "pull_request":
+                  return run === null
+                    ? LOOK_AROUND_CHANGE_UNREAD
+                    : deps.readChange(run, target);
+                // A post is as old as its ts, whatever the model says of it.
+                case "message":
+                  return { at: Number(item.ts) * 1000, undated: "" };
+                default:
+                  return { at: Date.parse(args.changed_at), undated: "" };
+              }
+            };
+            const [now, change] = await Promise.all([
+              run && deps.readTarget(run, target),
+              readChange(),
+            ]);
             const outcome = await deps.store.propose(call, {
               proposalId,
               sourceId: args.source_id,
               item,
-              // A post is as old as its ts, whatever the model says of it.
-              changedAt:
-                item.kind === "message"
-                  ? Number(item.ts) * 1000
-                  : Date.parse(args.changed_at),
+              change,
               draft: {
                 goal: args.goal,
                 doneWhen: args.done_when,
