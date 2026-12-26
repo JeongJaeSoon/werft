@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
-import { answerLanguage, resumeNotice } from "./repository-instructions.ts";
+import {
+  answerLanguage,
+  HIDING_IS_ASKED_FOR,
+  resumeNotice,
+} from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
 function start(
@@ -101,7 +105,9 @@ describe("the answer language", () => {
         onPermission: async () => ({ behavior: "allow" }),
       });
       const { append } = systemPrompt as { append?: string };
-      expect(append).toBe(`Platform paragraph.\n\n${answerLanguage(setting)}`);
+      expect(append).toBe(
+        `Platform paragraph.\n\n${HIDING_IS_ASKED_FOR}\n\n${answerLanguage(setting)}`,
+      );
       for (const text of [...said, PIECE]) expect(append).toContain(text);
       expect(Object.hasOwn(settings as object, "language")).toBe(
         "responseLanguage" in setting,
