@@ -40,7 +40,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { objectParticle, withParticle } from "../i18n/korean-particle.ts";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import {
   accountOf,
   type ConnectBody,
@@ -158,7 +158,6 @@ function credentialWords(
   return {
     key,
     object: locale === "ko" ? `${key}${objectParticle(key)}` : key,
-    with: locale === "ko" ? `${key}${withParticle(key)}` : key,
   };
 }
 
@@ -298,7 +297,7 @@ function ConnectionCard({
           </StatusText>
         </div>
         <Text variant="sub">{names(signals.map(({ signal }) => signal))}</Text>
-        {connection.last_sent_at ? (
+        {connection.last_sent_at && (same || state !== "failing") ? (
           <Text variant="sub">{at(connection.last_sent_at)}</Text>
         ) : null}
         {connection.from_environment ? (

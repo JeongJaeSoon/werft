@@ -152,8 +152,11 @@ describe("the card", () => {
     renderAt(PAGE, server(connectionOf(GRAFANA, { traces: refused })));
     expect(await screen.findByText("일부 전송 실패")).toBeDefined();
     const line = screen.getByText(
-      /^인증 실패\(401\) · .*과 트레이스 권한을 확인하세요$/,
+      `인증 실패(401) · ${KEY} 값과 트레이스 권한을 확인하세요`,
     );
+    expect(
+      screen.getByText(`마지막 전송 ${formatTimestamp(SENT, "ko")}`),
+    ).toBeDefined();
     expect(line.closest("li")?.textContent).toContain(
       `마지막 전송 ${formatTimestamp(EARLIER, "ko")}`,
     );
@@ -170,6 +173,7 @@ describe("the card", () => {
     );
     expect(await screen.findByText("전송 실패")).toBeDefined();
     expect(screen.getAllByText(/^연결할 수 없음/)).toHaveLength(1);
+    expect(screen.getAllByText(/^마지막 전송/)).toHaveLength(1);
     first.container.remove();
 
     renderAt(
@@ -182,6 +186,7 @@ describe("the card", () => {
       expect(screen.getAllByText(/^연결할 수 없음/)).toHaveLength(2),
     );
     expect(screen.getAllByText(/^인증 실패\(401\)/)).toHaveLength(1);
+    expect(screen.getAllByText(/^마지막 전송/)).toHaveLength(3);
   });
 
   test("a connection moved from the environment says so", async () => {

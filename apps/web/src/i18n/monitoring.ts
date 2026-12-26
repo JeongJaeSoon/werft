@@ -64,7 +64,8 @@ export const monitoringKo = {
   "monitoring.endpoint.invalid": "https://로 시작하는 주소를 입력하세요.",
   "monitoring.instanceId.required": "인스턴스 ID를 입력하세요.",
   "monitoring.projectId.required": "프로젝트 ID를 입력하세요.",
-  "monitoring.id.invalid": "영문, 숫자, 기호만 쓸 수 있습니다(콜론 제외).",
+  "monitoring.id.invalid":
+    "영문, 숫자, 기호만 쓸 수 있습니다. 콜론(:)은 쓸 수 없습니다.",
   "monitoring.credential.required": "{object} 입력하세요.",
   "monitoring.credential.invalid": "영문, 숫자, 기호만 쓸 수 있습니다.",
   "monitoring.again.endpoint": "엔드포인트를 바꾸면 {key}도 다시 입력하세요.",
@@ -83,13 +84,13 @@ export const monitoringKo = {
   "monitoring.failure.credential_refused":
     "인증 실패({status}) · {object} 확인하세요",
   "monitoring.failure.credential_refused.one":
-    "인증 실패({status}) · {with} {signal} 권한을 확인하세요",
+    "인증 실패({status}) · {key} 값과 {signal} 권한을 확인하세요",
   "monitoring.failure.not_found":
     "주소를 찾을 수 없음({status}) · 엔드포인트를 확인하세요",
   "monitoring.failure.too_large":
     "전송한 데이터가 너무 큼(413) · 전송 대상의 크기 제한을 확인하세요",
   "monitoring.failure.too_many_requests":
-    "요청이 너무 많음(429) · 이어지면 전송 대상의 요금제를 확인하세요",
+    "요청이 너무 많음(429) · 계속되면 전송 대상의 요금제를 확인하세요",
   "monitoring.failure.redirected":
     "다른 주소로 이동됨({status}) · 이동된 주소를 엔드포인트에 입력하세요",
   "monitoring.failure.request_refused":
@@ -119,7 +120,7 @@ export const monitoringKo = {
   "monitoring.testFailed": "테스트 전송에 실패했습니다.",
   "monitoring.testPartlyFailed": "{signals} 테스트 전송에 실패했습니다.",
   "monitoring.disconnected": "연결을 해제했습니다.",
-  "monitoring.disconnect.title": "Werft 서버 연결을 해제할까요?",
+  "monitoring.disconnect.title": "모니터링 연결을 해제할까요?",
   "monitoring.disconnect.consequence":
     "{name} 전송이 멈추고 저장한 {object} 삭제합니다. 이미 보낸 데이터는 {place}에 남습니다.",
   "monitoring.disconnect.noKey":
@@ -130,7 +131,7 @@ export const monitoringKo = {
 export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.title": "Monitoring",
   "monitoring.description":
-    "Sends the state of the server and its agents to a monitoring tool. Applies to every workspace on this server.",
+    "Sends server and agent status to a monitoring tool. Applies to every workspace on this server.",
   "monitoring.server.title": "Werft server",
   "monitoring.server.description": "Session states, errors and cost",
 
@@ -148,11 +149,11 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.state.none": "Not connected",
   "monitoring.state.connected": "Connected",
   "monitoring.state.partly_failing": "Some data not sent",
-  "monitoring.state.failing": "Not sending",
+  "monitoring.state.failing": "Sending failed",
   "monitoring.state.testing": "Testing",
   "monitoring.lastSent": "Last sent {at}",
   "monitoring.carried":
-    "Moved from the server's environment variables. Only traces are sent.",
+    "Moved from the server's environment variables. Sends traces only.",
 
   "monitoring.connect": "Connect",
   "monitoring.test": "Send a test",
@@ -191,15 +192,13 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.instanceId.required": "Enter the instance ID.",
   "monitoring.projectId.required": "Enter the project ID.",
   "monitoring.id.invalid":
-    "Use only English letters, digits and symbols, without a colon.",
+    "Use only English letters, digits and symbols. Colons (:) are not allowed.",
   "monitoring.credential.required": "Enter the {object}.",
   "monitoring.credential.invalid":
     "Use only English letters, digits and symbols.",
-  "monitoring.again.endpoint":
-    "When you change the endpoint, enter the {key} again.",
-  "monitoring.again.site": "When you change the site, enter the {key} again.",
-  "monitoring.again.region":
-    "When you change the region, enter the {key} again.",
+  "monitoring.again.endpoint": "To change the endpoint, enter the {key} again.",
+  "monitoring.again.site": "To change the site, enter the {key} again.",
+  "monitoring.again.region": "To change the region, enter the {key} again.",
   "monitoring.signals.required": "Choose at least one kind of data to send.",
 
   "monitoring.result.ok": "Succeeded",
@@ -213,13 +212,13 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.failure.credential_refused":
     "Authentication failed ({status}) · Check the {object}",
   "monitoring.failure.credential_refused.one":
-    "Authentication failed ({status}) · Check the {with} and its permission for {signal}",
+    "Authentication failed ({status}) · Check the {key} and its {signal} permission",
   "monitoring.failure.not_found":
     "Address not found ({status}) · Check the endpoint",
   "monitoring.failure.too_large":
     "Data too large (413) · Check the destination's size limit",
   "monitoring.failure.too_many_requests":
-    "Too many requests (429) · If it goes on, check the destination's plan",
+    "Too many requests (429) · If this continues, check the destination's plan",
   "monitoring.failure.redirected":
     "Redirected ({status}) · Enter the address it redirects to",
   "monitoring.failure.request_refused":
@@ -232,7 +231,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
     "Cannot connect · Check the address and your firewall",
   "monitoring.failure.timed_out": "Timed out · Check the destination's status",
   "monitoring.failure.address_not_allowed":
-    "Address not allowed · Enter the destination's own address",
+    "Address not allowed · Enter the destination's actual address",
   "monitoring.failure.https_required":
     "A public address must start with https://. http:// works only for a private network address.",
   "monitoring.failure.credential_required":
@@ -244,11 +243,11 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
 
   "monitoring.connected": "Connected.",
   "monitoring.saved": "Saved.",
-  "monitoring.tested": "The test was sent.",
-  "monitoring.testFailed": "The test could not be sent.",
-  "monitoring.testPartlyFailed": "The test could not be sent for: {signals}.",
+  "monitoring.tested": "Test sent.",
+  "monitoring.testFailed": "The test failed.",
+  "monitoring.testPartlyFailed": "The test failed for: {signals}.",
   "monitoring.disconnected": "Disconnected.",
-  "monitoring.disconnect.title": "Disconnect the Werft server?",
+  "monitoring.disconnect.title": "Disconnect monitoring?",
   "monitoring.disconnect.consequence":
     "Sending to {name} stops and the stored {object} is deleted. Data already sent stays at {place}.",
   "monitoring.disconnect.noKey":
@@ -259,7 +258,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
 export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.title": "モニタリング連携",
   "monitoring.description":
-    "サーバーとエージェントの状態をモニタリングツールへ送ります。このサーバーのすべてのワークスペースに適用されます。",
+    "サーバーとエージェントの状態をモニタリングツールに送信します。このサーバーのすべてのワークスペースに適用されます。",
   "monitoring.server.title": "Werft サーバー",
   "monitoring.server.description": "セッションの状態、エラー、コスト",
 
@@ -281,7 +280,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.state.testing": "テスト中",
   "monitoring.lastSent": "最終送信 {at}",
   "monitoring.carried":
-    "サーバーの環境変数から移した接続です。トレースだけを送ります。",
+    "サーバーの環境変数から移行した接続です。トレースのみ送信します。",
 
   "monitoring.connect": "接続",
   "monitoring.test": "テスト送信",
@@ -307,69 +306,70 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.key.api_key": "API キー",
   "monitoring.key.secret_key": "シークレットキー",
   "monitoring.key.auth_header": "認証ヘッダー",
-  "monitoring.credential.keep": "変更するときだけ入力",
+  "monitoring.credential.keep": "変更する場合のみ入力",
   "monitoring.credential.optional":
-    "プライベートネットワークのアドレスなら、空のままでかまいません。",
+    "プライベートネットワークのアドレスの場合は、空欄のままでかまいません。",
   "monitoring.credential.dropped":
-    "空のままにすると、認証ヘッダーなしで送ります。保存したヘッダーは新しいアドレスへ送りません。",
+    "空欄にすると、認証ヘッダーなしで送信します。保存済みのヘッダーは新しいアドレスには送信しません。",
 
-  "monitoring.keepsSending": "保存するまで今の設定で送信を続けます。",
+  "monitoring.keepsSending": "保存するまで、現在の設定で送信を続けます。",
   "monitoring.endpoint.required": "OTLP エンドポイントを入力してください。",
   "monitoring.endpoint.invalid":
     "https:// で始まるアドレスを入力してください。",
   "monitoring.instanceId.required": "インスタンス ID を入力してください。",
   "monitoring.projectId.required": "プロジェクト ID を入力してください。",
-  "monitoring.id.invalid": "半角の英数字と記号だけを使えます（コロンを除く）。",
+  "monitoring.id.invalid":
+    "半角英数字と記号のみ使えます。コロン（:）は使えません。",
   "monitoring.credential.required": "{object}を入力してください。",
-  "monitoring.credential.invalid": "半角の英数字と記号だけを使えます。",
+  "monitoring.credential.invalid": "半角英数字と記号のみ使えます。",
   "monitoring.again.endpoint":
-    "エンドポイントを変えるときは、{key}ももう一度入力してください。",
+    "エンドポイントを変更する場合は、{key}ももう一度入力してください。",
   "monitoring.again.site":
-    "サイトを変えるときは、{key}ももう一度入力してください。",
+    "サイトを変更する場合は、{key}ももう一度入力してください。",
   "monitoring.again.region":
-    "リージョンを変えるときは、{key}ももう一度入力してください。",
-  "monitoring.signals.required": "送信項目を一つ以上選んでください。",
+    "リージョンを変更する場合は、{key}ももう一度入力してください。",
+  "monitoring.signals.required": "送信項目を 1 つ以上選択してください。",
 
   "monitoring.result.ok": "成功",
   "monitoring.result.failed": "失敗",
   "monitoring.notConnected": "接続されていません。",
-  "monitoring.notSaved": "保存されていません。今の設定で送信を続けます。",
+  "monitoring.notSaved": "保存されていません。現在の設定で送信を続けます。",
   "monitoring.fixOrUncheck":
-    "失敗した項目を直すかチェックを外して、もう一度お試しください。",
-  "monitoring.fix": "直してから、もう一度お試しください。",
+    "失敗した項目を修正するか、チェックを外して、もう一度お試しください。",
+  "monitoring.fix": "修正してから、もう一度お試しください。",
 
   "monitoring.failure.credential_refused":
-    "認証失敗（{status}）· {object}を確認してください",
+    "認証に失敗しました（{status}）。{object}を確認してください。",
   "monitoring.failure.credential_refused.one":
-    "認証失敗（{status}）· {with}と{signal}の権限を確認してください",
+    "認証に失敗しました（{status}）。{key}と{signal}の権限を確認してください。",
   "monitoring.failure.not_found":
-    "アドレスが見つかりません（{status}）· エンドポイントを確認してください",
+    "アドレスが見つかりません（{status}）。エンドポイントを確認してください。",
   "monitoring.failure.too_large":
-    "データが大きすぎます（413）· 送信先のサイズ制限を確認してください",
+    "データが大きすぎます（413）。送信先のサイズ制限を確認してください。",
   "monitoring.failure.too_many_requests":
-    "リクエストが多すぎます（429）· 続く場合は送信先の料金プランを確認してください",
+    "リクエストが多すぎます（429）。続く場合は、送信先の料金プランを確認してください。",
   "monitoring.failure.redirected":
-    "別のアドレスへリダイレクト（{status}）· リダイレクト先のアドレスを入力してください",
+    "別のアドレスにリダイレクトされました（{status}）。リダイレクト先のアドレスをエンドポイントに入力してください。",
   "monitoring.failure.request_refused":
-    "リクエストが拒否されました（{status}）· 送信先が OTLP に対応しているか確認してください",
+    "リクエストが拒否されました（{status}）。送信先が OTLP に対応しているか確認してください。",
   "monitoring.failure.receiver_error":
-    "送信先のエラー（{status}）· 送信先の状態を確認してください",
+    "送信先でエラーが発生しました（{status}）。送信先の状態を確認してください。",
   "monitoring.failure.records_refused":
-    "一部が拒否されました · 送信先の取り込みルールを確認してください",
+    "一部のデータが拒否されました。送信先の取り込みルールを確認してください。",
   "monitoring.failure.unreachable":
-    "接続できません · アドレスとファイアウォールを確認してください",
+    "接続できません。アドレスとファイアウォールを確認してください。",
   "monitoring.failure.timed_out":
-    "応答がタイムアウトしました · 送信先の状態を確認してください",
+    "応答がタイムアウトしました。送信先の状態を確認してください。",
   "monitoring.failure.address_not_allowed":
-    "使用できないアドレス · 送信先の実際のアドレスを入力してください",
+    "使用できないアドレスです。送信先の実際のアドレスを入力してください。",
   "monitoring.failure.https_required":
-    "公開アドレスは https:// で始める必要があります。http:// はプライベートネットワークのアドレスでだけ使えます。",
+    "公開アドレスは https:// で始まる必要があります。http:// はプライベートネットワークのアドレスでのみ使えます。",
   "monitoring.failure.credential_required":
-    "公開アドレスへ送るには認証ヘッダーが必要です。",
+    "公開アドレスに送信するには、認証ヘッダーが必要です。",
   "monitoring.failure.addresses_pending":
-    "まだアドレスを確認できません · しばらくしてからもう一度お試しください",
+    "まだアドレスを確認できません。しばらくしてから、もう一度お試しください。",
   "monitoring.failure.credential_unreadable":
-    "保存した{object}を読み取れません · もう一度入力してください",
+    "保存済みの{object}を読み取れません。もう一度入力してください。",
 
   "monitoring.connected": "接続しました。",
   "monitoring.saved": "保存しました。",
@@ -377,9 +377,9 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.testFailed": "テスト送信に失敗しました。",
   "monitoring.testPartlyFailed": "{signals}のテスト送信に失敗しました。",
   "monitoring.disconnected": "接続を解除しました。",
-  "monitoring.disconnect.title": "Werft サーバーの接続を解除しますか？",
+  "monitoring.disconnect.title": "モニタリングの接続を解除しますか？",
   "monitoring.disconnect.consequence":
-    "{name} への送信が止まり、保存した{object}を削除します。送信済みのデータは{place}に残ります。",
+    "{name} への送信が止まり、保存済みの{object}は削除されます。送信済みのデータは{place}に残ります。",
   "monitoring.disconnect.noKey":
     "{name} への送信が止まります。送信済みのデータは{place}に残ります。",
   "monitoring.disconnect.receiver": "送信先",

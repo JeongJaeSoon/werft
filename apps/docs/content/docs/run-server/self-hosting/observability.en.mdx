@@ -139,14 +139,14 @@ The API gathers what the other processes and the workers produce and sends it. T
 
 #### When the connection fails [#연결이-실패할-때]
 
-The states are **Connected**, **Some data not sent**, **Not sending** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the destination wrote is copied to neither the screen nor the log.
+The states are **Connected**, **Some data not sent**, **Sending failed** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the destination wrote is copied to neither the screen nor the log.
 
 | Reason shown | What to do |
 | --- | --- |
 | Authentication failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
 | Address not found (404, 405) | The endpoint includes `/v1/…`, or it is not an address that takes OTLP |
 | Data too large (413) | Check how much the destination takes at once |
-| Too many requests (429), destination error (5xx) | It is sent again after a moment. If it goes on, check the destination's status and plan |
+| Too many requests (429), destination error (5xx) | It is sent again after a moment. If this continues, check the destination's status and plan |
 | Redirected (3xx) | Redirects are not followed. Enter the address it redirects to as the endpoint |
 | Request refused (any other 4xx) | Check that the destination takes OTLP/HTTP (protobuf) |
 | Some data was rejected | The destination refused some of the records in a request. Check its ingestion rules |
