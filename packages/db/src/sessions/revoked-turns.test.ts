@@ -353,7 +353,7 @@ test("a turn that cannot be judged is passed over, and the pass says so after th
   }) as unknown as Database;
   await use("private");
   await expect(interruptRevokedTurns(failing, workspaceId)).rejects.toThrow(
-    /^1 running turns were not judged: .*unread/s,
+    /^1 turns were not judged: .*unread/s,
   );
   expect(await stoppedIn(unread)).toEqual([]);
   expect(await stoppedIn(sibling)).toEqual([{ kind: "interrupt" }]);
@@ -649,4 +649,110 @@ test("a turn from before requesters were kept is its actor's; one a routine or t
   await expectRunning(sessionId);
   await askedBy(sessionId, { actorId: idOf(member), requesterAuth: null });
   await expectStopped(sessionId);
+});
+
+/** The turn of a session, ended by parking on a request nobody has answered. */
+async function parked(sessionId: string) {
+  const [turn] = await db
+    .update(turns)
+    .set({ status: "interrupted", terminalReason: "awaiting_input" })
+    .where(eq(turns.sessionId, sessionId))
+    .returning({ id: turns.id, attemptId: turns.attemptId });
+  if (!turn?.attemptId) throw new Error("no turn");
+  await db
+    .update(sessions)
+    .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+    .where(eq(sessions.id, sessionId));
+  await db.insert(schema.pendingRequests).values({
+    requestId: `req_${randomUUID()}`,
+    sessionId,
+    turnId: turn.id,
+    attemptId: turn.attemptId,
+    kind: "permission",
+    payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+    inputHash: "a".repeat(64),
+    parkAt: new Date(),
+    parkedAt: new Date(),
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+  });
+}
+
+async function waitingIn(sessionId: string) {
+  const { pendingRequests } = schema;
+  const rows = await db
+    .select({
+      open: sql<boolean>`${pendingRequests.resolvedAt} IS NULL`,
+      outcome: pendingRequests.settledOutcome,
+      admission: sessions.admissionState,
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(eq(pendingRequests.sessionId, sessionId));
+  return rows;
+}
+
+const STILL_WAITING = [
+  { open: true, outcome: null, admission: "paused" as const },
+];
+
+const revokeLink = (linkId: string, reason: "unlinked" | "offboarded") =>
+  db
+    .update(schema.linkedAccounts)
+    .set({
+      status: "revoked",
+      revokedReason: reason,
+      revokedAt: new Date(),
+    })
+    .where(eq(schema.linkedAccounts.id, linkId));
+
+test("what waits on an answer is given up once the person who asked for it from Slack unlinks, whether they asked or what they asked for woke it", async () => {
+  const asked = await linkedTurn(member, "member");
+  const woken = await linkedTurn(member, "member");
+  const another = await linkedTurn(
+    await person(db, workspaceId, "member"),
+    "member",
+  );
+  const web = await running(member);
+  await askedBy(web, { requesterAuth: login() });
+  const [own] = await db
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(eq(turns.sessionId, woken.sessionId));
+  await askedBy(woken.sessionId, {
+    requesterAuth: {
+      method: "session_wait",
+      root: { requester_auth: own?.auth },
+    } as unknown as typeof turns.$inferInsert.requesterAuth,
+  });
+  const all = [asked.sessionId, woken.sessionId, another.sessionId, web];
+  for (const sessionId of all) await parked(sessionId);
+  expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+
+  for (const { linkId } of [asked, woken]) {
+    await revokeLink(linkId, "unlinked");
+  }
+  expect(await interruptRevokedTurns(db, workspaceId)).toBe(2);
+  for (const { sessionId } of [asked, woken]) {
+    expect(await waitingIn(sessionId)).toEqual([
+      // Paused until someone writes there, as after any stop of what waits.
+      { open: false, outcome: "cancelled", admission: "paused" },
+    ]);
+  }
+  for (const sessionId of [another.sessionId, web]) {
+    expect(await waitingIn(sessionId)).toEqual(STILL_WAITING);
+  }
+  expect(await interruptRevokedTurns(db)).toBe(0);
+});
+
+test("a link Slack reported gone gives up nothing that waits", async () => {
+  const { sessionId, linkId } = await linkedTurn(member, "member");
+  await parked(sessionId);
+  await db
+    .update(schema.linkedAccounts)
+    .set({ status: "stale" })
+    .where(eq(schema.linkedAccounts.id, linkId));
+  expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+  await revokeLink(linkId, "offboarded");
+  expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+  expect(await waitingIn(sessionId)).toEqual(STILL_WAITING);
 });

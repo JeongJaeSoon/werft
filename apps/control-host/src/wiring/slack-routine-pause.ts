@@ -1,30 +1,36 @@
 import {
-  createPostgresAgentGitHubStore,
-  createPostgresAgentWorkspaceMcpStore,
   createPostgresRoutineStore,
+  createPostgresScheduledWork,
   type Database,
+  lookBackStoppedKey,
   routineRunLine,
   routineRunOverAt,
 } from "@werft-ai/db";
-import {
-  type AgentIdentityStore,
-  type AuthorizationPolicy,
-  createRoutineService,
-  type LinkedAccountStore,
-  type RoutinePassDeps,
-  type SecretStore,
-  SessionServiceError,
-  type SurfaceBindingStore,
+import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  AgentIdentityStore,
+  LinkedAccountStore,
+  RoutinePassDeps,
+  SecretStore,
+  SurfaceBindingStore,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
+  confirmSlackPerson,
+  consoleCallerOf,
   type createSlackBotApi,
+  type HomeMove,
   type RoutinePauser,
   type RoutinePress,
+  type SlackPerson,
   slackBotToken,
   slackCallerOf,
   slackRoutineRunOver,
 } from "./chat-slack.ts";
+import {
+  consoleScheduledWork,
+  type ScheduledWorkDeps,
+} from "./scheduled-work.ts";
 import { slackConnectUrl } from "./slack-shared.ts";
 
 /**
@@ -58,64 +64,51 @@ export function slackRoutineRunCloser(deps: {
 }
 
 /**
- * What a press of [Pause] on a routine run's first line, or of [Turn back on]
- * on a paused one's line, does: the presser is judged as their message in
- * that channel would be, and the routine moved through the console's own
- * service, as that person, with its receipt. Only a press from the routine's
- * own channel, on its own agent's app, reaches it. [Turn back on] is for a
- * linked, active member alone, judged again on each press.
+ * What a press of [Pause] or [Turn back on] on a routine's line, or of [Stop]
+ * on a look back's, does. A person confirmed as they press moves it as the
+ * console lets them, wherever the line is. Anyone else is judged as their
+ * message in the routine's own channel would be, from that channel alone, and
+ * [Turn back on] is for a linked, active member, judged again on each press.
  */
-export function slackRoutinePauser(deps: {
-  db: Database;
-  secrets: () => SecretStore;
-  botApi: Pick<ReturnType<typeof createSlackBotApi>, "userInfo">;
-  authorization: AuthorizationPolicy;
-  agents: AgentIdentityStore;
-  links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
-  bindings: SurfaceBindingStore;
-  consoleOrigin: string | null;
-}): RoutinePauser {
+export function slackRoutinePauser(
+  deps: ScheduledWorkDeps & {
+    secrets: () => SecretStore;
+    botApi: Pick<ReturnType<typeof createSlackBotApi>, "userInfo">;
+    agents: AgentIdentityStore;
+    links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
+    bindings: SurfaceBindingStore;
+    consoleOrigin: string | null;
+    logger: Pick<StructuredLogger, "warn">;
+  },
+): RoutinePauser {
   const store = createPostgresRoutineStore(deps.db);
-  // A create through it would answer 503, and no run opens. Only a resume asks
-  // whether one is in a private channel, and only of its presser `inChannel`,
-  // whose press came from that channel.
-  const routinesFor = (inChannel: string | null) =>
-    createRoutineService({
-      authorization: deps.authorization,
-      store,
-      bindings: deps.bindings,
-      github: createPostgresAgentGitHubStore(deps.db),
-      workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
-      threads: { find: async () => "unavailable" },
-      members: {
-        answerMembership: async ({ userId }) =>
-          userId === inChannel ? "member" : "unconfirmed",
-        cachedMembership: async () => "unconfirmed",
-      },
-      channelNames: async () => new Set(),
-      sharingOf: async () => null,
-      watchChannel: async () => "not_in_channel",
-      runs: {
-        placeOf: async () => ({ block: "place_unreachable" }),
-        watched: async () => "unreadable",
-      },
-    });
+  const work = createPostgresScheduledWork(deps.db);
   const routineOf = async (pressed: RoutinePress) => {
     const routine = await store.find(pressed.workspaceId, pressed.routineId);
     return routine === null ||
-      routine.agentId.toLowerCase() !== pressed.agentId.toLowerCase() ||
-      routine.channelId !== pressed.channelId
+      routine.agentId.toLowerCase() !== pressed.agentId.toLowerCase()
       ? null
       : routine;
   };
-  // The presser as their message in the channel would be; null if dropped.
-  const callerOf = async (pressed: RoutinePress) => {
+  type Presser = { person: SlackPerson; botToken: string };
+  const presserOf = async (pressed: RoutinePress): Promise<Presser | null> => {
     const botToken = await slackBotToken(
       deps.secrets(),
       pressed.workspaceId,
       pressed.slackAppId,
     );
-    if (botToken === null) return null;
+    return botToken === null
+      ? null
+      : {
+          botToken,
+          person: await confirmSlackPerson(
+            { slack: deps.botApi, links: deps.links, logger: deps.logger },
+            { ...pressed, botToken },
+          ),
+        };
+  };
+  // One not confirmed, as their message in the channel would be; null if dropped.
+  const slackCaller = async (pressed: RoutinePress, botToken: string) => {
     const requestId = crypto.randomUUID();
     const decision = await authorizeSlackInput(deps, {
       event: {
@@ -134,19 +127,39 @@ export function slackRoutinePauser(deps: {
       ? null
       : slackCallerOf(decision, requestId);
   };
-  const refusedOn = (error: unknown) => {
-    if (
-      error instanceof SessionServiceError &&
-      (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
-    ) {
-      return "refused" as const;
-    }
-    throw error;
+  /** `inChannel`: whose press in the routine's own channel shows them there. */
+  const move = async (
+    pressed: RoutinePress,
+    { person, botToken }: Presser,
+    act: HomeMove["act"],
+    inChannel: string | null,
+  ) => {
+    const caller =
+      person.kind === "confirmed"
+        ? consoleCallerOf(person, pressed.workspaceId)
+        : await slackCaller(pressed, botToken);
+    if (caller === null) return "unavailable";
+    const known = async ({ userId }: { userId: string }) =>
+      userId === inChannel ? "member" : "unconfirmed";
+    return consoleScheduledWork({
+      ...deps,
+      ...(inChannel === null
+        ? {}
+        : {
+            channelMembers: {
+              answerMembership: known,
+              cachedMembership: known,
+            },
+          }),
+    }).move(caller, pressed.agentId, { act, id: pressed.routineId });
   };
   return {
     async pause(pressed) {
       const routine = await routineOf(pressed);
       if (routine === null) return "unavailable";
+      const here = routine.channelId === pressed.channelId;
+      const presser = await presserOf(pressed);
+      if (!here && presser?.person.kind !== "confirmed") return "unavailable";
       // A line Slack did not take the edit of still has its [Pause].
       if (await routineRunOverAt(deps.db, routine.id, pressed.messageTs)) {
         return "run_over";
@@ -154,48 +167,81 @@ export function slackRoutinePauser(deps: {
       if (routine.state === "deleted") return "deleted";
       // An ended one opens no more runs either.
       if (routine.state !== "on") return "already_paused";
-      const caller = await callerOf(pressed);
-      if (caller === null) return "unavailable";
-      try {
-        const moved = await routinesFor(null).pause(caller, routine.id);
-        // Another press got there first.
-        return moved.receipt_id === null ? "already_paused" : "paused";
-      } catch (error) {
-        return refusedOn(error);
-      }
+      if (presser === null) return "unavailable";
+      const moved = await move(pressed, presser, "routine_pause", null);
+      return moved === "moved"
+        ? "paused"
+        : // Another press got there first.
+          moved === "unchanged"
+          ? "already_paused"
+          : moved;
     },
 
     async resume(pressed) {
       const routine = await routineOf(pressed);
       if (routine === null) return "unavailable";
+      const here = routine.channelId === pressed.channelId;
+      const presser = await presserOf(pressed);
+      const confirmed =
+        presser?.person.kind === "confirmed" ? presser.person : null;
+      if (!here && confirmed === null) return "unavailable";
       if (routine.state === "deleted") return "deleted";
       if (routine.state === "on") return "already_on";
       // An ended one has no run left to turn back on to.
       if (routine.state !== "paused") return "refused";
-      const subject = await deps.links.resolveLinkedSubject({
-        provider: "slack",
-        externalTenant: pressed.teamId,
-        externalUserId: pressed.slackUserId,
+      let userId = confirmed?.userId;
+      if (userId === undefined) {
+        const subject = await deps.links.resolveLinkedSubject({
+          provider: "slack",
+          externalTenant: pressed.teamId,
+          externalUserId: pressed.slackUserId,
+        });
+        if (
+          subject.status === "unlinked" ||
+          subject.workspaceId !== pressed.workspaceId
+        ) {
+          return "unlinked";
+        }
+        if (subject.status !== "linked") return "inactive";
+        userId = subject.userId;
+      }
+      if (presser === null) return "unavailable";
+      const moved = await move(
+        pressed,
+        presser,
+        "routine_resume",
+        here ? userId : null,
+      );
+      return moved === "moved"
+        ? "resumed"
+        : // Another press got there first.
+          moved === "unchanged"
+          ? "already_on"
+          : moved;
+    },
+
+    async stopLookBack(pressed) {
+      const presser = await presserOf(pressed);
+      if (presser === null) return "unavailable";
+      const { person } = presser;
+      if (person.kind !== "confirmed") {
+        return person.kind === "unconfirmed" ? "refused" : "unlinked";
+      }
+      // Read before it ends: its note goes with it.
+      const [lookBack] = await work.lookBacks(
+        pressed.workspaceId,
+        pressed.agentId,
+        pressed.routineId,
+      );
+      if (lookBack === undefined) return "refused";
+      const moved = await move(pressed, presser, "follow_up_stop", null);
+      if (moved === "refused" || moved === "unavailable") return moved;
+      await work.say(pressed, lookBack, {
+        stopped: { by: pressed.slackUserId, at: new Date() },
+        userId: person.userId,
+        dedupeKey: lookBackStoppedKey(lookBack.id),
       });
-      if (
-        subject.status === "unlinked" ||
-        subject.workspaceId !== pressed.workspaceId
-      ) {
-        return "unlinked";
-      }
-      if (subject.status !== "linked") return "inactive";
-      const caller = await callerOf(pressed);
-      if (caller === null) return "unavailable";
-      try {
-        const moved = await routinesFor(subject.userId).resume(
-          caller,
-          routine.id,
-        );
-        // Another press got there first.
-        return moved.receipt_id === null ? "already_on" : "resumed";
-      } catch (error) {
-        return refusedOn(error);
-      }
+      return "stopped";
     },
   };
 }

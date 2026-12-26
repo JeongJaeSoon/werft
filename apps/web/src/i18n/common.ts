@@ -22,7 +22,7 @@ export const commonKo = {
   "nav.home": "현황",
   "nav.inbox": "수신함",
   "nav.members": "구성원·팀",
-  "nav.linkedAccounts": "연동 계정",
+  "nav.linkedAccounts": "내 계정 연결",
   "nav.loginMethods": "로그인 수단",
   "nav.loginSessions": "로그인한 기기",
   "nav.apiKeys": "개인 API 키",

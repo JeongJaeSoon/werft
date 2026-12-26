@@ -41,7 +41,9 @@ function settings(onPick?: () => void) {
           </SideNavGroup>
           <SideNavGroup label="내 설정">
             <SideNavLink asChild>
-              <RouterLink to="/settings/linked-accounts">연동 계정</RouterLink>
+              <RouterLink to="/settings/linked-accounts">
+                내 계정 연결
+              </RouterLink>
             </SideNavLink>
           </SideNavGroup>
         </SideNav>
@@ -184,7 +186,7 @@ describe("SideNav, from 768px", () => {
 
   test("asChild는 넘긴 링크를 그 자리에 그리고 href를 지킨다", () => {
     const { getByRole } = render(settings());
-    const link = getByRole("link", { name: "연동 계정" });
+    const link = getByRole("link", { name: "내 계정 연결" });
     expect(link.getAttribute("href")).toBe("/settings/linked-accounts");
     expect(link.querySelector("a")).toBeNull();
     expect(link.getAttribute("data-slot")).not.toBeNull();
