@@ -17,8 +17,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker run --rm --network none -v "$here/image-tools-tar.cjs:/tmp/tar.cjs:ro" "$image" node /tmp/tar.cjs
-
 docker network create --internal "$run" >/dev/null
 # Where the repository has them, so their relative imports find /app's sources.
 scripts=/app/.github/scripts

@@ -185,14 +185,11 @@ RUN mkdir /tmp/go \
   && tar -xzf "/tmp/go-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/go \
   && rm -r /tmp/go/api /tmp/go/doc /tmp/go/test
 
-# Node.js and the npm it carries, for a session's own code; Werft itself runs
-# on Bun. npm's tar is replaced (apps/worker/npm/replace-tar.ts says why).
-# Node, tar and, through replace-tar.ts, npm are pinned; bumped by hand with
-# NODE_* in scripts/third-party-notices.ts; tests/images.test.ts keeps them
-# equal.
+# Node.js and the npm it carries, as released, for a session's own code; Werft
+# itself runs on Bun. Bumped by hand with NODE_* in
+# scripts/third-party-notices.ts; tests/images.test.ts keeps them equal.
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS node
 ARG NODE_VERSION=26.15.1
-ARG NODE_NPM_TAR=8.1.10
 ARG TARGETARCH
 ADD --checksum=sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd \
   https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz \
@@ -200,14 +197,8 @@ ADD --checksum=sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0
 ADD --checksum=sha256:445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5 \
   https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.gz \
   /tmp/node-arm64.tar.gz
-ADD --checksum=sha256:134ec412a04dfb0954f61f410dc4f740ed712d65715e87138de3c8c5b851e581 \
-  https://registry.npmjs.org/tar/-/tar-${NODE_NPM_TAR}.tgz \
-  /tmp/tar.tgz
-COPY apps/worker/npm /tmp/npm
-RUN mkdir /tmp/node /tmp/tar \
-  && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node \
-  && tar -xzf /tmp/tar.tgz --no-same-owner --strip-components=1 -C /tmp/tar \
-  && bun /tmp/npm/replace-tar.ts /tmp/node/lib/node_modules/npm /tmp/tar
+RUN mkdir /tmp/node \
+  && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node
 
 FROM ${BUN_IMAGE} AS runtime
 COPY --from=engine-guard --chmod=0555 /engine-guard.so /usr/local/lib/werft-engine-guard.so

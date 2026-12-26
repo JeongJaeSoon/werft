@@ -174,8 +174,6 @@ export const GITLEAKS_GO = "1.27.5";
 export const NODE_VERSION = "26.15.1";
 /** The npm that release carries. */
 export const NODE_NPM_VERSION = "11.21.3";
-/** The tar put in the place of that npm's own (apps/worker/npm). */
-export const NODE_NPM_TAR = "8.1.10";
 /** The Go toolchain the worker image carries: the git-lfs one, same pins. */
 export const WORKER_GO = "1.27.5";
 
@@ -657,12 +655,11 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     `### npm ${NODE_NPM_VERSION} (worker, \`${NPM_DIRECTORY}\`)`,
     "",
     `- **라이선스.** npm은 Artistic-2.0이다. 저작권 표시와 전문은 이미지 안 \`${NPM_DIRECTORY}/LICENSE\`에 있다. npm이 싣는 패키지(\`${NPM_DIRECTORY}/node_modules\`)는 MIT·ISC·Apache-2.0·BlueOak-1.0.0·BSD-2-Clause·BSD-3-Clause·CC-BY-3.0·CC0-1.0이고, 문구는 각 패키지 폴더에 있다.`,
-    `- **고친 것.** Node.js ${NODE_VERSION}이 싣는 npm에서 폴더 하나만 바꿨다. \`node_modules/tar\`(7.x)를 tar ${NODE_NPM_TAR}(BlueOak-1.0.0, 문구는 그 폴더의 \`LICENSE.md\`)와 둘을 잇는 파일 \`tar.cjs\`로 바꿨다. 그 파일도 npm과 같은 Artistic-2.0으로 쓸 수 있다. 고치지 않은 npm은 https://registry.npmjs.org/npm/-/npm-${NODE_NPM_VERSION}.tgz 에 있다.`,
     "- **라이선스 파일이 없는 패키지.** npm이 싣는 것 가운데 아래는 라이선스 파일이 없다. images.yml이 이미지마다 이 목록이 맞는지 확인한다. ISC의 허가문은 이미지 안 `/usr/local/share/doc/node/LICENSE`에, Apache-2.0 전문은 `/usr/share/common-licenses/Apache-2.0`에 있다.",
     ...Object.entries(NPM_WITHOUT_LICENSE_FILE).map(
       ([id, notice]) => `  - \`${id}\`: ${notice}`,
     ),
-    `- **대응 소스.** https://github.com/npm/cli/tree/v${NODE_NPM_VERSION} , https://github.com/isaacs/node-tar/tree/v${NODE_NPM_TAR} 와 apps/worker/npm`,
+    `- **대응 소스.** https://github.com/npm/cli/tree/v${NODE_NPM_VERSION}`,
     "",
     `### Go ${WORKER_GO} (worker, \`/usr/local/go\`)`,
     "",
@@ -1254,7 +1251,6 @@ export function npmProblems(npm: string): string[] {
     }
   };
   named("npm", versionOf(npm), NODE_NPM_VERSION);
-  named("tar", versionOf(join(npm, "node_modules/tar")), NODE_NPM_TAR);
   const bare: string[] = [];
   for (const [id, dirs] of installedPackages(join(npm, "node_modules"))) {
     for (const dir of dirs) {

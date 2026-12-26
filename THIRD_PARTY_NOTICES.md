@@ -50,13 +50,12 @@
 ### npm 11.21.3 (worker, `/usr/local/lib/node_modules/npm`)
 
 - **라이선스.** npm은 Artistic-2.0이다. 저작권 표시와 전문은 이미지 안 `/usr/local/lib/node_modules/npm/LICENSE`에 있다. npm이 싣는 패키지(`/usr/local/lib/node_modules/npm/node_modules`)는 MIT·ISC·Apache-2.0·BlueOak-1.0.0·BSD-2-Clause·BSD-3-Clause·CC-BY-3.0·CC0-1.0이고, 문구는 각 패키지 폴더에 있다.
-- **고친 것.** Node.js 26.15.1이 싣는 npm에서 폴더 하나만 바꿨다. `node_modules/tar`(7.x)를 tar 8.1.10(BlueOak-1.0.0, 문구는 그 폴더의 `LICENSE.md`)와 둘을 잇는 파일 `tar.cjs`로 바꿨다. 그 파일도 npm과 같은 Artistic-2.0으로 쓸 수 있다. 고치지 않은 npm은 https://registry.npmjs.org/npm/-/npm-11.21.3.tgz 에 있다.
 - **라이선스 파일이 없는 패키지.** npm이 싣는 것 가운데 아래는 라이선스 파일이 없다. images.yml이 이미지마다 이 목록이 맞는지 확인한다. ISC의 허가문은 이미지 안 `/usr/local/share/doc/node/LICENSE`에, Apache-2.0 전문은 `/usr/share/common-licenses/Apache-2.0`에 있다.
   - `@npmcli/agent@4.0.2`: ISC, GitHub Inc., https://github.com/npm/agent
   - `@sigstore/verify@3.1.1`: Apache-2.0, bdehamer@github.com, https://github.com/sigstore/sigstore-js
   - `spdx-exceptions@2.5.0`: CC-BY-3.0(https://creativecommons.org/licenses/by/3.0/), The Linux Foundation, https://github.com/jslicense/spdx-exceptions.json
   - `spdx-license-ids@3.0.23`: CC0-1.0, https://github.com/jslicense/spdx-license-ids
-- **대응 소스.** https://github.com/npm/cli/tree/v11.21.3 , https://github.com/isaacs/node-tar/tree/v8.1.10 와 apps/worker/npm
+- **대응 소스.** https://github.com/npm/cli/tree/v11.21.3
 
 ### Go 1.27.5 (worker, `/usr/local/go`)
 

@@ -62,8 +62,6 @@ import {
   GITLEAKS_VERSION,
   GITLEAKS_X_TEXT,
   GITLEAKS_XZ,
-  NODE_NPM_TAR,
-  NODE_NPM_VERSION,
   NODE_VERSION,
   REMOVED_AFTER_INSTALL,
   WORKER_GO,
@@ -534,10 +532,9 @@ describe("app Dockerfiles", () => {
   // What a session builds and tests with: each version is pinned by checksum
   // for both architectures and is the one the notices name. The image tools
   // smoke runs them all (.github/scripts/image-tools.sh).
-  test("the worker carries Node.js, npm with its tar replaced, and Go, as the notices name them", () => {
+  test("the worker carries Node.js, its npm as released, and Go, as the notices name them", () => {
     const source = basePins.worker.source;
     expect(source).toContain(`ARG NODE_VERSION=${NODE_VERSION}\n`);
-    expect(source).toContain(`ARG NODE_NPM_TAR=${NODE_NPM_TAR}\n`);
     expect(WORKER_GO).toBe(GIT_LFS_GO);
     for (const [arch, name] of [
       ["amd64", "x64"],
@@ -550,55 +547,21 @@ describe("app Dockerfiles", () => {
         ),
       );
     }
-    expect(source).toMatch(
-      /^ADD --checksum=sha256:[0-9a-f]{64} \\\n {2}https:\/\/registry\.npmjs\.org\/tar\/-\/tar-\$\{NODE_NPM_TAR\}\.tgz \\$/m,
+    // Unpacked and copied, and nothing else done to it.
+    const stage = source.slice(source.indexOf(" AS node\n"));
+    expect(
+      stage
+        .slice(0, stage.indexOf("\nFROM "))
+        .match(/^(RUN|COPY)[\s\S]*/m)?.[0],
+    ).toBe(
+      'RUN mkdir /tmp/node \\\n  && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node\n',
     );
-    expect(source).toContain(
-      "bun /tmp/npm/replace-tar.ts /tmp/node/lib/node_modules/npm /tmp/tar\n",
-    );
-    expect(read("apps/worker/npm/replace-tar.ts")).toContain(
-      `npm: "${NODE_NPM_VERSION}"`,
-    );
+    expect(source.match(/^.*\/lib\/node_modules.*$/gm)).toEqual([
+      "COPY --from=node /tmp/node/lib/node_modules /usr/local/lib/node_modules",
+    ]);
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       '/image-tools.sh" "$image"',
     );
-  });
-
-  // An npm that is not the one the join was written for stops the build.
-  test("npm's tar is not replaced in another npm, nor twice", () => {
-    const dir = mkdtempSync(join(tmpdir(), "replace-tar-"));
-    try {
-      const npm = join(dir, "npm");
-      const theirs = join(npm, "node_modules/tar");
-      const tar8 = join(dir, "tar");
-      const manifest = (path: string, version: string) => {
-        mkdirSync(path, { recursive: true });
-        writeFileSync(join(path, "package.json"), JSON.stringify({ version }));
-      };
-      const replace = () =>
-        Bun.spawnSync([
-          process.execPath,
-          join(root, "apps/worker/npm/replace-tar.ts"),
-          npm,
-          tar8,
-        ]).exitCode;
-      mkdirSync(join(tar8, "dist/commonjs"), { recursive: true });
-      writeFileSync(join(tar8, "dist/commonjs/index.min.js"), "");
-      writeFileSync(join(tar8, "LICENSE.md"), "");
-      manifest(tar8, NODE_NPM_TAR);
-
-      manifest(npm, "0.0.1");
-      manifest(theirs, "7.5.22");
-      expect(replace()).toBe(1);
-      expect(readdirSync(theirs)).toEqual(["package.json"]);
-
-      manifest(npm, NODE_NPM_VERSION);
-      expect(replace()).toBe(0);
-      expect(readdirSync(theirs)).toContain("tar.cjs");
-      expect(replace()).toBe(1);
-    } finally {
-      rmSync(dir, { recursive: true });
-    }
   });
 
   // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
@@ -2861,6 +2824,125 @@ esac
       } finally {
         rmSync(directory, { recursive: true, force: true });
       }
+    });
+
+    // The whole script, over a scanner that answers with `found`.
+    const scan = (
+      found: { id: string; paths: string[] }[],
+      exceptions: Record<string, string>[],
+      today: string,
+    ) => {
+      const directory = mkdtempSync(join(tmpdir(), "image-scan-"));
+      try {
+        for (const path of ["bin", "fixture", ".github/scripts"])
+          mkdirSync(join(directory, path), { recursive: true });
+        const executable = (path: string, body: string) =>
+          writeFileSync(
+            join(directory, path),
+            `#!/usr/bin/env bash\n${body}\n`,
+            { mode: 0o755 },
+          );
+        executable("bin/uname", "echo x86_64");
+        executable("bin/date", `echo ${today}`);
+        executable(
+          "bin/curl",
+          'while [ "$1" != -o ]; do shift; done; cp "$FAKE/archive.tgz" "$2"',
+        );
+        if (!Bun.which("sha256sum"))
+          executable("bin/sha256sum", 'exec shasum -a 256 "$@"');
+        executable(
+          "fixture/grype",
+          'for arg in "$@"; do case "$arg" in json=*) cp "$FAKE/scan.json" "${arg#json=}" ;; esac; done',
+        );
+        writeFileSync(
+          join(directory, "scan.json"),
+          JSON.stringify({
+            matches: found.map(({ id, paths }) => ({
+              artifact: {
+                name: "tar",
+                version: "7.5.22",
+                locations: paths.map((path) => ({ path })),
+              },
+              vulnerability: {
+                id,
+                severity: "High",
+                fix: { state: "fixed", versions: ["8.0.0"] },
+              },
+            })),
+          }),
+        );
+        const archive = join(directory, "archive.tgz");
+        Bun.spawnSync([
+          "tar",
+          "-czf",
+          archive,
+          "-C",
+          join(directory, "fixture"),
+          "grype",
+        ]);
+        const pin = createHash("sha256")
+          .update(readFileSync(archive))
+          .digest("hex");
+        const copy = join(directory, ".github/scripts/image-scan.sh");
+        writeFileSync(
+          copy,
+          readFileSync(script, "utf8").replace(
+            /GRYPE_SHA256=[0-9a-f]{64}/g,
+            `GRYPE_SHA256=${pin}`,
+          ),
+        );
+        writeFileSync(
+          join(directory, ".github/vulnerability-exceptions.json"),
+          JSON.stringify(exceptions),
+        );
+        const run = Bun.spawnSync(
+          ["bash", copy, "worker-amd64", "image:ref", join(directory, "out")],
+          {
+            env: {
+              PATH: `${join(directory, "bin")}:${process.env.PATH ?? ""}`,
+              FAKE: directory,
+              GITHUB_STEP_SUMMARY: join(directory, "summary"),
+            },
+          },
+        );
+        expect(run.exitCode).toBe(0);
+        return readFileSync(
+          join(directory, "out/worker-amd64.txt"),
+          "utf8",
+        ).trim();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    };
+
+    test("[보안] an exception with a path covers its advisory in that one copy, to its last day", () => {
+      const npms =
+        "/usr/local/lib/node_modules/npm/node_modules/tar/package.json";
+      const apps = "/app/node_modules/tar/package.json";
+      const entry = {
+        id: "GHSA-aaaa-aaaa-aaaa",
+        package: "tar",
+        reason: "r",
+        expires: "2027-01-31",
+      };
+      const known = { id: entry.id, paths: [npms] };
+      const judged = (
+        found: { id: string; paths: string[] }[],
+        today = "2027-01-31",
+        exception: Record<string, string> = { ...entry, path: npms },
+      ) => scan(found, [exception], today);
+
+      expect(judged([known])).toBe("clean");
+      expect(judged([known], "2027-02-01")).toBe("found 1");
+      const later = { id: "GHSA-bbbb-bbbb-bbbb", paths: [npms] };
+      expect(judged([known, later])).toBe("found 1");
+      expect(judged([known, { id: entry.id, paths: [apps] }])).toBe("found 1");
+      expect(judged([{ id: entry.id, paths: [npms, apps] }])).toBe("found 1");
+      expect(judged([{ id: entry.id, paths: [] }])).toBe("found 1");
+      // Without a path it is the package's, wherever it is.
+      const anywhere = [known, { id: entry.id, paths: [apps] }];
+      expect(judged(anywhere, undefined, entry)).toBe("clean");
+      expect(judged(anywhere, "2027-02-01", entry)).toBe("found 2");
     });
 
     test.each(["http-error", "wrong-primary", "wrong-fallback"])(
