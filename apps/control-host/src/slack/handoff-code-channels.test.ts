@@ -12,6 +12,7 @@ import {
   createPostgresHandoffLineReader,
 } from "@werft-ai/db";
 import { FOLLOW_UP_TEAM } from "@werft-ai/db/testing/follow-ups";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   CODE,
   CONSOLE,
@@ -36,7 +37,7 @@ let c: CodeChannelHandoffs;
 const world = async (
   origin: "public_channel" | "private_channel",
 ): Promise<CodeChannelHandoffs> => {
-  c = await codeChannelHandoffs(origin);
+  c = await codeChannelHandoffs(await migratedPGlite(), origin);
   return c;
 };
 afterEach(() => c.close());

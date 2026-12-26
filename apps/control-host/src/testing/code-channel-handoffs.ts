@@ -15,7 +15,6 @@ import {
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
 import { ASK_GIVER_TOOL, callerFor } from "@werft-ai/platform";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { slackCodeChannelStep } from "../slack/code-channels.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireOutboxReadChecks } from "../wiring/channel-reading.ts";
@@ -63,9 +62,10 @@ const PEOPLE = [
 ];
 
 export async function codeChannelHandoffs(
+  client: Parameters<typeof wokenTurnWorld>[0],
   origin: "public_channel" | "private_channel",
 ) {
-  const w = await wokenTurnWorld(await migratedPGlite());
+  const w = await wokenTurnWorld(client);
   const h = await threadHandoffs(w);
   const { workspaceId, agentId } = w.world;
   const receiver = await h.receiver();

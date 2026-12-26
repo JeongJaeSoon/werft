@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { uuidIn } from "./conversation-visibility.ts";
@@ -58,8 +59,9 @@ export const codeChannelPlaces = async (
   workspaceId: string,
   sessionId: string | null,
   origin: "private" | "any" = "private",
-) =>
-  rowsOf<{
+) => {
+  if (sessionId !== null && !UUID.test(sessionId)) return [];
+  return rowsOf<{
     sessionId: string;
     conversationId: string;
     agentId: string;
@@ -92,3 +94,4 @@ export const codeChannelPlaces = async (
         AND ${origin === "any" ? movedTo() : ofPrivateOrigin()}
       ORDER BY cc.id, s.id`),
   );
+};
