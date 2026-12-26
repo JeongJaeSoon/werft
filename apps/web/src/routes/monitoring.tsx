@@ -1,0 +1,730 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type {
+  ConnectMonitoringResponse,
+  MonitoringConnection,
+  MonitoringDestination,
+  MonitoringFailure,
+  MonitoringResponse,
+  MonitoringSignal,
+  MonitoringTestResult,
+  TestMonitoringResponse,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  FormActions,
+  formatTimestamp,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  Page,
+  RadioGroup,
+  RadioGroupItem,
+  RowList,
+  RowListItem,
+  SettingsSection,
+  Skeleton,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
+import { type FormEvent, useEffect, useId, useState } from "react";
+import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { objectParticle, withParticle } from "../i18n/korean-particle.ts";
+import {
+  accountOf,
+  type ConnectBody,
+  chosenSignals,
+  DESTINATION_NAMES,
+  DESTINATIONS,
+  type Draft,
+  draftOf,
+  type ErrorAt,
+  FIELD_CHOICES,
+  FIELD_LABELS,
+  type FieldName,
+  keepsCredential,
+  monitoringQuery,
+  problemsOf,
+  requestOf,
+} from "./monitoring-data.ts";
+
+const PERMISSION = "installation.settings.manage";
+
+export function MonitoringScreen() {
+  const { t } = useI18n();
+  if (!useHasPermission(PERMISSION))
+    return (
+      <Page title={t("monitoring.title")}>
+        <StatusScreen kind="forbidden" />
+      </Page>
+    );
+  return (
+    <Page
+      title={t("monitoring.title")}
+      description={t("monitoring.description")}
+    >
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <ServerConnection />
+      </ToastProvider>
+    </Page>
+  );
+}
+
+function ServerConnection() {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const id = useId();
+  const read = useQuery(monitoringQuery(client));
+  const [editing, setEditing] = useState(false);
+  // A new object for each move, so the same place can be asked for twice.
+  const [focus, setFocus] = useState<{ readonly on: string } | null>(null);
+  useEffect(() => {
+    if (focus) document.getElementById(focus.on)?.focus();
+  }, [focus]);
+  const opener = `${id}-open`;
+  const close = () => {
+    setEditing(false);
+    setFocus({ on: opener });
+  };
+
+  if (read.isPending)
+    return <Skeleton width="50%" label={t("status.loading.title")} />;
+  const retry = () => void read.refetch();
+  if (!read.data) return <LoadFailure error={read.error} onRetry={retry} />;
+  const { connection } = read.data;
+  return (
+    <>
+      {read.isError ? (
+        <LoadFailure error={read.error} onRetry={retry} kept />
+      ) : null}
+      <SettingsSection
+        title={t("monitoring.server.title")}
+        description={t("monitoring.server.description")}
+        box
+      >
+        {editing ? (
+          <ConnectionForm connection={connection} onClose={close} />
+        ) : connection ? (
+          <ConnectionCard
+            connection={connection}
+            changeId={opener}
+            onChange={() => setEditing(true)}
+            onDisconnected={() => setFocus({ on: opener })}
+          />
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <Text variant="sub">{t("monitoring.destination.none")}</Text>
+              <StatusText status="idle">
+                {t("monitoring.state.none")}
+              </StatusText>
+            </div>
+            <div>
+              <Button
+                id={opener}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditing(true)}
+              >
+                {t("monitoring.connect")}
+              </Button>
+            </div>
+          </>
+        )}
+      </SettingsSection>
+    </>
+  );
+}
+
+/** The destination's credential, named inside a sentence. */
+function credentialWords(
+  t: Translate,
+  locale: string,
+  destination: MonitoringDestination,
+) {
+  const key = t(`monitoring.key.${DESTINATIONS[destination].credential}`);
+  return {
+    key,
+    object: locale === "ko" ? `${key}${objectParticle(key)}` : key,
+    with: locale === "ko" ? `${key}${withParticle(key)}` : key,
+  };
+}
+
+/** Why it did not go and what to do, in Werft's words. */
+function useFailureText(destination: MonitoringDestination) {
+  const { t, locale } = useI18n();
+  return (
+    { reason, status }: Pick<MonitoringFailure, "reason" | "status">,
+    /** The signal, when others went through with the same credential. */
+    alone?: MonitoringSignal,
+  ): string => {
+    const words = {
+      ...credentialWords(t, locale, destination),
+      status: status ?? "",
+    };
+    if (reason === "credential_refused" && alone)
+      return t("monitoring.failure.credential_refused.one", {
+        ...words,
+        signal: t(`monitoring.signal.${alone}`).toLocaleLowerCase(locale),
+      });
+    if (reason === "credential_required" && destination !== "custom")
+      return t("monitoring.credential.required", words);
+    return t(`monitoring.failure.${reason}`, words);
+  };
+}
+
+const useSignalNames = () => {
+  const { t } = useI18n();
+  return (signals: readonly MonitoringSignal[]) =>
+    signals.map((one) => t(`monitoring.signal.${one}`)).join(", ");
+};
+
+/** Keeps what the server answered as what the page shows. */
+function useKeepConnection() {
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const { queryKey } = monitoringQuery(client);
+  return {
+    keep: async (connection: MonitoringConnection | null) => {
+      // A read begun before the change would put the old one back.
+      await cache.cancelQueries({ queryKey });
+      cache.setQueryData<MonitoringResponse>(queryKey, { connection });
+    },
+    reread: () => void cache.invalidateQueries({ queryKey }),
+  };
+}
+
+const STATE_DOTS = {
+  connected: "done",
+  partly_failing: "failed",
+  failing: "failed",
+} as const;
+
+function ConnectionCard({
+  connection,
+  changeId,
+  onChange,
+  onDisconnected,
+}: {
+  readonly connection: MonitoringConnection;
+  readonly changeId: string;
+  readonly onChange: () => void;
+  readonly onDisconnected: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const role = useRole();
+  const notify = useNotify();
+  const names = useSignalNames();
+  const { keep, reread } = useKeepConnection();
+  const { target, signals, state } = connection;
+  const failureText = useFailureText(target.destination);
+  const [confirming, setConfirming] = useState(false);
+  const tool = t(`monitoring.destination.${target.destination}`);
+  const name = `${tool} · ${accountOf(target)}`;
+
+  const test = useMutation<TestMonitoringResponse, ApiError>({
+    mutationFn: () => unwrap(client.POST("/v1/monitoring/test")),
+    onSuccess: async ({ results, connection: next }) => {
+      await keep(next);
+      const failed = results.flatMap(({ signal, failure }) =>
+        failure ? [signal] : [],
+      );
+      notify(
+        failed.length === 0
+          ? t("monitoring.tested")
+          : failed.length === results.length
+            ? t("monitoring.testFailed")
+            : t("monitoring.testPartlyFailed", { signals: names(failed) }),
+      );
+    },
+    onError: reread,
+  });
+  const disconnect = useMutation<MonitoringResponse, ApiError>({
+    mutationFn: () => unwrap(client.DELETE("/v1/monitoring")),
+    onSuccess: async () => {
+      setConfirming(false);
+      await keep(null);
+      notify(t("monitoring.disconnected"));
+      onDisconnected();
+    },
+    onError: () => {
+      setConfirming(false);
+      reread();
+    },
+  });
+
+  const at = (time: string) =>
+    t("monitoring.lastSent", { at: formatTimestamp(time, locale) });
+  const failing = signals.flatMap(({ failure, ...rest }) =>
+    failure ? [{ ...rest, failure }] : [],
+  );
+  // One line when nothing goes and for one reason; else one for each.
+  const same =
+    state === "failing" &&
+    new Set(failing.map(({ failure }) => `${failure.reason} ${failure.status}`))
+      .size === 1;
+  const busy = test.isPending;
+  const error = test.error ?? disconnect.error;
+  const action = {
+    type: "button",
+    variant: "outline",
+    size: "sm",
+    // Not `disabled`, which would drop the keyboard to the page.
+    "aria-disabled": busy || undefined,
+  } as const;
+
+  return (
+    <>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-start justify-between gap-3">
+          <Text weight="medium" className="min-w-0 wrap-anywhere">
+            {name}
+          </Text>
+          <StatusText role="status" status={busy ? "run" : STATE_DOTS[state]}>
+            {t(busy ? "monitoring.state.testing" : `monitoring.state.${state}`)}
+          </StatusText>
+        </div>
+        <Text variant="sub">{names(signals.map(({ signal }) => signal))}</Text>
+        {connection.last_sent_at ? (
+          <Text variant="sub">{at(connection.last_sent_at)}</Text>
+        ) : null}
+        {connection.from_environment ? (
+          <Text variant="sub">{t("monitoring.carried")}</Text>
+        ) : null}
+        {same && failing[0] ? (
+          <Text className="text-destructive">
+            {failureText(failing[0].failure)}
+          </Text>
+        ) : failing.length > 0 ? (
+          <ul className="m-0 grid list-none gap-x-3 gap-y-1.5 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
+            {failing.map(({ signal, failure, last_sent_at }) => (
+              <li
+                key={signal}
+                className="sm:col-span-2 sm:grid sm:grid-cols-subgrid"
+              >
+                <Text weight="medium">{t(`monitoring.signal.${signal}`)}</Text>
+                <div>
+                  <Text className="text-destructive">
+                    {failureText(
+                      failure,
+                      state === "partly_failing" ? signal : undefined,
+                    )}
+                  </Text>
+                  {last_sent_at ? (
+                    <Text variant="sub">{at(last_sent_at)}</Text>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {error ? (
+          <FieldError>{refusalText(t, error, PERMISSION, role)}</FieldError>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button {...action} onClick={() => busy || test.mutate()}>
+          {t("monitoring.test")}
+        </Button>
+        <Button {...action} id={changeId} onClick={() => busy || onChange()}>
+          {t("monitoring.change")}
+        </Button>
+        <Button
+          {...action}
+          className="ml-auto"
+          onClick={() => busy || setConfirming(true)}
+        >
+          {t("monitoring.disconnect")}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          if (!disconnect.isPending) setConfirming(open);
+        }}
+        title={t("monitoring.disconnect.title")}
+        consequence={t(
+          connection.has_credential
+            ? "monitoring.disconnect.consequence"
+            : "monitoring.disconnect.noKey",
+          {
+            ...credentialWords(t, locale, target.destination),
+            name,
+            place:
+              target.destination === "custom"
+                ? t("monitoring.disconnect.receiver")
+                : tool,
+          },
+        )}
+        confirmLabel={t("monitoring.disconnect")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={disconnect.isPending}
+        onConfirm={() => disconnect.mutate()}
+      />
+    </>
+  );
+}
+
+function ConnectionForm({
+  connection,
+  onClose,
+}: {
+  readonly connection: MonitoringConnection | null;
+  readonly onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const id = useId();
+  const role = useRole();
+  const notify = useNotify();
+  const { keep, reread } = useKeepConnection();
+  const [draft, setDraft] = useState<Draft>(() => draftOf(connection));
+  const [errors, setErrors] = useState<ReadonlyMap<ErrorAt, string>>(new Map());
+  const [results, setResults] = useState<readonly MonitoringTestResult[]>([]);
+  const [refused, setRefused] = useState(false);
+  const { destination } = draft;
+  const { credential, fields, signals } = DESTINATIONS[destination];
+  const failureText = useFailureText(destination);
+  const words = credentialWords(t, locale, destination);
+
+  // The choice made is where the form starts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens
+  useEffect(() => {
+    document.getElementById(`${id}-${destination}`)?.focus();
+  }, []);
+
+  const fail = (found: ReadonlyMap<ErrorAt, string>) => {
+    setErrors(found);
+    const [first] = found.keys();
+    const on = first === "signals" ? signals[0] : first;
+    // After the fields are enabled again.
+    setTimeout(() => document.getElementById(`${id}-${on}`)?.focus());
+  };
+
+  const connect = useMutation<ConnectMonitoringResponse, ApiError, ConnectBody>(
+    {
+      mutationFn: (body) => unwrap(client.PUT("/v1/monitoring", { body })),
+      onSuccess: async (answer) => {
+        if (answer.outcome === "connected") {
+          await keep(answer.connection);
+          notify(t(connection ? "monitoring.saved" : "monitoring.connected"));
+          onClose();
+        } else if (answer.outcome === "failed") setResults(answer.results);
+        else {
+          setRefused(true);
+          fail(
+            new Map([
+              [
+                answer.field,
+                failureText({ reason: answer.reason, status: null }),
+              ],
+            ]),
+          );
+        }
+      },
+      onError: reread,
+    },
+  );
+  const busy = connect.isPending;
+
+  /** What was said of the last try is not about what is typed now. */
+  const change = (next: Partial<Draft>, at?: ErrorAt) => {
+    setDraft({ ...draft, ...next });
+    connect.reset();
+    setRefused(false);
+    if (at === undefined) {
+      setErrors(new Map());
+      setResults([]);
+    } else setErrors(new Map([...errors].filter(([name]) => name !== at)));
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setResults([]);
+    setRefused(false);
+    const found = problemsOf(draft, connection);
+    if (found.size > 0)
+      return fail(
+        new Map([...found].map(([name, key]) => [name, t(key, words)])),
+      );
+    setErrors(new Map());
+    connect.mutate(requestOf(draft));
+  };
+
+  const text = (name: FieldName) => draft.fields[destination][name] ?? "";
+  const typed = (name: FieldName, value: string) =>
+    change(
+      {
+        fields: {
+          ...draft.fields,
+          [destination]: { ...draft.fields[destination], [name]: value },
+        },
+      },
+      name,
+    );
+  const kept = keepsCredential(draft, connection);
+  const dropped =
+    destination === "custom" &&
+    connection?.has_credential === true &&
+    connection.target.destination === "custom" &&
+    !kept;
+  const chosen = chosenSignals(draft);
+  const partly = results.some(({ failure }) => failure === null);
+  const failed = results.length > 0;
+
+  const field = (name: FieldName) => {
+    const choices = FIELD_CHOICES[name];
+    const shared = {
+      id: `${id}-${name}`,
+      name,
+      value: text(name),
+      disabled: busy,
+      onChange: (event: { target: { value: string } }) =>
+        typed(name, event.target.value),
+    };
+    return (
+      <Field key={name}>
+        <FieldLabel htmlFor={shared.id}>{t(FIELD_LABELS[name])}</FieldLabel>
+        {choices ? (
+          <NativeSelect {...shared}>
+            {choices.map(({ value, label }) => (
+              <NativeSelectOption key={value} value={value}>
+                {label ? t(label) : value}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : (
+          <Input
+            {...shared}
+            type={name === "endpoint" ? "url" : "text"}
+            placeholder={name === "endpoint" ? "https://" : undefined}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+        )}
+        <FieldError>{errors.get(name)}</FieldError>
+      </Field>
+    );
+  };
+  const credentialField = (
+    <Field>
+      <FieldLabel htmlFor={`${id}-credential`}>
+        {t(`monitoring.credential.${credential}`)}
+      </FieldLabel>
+      <Input
+        id={`${id}-credential`}
+        name="credential"
+        type="password"
+        value={draft.credentials[destination] ?? ""}
+        disabled={busy}
+        placeholder={kept ? t("monitoring.credential.keep") : undefined}
+        // Not the reader's own password, which the browser would offer.
+        autoComplete="new-password"
+        onChange={(event) =>
+          change(
+            {
+              credentials: {
+                ...draft.credentials,
+                [destination]: event.target.value,
+              },
+            },
+            "credential",
+          )
+        }
+      />
+      {destination === "custom" && !kept ? (
+        <FieldDescription>
+          {t(
+            dropped
+              ? "monitoring.credential.dropped"
+              : "monitoring.credential.optional",
+          )}
+        </FieldDescription>
+      ) : null}
+      <FieldError>{errors.get("credential")}</FieldError>
+    </Field>
+  );
+  // An address takes the whole width; short values stand two in a row.
+  const [lead, ...rest] = fields;
+  const wide = lead !== "site";
+
+  const signalBox = (signal: MonitoringSignal) =>
+    signals.length > 1 ? (
+      <Field orientation="horizontal" className="w-auto">
+        <Checkbox
+          id={`${id}-${signal}`}
+          checked={draft.signals.includes(signal)}
+          disabled={busy}
+          aria-invalid={errors.has("signals") || undefined}
+          aria-describedby={
+            errors.has("signals") ? `${id}-signals-error` : undefined
+          }
+          onCheckedChange={(on) =>
+            change(
+              {
+                signals: on
+                  ? [...draft.signals, signal]
+                  : draft.signals.filter((one) => one !== signal),
+              },
+              "signals",
+            )
+          }
+        />
+        <FieldLabel htmlFor={`${id}-${signal}`} className="font-normal">
+          {t(`monitoring.signal.${signal}`)}
+        </FieldLabel>
+      </Field>
+    ) : (
+      <Text>{t(`monitoring.signal.${signal}`)}</Text>
+    );
+  const resultOf = (signal: MonitoringSignal) =>
+    chosen.includes(signal)
+      ? results.find((one) => one.signal === signal)
+      : undefined;
+
+  return (
+    <form
+      onSubmit={submit}
+      noValidate
+      className="flex max-w-200 flex-col gap-4"
+    >
+      {connection ? (
+        <Text variant="sub">{t("monitoring.keepsSending")}</Text>
+      ) : null}
+      <div className="flex flex-col gap-2">
+        <Text as="div" id={`${id}-destination`} weight="medium">
+          {t("monitoring.destination")}
+        </Text>
+        <RadioGroup
+          aria-labelledby={`${id}-destination`}
+          value={destination}
+          disabled={busy}
+          onValueChange={(value) =>
+            change({ destination: value as MonitoringDestination })
+          }
+          className="grid-cols-2 gap-2 md:grid-cols-4"
+        >
+          {DESTINATION_NAMES.map((name) => (
+            <FieldLabel key={name} htmlFor={`${id}-${name}`}>
+              <Field orientation="horizontal">
+                <RadioGroupItem id={`${id}-${name}`} value={name} />
+                {t(`monitoring.destination.${name}`)}
+              </Field>
+            </FieldLabel>
+          ))}
+        </RadioGroup>
+      </div>
+      {wide ? field(lead) : null}
+      {destination === "custom" ? (
+        credentialField
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {(wide ? rest : fields).map(field)}
+          {credentialField}
+        </div>
+      )}
+      <fieldset
+        aria-labelledby={`${id}-signals`}
+        className="flex min-w-0 flex-col gap-2"
+      >
+        <Text as="div" id={`${id}-signals`} weight="medium">
+          {t("monitoring.signals")}
+        </Text>
+        {failed ? (
+          <RowList variant="joined" aria-labelledby={`${id}-signals`}>
+            {signals.map((signal) => {
+              const result = resultOf(signal);
+              return (
+                <RowListItem key={signal} className="justify-between">
+                  {signalBox(signal)}
+                  {result ? (
+                    <StatusText status={result.failure ? "failed" : "done"}>
+                      {t(
+                        result.failure
+                          ? "monitoring.result.failed"
+                          : "monitoring.result.ok",
+                      )}
+                    </StatusText>
+                  ) : null}
+                  {result?.failure ? (
+                    <Text
+                      variant="sub"
+                      className={
+                        signals.length > 1
+                          ? "basis-full text-destructive sm:pl-6"
+                          : "basis-full text-destructive"
+                      }
+                    >
+                      {failureText(result.failure, partly ? signal : undefined)}
+                    </Text>
+                  ) : null}
+                </RowListItem>
+              );
+            })}
+          </RowList>
+        ) : (
+          <div className="flex flex-wrap gap-x-6 gap-y-3">
+            {signals.map((signal) => (
+              <div key={signal}>{signalBox(signal)}</div>
+            ))}
+          </div>
+        )}
+        <FieldError id={`${id}-signals-error`}>
+          {errors.get("signals")}
+        </FieldError>
+      </fieldset>
+      <div role="alert" className="empty:hidden">
+        {failed || refused ? (
+          <Text>
+            {t(connection ? "monitoring.notSaved" : "monitoring.notConnected")}
+            {locale === "ja" ? "" : " "}
+            {t(
+              failed && signals.length > 1
+                ? "monitoring.fixOrUncheck"
+                : "monitoring.fix",
+            )}
+          </Text>
+        ) : null}
+        {connect.error ? (
+          <Text className="text-destructive">
+            {refusalText(t, connect.error, PERMISSION, role)}
+          </Text>
+        ) : null}
+      </div>
+      <FormActions>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" aria-disabled={busy || undefined}>
+          {t(
+            busy
+              ? "monitoring.testing"
+              : connection
+                ? "monitoring.testAndSave"
+                : "monitoring.testAndConnect",
+          )}
+        </Button>
+      </FormActions>
+    </form>
+  );
+}

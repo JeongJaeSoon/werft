@@ -1,0 +1,577 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type ConnectMonitoringResponse,
+  connectMonitoringRequestSchema,
+  LANGFUSE_REGION_HOSTS,
+  MONITORING_DESTINATION_VALUES,
+  MONITORING_DESTINATIONS,
+  MONITORING_FAILURE_VALUES,
+  type MonitoringConnection,
+  type MonitoringFailure,
+  type MonitoringSignal,
+  type MonitoringTarget,
+  monitoringResponseSchema,
+} from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  monitoringEn,
+  monitoringJa,
+  monitoringKo,
+} from "../i18n/monitoring.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { DESTINATIONS } from "./monitoring-data.ts";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+const user = await setupUser();
+
+const PAGE = "/settings/workspace/monitoring";
+const API = "/v1/monitoring";
+const SENT = "2026-12-26T05:02:30.000Z";
+const EARLIER = "2026-12-26T03:00:00.000Z";
+const ko = monitoringKo;
+
+const GRAFANA: MonitoringTarget = {
+  destination: "grafana_cloud",
+  endpoint: "https://otlp.example.com/otlp",
+  instance_id: "1048213",
+};
+const COLLECTOR: MonitoringTarget = {
+  destination: "custom",
+  endpoint: "http://collector.example.internal:4318",
+};
+const KEY = ko["monitoring.credential.api_token"];
+const HEADER = ko["monitoring.credential.auth_header"];
+const typedKey = () => `made-up-${crypto.randomUUID()}`;
+
+type Failures = Partial<Record<MonitoringSignal, MonitoringFailure>>;
+
+function connectionOf(
+  target: MonitoringTarget = GRAFANA,
+  failures: Failures = {},
+  over: Partial<MonitoringConnection> = {},
+): MonitoringConnection {
+  const { signals } = MONITORING_DESTINATIONS[target.destination];
+  const failed = Object.keys(failures).length;
+  return {
+    target,
+    has_credential: true,
+    state:
+      failed === 0
+        ? "connected"
+        : failed === signals.length
+          ? "failing"
+          : "partly_failing",
+    last_sent_at: SENT,
+    signals: signals.map((signal) => {
+      const failure = failures[signal];
+      return {
+        signal,
+        last_sent_at: failure ? EARLIER : SENT,
+        failure: failure ? { ...failure, at: SENT } : null,
+      };
+    }),
+    from_environment: false,
+    updated_at: EARLIER,
+    ...over,
+  };
+}
+
+function server(connection: MonitoringConnection | null, more: Routes = {}) {
+  return {
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${API}`]: () => json(200, { connection }),
+    ...more,
+  };
+}
+const answers = (answer: ConnectMonitoringResponse) => ({
+  [`PUT ${API}`]: () => json(200, answer),
+});
+const refused: MonitoringFailure = {
+  reason: "credential_refused",
+  status: 401,
+};
+
+const button = (name: string) => screen.getByRole("button", { name });
+const press = async (name: string) =>
+  user.click(await screen.findByRole("button", { name }));
+const type = async (label: string, text: string) => {
+  const input = screen.getByLabelText(label);
+  await user.clear(input);
+  if (text) await user.type(input, text);
+};
+const choose = (name: string) =>
+  user.click(screen.getByRole("radio", { name }));
+const puts = (api: { calls: { method: string; body: unknown }[] }) =>
+  api.calls.filter(({ method }) => method === "PUT").map(({ body }) => body);
+const said = async (text: string) =>
+  waitFor(() =>
+    expect(
+      document.querySelector('[data-slot="toast"]')?.textContent,
+    ).toContain(text),
+  );
+
+test("the form's table is the contract's", () => {
+  expect(Object.keys(DESTINATIONS)).toEqual([...MONITORING_DESTINATION_VALUES]);
+  for (const name of MONITORING_DESTINATION_VALUES) {
+    const { signals, fields, credential } = MONITORING_DESTINATIONS[name];
+    expect<unknown>(DESTINATIONS[name]).toEqual({
+      signals,
+      fields,
+      credential,
+    });
+  }
+  for (const [region, host] of Object.entries(LANGFUSE_REGION_HOSTS))
+    for (const words of [monitoringKo, monitoringEn, monitoringJa])
+      expect(
+        words[`monitoring.region.${region}` as keyof typeof words],
+      ).toContain(`(${host})`);
+});
+
+describe("the card", () => {
+  test("nothing connected", async () => {
+    renderAt(PAGE, server(null));
+    expect(await screen.findByText("연결 안 됨")).toBeDefined();
+    expect(screen.getByText("전송 대상 없음")).toBeDefined();
+    expect(button("연결")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "테스트 전송" })).toBeNull();
+  });
+
+  test("connected: where, what, and when it last went", async () => {
+    renderAt(PAGE, server(connectionOf()));
+    expect(await screen.findByText("연결됨")).toBeDefined();
+    expect(screen.getByText("Grafana Cloud · 1048213")).toBeDefined();
+    expect(screen.getByText("로그, 메트릭, 트레이스")).toBeDefined();
+    expect(
+      screen.getByText(`마지막 전송 ${formatTimestamp(SENT, "ko")}`),
+    ).toBeDefined();
+  });
+
+  test("partly failing: the one that fails, why, and when it last went", async () => {
+    renderAt(PAGE, server(connectionOf(GRAFANA, { traces: refused })));
+    expect(await screen.findByText("일부 전송 실패")).toBeDefined();
+    const line = screen.getByText(
+      /^인증 실패\(401\) · .*과 트레이스 권한을 확인하세요$/,
+    );
+    expect(line.closest("li")?.textContent).toContain(
+      `마지막 전송 ${formatTimestamp(EARLIER, "ko")}`,
+    );
+    expect(screen.queryAllByRole("listitem", { name: /로그/ })).toEqual([]);
+  });
+
+  test("failing for one reason says it once; for several, each", async () => {
+    const down: MonitoringFailure = { reason: "unreachable", status: null };
+    const first = renderAt(
+      PAGE,
+      server(
+        connectionOf(GRAFANA, { logs: down, metrics: down, traces: down }),
+      ),
+    );
+    expect(await screen.findByText("전송 실패")).toBeDefined();
+    expect(screen.getAllByText(/^연결할 수 없음/)).toHaveLength(1);
+    first.container.remove();
+
+    renderAt(
+      PAGE,
+      server(
+        connectionOf(GRAFANA, { logs: down, metrics: down, traces: refused }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText(/^연결할 수 없음/)).toHaveLength(2),
+    );
+    expect(screen.getAllByText(/^인증 실패\(401\)/)).toHaveLength(1);
+  });
+
+  test("a connection moved from the environment says so", async () => {
+    renderAt(
+      PAGE,
+      server(connectionOf(COLLECTOR, {}, { from_environment: true })),
+    );
+    expect(await screen.findByText(ko["monitoring.carried"])).toBeDefined();
+  });
+
+  test("a test says how it went and moves the state", async () => {
+    const failing = connectionOf(GRAFANA, { metrics: refused });
+    const { api } = renderAt(
+      PAGE,
+      server(connectionOf(), {
+        [`POST ${API}/test`]: () =>
+          json(200, {
+            results: failing.signals.map(({ signal }) => ({
+              signal,
+              failure: signal === "metrics" ? refused : null,
+            })),
+            connection: failing,
+          }),
+      }),
+    );
+    await press("테스트 전송");
+    await said("메트릭 테스트 전송에 실패했습니다.");
+    expect(screen.getByText("일부 전송 실패")).toBeDefined();
+    expect(api.calls.some(({ path }) => path === `${API}/test`)).toBe(true);
+  });
+
+  test("disconnecting asks first and names what is lost", async () => {
+    const { api } = renderAt(
+      PAGE,
+      server(connectionOf(), {
+        [`DELETE ${API}`]: () => json(200, { connection: null }),
+      }),
+    );
+    const deleted = () =>
+      api.calls.filter(({ method }) => method === "DELETE").length;
+    await press("연결 해제");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByText(/저장한 .*삭제합니다.*Grafana Cloud에 남습니다/),
+    ).toBeDefined();
+    await user.click(dialog.getByRole("button", { name: "취소" }));
+    expect(deleted()).toBe(0);
+
+    await press("연결 해제");
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "연결 해제",
+      }),
+    );
+    await said("연결을 해제했습니다.");
+    expect(deleted()).toBe(1);
+    expect(screen.getByText("연결 안 됨")).toBeDefined();
+    await waitFor(() => expect(document.activeElement).toBe(button("연결")));
+  });
+});
+
+describe("the form", () => {
+  const open = async (
+    connection: MonitoringConnection | null,
+    more: Routes = {},
+  ) => {
+    const app = renderAt(PAGE, server(connection, more));
+    await press(connection ? "변경" : "연결");
+    return app;
+  };
+
+  test("connects with what was typed and shows the new card", async () => {
+    const { api } = await open(
+      null,
+      answers({ outcome: "connected", connection: connectionOf() }),
+    );
+    const key = typedKey();
+    await type("OTLP 엔드포인트", "https://otlp.example.com/otlp");
+    await type("인스턴스 ID", "1048213");
+    await type(KEY, key);
+    await user.click(screen.getByRole("checkbox", { name: "메트릭" }));
+    await press("테스트 후 연결");
+    await said("연결했습니다.");
+    expect(puts(api)).toEqual([
+      { target: GRAFANA, signals: ["logs", "traces"], credential: key },
+    ]);
+    expect(connectMonitoringRequestSchema.safeParse(puts(api)[0]).success).toBe(
+      true,
+    );
+    expect(screen.getByText("연결됨")).toBeDefined();
+    expect(document.body.innerHTML.includes(key)).toBe(false);
+  });
+
+  test("asks for each field that is empty, at that field, and sends nothing", async () => {
+    const { api } = await open(null);
+    for (const name of ["로그", "메트릭", "트레이스"])
+      await user.click(screen.getByRole("checkbox", { name }));
+    await press("테스트 후 연결");
+    for (const text of [
+      "OTLP 엔드포인트를 입력하세요.",
+      "인스턴스 ID를 입력하세요.",
+      "전송 항목을 하나 이상 고르세요.",
+    ])
+      expect(await screen.findByText(text)).toBeDefined();
+    const endpoint = screen.getByLabelText("OTLP 엔드포인트");
+    expect(endpoint.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(endpoint));
+    expect(puts(api)).toEqual([]);
+  });
+
+  test("only a custom endpoint may be http://", async () => {
+    const { api } = await open(
+      null,
+      answers({ outcome: "connected", connection: connectionOf(COLLECTOR) }),
+    );
+    await type("OTLP 엔드포인트", COLLECTOR.endpoint);
+    await type("인스턴스 ID", "1");
+    await type(KEY, typedKey());
+    await press("테스트 후 연결");
+    expect(
+      await screen.findByText(ko["monitoring.endpoint.invalid"]),
+    ).toBeDefined();
+    expect(puts(api)).toEqual([]);
+
+    await choose("직접 입력");
+    await type("OTLP 엔드포인트", COLLECTOR.endpoint);
+    expect(screen.getByText("사설망 주소면 비워도 됩니다.")).toBeDefined();
+    await press("테스트 후 연결");
+    await said("연결했습니다.");
+    expect(puts(api)).toEqual([
+      { target: COLLECTOR, signals: ["logs", "metrics", "traces"] },
+    ]);
+  });
+
+  test("a refused address is said at its field", async () => {
+    await open(
+      null,
+      answers({
+        outcome: "refused",
+        field: "endpoint",
+        reason: "https_required",
+      }),
+    );
+    await choose("직접 입력");
+    await type("OTLP 엔드포인트", "http://otlp.example.com");
+    await press("테스트 후 연결");
+    expect(
+      await screen.findByText(ko["monitoring.failure.https_required"]),
+    ).toBeDefined();
+    const endpoint = screen.getByLabelText("OTLP 엔드포인트");
+    expect(endpoint.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByText("연결되지 않았습니다. 고친 뒤 다시 시도하세요."),
+    ).toBeDefined();
+    await waitFor(() => expect(document.activeElement).toBe(endpoint));
+  });
+
+  test("Langfuse asks for its region first and takes traces alone", async () => {
+    const { api } = await open(
+      null,
+      answers({ outcome: "connected", connection: connectionOf() }),
+    );
+    await choose("Langfuse");
+    const region = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "리전",
+    });
+    const project = screen.getByLabelText("프로젝트 ID");
+    expect(
+      region.compareDocumentPosition(project) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+    await user.selectOptions(region, "eu");
+    await user.type(project, "project-1");
+    const key = typedKey();
+    await type(ko["monitoring.credential.secret_key"], key);
+    await press("테스트 후 연결");
+    await said("연결했습니다.");
+    expect(puts(api)).toEqual([
+      {
+        target: {
+          destination: "langfuse",
+          region: "eu",
+          project_id: "project-1",
+        },
+        signals: ["traces"],
+        credential: key,
+      },
+    ]);
+  });
+
+  test("an empty key keeps the stored one until the address changes", async () => {
+    const { api } = await open(
+      connectionOf(),
+      answers({ outcome: "connected", connection: connectionOf() }),
+    );
+    expect(screen.getByLabelText(KEY).getAttribute("placeholder")).toBe(
+      "바꿀 때만 입력",
+    );
+    await type("OTLP 엔드포인트", "https://elsewhere.example.com/otlp");
+    await press("테스트 후 저장");
+    expect(
+      await screen.findByText(/^엔드포인트를 바꾸면 .*도 다시 입력하세요\.$/),
+    ).toBeDefined();
+    expect(puts(api)).toEqual([]);
+
+    await type("OTLP 엔드포인트", "https://otlp.example.com/otlp/");
+    await type("인스턴스 ID", "2");
+    await press("테스트 후 저장");
+    await said("저장했습니다.");
+    const [body] = puts(api) as { credential?: string }[];
+    expect(body && "credential" in body).toBe(false);
+  });
+
+  test("another destination never goes with the stored key", async () => {
+    const { api } = await open(connectionOf());
+    await choose("Datadog");
+    await press("테스트 후 저장");
+    await waitFor(() =>
+      expect(
+        screen
+          .getByLabelText(ko["monitoring.credential.api_key"])
+          .getAttribute("aria-invalid"),
+      ).toBe("true"),
+    );
+    expect(puts(api)).toEqual([]);
+  });
+
+  test("a custom address that changes says the stored header is left out", async () => {
+    await open(connectionOf(COLLECTOR));
+    expect(screen.queryByText(ko["monitoring.credential.dropped"])).toBeNull();
+    await type("OTLP 엔드포인트", "http://other.example.internal:4318");
+    expect(screen.getByText(ko["monitoring.credential.dropped"])).toBeDefined();
+    expect(screen.getByLabelText(HEADER).getAttribute("placeholder")).toBe(
+      null,
+    );
+  });
+
+  test("a try that partly fails keeps what was typed; unchecking the failed one goes through", async () => {
+    let tries = 0;
+    const { api } = await open(null, {
+      [`PUT ${API}`]: () =>
+        json(
+          200,
+          ++tries === 1
+            ? {
+                outcome: "failed",
+                results: [
+                  { signal: "logs", failure: null },
+                  { signal: "metrics", failure: null },
+                  { signal: "traces", failure: refused },
+                ],
+              }
+            : { outcome: "connected", connection: connectionOf() },
+        ),
+    });
+    const key = typedKey();
+    await type("OTLP 엔드포인트", GRAFANA.endpoint);
+    await type("인스턴스 ID", "1048213");
+    await type(KEY, key);
+    await press("테스트 후 연결");
+    expect(await screen.findByText("실패")).toBeDefined();
+    expect(screen.getAllByText("성공")).toHaveLength(2);
+    expect(screen.getByText(/트레이스 권한을 확인하세요$/)).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "연결되지 않았습니다. 실패한 항목을 고치거나 체크를 빼고 다시 시도하세요.",
+    );
+    expect((screen.getByLabelText(KEY) as HTMLInputElement).value).toBe(key);
+
+    await user.click(screen.getByRole("checkbox", { name: "트레이스" }));
+    await press("테스트 후 연결");
+    await said("연결했습니다.");
+    expect(puts(api)).toEqual([
+      expect.objectContaining({ signals: ["logs", "metrics", "traces"] }),
+      expect.objectContaining({ signals: ["logs", "metrics"] }),
+    ]);
+  });
+
+  test("a change that fails says the current settings go on", async () => {
+    await open(
+      connectionOf(),
+      answers({
+        outcome: "failed",
+        results: [
+          { signal: "logs", failure: refused },
+          { signal: "metrics", failure: refused },
+          { signal: "traces", failure: refused },
+        ],
+      }),
+    );
+    expect(screen.getByText(ko["monitoring.keepsSending"])).toBeDefined();
+    await press("테스트 후 저장");
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "저장되지 않았습니다. 지금 설정으로 계속 전송됩니다.",
+      ),
+    );
+  });
+
+  test("a server that cannot answer leaves the form as it is", async () => {
+    await open(connectionOf(), {
+      [`PUT ${API}`]: () => apiError(503, "BACKEND_UNAVAILABLE", "down", true),
+    });
+    await press("테스트 후 저장");
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).not.toBe(""),
+    );
+    expect(button("테스트 후 저장")).toBeDefined();
+  });
+
+  test("cancelling sends nothing and gives the keyboard back", async () => {
+    const { api } = await open(connectionOf());
+    await press("취소");
+    await waitFor(() => expect(document.activeElement).toBe(button("변경")));
+    expect(puts(api)).toEqual([]);
+  });
+});
+
+test("a member is told it is not theirs and nothing is read", async () => {
+  const { api } = renderAt(PAGE, {
+    "GET /v1/auth/me": () => json(200, memberMe()),
+  });
+  await screen.findByRole("heading", { level: 1 });
+  expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
+  expect(api.calls.some(({ path }) => path === API)).toBe(false);
+});
+
+test("a read that fails can be tried again", async () => {
+  let reads = 0;
+  renderAt(PAGE, {
+    ...server(null),
+    [`GET ${API}`]: () =>
+      ++reads === 1
+        ? apiError(503, "BACKEND_UNAVAILABLE", "down", true)
+        : json(200, { connection: null }),
+  });
+  await press("다시 시도");
+  expect(await screen.findByText("연결 안 됨")).toBeDefined();
+});
+
+describe("every reason is a whole sentence in each language", () => {
+  for (const [locale, words] of [
+    ["ko", monitoringKo],
+    ["en", monitoringEn],
+    ["ja", monitoringJa],
+  ] as const) {
+    test(locale, async () => {
+      let connection = connectionOf();
+      renderAt(
+        PAGE,
+        {
+          ...server(null),
+          [`GET ${API}`]: () => json(200, { connection }),
+          [`POST ${API}/test`]: () =>
+            json(200, {
+              results: connection.signals.map(({ signal, failure }) => ({
+                signal,
+                failure: failure && {
+                  reason: failure.reason,
+                  status: failure.status,
+                },
+              })),
+              connection,
+            }),
+        },
+        locale,
+      );
+      await screen.findByText(words["monitoring.state.connected"]);
+      for (const reason of MONITORING_FAILURE_VALUES) {
+        const failure = { reason, status: 400 };
+        connection = connectionOf(GRAFANA, {
+          logs: failure,
+          metrics: failure,
+          traces: failure,
+        });
+        expect(monitoringResponseSchema.safeParse({ connection }).success).toBe(
+          true,
+        );
+        const start = words[`monitoring.failure.${reason}`]
+          .split(/[({]/)[0]
+          ?.trim();
+        // The key is asked for by its own name at a named destination.
+        if (reason === "credential_required") continue;
+        await press(words["monitoring.test"]);
+        await waitFor(() => {
+          const shown = document.querySelector("main .text-destructive");
+          expect(shown?.textContent).toStartWith(start ?? "");
+          expect(shown?.textContent).not.toMatch(/[{}]|undefined|null/);
+        });
+      }
+    });
+  }
+});

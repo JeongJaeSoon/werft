@@ -50,6 +50,7 @@ import { managingTeamChangeKo } from "./managing-team-change.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
+import { monitoringKo } from "./monitoring.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { permissionsKo } from "./permissions.ts";
@@ -504,6 +505,7 @@ export const ko = {
   ...permissionsKo,
   ...agentUsageKo,
   ...modelsKo,
+  ...monitoringKo,
   ...settingsKo,
   ...secretsKo,
   ...sessionsKo,

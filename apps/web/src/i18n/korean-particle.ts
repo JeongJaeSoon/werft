@@ -26,6 +26,12 @@ export function towardsParticle(name: string): string {
   return consonant && !rieul ? "으로" : "로";
 }
 
+// 과 after a final consonant, 와 after a vowel.
+export function withParticle(name: string): string {
+  const consonant = endsInConsonant(name);
+  return consonant === null ? "과(와)" : consonant ? "과" : "와";
+}
+
 // 을 after a final consonant, 를 after a vowel.
 export function objectParticle(name: string): string {
   const consonant = endsInConsonant(name);

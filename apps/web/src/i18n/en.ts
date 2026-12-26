@@ -51,6 +51,7 @@ import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
+import { monitoringEn } from "./monitoring.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { permissionsEn } from "./permissions.ts";
@@ -505,6 +506,7 @@ export const en: Record<MessageKey, string> = {
   ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
+  ...monitoringEn,
   ...settingsEn,
   ...secretsEn,
   ...sessionsEn,

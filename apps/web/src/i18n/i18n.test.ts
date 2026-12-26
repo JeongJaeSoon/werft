@@ -181,6 +181,7 @@ import {
   memoryAccessKo,
 } from "./memory-access.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
+import { monitoringEn, monitoringJa, monitoringKo } from "./monitoring.ts";
 import {
   networkAccessEn,
   networkAccessJa,
@@ -517,6 +518,7 @@ describe("i18n", () => {
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
     "decisionModel.add",
+    "error.CATALOG_MISMATCH",
     "error.RELEASE_SPEC_UNAVAILABLE",
     "permission.agent.ownerless.manage",
     "ownerlessAgents.empty",
@@ -860,6 +862,7 @@ describe("i18n", () => {
         inboxKo,
         managingTeamChangeKo,
         membersKo,
+        monitoringKo,
         teamsKo,
         agentListKo,
         agentNewKo,
@@ -946,6 +949,7 @@ describe("i18n", () => {
         inboxJa,
         managingTeamChangeJa,
         membersJa,
+        monitoringJa,
         teamsJa,
         agentListJa,
         agentNewJa,
@@ -1032,6 +1036,7 @@ describe("i18n", () => {
         inboxEn,
         managingTeamChangeEn,
         membersEn,
+        monitoringEn,
         teamsEn,
         agentListEn,
         agentNewEn,
