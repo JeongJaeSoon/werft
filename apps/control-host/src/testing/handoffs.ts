@@ -14,6 +14,7 @@ import {
   agents,
   agentUsage,
   createPostgresAgentStore,
+  createPostgresConversationHiding,
   createPostgresHandoffStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -21,6 +22,7 @@ import {
   type Database,
   events,
   handoffMessages,
+  hiddenSessions,
   memberTeamMembers,
   memberTeams,
   turns,
@@ -134,6 +136,50 @@ export async function makeReceiverPrivate(
     .update(agents)
     .set({ managingTeamId: teamId })
     .where(eq(agents.id, receiver.agentId));
+}
+
+/**
+ * What `admin`, who reaches all as the primary owner does, makes of the
+ * conversation that the session or topic `id` is of.
+ */
+export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
+  const store = createPostgresConversationHiding(db, "disabled");
+  const userId = idOf(admin);
+  const act = () => ({
+    workspaceId,
+    userId,
+    viewer: { userId, apiKeyId: null, agentIds: [] },
+    all: true,
+    principal: admin,
+    receiptId: randomUUID(),
+  });
+  return {
+    async hide(id: string, keep: string[] = []): Promise<string> {
+      const hidden = await store.hide({
+        ...act(),
+        ref: { by: "id", id },
+        reason: "sensitive",
+        keep,
+      });
+      if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+      return hidden.hiddenId;
+    },
+    async restore(hiddenId: string): Promise<void> {
+      const { outcome } = await store.restore({ ...act(), hiddenId });
+      if (outcome !== "done") throw new Error(outcome);
+    },
+  };
+}
+
+/** Whether an admin hid the session. */
+export async function hiddenNow(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  return (
+    (await db.$count(hiddenSessions, eq(hiddenSessions.sessionId, sessionId))) >
+    0
+  );
 }
 
 /** Has them in the team that keeps the agent, and so inside it. */

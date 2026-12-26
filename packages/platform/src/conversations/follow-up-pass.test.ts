@@ -367,7 +367,7 @@ describe("the pass that wakes follow-ups", () => {
         {
           follow_up_id: due.followUp.id,
           agent_id: "agent",
-          turn_id: pass.turnId,
+          conversation_turn_id: pass.turnId,
         },
       ],
     ]);
@@ -407,7 +407,7 @@ describe("what is read of a due follow-up's place", () => {
             ? null
             : ({
                 agent: { ...agent, managing_team_id: "team" },
-                active_release: release,
+                active_settings: release,
               } as never),
       },
       budgets: {

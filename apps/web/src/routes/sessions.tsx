@@ -54,6 +54,7 @@ import {
   useBudgetZeroOnSession,
 } from "../components/budget-zero.tsx";
 import { DockerGuide } from "../components/docker-guide.tsx";
+import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -64,12 +65,18 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
+import {
+  HiddenSession,
+  SessionHideRequest,
+  SessionMenu,
+} from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
@@ -249,14 +256,15 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 
 /**
  * The sessions page's tabs: every session, each status, and last, for those
- * who may list them, the sessions the cleanup deletes, on a screen of its own.
+ * who may list them, the sessions the cleanup deletes and the conversations
+ * hidden, each on a screen of its own.
  */
 export function SessionTabs({
   value,
   counts,
   onPick,
 }: {
-  readonly value: SessionFilter | "all" | "cleanups";
+  readonly value: SessionFilter | "all" | "cleanups" | "hidden";
   readonly counts: CountSessionsResponse | undefined;
   /** A status picked, or null for every session. */
   readonly onPick: (status: SessionFilter | null) => void;
@@ -264,6 +272,10 @@ export function SessionTabs({
   const { t } = useI18n();
   const navigate = useNavigate();
   const cleanups = useHasPermission("session.admin_list");
+  const { client } = useWerft();
+  const hides = useHasPermission("conversation.hide");
+  const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
+  const waiting = requests.data?.length || undefined;
   const row = useRef<HTMLDivElement>(null);
   const counted = Boolean(counts);
   // A phone's row is wider than the page, and its last tab is a screen of its
@@ -279,11 +291,11 @@ export function SessionTabs({
   return (
     <Tabs
       value={value}
-      // The arrows only move between the tabs: the last one is another screen.
+      // The arrows only move between the tabs: the last ones are other screens.
       activationMode="manual"
       onValueChange={(next) =>
-        next === "cleanups"
-          ? void navigate({ to: "/sessions/cleanups" })
+        next === "cleanups" || next === "hidden"
+          ? void navigate({ to: `/sessions/${next}` })
           : onPick(filterNamed(next) ?? null)
       }
     >
@@ -320,6 +332,21 @@ export function SessionTabs({
         {cleanups ? (
           <TabsTrigger value="cleanups" className={trigger}>
             {t("sessionCleanups.nav")}
+          </TabsTrigger>
+        ) : null}
+        {hides ? (
+          <TabsTrigger
+            value="hidden"
+            count={waiting}
+            countTone="attention"
+            countLabel={
+              waiting
+                ? t("hiddenConversations.waiting", { count: waiting })
+                : undefined
+            }
+            className={trigger}
+          >
+            {t("hiddenConversations.nav")}
           </TabsTrigger>
         ) : null}
       </TabsList>
@@ -767,61 +794,68 @@ export function SessionDetailScreen() {
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
-      <SessionDetail
-        id={id}
-        routineSchedule={({ schedule, time_zone }) =>
-          scheduleText(t, locale, schedule, time_zone)
-        }
-        budgetLink={budgetZero.link}
-        setsBudget={budgetZero.sets}
-        budgetZeroSaid={budgetZero.said}
-        longAway={longAway}
-        phoneHeaderSlot={phoneHeaderSlot}
-        viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-        tab={tab}
-        onTabChange={(next) =>
-          void navigate({
-            search: (rest) => ({ ...rest, tab: next }),
-            replace: true,
-          })
-        }
-        loading={<StatusScreen kind="loading" />}
-        renderError={loadError}
-        panel={(session, report) => (
-          <SessionOutputsPanel session={session} onSummary={report} />
-        )}
-        notice={(session) => (
-          <>
-            {agentStop.notice}
-            {budgetZero.notice}
-            {session ? <AdminStopNotice session={session} /> : null}
-            {session ? <SessionTaskNotice session={session} /> : null}
-          </>
-        )}
-        info={(session) => <SessionTaskRules session={session} />}
-        finishedNote={(session) => <SessionTaskClosed session={session} />}
-        watching={watching}
-        shareAction={(session, share) => (
-          <SessionShareAction session={session} share={share} />
-        )}
-        dockerGuide={<DockerGuide />}
-        noApproverAction={(session) =>
-          session.agent ? (
-            <NoApproverAdminsLink agentId={session.agent.id} />
-          ) : null
-        }
-        unavailable={{
-          ...budgetZero.unavailable,
-          ...agentStop.unavailable,
-          ...withheld,
-          ...unavailable,
-        }}
-        refusal={(error) =>
-          reasonCode(error) === "agent_budget_zero"
-            ? budgetZeroRefusal(t)
-            : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
-        }
-      />
+      <ToastProvider dismissLabel={t("common.dismiss")}>
+        <SessionDetail
+          id={id}
+          routineSchedule={({ schedule, time_zone }) =>
+            scheduleText(t, locale, schedule, time_zone)
+          }
+          budgetLink={budgetZero.link}
+          setsBudget={budgetZero.sets}
+          budgetZeroSaid={budgetZero.said}
+          longAway={longAway}
+          phoneHeaderSlot={phoneHeaderSlot}
+          viewerUserId={principal?.kind === "user" ? principal.id : undefined}
+          tab={tab}
+          onTabChange={(next) =>
+            void navigate({
+              search: (rest) => ({ ...rest, tab: next }),
+              replace: true,
+            })
+          }
+          loading={<StatusScreen kind="loading" />}
+          renderError={loadError}
+          panel={(session, report) => (
+            <SessionOutputsPanel session={session} onSummary={report} />
+          )}
+          notice={(session) => (
+            <>
+              {agentStop.notice}
+              {budgetZero.notice}
+              {session ? <AdminStopNotice session={session} /> : null}
+              {session ? <SessionTaskNotice session={session} /> : null}
+              {session ? <SessionHideRequest sessionId={id} /> : null}
+            </>
+          )}
+          menu={<SessionMenu key={id} sessionId={id} />}
+          hidden={(notFound) => (
+            <HiddenSession sessionId={id} notFound={notFound} />
+          )}
+          info={(session) => <SessionTaskRules session={session} />}
+          finishedNote={(session) => <SessionTaskClosed session={session} />}
+          watching={watching}
+          shareAction={(session, share) => (
+            <SessionShareAction session={session} share={share} />
+          )}
+          dockerGuide={<DockerGuide />}
+          noApproverAction={(session) =>
+            session.agent ? (
+              <NoApproverAdminsLink agentId={session.agent.id} />
+            ) : null
+          }
+          unavailable={{
+            ...budgetZero.unavailable,
+            ...agentStop.unavailable,
+            ...withheld,
+            ...unavailable,
+          }}
+          refusal={(error) =>
+            reasonCode(error) === "agent_budget_zero"
+              ? budgetZeroRefusal(t)
+              : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
+          }
+        />
+      </ToastProvider>
     </div>
   );
 }

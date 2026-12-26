@@ -16,12 +16,8 @@ import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
-import {
-  chatItems,
-  destinationOf,
-  groupTools,
-  sessionEndedAt,
-} from "./session-chat.tsx";
+import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
+import { groupTools } from "./session-chat-lines.ts";
 import { isByAgent } from "./session-handoff-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";

@@ -19,6 +19,7 @@ export { giveUpReturn, untoldReturns } from "./handoff-returns.ts";
 export {
   stopAgentHandoffs,
   stopChannelHandoffs,
+  stopHiddenHandoffs,
   stopsHandedOn,
   stopWorkspaceHandoffs,
 } from "./handoff-stops.ts";

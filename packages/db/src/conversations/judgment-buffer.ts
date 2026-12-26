@@ -30,6 +30,7 @@ import {
   heldForReply,
 } from "./conversation-judgments.ts";
 import { threadEngagedBefore } from "./engaged-thread.ts";
+import { topicIdHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 import { noteProposalReply } from "./task-proposals.ts";
 
@@ -55,8 +56,9 @@ type SlackMessage = SlackChannelOf<{ ts: string }>;
  * active with its switch `shadow` or `on`, the channel is bound in use
  * (`ready`, mode `on`, hearing `free`, or `mention` for a reply held for
  * its own judgment, `heldForReply`, as `heardListen` reads them) and not
- * shared with another organization, and its conversation is not archived or deleted. The receive path asks the same through the
- * handling table; this is its database side, for what changes afterwards.
+ * shared with another organization, its conversation is not archived or
+ * deleted, and no admin hid the topic. The receive path asks the same through
+ * the handling table; this is its database side, for what changes afterwards.
  */
 export function stillListened(row: {
   agentId: SQL;
@@ -82,7 +84,8 @@ export function stillListened(row: {
   AND NOT EXISTS (
     SELECT 1 FROM conversation_topics t
     JOIN conversations c ON c.id = t.conversation_id
-    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active'))`;
+    WHERE t.id = ${row.topicId} AND c.channel_state <> 'active')
+  AND NOT ${topicIdHidden(row.topicId)})`;
 }
 
 export const rowColumns = {
@@ -690,11 +693,13 @@ export function createPostgresJudgmentBufferStore(
         channel_state: JudgmentBufferPlace["channelState"] | null;
         workspace_stopped: boolean;
         shadow_since: unknown;
+        awaits_invite: boolean;
         agent_stop: string | null;
       }>(
         await db.execute(sql`
           SELECT a.conversation_rollout AS rollout, a.status,
             a.conversation_shadow_since AS shadow_since,
+            a.conversation_shadow_awaits_invite AS awaits_invite,
             extract(epoch FROM a.emergency_stopped_at)::text AS agent_stop,
             ${workspaceStoppedOf(sql`a.workspace_id`)} AS workspace_stopped,
             (SELECT c.channel_state FROM conversations c
@@ -723,6 +728,7 @@ export function createPostgresJudgmentBufferStore(
         ...(row.rollout === "shadow" && row.shadow_since !== null
           ? { shadowListening: true }
           : {}),
+        ...(row.awaits_invite ? { awaitsInvite: true } : {}),
       };
     },
 

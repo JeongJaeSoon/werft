@@ -29,7 +29,6 @@ const SITES: Record<string, "input" | "platform"> = {
   "packages/db/src/sessions/queued-turn.ts#insertQueuedTurn": "input",
   // The platform's own turns: charged, never refused. Refusing one would
   // fail the commit that ends a turn or records an answer.
-  "packages/db/src/action/push-follow-ups.ts#queuePushFollowUps": "platform",
   "packages/db/src/sessions/parked-group.ts#continueParkedTurn": "platform",
   "packages/db/src/sessions/boundary-stop.ts#carryStoppedTurnOn": "platform",
   // A cut-off turn run again by itself queues again an input the limit already

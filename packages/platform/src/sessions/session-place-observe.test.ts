@@ -140,22 +140,13 @@ describe("a turn queued on a session asks Slack again about its channels first",
     });
   });
 
-  test("going on from a lost turn, and a push decision's follow-up, ask too", async () => {
-    const lost = setup();
-    await lost.service.continueTurn(caller("web"), SESSION, { turnId: 3 });
-    const push = setup();
-    await push.service.queuePushFollowUp(OWNER, SESSION, {
-      idempotencyKey: "push-1",
-      message: "approved",
-      pushRequestId: "019a0000-0000-7000-8000-00000000d0a1",
-      decision: "approve",
-    });
-    for (const { steps } of [lost, push]) {
-      expect(steps).toEqual([
-        { observe: SESSION, asked: [], staleOnly: false },
-        { queued: SESSION },
-      ]);
-    }
+  test("going on from a lost turn asks too", async () => {
+    const { service, steps } = setup();
+    await service.continueTurn(caller("web"), SESSION, { turnId: 3 });
+    expect(steps).toEqual([
+      { observe: SESSION, asked: [], staleOnly: false },
+      { queued: SESSION },
+    ]);
   });
 
   test("a fresh start of a recovering session asks before its turn is queued again; giving it up asks nothing", async () => {

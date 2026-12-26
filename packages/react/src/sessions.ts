@@ -45,9 +45,9 @@ import {
   scopedKey,
   sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
-  sessionGithubWorkQuery,
   sessionHandoffsQuery,
   sessionLaunchRecordsQuery,
+  sessionPushesQuery,
   sessionQuery,
   sessionRestartsQuery,
   sessionShareQuery,
@@ -227,7 +227,7 @@ function refreshSession(
         void queryClient.invalidateQueries(sessionHandoffsQuery(client, id));
         break;
       case "github":
-        void queryClient.invalidateQueries(sessionGithubWorkQuery(client, id));
+        void queryClient.invalidateQueries(sessionPushesQuery(client, id));
         break;
       case "denials":
         void queryClient.invalidateQueries(
@@ -1086,7 +1086,7 @@ export function useSessionEvents(id: string, enabled: boolean) {
         here.last = frame.id;
         const { payload } = frame;
         for (const part of EVENT_STALES[payload.event] ?? []) stale.add(part);
-        // The detail names the release the session runs.
+        // The detail names the settings the session runs.
         if (
           payload.event === "system" &&
           (payload.data.subtype === "workspace_limit_mode" ||

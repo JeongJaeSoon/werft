@@ -74,7 +74,17 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 #### 構造化ログ形式 [#구조화-로그-형식]
 
-stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`attempt_id`・`workspace_id`）、`trace_id`・`span_id`、`error`（`kind`・`message`・`code`、`LOG_LEVEL=debug` のとき `stack`）を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でセッション全体のログを集められます。
+stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error`（`kind`・`message`・`code`、`LOG_LEVEL=debug` のとき `stack`）を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッション番号がありません。
+
+| 番号 | 何の番号か | 検索例 |
+| --- | --- | --- |
+| `request_id` | API が受けた HTTP リクエスト。レスポンスの `X-Request-Id` と同じです | `@request_id:<値>` |
+| `session_id`、`attempt_id`、`workspace_id` | セッション、その実行試行、ワークスペース。セッションを担当する worker のすべての行にあります | `@session_id:<値> service:werft-worker` |
+| `turn_id` | セッション内のターン | `@session_id:<値> @turn_id:<値>` |
+| `conversation_turn_id` | セッションなしで答える会話のターン | `@conversation_turn_id:<値>` |
+| `fields.exchange_id` | モデル呼び出し 1 件。成功、`429`、`5xx` のどの行にもあり、`model_calls` と `provider_usage` の `exchange_id`、トレースの `werft.exchange_id` と同じです | `@fields.exchange_id:<値> service:werft-egress-proxy` |
+| `fields.approval_request_id` | 人に尋ねた承認リクエスト | `@fields.approval_request_id:<値>` |
+| `fields.mcp_call_id` | Werft MCP と GitHub ツールの呼び出し | `@fields.mcp_call_id:<値>` |
 
 `service` 値は `werft-api`、`werft-metrics`、`werft-scheduler`、`werft-reconciler`、`werft-slack`、`werft-worker`、`werft-conversation-runtime`、`werft-egress-proxy`、`werft-cli`（運用者コマンド・単発 job）、`werft-migrate`（マイグレーション）です。`OTEL_SERVICE_NAME` を変えてもログの `service` は変わらず、ローカルビルドの `version` は `0.0.0-unknown` です。トレース出力を有効にすると、アクティブな span 内で `trace_id` と `span_id` が記録されます。
 

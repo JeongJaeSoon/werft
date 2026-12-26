@@ -13,14 +13,17 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { receipts, sessions, turns } from "../schema.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   controlClock,
   liveDrainer,
   lockSessionForControl,
 } from "./control-locks.ts";
-import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
+import {
+  cancelQueuedInput,
+  stopExecution,
+  stoppedAdmission,
+} from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
@@ -31,7 +34,6 @@ import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
-import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { terminateAsSystem } from "./system-terminate.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
@@ -72,7 +74,7 @@ export async function stopSessionsOnDeletedSource(
       SELECT s.id::text AS id FROM sessions s
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
-        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+        AND s.admission_state <> 'closed'
         AND ${surface.sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );
@@ -110,7 +112,8 @@ export const endSourceDeletedSession = (
  * its admission: nothing runs there, and source_deleted_at holds it, since
  * resume, start_fresh, retry_restore, a message, a claim and a turn's
  * delivery all refuse while it is set. So is a legacy pod binding, which
- * has no drain. Closing and closed are left as they are.
+ * has no drain, and a closing session: its turn is cut and nothing it holds
+ * reaches out, and it closes as it was asked to. Closed is left as it is.
  */
 export function sourceDeletedTransition(session: {
   admissionState: AdmissionState;
@@ -120,7 +123,7 @@ export function sourceDeletedTransition(session: {
   drainer: boolean;
 }): { into: AdmissionState; pauseReceipt: "open" | "settled" | null } | null {
   const from = session.admissionState;
-  if (from === "closing" || from === "closed") return null;
+  if (from === "closed") return null;
   if (session.legacy) return { into: from, pauseReceipt: null };
   if (session.pauseReason === "awaiting_input") {
     // The park's receipt is superseded by a pause the worker drains; a
@@ -144,10 +147,13 @@ export function sourceDeletedTransition(session: {
 
 /**
  * Stops one session for a deleted source (sourceDeletedTransition),
- * interrupting the turn that runs, and records why: the `source_deleted`
- * system event names the message, and a status event the admission it moved
- * to. Its thread is told when something was still to come of it. Null when
- * the session was gone, ended, or stopped for a deleted source already.
+ * interrupting the turn that runs and cancelling those that wait, and records
+ * why: the `source_deleted` system event names the message, and a status
+ * event the admission it moved to. No turn is queued in it from then on: an
+ * input is refused, and whatever carries a turn on by itself asks for an
+ * active session or a park, which this is not. Its thread is told when
+ * something was still to come of it. Null when the session was gone, ended,
+ * or stopped for a deleted source already.
  */
 export function stopOnDeletedSource(
   db: Database,
@@ -217,10 +223,12 @@ export function stopOnDeletedSource(
         SELECT ${surface.hasOpenWait("s")} AS open
         FROM sessions s WHERE s.id = ${session.id}::uuid`),
     );
+    // The thread hears of a close as a close, not of a second stop.
     if (
-      unfinished.length > 0 ||
-      session.pauseReason === "awaiting_input" ||
-      waits?.open
+      session.admissionState !== "closing" &&
+      (unfinished.length > 0 ||
+        session.pauseReason === "awaiting_input" ||
+        waits?.open)
     ) {
       await surface.stoppedOutside(tx, {
         sessionId: session.id,
@@ -233,6 +241,11 @@ export function stopOnDeletedSource(
       session.admissionState === "resuming"
         ? await stopExecution(tx, session, { now, by: "source deletion" })
         : null;
+    if (stopped === null) {
+      await cancelQueuedInput(tx, session.id, { now, by: "source deletion" });
+    }
+    // Nothing is left to run in a session that only waited to.
+    const status = session.status === "queued" ? "idle" : session.status;
     const stopIntent =
       session.admissionState === "active" &&
       into === "pausing" &&
@@ -268,7 +281,7 @@ export function stopOnDeletedSource(
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
         ...(stopped === null
-          ? { admissionState: into }
+          ? { admissionState: into, status }
           : stoppedAdmission(session, stopped.pendingKill)),
         pauseReason: null,
         sourceDeletedAt: now,
@@ -313,7 +326,7 @@ export function stopOnDeletedSource(
       await recordStatus(tx, {
         sessionId: session.id,
         phase: publicStatus(
-          into === "stopped" ? "stopped" : session.status,
+          into === "stopped" ? "stopped" : status,
           await awaitingInputAt(tx, session.id, await dbNow(tx)),
         ),
         extra: { admission_state: into, reason: TURN_SOURCE_DELETED_REASON },

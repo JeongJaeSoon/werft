@@ -83,10 +83,11 @@ import {
 import {
   PreviewChat,
   PublishDialog,
-  releaseOf,
+  savedSettingsOf,
   usePublishAgent,
 } from "./agent-preview.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
+import { published as isPublished } from "./agent-state.tsx";
 import { FormError, Notice } from "./auth-page.tsx";
 import { BudgetZeroBanner } from "./budget-zero.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -117,7 +118,7 @@ type Steps = {
     name: string;
     slug: string;
     agentId: string;
-    releaseId: string;
+    settingsId: string;
     card?: unknown;
   };
   name: {
@@ -207,8 +208,8 @@ interface SavedDraft {
   readonly managingTeamName: string;
   readonly card: CardDraft;
   readonly connectionId: string | null;
-  /** The release the last save made; the preview tries it. */
-  readonly releaseId: string | null;
+  /** The settings the last save made; the preview tries them. */
+  readonly settingsId: string | null;
   /** The monthly budget this flow last sent, in USD. */
   readonly budgetUsd: number;
   /** Set once the publish went through; channels open only after it. */
@@ -242,7 +243,8 @@ function readDraft(flow: string): SavedDraft | null {
       card: cardDraftOf(draft.card) ?? EMPTY_DRAFT,
       connectionId:
         typeof draft.connectionId === "string" ? draft.connectionId : null,
-      releaseId: typeof draft.releaseId === "string" ? draft.releaseId : null,
+      settingsId:
+        typeof draft.settingsId === "string" ? draft.settingsId : null,
       budgetUsd: typeof draft.budgetUsd === "number" ? draft.budgetUsd : 0,
       published: draft.published === true,
     };
@@ -287,7 +289,7 @@ export function NewAgentFlow({
       },
       preview: {
         guard: (data): data is Steps["preview"] =>
-          ours(data, ["flow", "name", "slug", "agentId", "releaseId"]),
+          ours(data, ["flow", "name", "slug", "agentId", "settingsId"]),
       },
       name: {
         guard: (data): data is Steps["name"] => ours(data, ["flow"]),
@@ -344,7 +346,7 @@ export function NewAgentFlow({
       ? restored.budget
       : `${saved?.budgetUsd ?? 0}`,
   );
-  const [releaseFailure, setReleaseFailure] = useState<string | null>(null);
+  const [saveFailure, setSaveFailure] = useState<string | null>(null);
   const cardInput = useWatch({ control: card.control }) as CardDraft;
   const identityInput = useWatch({ control: identity.control });
   const router = useRouter();
@@ -444,7 +446,7 @@ export function NewAgentFlow({
         }),
       );
     // Saved, not published: the preview step tries it first.
-    const release = { connection_id: connection, activate: false };
+    const unpublished = { connection_id: connection, activate: false };
     const response = (await unwrap(
       saved
         ? client.PATCH("/v1/agents/{id}", {
@@ -453,7 +455,7 @@ export function NewAgentFlow({
               ...(context.name !== saved.name ? { name: context.name } : {}),
               ...(description !== saved.description ? { description } : {}),
               card: toApiCard(sent),
-              ...release,
+              ...unpublished,
             },
           })
         : client.POST("/v1/agents", {
@@ -466,18 +468,19 @@ export function NewAgentFlow({
               card: toApiCard(sent),
               // Refused from anyone who may not set it, even at 0.
               ...(setsBudget ? { monthly_budget_usd: budgetUsd } : {}),
-              ...release,
+              ...unpublished,
             },
           }),
     )) as SaveAgentResponse;
-    const { release: outcome, ...detail } = response;
-    // A save that changed nothing made no release: the one already made for
-    // what it saved stands, which another admin may have made meanwhile.
-    const releaseId =
+    const { settings_save: outcome, ...detail } = response;
+    // A save that changed nothing made no settings: the ones already made for
+    // what it saved stand, which another admin may have made meanwhile.
+    const settingsId =
       outcome.status === "saved" || outcome.status === "applied"
-        ? outcome.release_id
+        ? outcome.settings_id
         : outcome.status === "unchanged"
-          ? (releaseOf(detail, outcome.version_id, connection)?.id ?? null)
+          ? (savedSettingsOf(detail, outcome.version_id, connection)?.id ??
+            null)
           : null;
     const draft: SavedDraft = {
       agentId: detail.agent.id,
@@ -488,9 +491,9 @@ export function NewAgentFlow({
       managingTeamName: detail.agent.managing_team_name,
       card: { ...input, judgmentModel: input.judgmentModel ?? "" },
       connectionId: connection,
-      releaseId: releaseId ?? saved?.releaseId ?? null,
+      settingsId: settingsId ?? saved?.settingsId ?? null,
       budgetUsd,
-      published: detail.agent.active_release_id !== null,
+      published: isPublished(detail.agent),
     };
     setSaved(draft);
     setTeam(draft.managingTeamId ?? "");
@@ -509,13 +512,13 @@ export function NewAgentFlow({
     return {
       agentId: detail.agent.id,
       card: input,
-      releaseId,
+      settingsId,
       failure:
-        releaseId !== null
+        settingsId !== null
           ? null
           : outcome.status === "superseded"
             ? t("agent.save.superseded")
-            : t("agents.flow.releaseFailed", {
+            : t("agents.flow.settingsFailed", {
                 reason: saveFailureText(t, outcome.reason),
               }),
     };
@@ -562,25 +565,25 @@ export function NewAgentFlow({
                 onConnectionChange={setConnectionId}
                 budget={budget}
                 onBudgetChange={setBudget}
-                failure={releaseFailure}
+                failure={saveFailure}
                 onBack={back}
                 onSave={async (values, connection, budgetUsd) => {
                   clearTimeout(keepTimer.current);
-                  setReleaseFailure(null);
+                  setSaveFailure(null);
                   const result = await saveAgent(
                     values,
                     context,
                     connection,
                     budgetUsd,
                   );
-                  if (result.releaseId !== null) {
+                  if (result.settingsId !== null) {
                     await history.push("preview", {
                       agentId: result.agentId,
-                      releaseId: result.releaseId,
+                      settingsId: result.settingsId,
                       card: result.card,
                     });
                   } else {
-                    setReleaseFailure(result.failure);
+                    setSaveFailure(result.failure);
                   }
                 }}
                 refuse={refuse}
@@ -590,7 +593,7 @@ export function NewAgentFlow({
               <PreviewStep
                 focus={moved}
                 agentId={context.agentId}
-                releaseId={context.releaseId}
+                settingsId={context.settingsId}
                 name={context.name}
                 team={teamName}
                 teamId={team}
@@ -617,7 +620,7 @@ export function NewAgentFlow({
                 </Notice>
                 <FlowBudgetBanner agentId={context.agentId} />
                 <Suspense fallback={<Skeleton label={t("slack.working")} />}>
-                  <SlackConnect agentId={context.agentId} />
+                  <SlackConnect agentId={context.agentId} name={context.name} />
                 </Suspense>
                 <StepFooter>
                   <LaterLink agentId={context.agentId} />
@@ -998,13 +1001,13 @@ function JobStep({
 }
 
 /**
- * Tries the saved release in a preview session, then publishes it. Until
+ * Tries the saved settings in a preview session, then publishes them. Until
  * then only the agent's admins and the workspace's admins see the agent.
  */
 function PreviewStep({
   focus,
   agentId,
-  releaseId,
+  settingsId,
   name,
   team,
   teamId,
@@ -1013,7 +1016,7 @@ function PreviewStep({
 }: {
   readonly focus: boolean;
   readonly agentId: string;
-  readonly releaseId: string;
+  readonly settingsId: string;
   readonly name: string;
   readonly team: string;
   readonly teamId: string;
@@ -1034,7 +1037,7 @@ function PreviewStep({
     const seen = queryClient.getQueryData(agentQuery(client, agentId).queryKey)
       ?.agent.activation_revision;
     publish.mutate(
-      { releaseId, expected: seen ?? -1 },
+      { settingsId, expected: seen ?? -1 },
       {
         onSuccess: async () => {
           setConfirming(false);
@@ -1047,7 +1050,7 @@ function PreviewStep({
             .fetchQuery({ ...agentQuery(client, agentId), staleTime: 0 })
             .catch(() => null);
           setConfirming(false);
-          if (now?.agent.active_release_id === releaseId) {
+          if (now?.agent.active_settings_id === settingsId) {
             await onPublished();
             return;
           }
@@ -1066,7 +1069,11 @@ function PreviewStep({
       {agent?.awaiting_budget ? (
         <BudgetZeroBanner agent={agent} />
       ) : (
-        <PreviewChat key={releaseId} releaseId={releaseId} agentName={name} />
+        <PreviewChat
+          key={settingsId}
+          settingsId={settingsId}
+          agentName={name}
+        />
       )}
       {failure ? <FormError>{failure}</FormError> : null}
       <StepFooter

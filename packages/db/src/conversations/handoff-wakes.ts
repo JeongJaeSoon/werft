@@ -40,6 +40,7 @@ import {
   type WokenPlace,
   writeWokenTurn,
 } from "./follow-up-wake.ts";
+import { lockedTopicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
 
 // What wakes an agent in a conversation's thread with what the agents it
@@ -80,10 +81,12 @@ type EndedWake = {
   end_reason: string | null;
   ended_at: Date | string | null;
   first_woken_at: Date | string;
+  /** Whether an admin hid the conversation, which stopped the turn. */
+  hidden: boolean;
 };
 
-function endOf({ state, end_reason: endReason }: EndedWake) {
-  if (state === null || STOPPED.has(endReason)) return "stopped";
+function endOf({ state, end_reason: endReason, hidden }: EndedWake) {
+  if (state === null || hidden || STOPPED.has(endReason)) return "stopped";
   // A post it read was deleted: the next is told what is left of the words.
   if (endReason === "voided_by_delete") return "not_run";
   return wokenConversationTurn({ decided: state === "decided", endReason });
@@ -182,6 +185,8 @@ export function createPostgresTopicHandoffWakes(
           },
           returns.back.map(({ sources }) => sources),
         );
+        // The topic after the queue the place took, as a hide takes them.
+        if (await lockedTopicHidden(tx, topicId)) return giveUp();
         const back = await untoldReturns(tx, returns.back);
         // Taken, moved on or emptied since: read again in the next pass.
         if (back === null) return { outcome: "gone" };
@@ -268,6 +273,7 @@ export function createPostgresTopicHandoffWakes(
             coalesce(t.end_reason, (SELECT q.outcome ->> 'reason'
               FROM conversation_turn_queue q WHERE q.turn_id = t.id))
               AS end_reason,
+            ${topicIdHidden(sql`t.topic_id`)} AS hidden,
             (SELECT min(first.created_at) FROM handoff_wakes first
               WHERE first.input_id = k.input_id) AS first_woken_at
           FROM handoff_wakes k

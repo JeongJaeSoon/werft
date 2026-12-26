@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `list` `GET /v1/sessions`: `relation=all|started|shared|administered`, `q`(제목 부분 일치·ID prefix), `status`, pagination. `GET /v1/sessions/counts`(쿠키만, 키는 `403 web_session_required`)는 같은 relation·q의 `counts`(queued·running·needs_input·idle·failed·stopped)와 `total`을 반환한다. channel·created_by는 query가 아니라 응답 필드다.
-- `identity` 목록·상세의 `agent`(id·name·release_version_no), `created_by`(user_id·display_name), `channel`, `repository`(id·full_name·branch). legacy 또는 해당 정보 없는 세션은 null이다. repository.branch는 clone 기준이고 push 작업 브랜치는 `agent/<session-id>`다.
+- `identity` 목록·상세의 `agent`(id·name·settings_version_no), `created_by`(user_id·display_name), `channel`, `repository`(id·full_name·branch). legacy 또는 해당 정보 없는 세션은 null이다. repository.branch는 clone 기준이고 push 작업 브랜치는 `agent/<session-id>`다.
 - `model` 생성 body의 선택 model은 release 연결의 모델 목록 안에서 고른다. 생략하면 release 카드 모델. 목록·상세의 model과 runtime.model로 확인한다. 웹 생성 버튼은 아직 사용할 수 없고 상세·목록은 runtime.model을 표시한다.
 - `session-create` `POST /v1/sessions` → 201 `queued`, turn 1.
 - `title` 생성 body의 선택 `title`, 없으면 첫 메시지에서 만든 제목이 목록·상세의 `title`에 있다. `PATCH /v1/sessions/{id}` `{title}`(Idempotency-Key 없음, 쿠키만: 키는 `403 web_session_required`)로 바꾸면 200 상세가 오고 SSE에 `title`을 실은 `status` 이벤트가 생긴다. curl: `ap_web PATCH "/v1/sessions/$SID" '{"title":"renamed"}'`.
@@ -25,7 +25,7 @@
 
 Preconditions:
 
-- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트 release로 돈다([api-keys.md](./api-keys.md)).
+- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트로 돈다([api-keys.md](./api-keys.md)).
 - owner가 [web-login.md](./web-login.md)로 login했다.
 
 ```sh
@@ -33,8 +33,8 @@ Preconditions:
 U=scripts/verify/web-user.mjs
 node $U <run id> key owner personal sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover   # 201, secret은 keys/owner에만
 ap_as owner                                   # acting as owner (cookie, key of N chars)
-REL=<활성 release id>   # procedures.md P-API-AGENTS의 REL
-body() { jq -nc --arg m "$1" --arg r "$REL" '{agent_release_id:$r, repository_id:"sample-app", message:$m}'; }
+AID=<게시한 에이전트 id>   # procedures.md P-API-AGENTS의 AID
+body() { jq -nc --arg m "$1" --arg a "$AID" '{agent_id:$a, repository_id:"sample-app", message:$m}'; }
 ```
 
 - **생성.** `created=$(ap_post /v1/sessions "$(body 'GATE-SPEC {"id":"v1","steps":[],"final":"hello from verify"}')"); SID=$(echo "$created" | head -1 | jq -r .session_id)` → `201`, `status: "queued"`, `turn_id: "1"`.
@@ -74,7 +74,7 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 - 응답 마지막 줄이 상태 코드다. jq에 넘길 때는 `| head -1`.
 - worker 컨테이너는 끝나면 scheduler가 지운다. 로그가 필요하면 `docs/quickstart.md`의 "로그 보기" 루프에서 label을 `werft.installation=$EXECUTION_INSTALLATION_ID`로 바꿔 건다.
 - `finalDelayMs`로 느린 turn을 만들 수 있다(interrupt·terminate 시험용).
-- 본문의 `agent_release_id`는 언제나 필요하고 세션은 그 에이전트 release에 묶인다(빠지면 `400`). 에이전트 key는 자기 에이전트 release로만 만들고 읽는다(나머지는 `403` `agent_ceiling`, [access-control.md](./access-control.md) d).
+- 본문의 `agent_id`는 언제나 필요하고 세션은 그 에이전트의 지금 설정으로 시작한다(빠지면 `400`). 에이전트 key는 자기 에이전트로만 만들고 읽는다(나머지는 `403` `agent_ceiling`, [access-control.md](./access-control.md) d).
 - 세션 POST는 인증 방식과 상관없이 `Idempotency-Key`가 없으면 `400`, 같은 key에 다른 본문이면 `409 IDEMPOTENCY_CONFLICT`다.
 
 현재 화면·필터·모델 검증은 [procedures.md](procedures.md)의 P-API-SESSIONS-LIST·P-WEB-SESSIONS를 따른다. 소스: `packages/contracts/src/api/session.ts`, `apps/web/src/routes/sessions.tsx`, `packages/react/src/blocks/session-detail.tsx`.

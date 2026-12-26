@@ -1,32 +1,34 @@
+import { RECORDS_ON_PURGE } from "../records.ts";
+
 /**
  * What the purge of a session long unused does with the rows of each table
  * that names a session, by a foreign key to sessions or a column ending in
  * session_id: purge them with the session's content, or keep them. Kept are
  * usage and cost, the records of what it left outside (pull requests,
- * commits, workflow runs, its achievements and its threads, without their
- * text), audits that keep their own days, memory, and the conversation
- * records the cleanup does not reach. The sessions row itself stays, its
+ * commits, workflow runs and its threads), its achievements with their
+ * titles, audits that keep their own days, memory, and the conversation
+ * records the cleanup does not reach; a deletion of its conversation goes
+ * further (testing/words-at-deletion.ts). The sessions row itself stays, its
  * content columns emptied, and so do its turns (cleanup-skeleton.ts): usage
  * counts both as they are read. A table whose delete trigger counts its rows
  * again is kept, or the count would fall. A table that names a session goes
  * here when it is added, and so does a table with a foreign key to one that
  * is purged (a row that outlived it would block its delete, or be deleted
- * with it by a cascade).
+ * with it by a cascade). A table that is a record of what happened has its
+ * answer in records.ts; the ones written here are no records.
  */
 export const SESSION_TABLES_ON_PURGE = {
+  ...RECORDS_ON_PURGE,
   achievement_judgments: "keep",
-  // Who handed what work to whom and how it ended. Its title and its messages
-  // are emptied when either session is purged.
-  agent_handoffs: "keep",
   // What a session waited for and how it ended. The note, its one text, is
-  // empty once the wait has ended, and a session that is purged is long closed.
+  // empty once the wait has ended, or at the latest once its session closed.
   agent_waits: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
-  // No text; the usage ledger and the provider exchanges point at it.
+  // The usage ledger and the provider exchanges point at it. Its one text, why
+  // it ended, goes with a deletion of the conversation.
   attempts: "keep",
-  authz_decisions: "keep",
   checkpoint_bundle_verdicts: "purge",
   checkpoint_file_changes: "purge",
   checkpoint_output_objects: "purge",
@@ -35,29 +37,21 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoints: "purge",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // Who asked to have it hidden and what became of it: ids and times.
+  conversation_hide_requests: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
-  conversation_turns: "keep",
-  // An audit of what the session reached; never deleted (no code removes audit rows).
-  egress_accesses: "keep",
-  egress_requests: "keep",
-  // A refusal is a record of what the session tried; never deleted (no code
-  // removes audit rows, the workspace's audit retention only sets a listing window).
-  egress_denials: "keep",
-  events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
   // No text; it is what the line in Slack loses the session's words by.
   handoff_lines: "keep",
-  // What set the agent moving, with no text; its turn is kept too.
-  inbound_events: "keep",
+  // That it is hidden stays true of what the purge leaves.
+  hidden_conversations: "keep",
+  hidden_sessions: "keep",
   // Operator notice: its session ids are a JSON array, not a key.
-  // What was decided for the session, with the launch it was used for named
-  // by id alone: the launch row goes with the purge, the plan stays.
-  launch_plans: "keep",
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
   memory_candidates: "keep",
@@ -72,15 +66,12 @@ export const SESSION_TABLES_ON_PURGE = {
   // How many calls a session made in a day: kept with the calls, or the day's
   // figures would not add up to them.
   model_call_day_places: "keep",
-  // No text; kept as long as provider_usage, which holds the same calls' cost.
-  model_calls: "keep",
   no_approver_notices: "purge",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
   provider_exchanges: "keep",
-  provider_usage: "keep",
   pull_requests: "keep",
   push_follow_ups: "purge",
   push_intents: "purge",
@@ -103,6 +94,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
+  session_pushes: "purge",
   session_repository_attachments: "purge",
   session_repository_commands: "purge",
   session_repository_pins: "purge",
@@ -117,14 +109,9 @@ export const SESSION_TABLES_ON_PURGE = {
   task_thread_mirrors: "purge",
   // The thread a personal session was attached to, no text, like its links.
   thread_personal_sessions: "keep",
-  tool_call_audits: "keep",
-  // Its delete trigger counts the calls left: a delete would lower the count.
-  tool_calls: "keep",
   // One line a tool, read with tool_calls.
   tool_descriptions: "keep",
   turn_continuations: "purge",
-  // Emptied to a skeleton: usage and the metrics count turns as they are read.
-  turns: "keep",
   unassigned_sessions: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",

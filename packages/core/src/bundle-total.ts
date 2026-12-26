@@ -11,7 +11,7 @@
  * says by how much the entry went over.
  */
 export const TOTAL_BYTES: Record<string, number> = {
-  ".": 4608,
+  ".": 5 * 1024,
   // 87,242 and 51,091 bytes without the schemas' descriptions, once the
   // session and authorization requests moved to modules of their own, and
   // about 6 kB.

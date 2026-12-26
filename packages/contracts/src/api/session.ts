@@ -17,6 +17,7 @@ import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
+  formerly,
   pageSchema,
   receiptIdSchema,
   requestIdSchema,
@@ -27,6 +28,7 @@ import {
   timestampSchema,
   turnIdSchema,
   userIdSchema,
+  withFormerNames,
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
@@ -599,24 +601,42 @@ export const sessionSummarySchema = z.object({
     .object({
       id: agentIdSchema,
       name: z.string().min(1),
-      release_version_no: z.number().int().positive(),
-      // Null from a server before release labels, for the rollout reason above.
-      release_label: releaseLabelSchema.nullable().default(null),
+      settings_version_no: z.number().int().positive(),
+      release_version_no: formerly(
+        z.number().int().positive(),
+        "settings_version_no",
+      ),
+      // Null from a server before the field, for the rollout reason above.
+      settings_label: releaseLabelSchema.nullable().default(null),
+      release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
       // Null from a server before the field, for the same rollout reason.
-      release_is_active: z.boolean().nullable().default(null),
+      settings_is_active: z.boolean().nullable().default(null),
+      release_is_active: formerly(z.boolean().nullable(), "settings_is_active"),
       // Null from a server before the field, for the same rollout reason.
-      release_unapplied_reason: z
+      settings_unapplied_reason: z
         .enum(RELEASE_UNAPPLIED_REASONS)
         .nullable()
         .default(null),
+      release_unapplied_reason: formerly(
+        z.enum(RELEASE_UNAPPLIED_REASONS).nullable(),
+        "settings_unapplied_reason",
+      ),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
+    .overwrite(
+      withFormerNames({
+        settings_version_no: "release_version_no",
+        settings_label: "release_label",
+        settings_is_active: "release_is_active",
+        settings_unapplied_reason: "release_unapplied_reason",
+      }),
+    )
     .nullable()
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the settings it is pinned to: `release_version_no` is the card version those settings run, `release_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `release_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the settings it is pinned to: `settings_version_no` is the card version those settings run, `settings_label` their label (the Asia/Seoul second they were made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for later settings of the agent in the same second), `settings_is_active` whether they are the agent's active settings when read (false while it has none; a session not started as a preview is pinned to the active settings at its next turn), `settings_unapplied_reason` why the session's last turn boundary could not pin it to the active settings and their skills, so it keeps the settings and skills it holds (null when nothing held it back; `skills_unresolved` may come while `settings_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for an old session created without an agent.",
     }),
   preview: z.boolean().default(false).meta({
     description:
@@ -710,7 +730,7 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`) or hid its conversation, brought back since (`conversation_hidden`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
   closed_unfinished: z.boolean().optional().meta({
     description:

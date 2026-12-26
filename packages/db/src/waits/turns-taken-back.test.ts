@@ -314,6 +314,7 @@ const CANCELLED: Record<
   closed: ["wakes", "wakes"],
   agent_deleted: ["wakes", "wakes"],
   source_deleted: ["wakes", "wakes"],
+  conversation_hidden: ["wakes", "wakes"],
 };
 
 describe("a cancelled turn of one person, in an active session", () => {

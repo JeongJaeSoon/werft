@@ -20,6 +20,7 @@
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
     "./fakes/model-calls": "./src/fakes/model-calls.ts",
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
+    "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
     "./git": "./src/git.ts",
     "./git-bundle": "./src/git-bundle.ts",

@@ -179,7 +179,7 @@ export type WorkerConfig = {
   objectStore: WorkerObjectStoreConfig;
   runtime: WorkerRuntimeSettings;
   timeouts: WorkerTimeouts;
-  /** How long and how large one attached repository's fetch may get. */
+  /** When one attached repository's fetch is given up. */
   attachLimits?: AttachLimits;
 };
 
@@ -249,16 +249,17 @@ export function workerConfigFromEnv(
       questionTimeoutMs: QUESTION_TIMEOUT_MS,
       ...(stopGraceMs === undefined ? {} : { stopGraceMs }),
     },
-    attachLimits: DEFAULT_ATTACH_LIMITS,
   };
   const evidence = workspaceEvidenceFromEnv(environment);
+  const bytes =
+    evidence.requestedBytes ?? DEFAULT_WORKSPACE_QUOTA_MB * 1024 * 1024;
   return {
     ...config,
+    attachLimits: { ...DEFAULT_ATTACH_LIMITS, workspaceBytes: bytes },
     workspace: {
       mountDir: environment.WORKER_WORKSPACE_MOUNT_DIR ?? config.runtime.cwd,
       quota: {
-        bytes:
-          evidence.requestedBytes ?? DEFAULT_WORKSPACE_QUOTA_MB * 1024 * 1024,
+        bytes,
         inodes:
           positiveSafeInteger(environment.WORKER_WORKSPACE_QUOTA_INODES) ??
           1_000_000,

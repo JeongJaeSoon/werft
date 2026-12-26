@@ -59,6 +59,12 @@ export const ko = {
     "기준보다 많이 쓰는 사람이나 에이전트는, 기준보다 적게 쓰는 다른 쪽이 기다리면 턴이 끝날 때 바로 자리를 내줍니다. 저장하면 10초 안에 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.share.refused":
     "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.warmSeats.title": "데운 자리",
+  "limits.warmSeats.hint":
+    "새로 온 사람이 바로 시작하도록 작업자를 미리 띄워 둡니다. 데운 자리에서 시작한 세션이 첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다.",
+  "limits.warmSeats.detail":
+    "실행 자리 수와 따로 세고, 쓰지 않는 동안에도 서버의 CPU와 메모리를 차지합니다. Docker를 쓰는 세션은 전처럼 새 작업자로 시작합니다. Kubernetes 설치에서만 씁니다. 저장하면 10초 안에 적용됩니다. 수를 줄이면 아직 세션을 받지 않은 작업자부터 내립니다.",
+  "limits.warmSeats.refused": "작업자를 미리 띄우지 않습니다.",
   "limits.hold.title": "받은 자리를 이어서 쓰는 시간",
   "limits.hold.hint":
     "자리가 모자랄 때, 일을 마쳐도 이 시간까지는 자리를 지킵니다.",
@@ -320,6 +326,12 @@ export const en: Record<keyof typeof ko, string> = {
     "A person or agent using more than this hands a seat over as soon as its turn ends, when another using less waits for one. A save applies within 10 seconds. A running turn is not cut.",
   "limits.share.refused":
     "no worker is started and no new turn is handed to a worker.",
+  "limits.warmSeats.title": "Warm seats",
+  "limits.warmSeats.hint":
+    "Workers started ahead, so that someone new starts at once. If a session that started in one stops suddenly before its first save, its files up to then are lost.",
+  "limits.warmSeats.detail":
+    "They are counted apart from the execution slots, and take the server's CPU and memory even while unused. A session that uses Docker starts in a new worker as before. Only Kubernetes installations use them. A save applies within 10 seconds. Lowering the number stops workers that have no session yet.",
+  "limits.warmSeats.refused": "no worker is started ahead.",
   "limits.hold.title": "Keep a seat for",
   "limits.hold.hint":
     "When seats are short, a session keeps its seat this long after finishing.",
@@ -579,6 +591,12 @@ export const ja: Record<keyof typeof ko, string> = {
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "limits.share.refused":
     "新しい worker を起動せず、worker に新しいターンを渡しません。",
+  "limits.warmSeats.title": "ウォームシート",
+  "limits.warmSeats.hint":
+    "新しく来た人がすぐに始められるように、worker を先に起動しておきます。ウォームシートで始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+  "limits.warmSeats.detail":
+    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
+  "limits.warmSeats.refused": "worker を先に起動しません。",
   "limits.hold.title": "もらった枠を続けて使う時間",
   "limits.hold.hint":
     "枠が足りないとき、作業を終えてもこの時間までは枠を保ちます。",

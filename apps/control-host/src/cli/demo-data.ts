@@ -370,7 +370,7 @@ const LOGOUT_RETRY_MS = 1_000;
 type AgentRow = {
   id: string;
   slug: string;
-  active_release_id: string | null;
+  active_settings_id: string | null;
   activation_revision: number;
 };
 
@@ -455,13 +455,13 @@ export async function ensureAgent(
   owner: DemoClient,
   agent: DemoAgent,
   teamId: string,
-): Promise<{ releaseId: string; created: boolean }> {
+): Promise<{ agentId: string; created: boolean }> {
   const existing = (await workspaceAgents(owner)).find(
     (row) => row.slug === agent.slug,
   );
   if (existing) await ensureBudget(owner, existing.id);
-  if (existing?.active_release_id) {
-    return { releaseId: existing.active_release_id, created: false };
+  if (existing?.active_settings_id) {
+    return { agentId: existing.id, created: false };
   }
   let agentId = existing?.id;
   let versionId: string | undefined;
@@ -494,10 +494,10 @@ export async function ensureAgent(
     );
     versionId = detail.versions[0]?.id;
   }
-  const released = await owner.expect<{ release: { id: string } }>(
+  const saved = await owner.expect<{ settings: { id: string } }>(
     200,
     "POST",
-    `/v1/agents/${agentId}/releases`,
+    `/v1/agents/${agentId}/settings`,
     {
       version_id: versionId,
       connection_id: CONNECTION_ID,
@@ -505,10 +505,10 @@ export async function ensureAgent(
     },
   );
   await owner.expect(200, "POST", `/v1/agents/${agentId}/activate`, {
-    release_id: released.release.id,
+    settings_id: saved.settings.id,
     expected_revision: existing?.activation_revision ?? -1,
   });
-  return { releaseId: released.release.id, created: existing === undefined };
+  return { agentId, created: existing === undefined };
 }
 
 type SessionRow = {
@@ -769,15 +769,15 @@ async function seedAs(
   clients: Record<Role, DemoClient>,
 ): Promise<DemoDataOutcome[]> {
   const outcomes: DemoDataOutcome[] = [];
-  const releases = new Map<string, string>();
+  const agentIds = new Map<string, string>();
   const teamId = await ensureDemoTeam(clients.admin, clients.member);
   for (const agent of DEMO_AGENTS) {
-    const { releaseId, created } = await ensureAgent(
+    const { agentId, created } = await ensureAgent(
       clients.admin,
       agent,
       teamId,
     );
-    releases.set(agent.slug, releaseId);
+    agentIds.set(agent.slug, agentId);
     outcomes.push({
       kind: "agent",
       name: agent.slug,
@@ -808,7 +808,7 @@ async function seedAs(
       });
       continue;
     }
-    // Every session runs an agent release; one the script names none for
+    // Every session runs an agent; one the script names none for
     // runs the agent that fits its repository.
     const agent =
       DEMO_AGENTS.find((row) => row.slug === session.agent) ??
@@ -824,7 +824,7 @@ async function seedAs(
       {
         ...(session.title === null ? {} : { title: session.title }),
         ...(session.repository ? { repository_id: REPOSITORY_ID } : {}),
-        ...(agent ? { agent_release_id: releases.get(agent.slug) } : {}),
+        ...(agent ? { agent_id: agentIds.get(agent.slug) } : {}),
         message: session.message,
       },
       crypto.randomUUID(),

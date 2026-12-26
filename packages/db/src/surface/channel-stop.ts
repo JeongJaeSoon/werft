@@ -266,7 +266,7 @@ const giveUpTurns = async (
  * so each turn it cut is answered in its threads as any turn a stop of one
  * session ends, on the same way and in the same words.
  */
-const agentSessionStopParts: SessionStopParticipation = {
+export const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
   queuedInputCancelled: touchSlackThreadStatus,
   // Read on use: the notices module reaches this one through the sessions
@@ -413,21 +413,26 @@ export async function cancelWorkspacePosts(
 
 /**
  * Cancels every post of `covered` not sent yet, and marks each send under
- * way. A line that says a stop stopped something is neither: an earlier
- * stop's still goes out when another follows it. In one statement: a row that
- * goes from one to the other meanwhile is found as either.
+ * way, for `why`. A line that says a stop stopped something is neither for
+ * another stop: an earlier stop's still goes out when another follows it. In
+ * one statement: a row that goes from one to the other meanwhile is found as
+ * either.
  */
-async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
+export async function cancelPostsOf(
+  tx: Database,
+  covered: SQL,
+  why: string = EMERGENCY_STOPPED,
+): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET error_code = ${EMERGENCY_STOPPED},
+      SET error_code = ${why},
         status = CASE status WHEN 'pending' THEN 'failed' ELSE status END,
         claim_token = CASE status WHEN 'pending' THEN NULL ELSE claim_token END,
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
-        AND kind <> 'emergency_stop_notice'
+        ${why === EMERGENCY_STOPPED ? sql`AND kind <> 'emergency_stop_notice'` : sql``}
       RETURNING input_id::text AS input_id, status`),
   ).filter((row) => row.status === "failed");
   // A mirror cancelled here never reached Slack: what it held closes too,

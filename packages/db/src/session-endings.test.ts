@@ -53,11 +53,11 @@ import {
   memberTeamMembers,
   memberTeams,
   pendingRequests,
-  pushRequests,
   receipts,
   sessionEndingNotices,
   sessionEndings,
   sessionLinks,
+  sessionPushes,
   sessionShares,
   sessions,
   slackApps,
@@ -97,7 +97,6 @@ import {
   sessionRow,
 } from "./testing/sessions.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
-import { askedPush, requestedPush } from "./testing/waits.ts";
 
 /**
  * What becomes of the work a session was doing outside when a person ended
@@ -599,17 +598,28 @@ beforeEach(async () => {
 });
 
 /** A push of the session's the platform is at when it is ended. */
-const pushOf = async (
-  s: Working,
-  stands: Parameters<typeof requestedPush>[2] = { state: "pushing" },
-) => requestedPush(db, await askedPush(db, s.sessionId), stands);
+async function pushOf(s: Working, ref = "refs/heads/agent/fix") {
+  const id = randomUUID();
+  await db.insert(sessionPushes).values({
+    id,
+    ownerId: s.workspaceId,
+    sessionId: s.sessionId,
+    turnSequence: 1,
+    requestId: randomUUID(),
+    actor: {},
+    repositoryId: "acme/api",
+    ref,
+    commit: randomBytes(20).toString("hex"),
+  });
+  return id;
+}
 
 /** Then the platform loses it: GitHub may have taken it or not. */
 const lose = (pushId: string) =>
   db
-    .update(pushRequests)
-    .set({ state: "failed", pushError: { refusal: "push_failed" } })
-    .where(eq(pushRequests.id, pushId));
+    .update(sessionPushes)
+    .set({ sentAt: sql`now() - interval '6 minutes'` })
+    .where(eq(sessionPushes.id, pushId));
 
 for (const way of ["terminate", "close"] as const) {
   describe(`a session ended by ${way} as its worker goes away`, () => {
@@ -785,10 +795,12 @@ for (const way of ["terminate", "close"] as const) {
       expect(await pass()).toBe(0);
       const reads = createPostgresSessionEndingReadStore(db);
       const [due] = await reads.claimUnread({ limit: 10, leaseMs: 60_000 });
-      expect(due?.looks).toMatchObject([{ kind: "push", pushRequestId: push }]);
+      expect(due?.looks).toMatchObject([
+        { pushId: push, repositoryId: "acme/api", branch: "agent/fix" },
+      ]);
       await reads.record(
         receiptId,
-        [{ pushRequestId: push, outcome: "done" }],
+        [{ pushId: push, outcome: "done" }],
         60_000,
       );
       expect(await pass()).toBe(0);
@@ -797,32 +809,28 @@ for (const way of ["terminate", "close"] as const) {
         dms: (await dmsOf(w)).length,
         shown: await unconfirmedWorkOf(db, s.sessionId),
       }).toEqual({
-        work: [{ kind: "push", pushRequestId: push, outcome: "done" }],
+        work: [{ kind: "push", pushId: push, outcome: "done" }],
         dms: 0,
         shown: [],
       });
     });
 
-    test("a pull request GitHub does not have is recorded and told to no one", async () => {
+    test("a tag nobody learned the end of is told as unconfirmed at once, by its whole ref: GitHub is not asked of tags", async () => {
       const w = await world();
+      await linkSlack(w, w.requester);
       const s = await working(w);
-      const push = await pushOf(s, { state: "pushed", prState: "opening" });
-      const receiptId = await end(s, way);
-      await db
-        .update(pushRequests)
-        .set({ prState: "uncertain" })
-        .where(eq(pushRequests.id, push));
-      await pass();
+      const push = await pushOf(s, "refs/tags/v1");
+      await end(s, way);
+      await lose(push);
+      expect(await pass()).toBe(1);
       const reads = createPostgresSessionEndingReadStore(db);
-      const [due] = await reads.claimUnread({ limit: 10, leaseMs: 60_000 });
-      expect(due?.looks).toMatchObject([{ kind: "pull_request" }]);
-      await reads.record(
-        receiptId,
-        [{ pushRequestId: push, outcome: "not_done" }],
-        60_000,
-      );
-      expect(await pass()).toBe(0);
-      expect(await told(receiptId)).toEqual([]);
+      expect({
+        asked: await reads.claimUnread({ limit: 10, leaseMs: 60_000 }),
+        shown: await unconfirmedWorkOf(db, s.sessionId),
+      }).toMatchObject({
+        asked: [],
+        shown: [{ kind: "push", branch: "refs/tags/v1" }],
+      });
     });
 
     test("a push GitHub gave no answer for in time is told as unconfirmed; a later answer changes the record alone", async () => {
@@ -837,14 +845,14 @@ for (const way of ["terminate", "close"] as const) {
       await reads.record(receiptId, [], 60_000);
       // Not "it was not pushed": still to be asked.
       expect((await endingOf(receiptId)).work).toEqual([
-        { kind: "push", pushRequestId: push, outcome: "unread" },
+        { kind: "push", pushId: push, outcome: "unread" },
       ]);
       await timeUp(receiptId);
       expect(await pass()).toBe(1);
       expect((await unconfirmedWorkOf(db, s.sessionId))[0]?.kind).toBe("push");
       await reads.record(
         receiptId,
-        [{ pushRequestId: push, outcome: "done" }],
+        [{ pushId: push, outcome: "done" }],
         60_000,
       );
       expect(await pass()).toBe(0);
@@ -958,12 +966,35 @@ describe("what is left unconfirmed", () => {
       { outcome: "open" },
     ]);
     await db
-      .update(pushRequests)
-      .set({ state: "pushed" })
-      .where(eq(pushRequests.id, push));
+      .update(sessionPushes)
+      .set({ state: "pushed", endedAt: sql`now()` })
+      .where(eq(sessionPushes.id, push));
     expect(await pass()).toBe(0);
     expect(await told(receiptId)).toEqual([]);
     expect((await endingOf(receiptId)).nextLookAt).toBeNull();
+  });
+
+  test("only the session's own pushes count, each once: those under way as it ended, and those since", async () => {
+    const w = await world();
+    const s = await working(w);
+    await sendInput(db, s.requester, s.sessionId, "and the tests");
+    const other = await working(w);
+    const ended = await pushOf(s);
+    await db
+      .update(sessionPushes)
+      .set({ state: "pushed", endedAt: sql`now()` })
+      .where(eq(sessionPushes.id, ended));
+    const underWay = await pushOf(s);
+    await pushOf(other);
+    const receiptId = await end(s, "terminate");
+    expect((await endingOf(receiptId)).openPushIds).toEqual([underWay]);
+    const since = await pushOf(s);
+    await pushOf(other);
+    await pass();
+    expect((await endingOf(receiptId)).work).toEqual([
+      { kind: "push", pushId: underWay, outcome: "open" },
+      { kind: "push", pushId: since, outcome: "open" },
+    ]);
   });
 
   test("the last answer and the pass that gives up tell at most once, whichever is first", async () => {
@@ -977,11 +1008,7 @@ describe("what is left unconfirmed", () => {
     const reads = createPostgresSessionEndingReadStore(db);
     const [toldNow] = await Promise.all([
       pass(),
-      reads.record(
-        receiptId,
-        [{ pushRequestId: push, outcome: "done" }],
-        60_000,
-      ),
+      reads.record(receiptId, [{ pushId: push, outcome: "done" }], 60_000),
     ]);
     expect(await pass()).toBe(0);
     expect((await told(receiptId)).length).toBe(toldNow);
@@ -1321,6 +1348,20 @@ describe("who is told", () => {
     expect(
       await store.markSeen({ userId: idOf(w.requester), id: receiptId }),
     ).toBe(true);
+    expect(await inbox(w, w.requester)).toEqual([]);
+  });
+
+  test("nobody, of a session an admin hid", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await called(s, await trackerServer(w), "create_issue");
+    await end(s, "terminate");
+    await db.execute(sql`
+      INSERT INTO hidden_sessions (session_id, hidden_id, relation)
+      VALUES (${s.sessionId}::uuid, ${randomUUID()}::uuid, 'own')`);
+    await pass();
+    expect(await dmsOf(w)).toEqual([]);
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 

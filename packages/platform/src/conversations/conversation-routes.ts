@@ -94,7 +94,7 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
   /**
    * The request the turn's runtime was given, in the person's words alone:
@@ -198,7 +198,7 @@ export async function routeConversationTurn(
   const route = await deps.store.pending(turnId);
   if (route === null) return "none";
   const ids = {
-    turn_id: turnId,
+    conversation_turn_id: turnId,
     agent_id: route.agentId,
     session_id: route.sessionId,
   };

@@ -14,6 +14,7 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -28,6 +29,7 @@ import {
   type TurnSummary,
   type UnconfirmedWork,
   unrestoredPathsOf,
+  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -65,9 +67,8 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { groupTools, withRestarts } from "./session-chat-lines.ts";
 import {
-  asks,
-  type ChatLine,
   isByAgent,
   type SessionHandoffs,
   withHandoffs,
@@ -89,6 +90,7 @@ import {
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
@@ -477,10 +479,11 @@ export function chatItems(
       } else if (
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null
+        replacedBaseOf(payload.data) !== null ||
+        unsavedWorkOf(payload.data) !== null
       ) {
-        // What a restore left out is gone from disk; the person may be
-        // counting on it, so it is said in the conversation.
+        // What a restore left out or a save missed is gone from disk; the
+        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,
@@ -525,10 +528,12 @@ export function chatItems(
           presented.some(
             (part) =>
               "key" in part &&
-              (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel" ||
+              (part.key === "session.event.agentSettingsChanged" ||
+                part.key === "session.event.agentSettingsChangedModel" ||
                 part.key === "session.event.mcpToolsChanged" ||
                 part.key === "session.event.drainHeld" ||
+                part.key === "session.event.workspaceStartedOver" ||
+                part.key === "session.event.workspaceStartedOver.damaged" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
                 part.key === "session.event.commandResult.refused" ||
@@ -720,61 +725,6 @@ export function destinationOf(denial: {
   return denial.host.includes(":")
     ? `[${denial.host}]:${denial.port}`
     : `${denial.host}:${denial.port}`;
-}
-
-type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
-type ToolRun = { kind: "tools"; id: string; calls: ToolCallItem[] };
-
-/** The chat's lines with each run of tool calls drawn as one fold. */
-export function groupTools<T extends ChatLine>(
-  items: readonly T[],
-): (Exclude<T, ToolCallItem> | ToolRun)[] {
-  const out: (Exclude<T, ToolCallItem> | ToolRun)[] = [];
-  let run: ToolRun | null = null;
-  for (const item of items) {
-    if (item.kind !== "tool") {
-      out.push(item as Exclude<T, ToolCallItem>);
-      run = null;
-    } else if (run) run.calls.push(item);
-    else {
-      run = { kind: "tools", id: `tools:${item.id}`, calls: [item] };
-      out.push(run);
-    }
-  }
-  return out;
-}
-
-/**
- * The lines with each restart after the turns it left behind, whose last
- * words may come after it: a turn it stopped ends a moment later.
- */
-function withRestarts(
-  lines: ReturnType<typeof groupTools<ChatLine>>,
-  restarts: readonly SessionRestartItem[],
-) {
-  const out: (
-    | (typeof lines)[number]
-    | { kind: "restart"; id: string; restart: SessionRestartItem }
-  )[] = [];
-  const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
-  const place = (isBefore: (restart: SessionRestartItem) => boolean) => {
-    while (left[0] && isBefore(left[0])) {
-      const restart = left.shift() as SessionRestartItem;
-      out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
-    }
-  };
-  for (const line of lines) {
-    if (line.kind === "user") {
-      const turnId = Number(line.turn.turn_id);
-      place((restart) => Number(restart.through_turn_id ?? 0) < turnId);
-    } else if (line.kind === "exchanged" && asks(line.message)) {
-      // It stands for the turn it started, which has no line of its own.
-      place((restart) => Date.parse(restart.at) < Date.parse(line.at));
-    }
-    out.push(line);
-  }
-  place(() => true);
-  return out;
 }
 
 export interface SessionChatProps {

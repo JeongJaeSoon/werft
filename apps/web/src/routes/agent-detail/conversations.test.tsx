@@ -852,7 +852,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       expect(lines.slice(1)).toEqual([
         "#고객문의 · 검색 · 글 3개",
         "이름을 밝히지 않은 채널 · 채널에서는 다른 비공개 채널을 읽지 않음",
-        "#C2 · Slack에서 읽지 못함",
+        "C2 · Slack에서 읽지 못함",
       ]);
       expect(section.textContent).toContain(
         "볼 수 없는 채널을 읽은 기록이 2건 더 있습니다",

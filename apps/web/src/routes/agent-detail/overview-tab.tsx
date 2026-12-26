@@ -40,6 +40,7 @@ import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useSessionRowStatus } from "../session-overview.tsx";
@@ -56,6 +57,7 @@ import {
   useSlackBindings,
   useSlackChannelNames,
 } from "./slack/queries.ts";
+import { agentUsageQuery } from "./usable-by.tsx";
 
 export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
   const { agent } = detail;
@@ -337,11 +339,19 @@ function RecentSession({ session }: { readonly session: SessionSummary }) {
   );
 }
 
-/** Whose the agent is, who manages it and who may use it. */
+/**
+ * Whose the agent is, who manages it and, to those who manage it, who may use
+ * it: the permissions tab shows that to nobody else either.
+ */
 function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const manages = useManagesAgent();
   const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
+  const usage = useQuery({
+    ...agentUsageQuery(client, agent.id),
+    enabled: manages,
+  }).data;
   const names = useAgentManagerNames(agent.id);
   const members = admins?.managing_team?.member_names.length;
   return (
@@ -378,14 +388,14 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
           ...(names === ""
             ? []
             : [{ label: t("agentAdmins.title"), value: names }]),
-          // An API from before the setting says neither.
-          ...(agent.audience_limited === undefined
+          // `audience_limited` is another thing: whom a shared session reaches.
+          ...(usage === undefined
             ? []
             : [
                 {
                   label: t("agentUsage.title"),
                   value: t(
-                    agent.audience_limited
+                    usage.scope === "private"
                       ? "agentUsage.chosen"
                       : "agentUsage.workspace",
                   ),
@@ -422,7 +432,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
     home ? [home] : [],
     manages && installed,
   );
-  const homeName = channels.data?.items.find((row) => row.id === home)?.name;
+  const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const app = useGitHubSettings(manages && on).data;
@@ -451,7 +461,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
         ? [
             bindings &&
               t("agent.connections.channels", { count: bindings.length }),
-            homeName && `${t("slack.home")} #${homeName}`,
+            homeName && `${t("slack.home")} ${homeName}`,
           ]
         : [],
     },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -132,13 +133,32 @@ export const createRoutineRequestSchema = z
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
 
+const routineRevisionSchema = z.int().min(0);
+
 /** The instructions as the caller read them, changed or not. */
 export const saveRoutineInstructionsRequestSchema = z
-  .object({ instructions: messageInputSchema })
+  .object({
+    instructions: messageInputSchema,
+    /** The `revision` the caller read; left out, whatever is there now. */
+    revision: routineRevisionSchema.optional(),
+  })
   .strict();
 export type SaveRoutineInstructionsRequest = z.infer<
   typeof saveRoutineInstructionsRequestSchema
 >;
+
+/** Everything of a routine that can be edited, whole. */
+export const editRoutineRequestSchema = z
+  .object({
+    name: sessionTitleSchema,
+    instructions: messageInputSchema,
+    schedule: placeFields.schedule,
+    time_zone: placeFields.time_zone,
+    /** The `revision` the caller read. */
+    revision: routineRevisionSchema,
+  })
+  .strict();
+export type EditRoutineRequest = z.infer<typeof editRoutineRequestSchema>;
 
 /** The agent's routines on, and their runs due within the next 24 hours. */
 export const routineCountsSchema = z
@@ -159,6 +179,15 @@ export const routineAllowedSchema = z
     set_channels: z.boolean().optional(),
     /** Saves its instructions. Absent from a server older than the field. */
     save_instructions: z.boolean().optional(),
+    /** Edits it, and runs it now. Absent from a server older than the field. */
+    edit: z.boolean().optional(),
+    outside_channel: z
+      .array(z.enum(["resume", "edit", "set_channels"]))
+      .optional()
+      .meta({
+        description:
+          "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+      }),
   })
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
@@ -198,9 +227,13 @@ export const routineSchema = z
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
+    revision: routineRevisionSchema.optional().meta({
+      description:
+        "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+    }),
     allowed: routineAllowedSchema.optional().meta({
       description:
-        "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+        "What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
     }),
   })
   .strict();
@@ -227,6 +260,10 @@ const routineRunProposalsSchema = z
     unposted_refused: z.int().min(0).optional().meta({
       description:
         "Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field.",
+    }),
+    unread: z.int().min(0).optional().meta({
+      description:
+        "Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field.",
     }),
   })
   .strict();
@@ -264,6 +301,10 @@ export const routineRunSchema = z
           "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
+    manual: z.boolean().optional().meta({
+      description:
+        "True on a run a person started with `POST /v1/routines/{id}/run`, whose `scheduled_at` is when they did. Absent from a server older than the field.",
+    }),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
     cost_usd: costUsdSchema.nullable().optional().meta({
@@ -294,6 +335,7 @@ export const routineRunSchema = z
           .object({
             channel_id: slackChannelIdSchema,
             name: z.string().nullable(),
+            is_private: channelNameWithheldSchema,
             state: z.enum(["waiting", "read", "skipped"]),
             // LookAroundChannelSkip, or one a later release added.
             reason: z.string().nullable(),
@@ -322,6 +364,11 @@ export const routineReceiptResponseSchema = z
 export type RoutineReceiptResponse = z.infer<
   typeof routineReceiptResponseSchema
 >;
+
+export const runRoutineResponseSchema = z
+  .object({ run_id: z.uuid(), receipt_id: receiptIdSchema })
+  .strict();
+export type RunRoutineResponse = z.infer<typeof runRoutineResponseSchema>;
 
 /** Its maker may pause it without being told of its agent any more. */
 export const pauseRoutineResponseSchema = routineReceiptResponseSchema.extend({

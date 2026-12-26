@@ -1,4 +1,5 @@
 import { STOPPED_SUBAGENT, type TurnEventMessage } from "@werft-ai/contracts";
+import { formatClockTime, type TimestampLocale } from "@werft-ai/ui";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 
@@ -14,15 +15,23 @@ export function useBlockText() {
       Object.hasOwn(vars, name) ? String(vars[name]) : whole,
     );
   const formatMessage = (message: TurnEventMessage) =>
-    turnEventText(t, message);
+    turnEventText(t, message, locale);
   return { t, formatMessage, locale };
 }
 
-/** An event's message, a subagent among stopped commands in the reader's words. */
+/**
+ * An event's message, a subagent among stopped commands in the reader's words
+ * and a save's time on the reader's clock.
+ */
 export function turnEventText(
   t: BlockText,
   { key, params }: TurnEventMessage,
+  locale?: TimestampLocale,
 ): string {
+  if (typeof params?.savedAt === "string") {
+    const savedAt = formatClockTime(params.savedAt, locale, true);
+    return t(key, { ...params, savedAt });
+  }
   if (typeof params?.commands !== "string") return t(key, params);
   const commands = params.commands
     .split(", ")

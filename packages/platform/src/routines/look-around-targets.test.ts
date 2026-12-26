@@ -22,12 +22,17 @@ const OTHER_REPO_ISSUE_7 = lookAroundTargetKey("repo-docs", {
   number: 7,
 });
 
-function skip(
-  input: Partial<Parameters<typeof lookAroundProposalSkip>[0]>,
-): ReturnType<typeof lookAroundProposalSkip> {
+function skip({
+  changedAt = T0,
+  undated = "",
+  ...input
+}: Partial<Parameters<typeof lookAroundProposalSkip>[0]> & {
+  changedAt?: number;
+  undated?: string | null;
+}): ReturnType<typeof lookAroundProposalSkip> {
   return lookAroundProposalSkip({
     target: ISSUE_7,
-    changedAt: T0,
+    change: { at: changedAt, undated },
     now: T0,
     proposals: [],
     openWork: [],
@@ -40,8 +45,9 @@ function proposal(
   expiresAt: number,
   target: LookAroundTargetKey = ISSUE_7,
   startedAt: number | null = null,
+  undated: string | null = "",
 ): LookAroundProposal {
-  return { target, state, expiresAt, startedAt };
+  return { target, state, expiresAt, startedAt, undated };
 }
 
 describe("lookAroundTargetKey", () => {
@@ -201,6 +207,58 @@ describe("lookAroundProposalSkip, literally", () => {
     expect(skip({ proposals, changedAt: T0 - DAY + 1 })).toBeNull();
   });
 
+  test("one whose change could not be read goes ahead the first time, and waits after one expired or was started", () => {
+    const unread = (...proposals: LookAroundProposal[]) =>
+      skip({ changedAt: 0, undated: null, proposals });
+    expect(unread()).toBeNull();
+    expect(unread(proposal("expired", T0 - DAY, ISSUE_8))).toBeNull();
+    expect(unread(proposal("withdrawn", T0 - DAY))).toBeNull();
+    expect(unread(proposal("expired", T0 - DAY))).toBe("change_unread");
+    expect(unread(proposal("open", T0))).toBe("change_unread");
+    expect(unread(proposal("started", T0 + DAY, ISSUE_7, T0 - DAY))).toBe(
+      "change_unread",
+    );
+    expect(unread(proposal("open", T0 + DAY))).toBe("open_proposal");
+    // What was read of it changed since, whatever was not.
+    expect(
+      skip({ undated: null, proposals: [proposal("expired", T0 - DAY)] }),
+    ).toBeNull();
+  });
+
+  test("a change of no certain time is one since, unless the proposal that ended last was made with the same", () => {
+    const ignored = (then: string | null) =>
+      proposal("expired", T0 - DAY, ISSUE_7, null, then);
+    const started = (then: string | null) =>
+      proposal("started", T0 + DAY, ISSUE_7, T0 - DAY, then);
+    const older = { changedAt: T0 - 2 * DAY };
+    for (const [one, same] of [
+      [ignored, "expired_without_change"],
+      [started, "started_without_change"],
+    ] as const) {
+      const asked = (then: string | null, undated: string) =>
+        skip({ ...older, undated, proposals: [one(then)] });
+      expect(asked("a", "a")).toBe(same);
+      expect(asked("a", "b")).toBeNull();
+      expect(asked("", "a")).toBeNull();
+      expect(asked(null, "a")).toBeNull();
+      expect(asked("a", "")).toBe(same);
+      expect(asked(null, "")).toBe(same);
+    }
+    // An earlier proposal's does not count, nor another target's.
+    const earlier = proposal("expired", T0 - 2 * DAY, ISSUE_7, null, "a");
+    const other = proposal("expired", T0 - DAY, ISSUE_8, null, "a");
+    expect(
+      skip({
+        ...older,
+        undated: "a",
+        proposals: [earlier, other, ignored("b")],
+      }),
+    ).toBeNull();
+    expect(
+      skip({ ...older, undated: "b", proposals: [earlier, ignored("b")] }),
+    ).toBe("expired_without_change");
+  });
+
   test("the latest expiry is the one a change must come after", () => {
     const proposals = [
       proposal("expired", T0 - 3 * DAY),
@@ -240,12 +298,14 @@ describe("lookAroundProposalSkip, at the edges", () => {
 describe("lookAroundProposalSkip, as properties", () => {
   const targetArb = fc.constantFrom(ISSUE_7, ISSUE_8, OTHER_REPO_ISSUE_7);
   const timeArb = fc.integer({ min: T0 - 3 * DAY, max: T0 + 3 * DAY });
+  const undatedArb = fc.constantFrom(null, "", "a", "b");
   const proposalArb = (target: fc.Arbitrary<LookAroundTargetKey>) =>
     fc.record({
       target,
       state: fc.constantFrom(...TASK_PROPOSAL_STATE_VALUES),
       expiresAt: timeArb,
       startedAt: fc.option(timeArb),
+      undated: undatedArb,
     });
   const workArb = (
     target: fc.Arbitrary<LookAroundTargetKey>,
@@ -265,16 +325,18 @@ describe("lookAroundProposalSkip, as properties", () => {
         ),
         fc.array(workArb(targetArb), { maxLength: 3 }),
         timeArb,
+        undatedArb,
         timeArb,
-        ([proposals, shuffled], openWork, changedAt, now) => {
+        ([proposals, shuffled], openWork, changedAt, undated, now) => {
           expect(
             skip({
               proposals: shuffled,
               openWork: [...openWork].reverse(),
               changedAt,
+              undated,
               now,
             }),
-          ).toBe(skip({ proposals, openWork, changedAt, now }));
+          ).toBe(skip({ proposals, openWork, changedAt, undated, now }));
         },
       ),
     );

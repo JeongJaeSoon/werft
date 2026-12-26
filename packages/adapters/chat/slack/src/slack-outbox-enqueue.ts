@@ -47,6 +47,7 @@ import {
   type SlackEnqueueEach,
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
+import { slackHideAskBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
@@ -391,6 +392,9 @@ export function createOutboxSlackNoticeSink(
           text: noticeLines(locale, notice),
           locale,
           ...link,
+          ...(notice.notice.message === "hideAsk"
+            ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
+            : {}),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },

@@ -12,6 +12,7 @@ import {
   leaveMentionThreadResets,
   lockSlackChannelMarks,
   lockSlackSourceMark,
+  lookAroundProposalsIn,
   markConversationRecordsDeletedAgain,
   runtimeTurnsOf,
 } from "../conversations/index.ts";
@@ -32,6 +33,7 @@ import {
   clearIntroductions,
   lockIntroductions,
 } from "./channel-introductions.ts";
+import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { lockNoticeApp, uncarryNotices } from "./publish-notices.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
@@ -51,6 +53,8 @@ type ConversationRecordCounts = {
   posts: number;
   /** Channel introductions cleared; their rows stay. */
   introductions: number;
+  /** Proposals of look-around runs that went up in the channel, or were to. */
+  proposals: number;
   /** Messages newly marked deleted. */
   marked: number;
 };
@@ -80,19 +84,28 @@ type Records = {
 };
 
 /**
- * The outbox rows, as `o`, of the conversation's turns: `turns` narrows them
- * by the turn. By the channel, as a row may outlive its turn.
+ * The outbox rows, as `o`, of the conversation's turns and of the look-around
+ * proposals that go up in its channel: `turns` narrows them. By the channel,
+ * as a row may outlive its turn or proposal.
  */
 const postsOf = (c: ChannelConversation, turns = sql``) => sql`
   slack_outbox o
   WHERE o.agent_id = ${c.agent_id}::uuid AND o.channel_id = ${c.channel_id}
-    AND o.conversation_turn_id IS NOT NULL
+    AND (o.conversation_turn_id IS NOT NULL
+      OR o.kind IN ('look_around_post', 'look_around_proposal'))
     AND o.installation_id IN (
       SELECT i.id FROM slack_installations i WHERE i.team_id = ${c.team_id})
     ${turns}`;
 
-const TURN_GONE = sql`
-  NOT EXISTS (SELECT 1 FROM conversation_turns t WHERE t.id = o.conversation_turn_id)`;
+/** What the post `o` tells of is gone: its turn, its proposal, or all its run's. */
+const SUBJECT_GONE = sql`
+  NOT EXISTS (SELECT 1 FROM conversation_turns t WHERE t.id = o.conversation_turn_id)
+  AND NOT EXISTS (SELECT 1 FROM task_proposals p
+    WHERE p.source_kind = 'look_around' AND p.agent_id = o.agent_id
+      AND o.dedupe_key = CASE o.kind
+        WHEN 'look_around_proposal' THEN 'look_around_proposal:' || p.id::text
+        WHEN 'look_around_post' THEN 'look_around_post:' || p.routine_run_id::text
+      END)`;
 
 /** A record written between the first look and the locks: start again. */
 const recordsMoved = new TxSignal("records_moved");
@@ -339,7 +352,7 @@ async function removeLeftBy(
   await deletePosts(
     tx,
     c,
-    sql`AND ${TURN_GONE} ${madeBy("o.created_at", at)}
+    sql`AND ${SUBJECT_GONE} ${madeBy("o.created_at", at)}
       AND NOT EXISTS (SELECT 1 FROM channel_introductions ci
         WHERE o.dedupe_key = 'channel_introduction:' || ci.turn_id::text
           AND ci.updated_at > ${at}::timestamptz AND ci.updated_at <> now())`,
@@ -373,8 +386,9 @@ async function deletePosts(
  * Removes one channel conversation's records made by `upTo`: the agent's
  * engagement rows in the channel, the channel's summary with its history, the
  * conversation's turns of the conversation runtime with the outbox rows that
- * post for them, and the agent's buffered messages of the conversation. A
- * post still waiting is not sent. Sessions, their turns, inputs, events,
+ * post for them, the proposals of look-around runs that go up in the channel
+ * with theirs, and the agent's buffered messages of the conversation. A post
+ * still waiting is not sent. Sessions, their turns, inputs, events,
  * transcripts and checkpoints stay; so does the conversation row, which takes
  * the time. Null for a DM conversation or an unknown one.
  *
@@ -506,11 +520,14 @@ export async function removeConversationRecords(
           turnIdsOf(conversation, upTo),
           upTo,
         );
-        const posts = await deletePosts(
+        const lookAround = await deleteLookAroundProposals(
           tx,
-          conversation,
-          sql`AND ${TURN_GONE}`,
+          lookAroundProposalsIn(introduced(conversation), upTo),
         );
+        // After what they tell of: a post written meanwhile waited on it.
+        const posts =
+          lookAround.posts +
+          (await deletePosts(tx, conversation, sql`AND ${SUBJECT_GONE}`));
         const buffered = await dropBufferedInputs(tx, records.bufferedIds);
         // M1's judgments name the posts they judged: they go with them.
         await tx.execute(sql`
@@ -524,6 +541,7 @@ export async function removeConversationRecords(
           turns,
           posts,
           introductions,
+          proposals: lookAround.proposals,
           marked,
         };
         if (Object.values(removed).some((n) => n > 0)) {

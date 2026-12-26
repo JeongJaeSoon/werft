@@ -417,6 +417,8 @@ describe("PostgresSchedulerStore", () => {
       waiting: [],
       owners: [],
       truncated: false,
+      warm: 0,
+      warmStanding: 0,
     });
 
     // Recording the exit is not releasing the slot; only confirming it is.

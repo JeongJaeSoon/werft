@@ -41,13 +41,6 @@ export const sessionsJoined = () => ({
 export const sessionExecutionRevoked = () =>
   sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
 
-/**
- * The id of the outer statement's sessions row, qualified: a builder
- * statement over sessions alone leaves its columns unqualified, which a
- * subquery over another table with an `id` would take for its own.
- */
-export const sessionsRowId = () => sql.raw(`"sessions"."id"`);
-
 /** A sessions row as the outer statement names it: an alias, or the table's name. */
 export type SessionRowName = "s" | "ss" | "sessions";
 

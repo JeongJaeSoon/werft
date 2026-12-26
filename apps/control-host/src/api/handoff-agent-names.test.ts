@@ -355,6 +355,17 @@ test("the engine is told by name who works with it", async () => {
   expect(input?.message).not.toContain(world.giver.agentId);
 });
 
+test("[보안] what the judge of achievements reads of an input says neither the agent's id nor its name", async () => {
+  const { sessionId } = await working();
+  await endLastTurn(db, sessionId, "completed", { result: "It is 950." });
+  const read = await schema
+    .createPostgresAchievementJudgments(db)
+    .transcript(sessionId, 20, new Date(0).toISOString());
+  expect(read).toHaveLength(1);
+  expect(read[0]?.message).toContain(`Another agent, ${UNTOLD_AGENT}, hands`);
+  expect(names(JSON.stringify(read))).toEqual(nobody);
+});
+
 test("[보안] an id written into the work itself names no agent, to no reader and not to the engine", async () => {
   await workspaceRelease(db, { workspaceId: world.workspaceId });
   const { giver, receiver } = world;

@@ -10,6 +10,7 @@ import {
   directSourceEditedSince,
   handOffTurnEnded,
   lockedDeletedSource,
+  lockedTopicHidden,
   newTurnSources,
   takeSlackTurnInput,
   taskRequestInput,
@@ -18,8 +19,8 @@ import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
 import {
   channelEmergencyStopped,
-  emergencyStopHolds,
   lockChannelBindingsBeforeSession,
+  sessionHeld,
 } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { linkTaskEnded, reservationReleased } from "./session-link-openers.ts";
@@ -82,6 +83,11 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       { workspaceId, releaseId, threadLinkId, from, readBefore },
     ) {
       const message = from?.place;
+      const topicId = from?.part.topic?.topicId;
+      // Hidden since the turn that opens it: nothing starts, nor says why.
+      if (topicId !== undefined && (await lockedTopicHidden(tx, topicId))) {
+        return "emergency_stopped";
+      }
       const carried =
         from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
       if (message === undefined && carried == null) return null;
@@ -186,9 +192,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       }
     },
 
-    // An admin stopped the agent in the session's channel: nothing goes in, a
-    // continuation included, until the channel is on again.
-    sessionHeld: emergencyStopHolds,
+    // An admin stopped the agent in the session's channel, or hid the
+    // session: nothing goes in, a continuation included, until it is undone.
+    sessionHeld,
 
     async inputSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // The turn would carry a source Slack deleted: its own message, one an

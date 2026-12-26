@@ -15,7 +15,7 @@ describe("a refusal by an API connection", () => {
   });
 
   /** What the client reads, as fetch would. */
-  async function told(host: string) {
+  async function told(host: string, path = "/x") {
     const reply = await requests(
       {
         token: crypto.randomUUID(),
@@ -24,10 +24,10 @@ describe("a refusal by an API connection", () => {
           host,
           port: 443,
           methods: ["PUT"],
-          path: "/x",
-          rawPath: "/x",
+          path,
+          rawPath: path,
         },
-        head: `PUT /x HTTP/1.1\r\nhost: ${host}\r\n\r\n`,
+        head: `PUT ${path} HTTP/1.1\r\nhost: ${host}\r\n\r\n`,
       },
       ["authorization"],
     );
@@ -51,6 +51,10 @@ describe("a refusal by an API connection", () => {
       message:
         "egress denied: this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
     });
+    for (const path of ["/api/v3/repos/acme/app/issues", "/api/graphql"]) {
+      const enterprise = await told("github.example.com", path);
+      expect(JSON.parse(enterprise.body)).toEqual(JSON.parse(github.body));
+    }
 
     answer = () => Response.json({ decision: "deny", reason: "method" });
     const other = await told("api.example.com");

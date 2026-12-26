@@ -26,6 +26,7 @@ import { approvalWait } from "../testing/approval-wait.ts";
 import {
   endLastTurn,
   handIn,
+  hidingBy,
   makeReceiverPrivate,
   receiverSessionOf,
 } from "../testing/handoffs.ts";
@@ -658,6 +659,25 @@ describe("the line of handed-on work", () => {
       w.place.bindingId,
     );
     only(await after(2 * MINUTE));
+  });
+
+  test("is left as it stands in a thread an admin hid, and put right once it is restored", async () => {
+    const { thread, post } = await working();
+    const { hide, restore } = hidingBy(w.db, w.world.workspaceId, w.admin);
+    const hiddenId = await hide(thread.topicId);
+    await h.apiPass();
+    const queued = async () =>
+      (await sql("SELECT 1 FROM slack_outbox WHERE kind = 'handoff_line'")).rows
+        .length;
+    const before = await queued();
+    for (let hours = 0; hours < 3; hours += 1) {
+      expect(plansOf(await after(2 * HOUR))).toEqual([]);
+    }
+    expect(await queued()).toBe(before);
+    await restore(hiddenId);
+    const line = only(await after(2 * HOUR));
+    expect(line.edits).toBe(post.edits);
+    expect(line.title).toContain("stopped");
   });
 });
 

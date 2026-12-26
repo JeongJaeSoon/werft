@@ -279,12 +279,6 @@ export type AppendMessageInput = {
    */
   conversationTurnId?: ConversationTurnId;
   /**
-   * The platform queues this input as the agent's own turn after a push
-   * decision: nothing about a person is judged or recorded, everything about
-   * the session is. One such turn per push request.
-   */
-  platform?: { pushRequestId: string; decision: "approve" | "reject" };
-  /**
    * The public id of a turn of this session that its worker's lost lease
    * ended (`WORKER_OWNERSHIP_LOST_REASON`): the new turn takes that turn's
    * input, read from the turn, and `message` is not used. `not_found` for
@@ -316,8 +310,6 @@ export type AppendMessageResult =
   /** The handoff no longer waits for the answer. */
   | { outcome: "handoff_ended" }
   | { outcome: "conflict" | "not_found" }
-  /** The push request's follow-up turn is already in the session. */
-  | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
   /** A continuation of a turn whose message was edited after the turn took it. */

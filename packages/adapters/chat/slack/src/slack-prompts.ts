@@ -103,9 +103,6 @@ type PromptCopy = {
   settled: Record<SlackPromptResult, string>;
   /** How a settled card ended, decided on the web. */
   settledOnWeb: Record<SlackDecidedResult, string>;
-  /** A press on a push card from before push approval was retired. */
-  pushApprovalRemoved: string;
-  /** A private channel push whose requester left the channel. */
   /** A turn's notice from before the cards, once its turn waits no more. */
   done: string;
   answerOnWeb: string;
@@ -170,6 +167,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
+      notPushed:
+        "업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
@@ -179,8 +178,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "웹에서 push 승인됨",
       rejected: "웹에서 push 거절됨",
     },
-    pushApprovalRemoved:
-      "push 승인은 없어졌어요. push는 에이전트의 push 정책이 정해요",
     done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
     openConsole: "웹 콘솔에서 확인해 주세요",
@@ -196,6 +193,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
+      notPushed: "업데이트하면서 올라가지 않은 요청이에요",
     },
   },
   ja: {
@@ -252,6 +250,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
+      notPushed:
+        "アップデートにより、このリクエストはpushされませんでした。続けて伝えると、もう一度pushします",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
@@ -261,8 +261,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Webでpush承認済み",
       rejected: "Webでpush却下済み",
     },
-    pushApprovalRemoved:
-      "pushの承認はなくなりました。pushはエージェントのpushポリシーが決めます",
     done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
     openConsole: "Webコンソールで確認してください",
@@ -280,6 +278,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
         "ワークスペースが緊急停止されたため取り消されたリクエストです",
+      notPushed: "アップデートによりpushされなかったリクエストです",
     },
   },
   en: {
@@ -335,6 +334,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
+      notPushed: "Not pushed because of an update. Ask again to push it",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
@@ -344,8 +344,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Push approved on the web",
       rejected: "Push rejected on the web",
     },
-    pushApprovalRemoved:
-      "Push approval was removed. The agent's push policy decides pushes",
     done: "Handled",
     answerOnWeb: "Please answer this request on the web",
     openConsole: "Check it in the web console",
@@ -363,6 +361,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
         "This request was cancelled by the workspace's emergency stop",
+      notPushed: "This request was not pushed because of an update",
     },
   },
 };
@@ -985,6 +984,7 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   closed: ":white_circle:",
   stopped: ":octagonal_sign:",
   workspaceStopped: ":octagonal_sign:",
+  notPushed: ":white_circle:",
 };
 
 type DecisionDisplay = Exclude<

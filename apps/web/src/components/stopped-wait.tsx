@@ -8,6 +8,7 @@ import { Button } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { BudgetStopHelp } from "../routes/agent-detail/budget.tsx";
+import { waitSubject } from "./watched-wait.tsx";
 
 /** Takes a row out of the lists, by its own route. */
 export function useSeen(mark: (client: ApiClient) => Promise<unknown>) {
@@ -52,24 +53,21 @@ export function StoppedWait({ wait }: { readonly wait: StoppedWaitItem }) {
       params: { path: { wait_id: wait.wait_id } },
     }),
   );
-  const number = wait.pull_request_number;
+  const pr = waitSubject(wait);
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
         {knownCodeLabel(
           t,
           "inbox.stopped",
-          number === null && wait.reason === "expired"
+          pr === null && wait.reason === "expired"
             ? "not_opened"
             : wait.held_cause
               ? `refused_${wait.held_cause}`
               : wait.reason,
           {
             repository: wait.repository,
-            pr:
-              number === null
-                ? t("inbox.stopped.newPr")
-                : t("inbox.stopped.pr", { number }),
+            pr: pr ?? t("inbox.stopped.newPr"),
           },
         )}
       </p>

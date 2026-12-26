@@ -263,10 +263,13 @@ export function claudeStartConfig(
     ...(config.responseLanguage === undefined
       ? {}
       : { responseLanguage: config.responseLanguage }),
+    ...(config.followUserLanguage === true ? { followUserLanguage: true } : {}),
     // Same reason: an agent's instructions change under its open sessions.
     ...(config.agentInstructions === undefined
       ? {}
       : { agentInstructions: config.agentInstructions }),
+    // Same reason: a person may change their language between two starts.
+    ...(config.hideAsk === undefined ? {} : { hideAsk: config.hideAsk }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}
@@ -286,10 +289,10 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
-    // Same reason: a token is the attempt's.
-    ...(config.egressReportToken === undefined
+    // Same reason: a trace ID is the attempt's.
+    ...(config.egressTraceId === undefined
       ? {}
-      : { egressReportToken: config.egressReportToken }),
+      : { egressTraceId: config.egressTraceId }),
     // Same reason: what a run trusts moves at every rotation.
     ...(config.egressTrust === undefined
       ? {}
@@ -362,11 +365,15 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       start.toolDecisions,
     );
     const { precheckTool, endsTurn } = this.deps;
+    const { repositoryEnvironments } = start;
     return claudeContractRun(
       (hooks) =>
         driver.start(config, {
           ...hooks,
           ...(precheckTool === undefined ? {} : { precheckTool }),
+          ...(repositoryEnvironments === undefined
+            ? {}
+            : { repositoryEnvironments }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
         }),
       {

@@ -21,6 +21,7 @@ import {
   budgetReservations,
   providerExchanges,
   providerUsage,
+  sessionModelUsage,
   sessions,
 } from "../schema.ts";
 import { settleEndedAttemptExchanges } from "./ended-attempt-exchanges.ts";
@@ -238,25 +239,68 @@ describe("settling the calls of ended attempts", () => {
     expect(await sessionCost(who.sessionId)).toBe(0);
   });
 
-  test("a report after the settlement is refused as a conflict and adds nothing", async () => {
+  test("a report after the settlement replaces the estimate once; an estimate, another session's or a second report does not", async () => {
     const who = await owner("exited");
+    const other = await owner("exited");
     const exchangeId = await opened(who);
+    // The sums below are kept by provider_usage's triggers.
+    await client.exec("SET session_replication_role = origin");
     await settle();
-    const late = await createPostgresWorkerUnitOfWork(
-      db,
-    ).recordProviderUsageAtomic({
-      exchangeId,
-      ...who,
-      usage: {
-        ...RESERVE,
-        inputTokens: 9_000,
-        outputTokens: 80,
-        estimated: false,
-      },
-      priceFor: () => ({ costUsd: 0.5, pricedBy: "table" }),
+    const report = (
+      costUsd: number,
+      input: { by?: typeof who; estimated?: boolean; model?: string } = {},
+    ) =>
+      createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+        exchangeId,
+        ...(input.by ?? who),
+        usage: {
+          ...RESERVE,
+          model: input.model ?? RESERVE.model,
+          inputTokens: 9_000,
+          outputTokens: 80,
+          estimated: input.estimated ?? false,
+        },
+        priceFor: () => ({ costUsd, pricedBy: "table" }),
+      });
+    expect(await report(0.3, { estimated: true })).toEqual({
+      outcome: "conflict",
     });
-    expect(late).toEqual({ outcome: "conflict" });
+    expect(await report(0.3, { by: other })).toEqual({ outcome: "conflict" });
     expect(await sessionCost(who.sessionId)).toBe(0.022);
+
+    // The model that answered is not the one asked for.
+    const answered = "claude-haiku-4-5";
+    expect(await report(0.5, { model: answered })).toMatchObject({
+      outcome: "recorded",
+      costUsd: 0.5,
+    });
+    expect(await sessionCost(who.sessionId)).toBe(0.5);
+    expect(await sessionCost(other.sessionId)).toBe(0);
+    expect(
+      await db
+        .select({
+          model: sessionModelUsage.model,
+          inputTokens: sessionModelUsage.inputTokens,
+          outputTokens: sessionModelUsage.outputTokens,
+          costUsd: sessionModelUsage.costUsd,
+        })
+        .from(sessionModelUsage)
+        .where(eq(sessionModelUsage.sessionId, who.sessionId)),
+    ).toEqual([
+      { model: answered, inputTokens: 9_000, outputTokens: 80, costUsd: 0.5 },
+    ]);
+    const [session] = await db
+      .select({ tokens: sessions.providerTokens })
+      .from(sessions)
+      .where(eq(sessions.id, who.sessionId));
+    expect(session?.tokens).toBe(9_080);
+
+    expect(await report(0.5, { model: answered })).toMatchObject({
+      outcome: "replayed",
+      costUsd: 0.5,
+    });
+    expect(await report(0.7)).toEqual({ outcome: "conflict" });
+    expect(await sessionCost(who.sessionId)).toBe(0.5);
   });
 
   test("a call an older replica's report settled, its ledger row still there, is not settled again", async () => {
@@ -439,7 +483,7 @@ describe("settling a call cut before its answer", () => {
     expect(await sessionCost(reconciledFirst.sessionId)).toBe(0.022);
   });
 
-  test("a usage report after the cut is refused as a conflict and adds nothing", async () => {
+  test("a usage report after the cut replaces its estimate", async () => {
     const who = await owner("running");
     const exchangeId = await opened(who, { expired: false });
     await cut(exchangeId, who);
@@ -456,9 +500,9 @@ describe("settling a call cut before its answer", () => {
       },
       priceFor: () => ({ costUsd: 0.5, pricedBy: "table" }),
     });
-    expect(late).toEqual({ outcome: "conflict" });
+    expect(late).toMatchObject({ outcome: "recorded", costUsd: 0.5 });
     expect(await usageRows(exchangeId)).toHaveLength(1);
-    expect(await sessionCost(who.sessionId)).toBe(0.022);
+    expect(await sessionCost(who.sessionId)).toBe(0.5);
   });
 
   test("a cut of a released call charges nothing", async () => {

@@ -12,6 +12,7 @@ const session = {
   checkpointFallbackRevision: null,
   checkpointPendingReason: null,
   contextResetCheckpointRevision: null,
+  unsavedTurnSequence: null,
   pauseReason: null,
 };
 
@@ -95,6 +96,22 @@ describe("pause read wiring", () => {
         checkpointPendingReason: "publish_failed",
       }),
     ).toBeNull();
+  });
+
+  test("a turn left unsaved holds up neither a pause nor a close, and a turn that ran after it does", async () => {
+    const left = { ...session, unsavedTurnSequence: 2 };
+    const ran = (last: number) =>
+      reads([], [{ sequence: last }], [{ sequence: 1 }]).db;
+    expect(await pauseBlocker(ran(2), left)).toBeNull();
+    expect(await pauseBlocker(ran(3), left)).toBe("checkpoint_unavailable");
+    // Never saved: nothing to pause on, and nothing left to lose in a close.
+    const never = { ...left, checkpointRevision: null };
+    const closing = { closing: true };
+    expect(await pauseBlocker(ran(2), never)).toBe("checkpoint_unavailable");
+    expect(await pauseBlocker(ran(2), never, closing)).toBeNull();
+    expect(await pauseBlocker(ran(3), never, closing)).toBe(
+      "checkpoint_unavailable",
+    );
   });
 
   test("the receipt assembles the queued count with the restored revision", async () => {

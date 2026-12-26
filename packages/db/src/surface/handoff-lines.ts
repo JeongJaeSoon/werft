@@ -3,6 +3,7 @@ import {
   DEFAULT_USER_LOCALE,
   handoffLineTitle,
   type SessionId,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -22,7 +23,10 @@ import {
   liveMember,
   werftBotUserIds,
 } from "../access-control/index.ts";
-import { channelConversationIds } from "../conversations/index.ts";
+import {
+  channelConversationIds,
+  threadHidingOf,
+} from "../conversations/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
   type HandoffLineRow,
@@ -426,6 +430,11 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
           if (await stoppedAt(tx, place)) {
             return same({ lookAt: fromDbNow(MINUTE_MS) });
           }
+          // No post goes to a thread an admin hid; one made visible again has
+          // its line put right by then.
+          if ((await threadHidingOf(tx, place)) !== null) {
+            return same({ lookAt: fromDbNow(HOUR_MS) });
+          }
           await queueLook(tx, line, content, {
             workspaceId: place.workspaceId,
             agentId: place.agentId,
@@ -451,6 +460,7 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
           case "failed":
           case "voided_by_delete":
             return last.errorCode === TURN_EMERGENCY_STOPPED_REASON ||
+              last.errorCode === TURN_CONVERSATION_HIDDEN_REASON ||
               quietMs > HOUR_MS
               ? queue()
               : same({ lookAt: fromDbNow(HOUR_MS) });

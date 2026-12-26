@@ -189,6 +189,10 @@ integration("LocalDockerBackend against a real daemon", () => {
     expect(host.Memory).toBe(RESOURCES.memoryBytes);
     expect(host.PidsLimit).toBe(RESOURCES.pidsLimit);
     expect(host.NanoCpus).toBe(500_000_000);
+    expect(host.LogConfig).toEqual({
+      Config: { "max-file": "5", "max-size": "50m" },
+      Type: "json-file",
+    });
     // Its own network, created for it and internal.
     const network = await client.inspectNetwork(String(host.NetworkMode));
     expect(network).toMatchObject({

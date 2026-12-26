@@ -1,6 +1,7 @@
 import {
   type AgentRelease,
   type ConversationTurnId,
+  FOLLOW_UP_WAKING,
   SCHEDULED_TURN_GRACE_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
@@ -21,11 +22,7 @@ import type {
 // turn, ends it woken, holds it for a person, or closes it as the server's
 // down time.
 
-/**
- * Whether the pass wakes turns. `record`: it reads and judges each due
- * follow-up as it would and writes nothing, the judgment in its log alone.
- */
-export const FOLLOW_UP_WAKING: "record" | "on" = "record";
+export { FOLLOW_UP_WAKING };
 
 /** The first line of a woken turn's input, before when it was set and its note. */
 export const FOLLOW_UP_TURN_FIRST_LINE =
@@ -145,7 +142,10 @@ export async function runFollowUpPass(
         await deps.store.wokenAtomic({ id: followUp.id, turnId: last.turnId })
       ) {
         result.woken += 1;
-        deps.logger.info("Follow-up woken", { ...ids, turn_id: last.turnId });
+        deps.logger.info("Follow-up woken", {
+          ...ids,
+          conversation_turn_id: last.turnId,
+        });
       }
       return;
     }
@@ -173,7 +173,7 @@ export async function runFollowUpPass(
       result.queued += 1;
       deps.logger.info("Follow-up turn queued", {
         ...ids,
-        turn_id: woke.turnId,
+        conversation_turn_id: woke.turnId,
       });
     } else if (woke.outcome === "dropped" || woke.outcome === "held") {
       result[woke.outcome] += 1;

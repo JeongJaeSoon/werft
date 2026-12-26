@@ -38,8 +38,8 @@ import {
   testApiApp,
 } from "../testing/api-app.ts";
 import {
+  agentIn,
   allowRepositories,
-  releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
@@ -64,7 +64,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
   let send: TestApiSend;
   const committed = new Set<string>();
   let workspaceId = "";
-  let releaseId = "";
+  let agentId = "";
   const ids: Record<string, string> = {};
   const cookies: Record<string, string> = {};
 
@@ -177,7 +177,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
       "/v1/sessions",
       { ...as(who), "Idempotency-Key": crypto.randomUUID() },
       {
-        agent_release_id: releaseId,
+        agent_id: agentId,
         repository_id: "sample-app",
         message: "Write the report to out/report.md.",
       },
@@ -237,7 +237,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
     cookies.owner = await login("owner@example.com");
     await addMember("creator");
     await addMember("outsider");
-    releaseId = await releaseIn(db, workspaceId);
+    agentId = await agentIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
     // Every session runs an agent; with both members inside it (its managing
     // team), the share alone decides who sees a session.

@@ -275,7 +275,7 @@ describe("who the work is done for", () => {
           db,
           world.workspaceId,
           { kind: "agent", agentId: world.receiver.agentId as AgentId },
-          { costUsd: 0, tokens: null },
+          { costUsd: 0 },
         ),
       "no_budget",
     ],

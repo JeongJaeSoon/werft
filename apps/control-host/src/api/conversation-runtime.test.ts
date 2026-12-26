@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  FOLLOW_UP_WAKING,
   givingToolDefinitions,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
@@ -44,7 +45,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: {
@@ -115,7 +116,7 @@ describe("a mention's conversation turn", () => {
       statuses: { releaseReset: async () => {} },
       agents: {
         get: async () => ({
-          active_release: {
+          active_settings: {
             id: RELEASE,
             connection_id: "anthropic",
             runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -203,7 +204,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -252,7 +253,7 @@ describe("a mention's conversation turn", () => {
     },
   );
 
-  test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {
+  test("a mention in a channel's thread is queued with the routine draft and, once follow-ups are woken, their tool, first try or again; one in a DM with neither", async () => {
     const queuedTurns: QueuedConversationTurn[] = [];
     const mention = {
       workspaceId: WORKSPACE,
@@ -265,8 +266,12 @@ describe("a mention's conversation turn", () => {
       text: "remind me when the PR is reviewed",
       surfaceSubject: null,
     };
-    const mentionsIn = (place: "channel" | "dm") =>
+    const mentionsIn = (
+      place: "channel" | "dm",
+      waking?: typeof FOLLOW_UP_WAKING,
+    ) =>
       createMentionConversationTurns({
+        ...(waking === undefined ? {} : { waking }),
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -288,7 +293,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -313,16 +318,22 @@ describe("a mention's conversation turn", () => {
         },
       });
 
-    const channel = mentionsIn("channel");
-    await channel.start(mention as never, async () => {});
-    await channel.retry(crypto.randomUUID() as never, async () => {});
-    await mentionsIn("dm").start(mention as never, async () => {});
-    expect(queuedTurns.map((turn) => turn.follow_up_tools)).toEqual([
-      ["set_follow_up"],
-      ["set_follow_up"],
-      undefined,
-    ]);
-    // In a DM it is refused, with what works there instead.
+    const toolsWhen = async (waking?: typeof FOLLOW_UP_WAKING) => {
+      queuedTurns.length = 0;
+      const channel = mentionsIn("channel", waking);
+      await channel.start(mention as never, async () => {});
+      await channel.retry(crypto.randomUUID() as never, async () => {});
+      await mentionsIn("dm", waking).start(mention as never, async () => {});
+      return queuedTurns.map((turn) => turn.follow_up_tools);
+    };
+    const given = [["set_follow_up"], ["set_follow_up"], undefined];
+    const none = [undefined, undefined, undefined];
+    expect(await toolsWhen("on")).toEqual(given);
+    expect(await toolsWhen("record")).toEqual(none);
+    // Told nothing, it goes by the constant: turning that on brings it back.
+    expect(await toolsWhen()).toEqual(FOLLOW_UP_WAKING === "on" ? given : none);
+    // The wait is given either way. In a DM it is refused, with what works
+    // there instead.
     const wait = ["wait_for"];
     expect(queuedTurns.map((turn) => turn.wait_tools)).toEqual([
       wait,

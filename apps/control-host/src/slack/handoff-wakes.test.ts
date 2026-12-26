@@ -28,6 +28,8 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import {
+  hiddenNow,
+  hidingBy,
   makeReceiverPrivate,
   receiverSessionOf,
   storeOf,
@@ -978,6 +980,51 @@ describe("a stop reaches the work handed on from a thread", () => {
       h.call(held, READ_HANDOFFS_TOOL, { handoff_id: back.id }),
     );
     expect(text).toContain("It came to 412.");
+  });
+
+  describe("[보안] an admin hides the thread", () => {
+    const hiding = () => hidingBy(w.db, w.world.workspaceId, w.admin);
+
+    test("while the work goes on: it ends, its session is hidden too, and no answer of it wakes a turn", async () => {
+      const { thread, id } = await handedOn();
+      const sessionId = await receiverSessionOf(w.db, id);
+      const hiddenId = await hiding().hide(thread.topicId);
+      expect(await states()).toEqual([STOPPED]);
+      expect(await hiddenNow(w.db, sessionId)).toBe(true);
+      await h.apiPass();
+      await hiding().restore(hiddenId);
+      await h.apiPass();
+      expect(await h.wakes()).toEqual(QUIET);
+      expect(await wokenTurns()).toBe(0);
+    });
+
+    test("found by the session that does the work, it is the same thread", async () => {
+      const { id } = await handedOn();
+      await hiding().hide(await receiverSessionOf(w.db, id));
+      const { rows } = await sql(
+        "SELECT slack_thread_ts IS NOT NULL AS thread FROM hidden_conversations",
+      );
+      expect(rows).toEqual([{ thread: true }]);
+      expect(await states()).toEqual([STOPPED]);
+    });
+
+    test("as a pass gives the answer back to be told again: no turn is told of it", async () => {
+      const { thread } = await cameBack();
+      await hiding().hide(thread.topicId);
+      expect(await h.wakes()).toEqual(QUIET);
+      await sql("UPDATE agent_handoffs SET end_told_at = NULL");
+      expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+      expect(await wokenTurns()).toBe(0);
+    });
+
+    test("while a turn the answer woke runs: it is not woken again", async () => {
+      const { thread } = await cameBack();
+      expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+      await hiding().hide(thread.topicId);
+      expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+      expect(await h.wakes()).toEqual(QUIET);
+      expect(await wokenTurns()).toBe(1);
+    });
   });
 
   test("the agent's Slack app is closed", async () => {

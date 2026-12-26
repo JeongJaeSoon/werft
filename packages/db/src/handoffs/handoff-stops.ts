@@ -88,6 +88,22 @@ export const stopChannelHandoffs = (
   );
 
 /**
+ * An admin hides a conversation: what was handed on from it, or done for one
+ * by a session hidden with it, goes on no more, and no word of it comes back.
+ */
+export const stopHiddenHandoffs = (
+  tx: Database,
+  hidden: { topics: SQL; sessionIds: readonly string[] },
+): Promise<boolean> =>
+  stopHandoffs(
+    tx,
+    sql`(${agentHandoffs.giverTopicId} IN (${hidden.topics})
+      OR ${uuidIn(sql`${agentHandoffs.giverSessionId}`, hidden.sessionIds)}
+      OR ${uuidIn(sql`${agentHandoffs.receiverSessionId}`, hidden.sessionIds)})`,
+    "giver_stopped",
+  );
+
+/**
  * An emergency stop of an agent, or its deletion: what it handed on ends with
  * it, and whoever handed it work is told that it will not be done.
  */

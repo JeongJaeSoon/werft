@@ -27,6 +27,7 @@ import {
 import { ChevronLeft } from "lucide-react";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
+import { lookedUpText } from "../../../components/channel-text.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import {
@@ -49,7 +50,7 @@ import {
   useSlackChannelNames,
   useSlackInstructionsHead,
   useSlackJudgments,
-  useSlackNotice,
+  useSlackProactive,
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
@@ -66,32 +67,32 @@ const deferredOf = (channel: {
     ?.count ?? 0;
 
 /**
- * The instruction file M1 judges with: the active release's snapshot, and
+ * The instruction file M1 judges with: the active settings' snapshot, and
  * whether the repository's branch has moved past it (`newer`; false when
  * GitHub was not read). A refusal no retry mends (`headRefusal`, the read's
  * reason code) says where to fix it; one that may mend says nothing.
  */
 function InstructionsLine({
-  release,
+  settings,
   newer,
   headRefusal,
 }: {
-  readonly release: AgentDetail["active_release"];
+  readonly settings: AgentDetail["active_settings"];
   readonly newer: boolean;
   readonly headRefusal: unknown;
 }) {
   const { t, locale } = useI18n();
-  const snapshot = release?.instructions_snapshot;
+  const snapshot = settings?.instructions_snapshot;
   const lines: string[] = [];
-  if (!release) lines.push(t("slack.judgments.noRelease"));
+  if (!settings) lines.push(t("slack.judgments.noSettings"));
   else if (snapshot == null) lines.push(t("slack.judgments.noSnapshot"));
   else if (snapshot.kind === "no_repository")
     lines.push(t("slack.judgments.noRepository"));
   else if (snapshot.kind === "read_failed")
-    lines.push(t("agent.releases.instructionsReadFailed"));
+    lines.push(t("agent.settingsHistory.instructionsReadFailed"));
   else {
     const vars = {
-      release: formatSettingLabel(release.label, locale),
+      settings: formatSettingLabel(settings.label, locale),
       commit: snapshot.commit.slice(0, 7),
     };
     lines.push(
@@ -109,12 +110,12 @@ function InstructionsLine({
       lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
       lines.push(
-        t("agent.releases.instructionsRefused", {
+        t("agent.settingsHistory.instructionsRefused", {
           size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
         }),
       );
     if (snapshot.kind === "text" && snapshot.truncated)
-      lines.push(t("agent.releases.instructionsTruncated"));
+      lines.push(t("agent.settingsHistory.instructionsTruncated"));
   }
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -138,12 +139,8 @@ function useChannelName(agentId: string, data: Judgments | undefined) {
     agentId,
     data?.channels.map((channel) => channel.channel_id) ?? [],
   );
-  return (id: string) => {
-    const found = names.data?.items.find(
-      (item) => item.id === id && item.state === "known",
-    );
-    return found ? `#${found.name}` : t("slack.channelId", { id });
-  };
+  return (id: string) =>
+    lookedUpText(t, names.data?.items, id) ?? t("slack.channelId", { id });
 }
 
 const refused = (judgments: ReturnType<typeof useSlackJudgments>) =>
@@ -356,11 +353,11 @@ function RecentJudgments({
  */
 export function SlackAllJudgments({
   agentId,
-  activeRelease,
+  activeSettings,
   manages,
 }: {
   readonly agentId: string;
-  readonly activeRelease: AgentDetail["active_release"];
+  readonly activeSettings: AgentDetail["active_settings"];
   readonly manages: boolean;
 }) {
   const { t } = useI18n();
@@ -375,13 +372,13 @@ export function SlackAllJudgments({
   const reasonId = useId();
   const answerId = useId();
   const judgments = useSlackJudgments(agentId, manages, { reason, answer });
-  const snapshot = activeRelease?.instructions_snapshot;
+  const snapshot = activeSettings?.instructions_snapshot;
   const head = useSlackInstructionsHead(
     agentId,
-    activeRelease?.id ?? null,
+    activeSettings?.id ?? null,
     manages && snapshot != null && "commit" in snapshot,
   );
-  const rollout = useSlackNotice(agentId).data?.rollout;
+  const speaksFirst = useSlackProactive(agentId).data?.state;
   const nameOf = useChannelName(agentId, judgments.data);
   const data = shownOf(judgments, manages);
   return (
@@ -411,10 +408,10 @@ export function SlackAllJudgments({
         title={t("agentSlack.judgments.summary")}
         description={
           <>
-            {rollout === undefined ? null : (
+            {speaksFirst === undefined ? null : (
               <p className="m-0">
                 {t(
-                  rollout === "on"
+                  speaksFirst === "on"
                     ? "slack.judgments.hintOn"
                     : "slack.judgments.hintQuiet",
                 )}
@@ -426,7 +423,7 @@ export function SlackAllJudgments({
       >
         <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
           <InstructionsLine
-            release={activeRelease}
+            settings={activeSettings}
             newer={
               !head.isError && head.data?.state === "read" && head.data.newer
             }
@@ -450,24 +447,6 @@ export function SlackAllJudgments({
                         count: row.count,
                       }),
                     ),
-                  ].join(" · ")}
-                </Text>
-              ) : null}
-              {data.shadow_speech &&
-              (data.shadow_speech.speak > 0 ||
-                data.shadow_speech.quiet_called > 0) ? (
-                <Text variant="sub">
-                  {[
-                    t("slack.judgments.shadowSpeak", {
-                      count: data.shadow_speech.speak,
-                    }),
-                    t("slack.judgments.shadowSpeakCalled", {
-                      count: data.shadow_speech.speak_called,
-                    }),
-                    t("slack.judgments.shadowQuietCalled", {
-                      count: data.shadow_speech.quiet_called,
-                    }),
-                    t("slack.judgments.shadowSpeechHint"),
                   ].join(" · ")}
                 </Text>
               ) : null}

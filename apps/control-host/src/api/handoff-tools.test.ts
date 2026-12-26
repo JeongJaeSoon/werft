@@ -312,7 +312,7 @@ test("[보안] the receiver's worker is handed what the person's own session wit
   );
   // Beside each session's own ids, times and tokens, only the words differ.
   const perSession =
-    /\/((session|attempt|input)_id|\w+_at|lease_remaining_ms|token|session_credential)$/;
+    /\/((session|attempt|input)_id|\w+_at|lease_remaining_ms|token|session_credential|object_prefix)$/;
   expect(differ.filter((path) => !perSession.test(path))).toEqual([
     "/next/input/message",
   ]);

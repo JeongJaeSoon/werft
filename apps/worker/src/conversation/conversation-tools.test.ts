@@ -10,6 +10,7 @@ import {
   conversationDecisionSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
+  PROPOSAL_BODY_MAX,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
@@ -17,7 +18,6 @@ import {
   CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
-  PROPOSAL_BODY_MAX,
   PROPOSAL_FOLDED_FIELDS,
   REPOSITORY_READ_INPUT_SCHEMAS,
   REPOSITORY_READ_TOOL_DESCRIPTIONS,

@@ -236,10 +236,12 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       locale,
       {
         kind: wait.target.kind,
-        pullRequestNumber:
-          wait.target.kind === "slack_reply"
-            ? null
-            : wait.target.pullRequestNumber,
+        ...(wait.target.kind === "slack_reply"
+          ? { pullRequestNumber: null }
+          : {
+              pullRequestNumber: wait.target.pullRequestNumber,
+              commitSha: wait.target.commitSha,
+            }),
         expiresAt: wait.expiresAt,
       },
       said,

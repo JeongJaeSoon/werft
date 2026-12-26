@@ -469,10 +469,10 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     expect(page.items[0]?.agent).toEqual({
       id: agentX,
       name: "Checkout fixer",
-      release_version_no: 3,
-      release_label: "2026-10-30_14:30:28",
-      release_is_active: false,
-      release_unapplied_reason: null,
+      settings_version_no: 3,
+      settings_label: "2026-10-30_14:30:28",
+      settings_is_active: false,
+      settings_unapplied_reason: null,
       archived: false,
     });
     expect(page.items[0]?.created_by).toEqual({
@@ -550,9 +550,9 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       agent: {
         id: agentX,
         name: "Checkout fixer",
-        release_version_no: 3,
-        release_label: "2026-10-30_14:30:28",
-        release_is_active: false,
+        settings_version_no: 3,
+        settings_label: "2026-10-30_14:30:28",
+        settings_is_active: false,
       },
       created_by: { user_id: people.alice.id, display_name: "Alice Kim" },
       channel: "web",
@@ -562,9 +562,9 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       agent: {
         id: agentY,
         name: "Docs writer",
-        release_version_no: 1,
-        release_label: "2026-10-30_00:00:00",
-        release_is_active: false,
+        settings_version_no: 1,
+        settings_label: "2026-10-30_00:00:00",
+        settings_is_active: false,
       },
       created_by: { user_id: people.bob.id, display_name: "Bob Lee" },
       channel: "api",

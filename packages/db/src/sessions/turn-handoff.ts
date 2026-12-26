@@ -1,6 +1,6 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
-import { failedActionsLine } from "../action/index.ts";
+import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -9,7 +9,11 @@ import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  workLeftUnsaved,
+} from "./cut-off-input.ts";
 import {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -127,14 +131,15 @@ export async function prepareTurnHandoff(
       attemptId: attempt.id,
       workspaceId: session.workspaceId,
       redelivery,
+      unsaved: await workLeftUnsaved(tx, session),
     },
     sources,
   );
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
-  const failed = await failedActionsLine(tx, turn);
-  if (failed !== null) {
-    delivered.message = `${failed}\n\n${delivered.message}`;
+  const ended = await endedByUpdateLine(tx, turn);
+  if (ended !== null) {
+    delivered.message = `${ended}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;

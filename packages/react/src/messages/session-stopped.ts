@@ -1,6 +1,6 @@
 /**
- * A session that stopped before its first answer, and what a closed one was
- * doing outside that nobody could confirm.
+ * A session that stopped before its first answer or with its conversation
+ * hidden, and what a closed one was doing outside that nobody could confirm.
  */
 export const sessionStoppedKo = {
   "session.stopped.title": "답하기 전에 멈췄습니다",
@@ -27,9 +27,10 @@ export const sessionStoppedKo = {
   "session.unconfirmed.unnamed":
     "닫을 때 하던 일이 끝났는지 확인하지 못했습니다. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
   "session.unconfirmed.push": "GitHub {repo}에 브랜치 {branch} 올리기",
-  "session.unconfirmed.pull_request":
-    "GitHub {repo}에 브랜치 {branch}의 PR 열기",
   "session.unconfirmed.tool": "MCP 서버 {server}의 {tool}",
+  "session.pending.closedConversationHidden": "어드민이 대화를 숨겨 취소됨",
+  "session.event.conversationHidden":
+    "어드민이 이 대화를 숨겨 작업을 멈췄습니다. 글을 쓰면 이어집니다.",
 };
 
 export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
@@ -58,9 +59,11 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
   "session.unconfirmed.unnamed":
     "We could not confirm whether the work in progress finished before the session closed. It may already have taken effect, and the agent will not do it again.",
   "session.unconfirmed.push": "pushing branch {branch} to {repo} on GitHub",
-  "session.unconfirmed.pull_request":
-    "opening a pull request for branch {branch} in {repo} on GitHub",
   "session.unconfirmed.tool": "{tool} on the MCP server {server}",
+  "session.pending.closedConversationHidden":
+    "Cancelled because an admin hid the conversation",
+  "session.event.conversationHidden":
+    "This work stopped because an admin hid the conversation. Write a message to go on.",
 };
 
 export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
@@ -90,7 +93,9 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
     "閉じたときに進行中だった作業が終わったか確認できませんでした。すでに反映されている可能性があり、エージェントがやり直すことはありません。",
   "session.unconfirmed.push":
     "ブランチ {branch} を GitHub の {repo} にプッシュする作業",
-  "session.unconfirmed.pull_request":
-    "GitHub の {repo} でブランチ {branch} の PR を作成する作業",
   "session.unconfirmed.tool": "MCP サーバー {server} の {tool}",
+  "session.pending.closedConversationHidden":
+    "管理者が会話を非表示にしたため取り消し",
+  "session.event.conversationHidden":
+    "管理者がこの会話を非表示にしたため、作業を停止しました。メッセージを書くと続きます。",
 };

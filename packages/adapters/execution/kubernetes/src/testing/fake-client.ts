@@ -127,6 +127,29 @@ export class FakeKubernetes {
     return {};
   }
 
+  async patchPodMetadata(
+    namespace: string,
+    name: string,
+    metadata: {
+      annotations: Record<string, string>;
+      labels: Record<string, string>;
+    },
+  ) {
+    this.calls.push({ body: metadata, kind: "pods", name, verb: "patch" });
+    this.fail("patch", "pods");
+    const pod = this.objects.get(this.key(namespace, "pods", name));
+    if (pod === undefined) return null;
+    pod.metadata.annotations = {
+      ...(pod.metadata.annotations as Record<string, string> | undefined),
+      ...metadata.annotations,
+    };
+    pod.metadata.labels = {
+      ...(pod.metadata.labels as Record<string, string> | undefined),
+      ...metadata.labels,
+    };
+    return structuredClone(pod);
+  }
+
   /** Each Pod's whole log by name; `podLog` answers its tail. */
   readonly logs = new Map<string, string>();
 

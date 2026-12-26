@@ -30,6 +30,7 @@ import {
   DEFAULT_MAX_MANIFEST_OBJECTS,
   type ImageRuntime,
   ignoredPathsKey,
+  isRestoreRefusedReason,
   MAX_TRANSCRIPT_PART_BYTES,
   ObjectIntegrityError,
   type ObjectRef,
@@ -65,6 +66,7 @@ import {
   WorkerStartup,
   type WorkerStartupDeps,
 } from "./worker-host-startup.ts";
+import { releaseReason } from "./worker-host-types.ts";
 import { GitWorkspace } from "./workspace.ts";
 import type {
   UntrackedCapture,
@@ -218,7 +220,7 @@ function harness(
     gateway,
     logger,
     now: () => new Date("2026-09-23T00:00:00.000Z"),
-    objectPrefix: `sessions/${SESSION}/`,
+    objectPrefix: () => `sessions/${SESSION}/`,
     objects,
     workspaceRoot: workspace,
     instructionFiles: ["AGENTS.md", "CLAUDE.md"],
@@ -1615,6 +1617,38 @@ describe("a publish that fails for a reason other than the mirror", () => {
     expect(bundlePuts).toBe(1);
   });
 
+  // What the object route answers a bundle PUT without its checksum.
+  test("a bundle put answered 403 is not sent again, and the capture fails", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let bundlePuts = 0;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) {
+        bundlePuts += 1;
+        throw answered(403);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).toBeNull();
+    expect(bundlePuts).toBe(1);
+    expect(slept).toEqual([]);
+  });
+
   test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
     const slept: number[] = [];
     const h = harness({
@@ -2216,7 +2250,7 @@ describe("a checkpoint of uncommitted tracked files", () => {
     return claudeCheckpointCodec.decode(bytes);
   };
 
-  test("names the snapshot commit without judging it, so request_push can say what to do", async () => {
+  test("names the snapshot commit without judging it", async () => {
     const manifest = await manifestAfter(true);
     expect(manifest.attribution).toEqual({
       mismatches: [{ commit: manifest.workspace.gitCommit, problems: [] }],
@@ -3382,7 +3416,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
 
     await expect(refused).rejects.toBeInstanceOf(RestoreRefused);
     await expect(refused).rejects.toMatchObject({
-      code: "CHECKPOINT_UNAVAILABLE",
+      code: "CHECKPOINT_DAMAGED",
     });
     expect(await readFile(join(workspace, "left-behind.txt"), "utf8")).toBe(
       "stale\n",
@@ -3600,16 +3634,17 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       fingerprint: () => runtime,
       gateway: h.gateway,
       logger: h.logger,
-      objectPrefix: `sessions/${SESSION}/`,
+      objectPrefix: () => `sessions/${SESSION}/`,
       objects: from.objects,
       workspaceRoot: elsewhere,
       instructionFiles: ["AGENTS.md", "CLAUDE.md"],
       runtime: claude,
     });
 
+    // This worker's root is why, not the checkpoint.
     await expect(
       moved.restorePlan(await claimOf(h.gateway), neverStopped()),
-    ).rejects.toBeInstanceOf(RestoreRefused);
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
   });
 
   test("waits out an object store that stops answering for 100s, then restores without counting a failure", async () => {
@@ -3984,6 +4019,26 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
     );
   });
 
+  test("writes the checkpoint's tree over the workspace a stale volume still holds", async () => {
+    const from = await published({ instructions: true });
+    // What an earlier worker left there, before the turns run elsewhere.
+    await writeFile(join(workspace, "README.md"), "an older turn's\n");
+    await writeFile(join(workspace, "older.txt"), "gone since\n");
+    const { h, claim } = await restarted(from);
+    const stale = { ...claim, workspace_stale: true as const };
+
+    expect(await h.port.clearStale(stale, neverStopped())).toBe(false);
+    expect(await h.port.workspaceRestore(stale)).toEqual(from.ref);
+    const plan = await h.port.restorePlan(stale, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(plan).toMatchObject({ mode: "new" });
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(existsSync(join(workspace, "older.txt"))).toBe(false);
+  });
+
   test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
     const from = await published({ instructions: true });
     await workspaceGone();
@@ -4074,22 +4129,50 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
     ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
   });
 
-  test("fails the claim when the gateway cannot plan the workspace, rather than start on an empty one", async () => {
-    const from = await published();
-    await workspaceGone();
-    const { h, claim } = await restarted(from, {
-      answer: () => ({
-        status: "unavailable",
-        code: "CHECKPOINT_UNAVAILABLE",
-        reason: "the bundle is gone",
-      }),
-    });
+  test.each([
+    ["for a setting", {}, "CHECKPOINT_UNAVAILABLE"],
+    ["for its damage", { damaged: true as const }, "CHECKPOINT_DAMAGED"],
+  ])(
+    "fails the claim when the gateway cannot plan the workspace, rather than start on an empty one: %s",
+    async (_, said, code) => {
+      const from = await published();
+      await workspaceGone();
+      const { h, claim } = await restarted(from, {
+        answer: () => ({
+          status: "unavailable",
+          code: "CHECKPOINT_UNAVAILABLE",
+          reason: "the bundle is refused",
+          ...said,
+        }),
+      });
 
-    await expect(
-      h.port.restorePlan(claim, neverStopped()),
-    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
-    expect(h.port.mirror()).toBeUndefined();
-  });
+      await expect(
+        h.port.restorePlan(claim, neverStopped()),
+      ).rejects.toMatchObject({ code });
+      expect(h.port.mirror()).toBeUndefined();
+    },
+  );
+
+  test.each([
+    ["the manifest", (from: Published) => from.ref.manifest_ref],
+    ["the bundle", (from: Published) => from.manifest.workspace.bundle.key],
+  ])(
+    "releases the claim saying the checkpoint is damaged where %s went after the plan",
+    async (_, gone) => {
+      const from = await published();
+      await workspaceGone();
+      const { h, claim } = await restarted(from);
+      from.objects.remove(gone(from));
+
+      const refused = await h.port
+        .restorePlan(claim, neverStopped())
+        .catch((error: unknown) => error);
+
+      expect(
+        isRestoreRefusedReason("CHECKPOINT_DAMAGED", releaseReason(refused)),
+      ).toBe(true);
+    },
+  );
 
   test("the first checkpoint after it stands on its own: no bundle of the retired ones under it, and the new conversation's id", async () => {
     const from = await published();

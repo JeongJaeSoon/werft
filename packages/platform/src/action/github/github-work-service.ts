@@ -1,17 +1,14 @@
 import type {
   DispatchWorkflowRequest,
   DispatchWorkflowResponse,
-  GitHubCiStatusView,
   GitHubReviewOutcomeMetadata,
   GitHubWorkflowRunView,
-  PullRequestRead,
   ReceiptActor,
   RerunWorkflowRequest,
   RerunWorkflowResponse,
   SubmitPullRequestReviewRequest,
   SubmitPullRequestReviewResponse,
 } from "@werft-ai/contracts";
-import { GITHUB_CI_RUNS_MAX, isRecord } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   NOT_FOUND,
@@ -29,14 +26,13 @@ import {
   type GitHubWorkContext,
   type GrantWith,
 } from "../../github/ports/github-gate.ts";
-import { delay } from "../../polling.ts";
-import { pullRequestReadOf } from "../change-request/pull-request-read.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
   type PushActor,
   receiptBy,
   requireGitHubWrite,
 } from "../change-request/push-decision.ts";
+import type { WrittenTextCheck } from "../change-request/written-text.ts";
 import type {
   PullRequestReadable,
   RepositoryReadable,
@@ -44,6 +40,7 @@ import type {
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
+import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
 
 /** The grant this service holds: workflow runs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
@@ -92,10 +89,10 @@ export interface GitHubWorkStore
 }
 
 /**
- * GitHub work a session asks for beyond push and pull requests: dispatching an allow-listed workflow, reading a run,
- * rerunning one the platform dispatched, reviewing a pull request. Each goes
- * through the gate, which decides and issues; this service calls GitHub and
- * writes the receipt. Neither a receipt nor a log keeps dispatch inputs, a
+ * GitHub work a session asks for beyond push and pull requests: dispatching
+ * an allow-listed workflow, rerunning one the platform dispatched, reviewing
+ * a pull request. Each goes through the gate, which decides and issues; this
+ * service calls GitHub and writes the receipt. Neither a receipt nor a log keeps dispatch inputs, a
  * review's body or GitHub's error text.
  */
 export function createGitHubWorkService(deps: {
@@ -104,72 +101,9 @@ export function createGitHubWorkService(deps: {
   store: GitHubWorkStore;
   /** Redacts one line of a review body, as for a pull request body. */
   redact: (line: string) => string;
-  pollMs?: number;
-  sleep?: (ms: number) => Promise<void>;
-  /** A monotonic clock in milliseconds. */
-  now?: () => number;
+  checkText: WrittenTextCheck;
 }) {
-  const { authorization, gate, store, redact } = deps;
-  const pollMs = deps.pollMs ?? 1_000;
-  const sleep = deps.sleep ?? delay;
-  const now = deps.now ?? (() => performance.now());
-
-  /**
-   * `read` after `setup`, again until `done` or until `waitMs`, counted from
-   * the start of the call, has passed; the last value read is answered. A read
-   * still running at the deadline is dropped; with none read by then, the call
-   * fails as unavailable.
-   */
-  async function readUntil<S, T>(
-    waitMs: number | undefined,
-    setup: () => Promise<S>,
-    read: (held: S) => Promise<T>,
-    done: (value: T) => boolean,
-  ): Promise<T> {
-    const deadline = now() + (waitMs ?? 0);
-    // A waiting call must answer by its deadline even when the setup or the
-    // first read is slow, and a spent budget (0) is a deadline that has
-    // passed; one that asked for no wait (undefined) is left as it was.
-    const bounded = async <V>(work: Promise<V>): Promise<V> => {
-      if (waitMs === undefined) return await work;
-      work.catch(() => {});
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        return await Promise.race([
-          work,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(unavailable(null)),
-              Math.max(0, deadline - now()),
-            );
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-    const held = await bounded(setup());
-    let value = await bounded(read(held));
-    while (!done(value) && now() < deadline) {
-      await sleep(Math.min(pollMs, deadline - now()));
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const pending = read(held);
-      // A read dropped at the deadline must not surface as unhandled.
-      pending.catch(() => {});
-      const next = await Promise.race([
-        pending,
-        new Promise<"late">((resolve) => {
-          timer = setTimeout(
-            () => resolve("late"),
-            Math.max(0, deadline - now()),
-          );
-        }),
-      ]).finally(() => clearTimeout(timer));
-      if (next === "late") break;
-      value = next;
-    }
-    return value;
-  }
+  const { authorization, gate, store, redact, checkText } = deps;
 
   async function granted(
     actor: PushActor,
@@ -314,106 +248,20 @@ export function createGitHubWorkService(deps: {
       return { receipt_id: receiptId, run };
     },
 
-    /**
-     * With `waitMs`, reads again until the run is `completed` or that long,
-     * counted from the start of the call, has passed; the last run read is
-     * answered. A read still running at the deadline is dropped; with none read
-     * by then, the call fails as unavailable.
-     */
     async getRun(
       actor: PushActor,
       sessionId: string,
       runId: number,
-      options: { waitMs?: number; repository?: string } = {},
     ): Promise<GitHubWorkflowRunView> {
-      return await readUntil(
-        options.waitMs,
-        () =>
-          granted(actor, sessionId, "read", {
-            purpose: "actions_read",
-            ...named(options.repository),
-          }),
-        (grant) => readGitHub(() => grant.api.getWorkflowRun(runId)),
-        (run) => run.status === "completed",
-      );
-    },
-
-    /**
-     * The check runs and workflow runs of a commit, named by its sha or as
-     * the head of pull request `number`, of the session's repository or the
-     * one `repository` (`owner/name`) names. Waits as `getRun` does, until
-     * `ciStatusFinal`. Each grant is a read of that one repository.
-     */
-    async ciStatus(
-      actor: PushActor,
-      sessionId: string,
-      target: { pullRequestNumber: number } | { commitSha: string },
-      options: { waitMs?: number; repository?: string } = {},
-    ): Promise<GitHubCiStatusView> {
-      const pullRequestNumber =
-        "pullRequestNumber" in target ? target.pullRequestNumber : null;
-      return await readUntil(
-        options.waitMs,
-        async () => {
-          // CI's own switch is judged before the pull request is read.
-          const grant = await granted(actor, sessionId, "read", {
-            purpose: "actions_read",
-            ...named(options.repository),
-          });
-          if ("commitSha" in target) return { grant, sha: target.commitSha };
-          // The repository the CI grant resolved, so both reads are of one.
-          const pullRequests = await granted(actor, sessionId, "read", {
-            purpose: "pull_request_read",
-            ...(grant.context.repositoryId === null
-              ? {}
-              : { repositoryId: grant.context.repositoryId }),
-          });
-          const { pullRequest } = await readGitHub(() =>
-            pullRequests.api.getPullRequest(target.pullRequestNumber),
-          );
-          return { grant, sha: pullRequest.headSha };
-        },
-        async ({ grant, sha }) => {
-          const ci = await readGitHub(
-            () => grant.api.getCommitCi(sha, GITHUB_CI_RUNS_MAX),
-            // GitHub answers the check runs of a sha it holds no commit for so.
-            { unknownCommit: { status: 422, what: "check run lookup" } },
-          );
-          return {
-            head_sha: sha,
-            pull_request_number: pullRequestNumber,
-            check_runs: ci.checkRuns,
-            workflow_runs: ci.workflowRuns,
-            truncated: ci.truncated,
-          };
-        },
-        ciStatusFinal,
-      );
-    },
-
-    /**
-     * Pull request `number`, whoever opened it, of the session's repository or
-     * of the added one `repositoryId` names, read with a read-only token.
-     */
-    async readPullRequest(
-      actor: PushActor,
-      sessionId: string,
-      number: number,
-      repositoryId?: string,
-    ): Promise<PullRequestRead> {
-      let grant: WorkGrant;
+      const grant = await granted(actor, sessionId, "read", {
+        purpose: "actions_read",
+      });
       try {
-        grant = await granted(actor, sessionId, "read", {
-          purpose: "pull_request_read",
-          ...(repositoryId === undefined ? {} : { repositoryId }),
-        });
+        return await grant.api.getWorkflowRun(runId);
       } catch (error) {
-        throw withAttachHint(error);
+        if (!(error instanceof GitHubCallError)) throw error;
+        throw error.status === 404 ? NOT_FOUND() : unavailable(null);
       }
-      const { pullRequest } = await readGitHub(() =>
-        grant.api.getPullRequest(number),
-      );
-      return pullRequestReadOf(pullRequest, redact);
     },
 
     /**
@@ -511,6 +359,25 @@ export function createGitHubWorkService(deps: {
         opened_by_session_id: opener?.sessionId ?? null,
         opened_by_agent_id: opener?.agentId ?? null,
       };
+      const held = await checkText({ body: body.body });
+      if (held !== null) {
+        const { refusal, ...details } = held;
+        const receiptId = await store.recordReceipt({
+          ownerId: grant.context.ownerId,
+          sessionId: grant.context.sessionId,
+          ...receiptBy(actor),
+          operation: "review_pull_request",
+          status: "failed",
+          result: { ...result, reason_code: refusal },
+          error: null,
+        });
+        const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+        throw new SessionServiceError(code, message, undefined, {
+          ...details,
+          refusal,
+          receipt_id: receiptId,
+        });
+      }
       let review: { id: number; html_url: string };
       try {
         const { pullRequest } = await grant.api.getPullRequest(number);
@@ -573,67 +440,6 @@ export function createGitHubWorkService(deps: {
       return { receipt_id: receiptId, review };
     },
   };
-}
-
-const named = (repository: string | undefined) =>
-  repository === undefined ? {} : { repositoryName: repository };
-
-/** Says how a repository the session may not read yet becomes readable. */
-function withAttachHint(error: unknown): unknown {
-  if (
-    !(error instanceof SessionServiceError) ||
-    !isRecord(error.details) ||
-    (error.details.reason_code !== "repository_not_allowed" &&
-      error.details.reason_code !== "repository_none")
-  ) {
-    return error;
-  }
-  return new SessionServiceError(error.code, error.message, undefined, {
-    ...error.details,
-    hint: "This session reads pull requests of its own repository and of the repositories added to it. Once `attach_repository` adds a repository that `list_repositories` shows as `not_attached`, its pull requests can be read with its `repository_id`.",
-  });
-}
-
-/**
- * A read of GitHub: what GitHub does not know (404, or the status a read
- * answers a commit it does not hold with) is not found.
- */
-async function readGitHub<T>(
-  read: () => Promise<T>,
-  options: { unknownCommit?: { status: number; what: string } } = {},
-): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
-    if (error instanceof GitHubCallError) {
-      const { unknownCommit } = options;
-      if (
-        error.status === 404 ||
-        (unknownCommit !== undefined &&
-          error.status === unknownCommit.status &&
-          error.what === unknownCommit.what)
-      ) {
-        throw NOT_FOUND();
-      }
-      throw unavailable(null);
-    }
-    throw error;
-  }
-}
-
-/**
- * Some run is reported, every one is completed, and none is left out: a
- * truncated list may hide one still running.
- */
-export function ciStatusFinal(
-  view: Pick<GitHubCiStatusView, "check_runs" | "workflow_runs" | "truncated">,
-): boolean {
-  const runs = [...view.check_runs, ...view.workflow_runs];
-  return (
-    !view.truncated &&
-    runs.length > 0 &&
-    runs.every((run) => run.status === "completed")
-  );
 }
 
 function unavailable(receiptId: string | null): SessionServiceError {

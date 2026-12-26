@@ -107,12 +107,12 @@ export async function judgeRepositoryVersion(
     return { kind: "unavailable", detail: `secret scan ${scan.reason}` };
   }
   if (scan.findings.length > 0) {
-    // The scanner's rule and the file, never the value it matched.
+    // The scanner's rule and the line, never the value it matched.
     const unique = (values: string[]) =>
       [...new Set(values)].slice(0, MAX_LISTED).map(storable);
     blocks.push({
       rule: "secret",
-      paths: unique(scan.findings.map((finding) => finding.path)),
+      paths: unique(scan.findings.map(({ path, line }) => `${path}:${line}`)),
       samples: unique(scan.findings.map((finding) => finding.rule)),
     });
   }

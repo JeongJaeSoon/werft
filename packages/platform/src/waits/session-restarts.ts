@@ -32,6 +32,7 @@ const itemOf = ({ until, ...item }: RestartedItem) => {
           kind: item.target.kind,
           repository: item.target.repository,
           pull_request_number: item.target.pullRequestNumber,
+          commit_sha: item.target.commitSha,
           branch: item.target.branch,
         },
       };

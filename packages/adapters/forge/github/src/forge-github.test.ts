@@ -7,30 +7,21 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   type GitHubAppRole,
-  type PushRequest,
 } from "@werft-ai/contracts";
 import {
   type CatalogRepository,
-  createAuthorizationPolicy,
   createGitHubConnectionResolver,
   createGitHubGate,
   createGitHubWebhookDeliveries,
-  createPushRequestService,
   ForgeCredentialError,
   GitHubAppCheckError,
   type GitHubAppCredential,
   GitHubCallError,
   type GitHubConnectionSource,
   GitHubPermissionError,
-  type PushRefusalRecord,
-  type PushRequestStore,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import {
-  type FakeGitHub,
-  startFakeGitHub,
-  testCaller,
-} from "@werft-ai/testkit";
+import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import {
   connectionsOf,
   createAppBotUsers,
@@ -748,7 +739,7 @@ test("a run still waiting its turn behind other writes when its time passes is n
 
 describe("session writes under a stopped installation", () => {
   test.each(["suspend", "deleted"] as const)(
-    "installation %s refuses a new push request with a receipt and cuts push and PR grants",
+    "installation %s cuts push and PR grants",
     async (action) => {
       const fake = await startFakeGitHub({
         appId: 101,
@@ -765,18 +756,6 @@ describe("session writes under a stopped installation", () => {
         });
         const sessionId = "11111111-1111-4111-8111-111111111111";
         const ownerId = crypto.randomUUID();
-        const caller = testCaller(ownerId);
-        const actor = {
-          principal: {
-            kind: "api_key" as const,
-            id: "key",
-            owner_id: ownerId,
-            workspace_id: ownerId,
-            scopes: ["sessions:write" as const],
-          },
-          ownerId,
-          caller,
-        };
         const repository = {
           url: "https://github.com/acme/app.git",
           branch: "main",
@@ -795,53 +774,6 @@ describe("session writes under a stopped installation", () => {
           features: GITHUB_FEATURES_NONE,
           actions_allow: [],
         };
-        const refusals: PushRefusalRecord[] = [];
-        let created = 0;
-        const approved = { state: "approved" } as PushRequest;
-        const push = createPushRequestService({
-          authorization: createAuthorizationPolicy(),
-          catalog,
-          installations,
-          intents: {} as never,
-          source: {
-            readPushSource: async () => ({
-              status: "ready",
-              revision: 1,
-              gitCommit: "a".repeat(40),
-            }),
-            readPushSourceAt: async () => ({ status: "none" }),
-          },
-          store: {
-            findSession: async () => ({
-              repositoryId: "app",
-              policyApproval: {
-                releaseId: "release",
-                source: "release",
-                settingsRevision: null,
-              },
-              push: "allow",
-            }),
-            replayCreate: async ({
-              idempotencyKey,
-            }: {
-              idempotencyKey: string;
-            }) =>
-              created > 0 && idempotencyKey === "before"
-                ? { outcome: "replayed", request: approved }
-                : null,
-            recordRefusal: async (record: PushRefusalRecord) => {
-              refusals.push(record);
-              return "refusal-receipt";
-            },
-            create: async () => {
-              created++;
-              return {
-                outcome: "written",
-                request: approved,
-              };
-            },
-          } as unknown as PushRequestStore,
-        });
         const gate = createGitHubGate({
           catalog,
           connections,
@@ -922,43 +854,21 @@ describe("session writes under a stopped installation", () => {
           ).toBe("accepted");
         };
 
-        expect(
-          await push.create(actor, sessionId, { idempotencyKey: "before" }),
-        ).toMatchObject({ state: "approved" });
         for (const purpose of ["push", "pull_request"] as const) {
           expect(await gate.grant({ sessionId, purpose })).not.toBeNull();
         }
         const tokenCount = fake.tokenRequests.length;
 
         await changeInstallation(action);
-        for (const idempotencyKey of ["before", "stopped"]) {
-          await expect(
-            push.create(actor, sessionId, { idempotencyKey }),
-          ).rejects.toMatchObject({
-            code: "GITHUB_REFUSED",
-            details: {
-              refusal: "github_refused",
-              receipt_id: "refusal-receipt",
-            },
-          });
-        }
-        expect(refusals).toMatchObject([
-          { sessionId, operation: "request_push", refusal: "github_refused" },
-          { sessionId, operation: "request_push", refusal: "github_refused" },
-        ]);
         for (const purpose of ["push", "pull_request"] as const) {
           await expect(
             gate.grant({ sessionId, purpose }),
           ).rejects.toBeInstanceOf(ForgeCredentialError);
         }
-        expect(created).toBe(1);
         expect(fake.tokenRequests).toHaveLength(tokenCount);
 
         if (action === "suspend") {
           await changeInstallation("unsuspend");
-          expect(
-            await push.create(actor, sessionId, { idempotencyKey: "restored" }),
-          ).toMatchObject({ state: "approved" });
           expect(
             await gate.grant({ sessionId, purpose: "push" }),
           ).not.toBeNull();

@@ -15,11 +15,11 @@ import {
   createMemberService,
   createPendingRequestService,
   createPullRequestService,
-  createPushRequestService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionPushList,
   createSessionService,
   createSessionShareService,
   createUsageService,
@@ -34,7 +34,6 @@ import { API_ROUTE_DECLARATIONS } from "./openapi.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
-import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import {
   registerGitHubWorkRoutes,
   registerSessionAttributionRoutes,
@@ -70,7 +69,6 @@ const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
 // A session of no private channel, which the workspace's keys see.
 const OPEN_SESSION = "019a0000-0000-7000-8000-00000000e0a2";
-const PUSH = "019a0000-0000-7000-8000-00000000e0d1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000c1";
 const REQUESTER = "019a0000-0000-7000-8000-0000000000c3";
 const COMMIT = "a".repeat(40);
@@ -102,6 +100,7 @@ const sessions: SessionAccess = {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -172,13 +171,6 @@ function app(reached: Record<string, unknown> = {}) {
     inputs: store("inputs"),
     controls: store("controls"),
     reader: store("reader"),
-  } as never);
-  const pushes = createPushRequestService({
-    authorization,
-    store: store("pushes"),
-    intents: store("intents"),
-    source: store("source"),
-    catalog: unreached("catalog"),
   } as never);
   const api = createApiApp({
     logger: new StructuredLogger({ sinks: [] }),
@@ -271,14 +263,13 @@ function app(reached: Record<string, unknown> = {}) {
           store: store("launchRecords"),
         }),
       );
-      registerPushRequestRoutes(router, pushes);
       registerPullRequestRoutes(
         router,
         createPullRequestService({
           authorization,
-          pushes,
           store: store("pulls"),
         } as never),
+        createSessionPushList({ authorization, records: store("pushes") }),
       );
       registerGitHubWorkRoutes(
         router,
@@ -351,10 +342,10 @@ const ROUTES: Record<string, Call> = {
   answerPendingRequest: {
     body: { request_id: "req-1", kind: "permission", action: "allow" },
   },
-  createPushRequest: { body: {} },
-  listPushRequests: {},
-  getPushRequest: {},
-  openPullRequest: { body: {} },
+  listSessionPushes: {},
+  listPullRequests: {},
+  openPullRequest: { body: { head: "fix/it" } },
+  updatePullRequest: { body: { title: "hello" } },
   commentPullRequest: { body: { body: "hello" } },
   dispatchWorkflow: { body: { workflow: "ci.yml", ref: "main" } },
   getWorkflowRun: {},
@@ -388,7 +379,6 @@ const ROUTES: Record<string, Call> = {
 
 const PARAMS: Record<string, string> = {
   id: SESSION,
-  push_request_id: PUSH,
   turn_id: "1",
   run_id: "1",
   number: "1",

@@ -78,6 +78,8 @@ export const WORKSPACE_STASH_NOT_RESTORED_SUBTYPE =
 
 export const WORKSPACE_BASE_MISSING_SUBTYPE = "workspace_base_missing";
 
+export const WORKSPACE_STARTED_OVER_SUBTYPE = "workspace_started_over";
+
 /**
  * What merging a checkpoint onto a branch that moved on could not settle or
  * carry, when the commit the checkpoint stood on was gone.
@@ -89,13 +91,35 @@ export type ReplacedBase = {
   kept: number;
   /** Files whose staged-only content is beside them. */
   staged: number;
-  /** Commits not pushed, which are uncommitted changes now. */
+  /** Commits of the session's, which are uncommitted changes now. */
   commits: number;
   /** Other local branches whose commits stay in the old checkpoint only. */
   branches: number;
   /** Stash entries that stay in the old checkpoint only. */
   stashes: number;
+  /** Others' branches the session had merged, gone from the remote. */
+  lost?: LostBranches | undefined;
 };
+
+export const MAX_LOST_BRANCHES = 3;
+
+/** `branches` are the names that may be shown, `count` all there were. */
+export type LostBranches = { branches: string[]; count: number };
+
+function lostBranchesOf(value: unknown): LostBranches | undefined {
+  const record = asRecord(value);
+  if (record === null) return undefined;
+  const branches = (Array.isArray(record.branches) ? record.branches : [])
+    .filter(
+      (name): name is string =>
+        typeof name === "string" && UNRESTORED_PATH_PATTERN.test(name),
+    )
+    .slice(0, MAX_LOST_BRANCHES);
+  const count = Number.isSafeInteger(record.count)
+    ? Math.max(record.count as number, branches.length)
+    : branches.length;
+  return count > 0 ? { branches, count } : undefined;
+}
 
 /** What a `workspace_base_missing` event says; null for anything else. */
 export function replacedBaseOf(data: unknown): ReplacedBase | null {
@@ -111,6 +135,7 @@ export function replacedBaseOf(data: unknown): ReplacedBase | null {
     typeof value === "number" && Number.isSafeInteger(value) && value > 0
       ? value
       : 0;
+  const lost = lostBranchesOf(record.lost);
   return {
     conflicts: count(record.conflicts),
     kept: count(record.kept),
@@ -118,6 +143,7 @@ export function replacedBaseOf(data: unknown): ReplacedBase | null {
     commits: count(record.commits),
     branches: count(record.branches),
     stashes: count(record.stashes),
+    ...(lost === undefined ? {} : { lost }),
   };
 }
 
@@ -154,6 +180,29 @@ export function stashLeftOutOf(data: unknown): StashLeftOut | null {
     skipped: count(record.skipped),
   };
   return left.ignored + left.overLimit + left.skipped === 0 ? null : left;
+}
+
+export const UNSAVED_WORK_DROPPED_SUBTYPE = "unsaved_work_dropped";
+
+/**
+ * What an `unsaved_work_dropped` event says: when the checkpoint the session
+ * goes on from was saved, null for a session never saved. Null for anything
+ * else.
+ */
+export function unsavedWorkOf(
+  data: unknown,
+): { savedAt: string | null } | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    record.subtype !== UNSAVED_WORK_DROPPED_SUBTYPE
+  ) {
+    return null;
+  }
+  return {
+    savedAt: typeof record.saved_at === "string" ? record.saved_at : null,
+  };
 }
 
 /**

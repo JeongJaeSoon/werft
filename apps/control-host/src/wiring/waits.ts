@@ -1,5 +1,4 @@
 import {
-  branchPushesOf,
   createPostgresEndingNoticeStore,
   createPostgresPendingRequests,
   createPostgresSessionEndingReadStore,
@@ -48,7 +47,6 @@ export const waitReaderOf = (db: Database, gate: WaitGate) =>
   createWaitGitHubReader({
     gate,
     quota: createPostgresSessionOutcomes(db),
-    branchPushes: (target) => branchPushesOf(db, target),
   });
 
 /**

@@ -13,9 +13,7 @@ import {
   createPostgresSessionShareStore as createSessionShareStore,
   sessionAudienceCount,
 } from "./access-control/session-shares.ts";
-import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
-import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
-import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import { createPostgresPushTargets as createPushTargetsWith } from "./action/push-targets.ts";
 import {
   createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
   readAgentBudget,
@@ -73,6 +71,10 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import {
+  createPostgresAchievementJudgments as createAchievementJudgmentsWith,
+  createPostgresJudgmentEgress as createJudgmentEgressWith,
+} from "./sessions/achievement-judgments.ts";
 import { agentsNamedIn } from "./sessions/agent-names.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -95,7 +97,10 @@ import {
   agentOwnAddresses,
   cutAgentAddresses,
 } from "./sessions/egress-destinations.ts";
-import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
+import {
+  settleAtHeldIn,
+  settleEstimatedIn,
+} from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -125,7 +130,6 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
-import { noticeSent } from "./surface/action-notice-sent.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import {
   enqueueApprovalWaitDm,
@@ -138,6 +142,7 @@ import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
+  sessionHeld,
 } from "./surface/emergency-stop-hold.ts";
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
@@ -198,10 +203,7 @@ export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
-export * from "./action/push-follow-ups.ts";
-export * from "./action/push-intents.ts";
-export { branchPushesOf } from "./action/push-request-reads.ts";
-export * from "./action/push-requests.ts";
+export * from "./action/retired-pushes.ts";
 export * from "./action/session-pushes.ts";
 export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
@@ -242,6 +244,10 @@ export type {
   DueTopicReturns,
   TopicReturnsJudged,
 } from "./conversations/handoff-wakes.ts";
+export {
+  bookedDeletions,
+  releasedDeletions,
+} from "./conversations/hidden-conversations.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -350,6 +356,7 @@ export {
   createPostgresRoutineStore,
 } from "./routines/index.ts";
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
+export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -446,6 +453,7 @@ export {
   type StoredProgressNote,
 } from "./sessions/progress-notes.ts";
 export {
+  attachedRepositoryEnvironment,
   claimRepositoryEnvironment,
   createPostgresRepositoryCommandStore,
   repositoryTurnInstructions,
@@ -464,6 +472,7 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 export * from "./slack-wake.ts";
+export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's
@@ -554,16 +563,11 @@ export const createSessionUnitOfWorkWithoutSurface = (
 export const createPostgresWorkerPendingStore = (db: Database) =>
   createWorkerPendingStoreWith(db, slackSessionThreadNotices);
 
-/** The push requests: an ended push tells the thread. */
-export const createPostgresPushRequests = (db: Database) =>
-  createPushRequestsWith(db, slackSessionThreadNotices, emergencyStopHolds);
-
-/** The push intents: an ended intent tells the thread. */
-export const createPostgresPushIntents = (db: Database) =>
-  createPushIntentsWith(db, slackSessionThreadNotices, emergencyStopHolds);
+export const createPostgresPushTargets = (db: Database) =>
+  createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, emergencyStopHolds);
+  createGitHubGateStoreWith(db, sessionHeld);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -981,6 +985,14 @@ export const createPostgresSessionPurge = (
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, continuationSources);
 
+/** The achievement judgments: a session with a deleted source is not judged. */
+export const createPostgresAchievementJudgments = (db: Database) =>
+  createAchievementJudgmentsWith(db, sessionSources);
+
+/** The judge's calls, of the sessions that are judged alone. */
+export const createPostgresJudgmentEgress = (db: Database) =>
+  createJudgmentEgressWith(db, sessionSources);
+
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>
   createSessionFleetWith(db, sessionSources);
@@ -1024,18 +1036,16 @@ export const createPostgresSchedulerStore = (
   options: Parameters<typeof createSchedulerStoreWith>[2],
 ) => createSchedulerStoreWith(db, workerSources, options);
 
-/** The pull request drain: an opened PR the thread already heard of is updated. */
-export const createPostgresPullRequestDrain = (db: Database) =>
-  createPullRequestDrainWith(db, {
-    noticeSent,
-    enqueueActionNotice: slackSessionThreadNotices.enqueueActionNotice,
-  });
-
 /** The reconciler's settle of unknown reservations whose call can no longer run. */
 export const settleDeadUnknownBudget = (
   db: Database,
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
-) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
+) =>
+  settleDeadUnknownBudgetWith(
+    db,
+    { conversationTurnEnded, settleSessionCall: settleAtHeldIn },
+    input,
+  );
 
 export {
   credentialLifetimesSection,
@@ -1107,6 +1117,14 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export {
+  type ConversationDeletionRun,
+  createPostgresConversationDeletion,
+} from "./surface/conversation-deletion.ts";
+export {
+  createPostgresConversationHiding,
+  createPostgresHideAsks,
+} from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";
@@ -1122,6 +1140,7 @@ export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
+export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";

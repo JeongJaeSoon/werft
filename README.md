@@ -4,7 +4,7 @@
 
 # Werft
 
-Werft is a self-hosted platform where a company builds AI agents and runs them on its own infrastructure.
+Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. Agents talk with your team in Slack and on the web, run on a schedule and suggest work themselves. When they get stuck or need approval, they ask the right person. Give them work such as sorting customer inquiries, weekly reports, research or code changes.
 
 ## What you can do
 

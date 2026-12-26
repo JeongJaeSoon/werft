@@ -278,7 +278,7 @@ describe("what can do nothing for now keeps nobody else waiting", () => {
         db,
         of.workspaceId,
         { kind: "agent", agentId: of.giver.agentId as AgentId },
-        { costUsd: 0, tokens: null },
+        { costUsd: 0 },
       );
     }
     const id = await handIn(db, world);
