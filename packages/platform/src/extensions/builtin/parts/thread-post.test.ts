@@ -372,7 +372,7 @@ describe("the post tool of the werft server", () => {
       content: [
         {
           type: "text",
-          text: "Not posted: this text was accepted before and did not get to the thread. It is not sent again. Tell the requester it was not posted.",
+          text: "Not posted: this text was accepted before and did not get to the thread. It is not sent again unless the requester is shown this text and approves it. Tell the requester it was not posted.",
         },
       ],
     });

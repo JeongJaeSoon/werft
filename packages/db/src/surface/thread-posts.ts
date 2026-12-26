@@ -41,7 +41,11 @@ import {
   spendCallApproval,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
+import {
+  mayBeInSlack,
+  reopenClosedByOlderImage,
+  retireUnsent,
+} from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
 
@@ -183,23 +187,28 @@ async function madeOf(
   };
 }
 
-/** What became of the same text posted before; null when it was not. */
+/**
+ * What became of the same text posted before; null when it was not, and
+ * `not_sent` when it surely never got to Slack.
+ */
 async function postedBefore(
   tx: Database,
   dedupeKey: string,
-): Promise<ThreadPostOutcome | null> {
+): Promise<ThreadPostOutcome | "not_sent" | null> {
   const [earlier] = await tx
-    .select({ status: slackOutbox.status })
+    .select({
+      status: slackOutbox.status,
+      taken: sql<boolean>`${mayBeInSlack(sql.raw('"slack_outbox"'))}`,
+    })
     .from(slackOutbox)
     .where(eq(slackOutbox.dedupeKey, dedupeKey));
+  if (earlier?.taken) return "unsure";
   switch (earlier?.status) {
     case undefined:
       return null;
-    case "uncertain":
-      return "unsure";
     case "failed":
       if ((await reopenClosedByOlderImage(tx, dedupeKey)) === 0) {
-        return "undelivered";
+        return "not_sent";
       }
       await wakeSlack(tx, "outbox");
       return "posted";
@@ -392,8 +401,14 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         }
         const dedupeKey = threadPostDedupeKey({ ...to, ...input });
         const before = await postedBefore(tx, dedupeKey);
-        if (before !== null) return before;
+        if (before !== null && before !== "not_sent") return before;
         const reviewed = await requesterApproved(tx, to, input);
+        // One that never got to Slack goes again only on a new approval, as
+        // a row of its own.
+        if (before === "not_sent") {
+          if (!reviewed) return "undelivered";
+          await retireUnsent(tx, dedupeKey);
+        }
         if (mode === "review" && !reviewed) {
           await refuse(
             "post_unapproved",

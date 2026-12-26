@@ -7,7 +7,11 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { closedByOlderImage } from "./attached-outbox-rows.ts";
+import {
+  closedByOlderImage,
+  mayBeInSlack,
+  POSTED_AGAIN,
+} from "./attached-outbox-rows.ts";
 import { stopCovers } from "./emergency-stop-hold.ts";
 
 /** Read by the turns' end index, so a pass never reads all there ever were. */
@@ -39,8 +43,9 @@ const attachment = (sessionId: SQL) => sql`
  * Not a turn its person stopped, one they refused a post of or were told a
  * post of was held back, one another turn takes up again, or one told of
  * already. One that failed is given a minute to be taken up again. Not a post
- * whose message was deleted, one an older image closed that still goes, or one
- * of a channel under an emergency stop, which takes no line until it is over.
+ * whose message was deleted, one whose text was posted again, one an older
+ * image closed that still goes, or one of a channel under an emergency stop,
+ * which takes no line until it is over.
  */
 export async function unpostedAttachedTurns(
   db: Database,
@@ -79,7 +84,7 @@ export async function unpostedAttachedTurns(
     await db.execute(sql`
       SELECT ${PLACE}, o.sources_turn AS turn,
         json_build_object('id', o.id, 'end', CASE
-          WHEN o.status = 'uncertain' THEN 'unconfirmed'
+          WHEN ${mayBeInSlack(sql.raw("o"))} THEN 'unconfirmed'
           WHEN o.error_code = ${OUTSIDERS_PRESENT_CODE} THEN 'guest'
           ELSE 'failed' END) AS post
       FROM slack_outbox o ${attachment(sql`o.session_id`)}
@@ -87,6 +92,7 @@ export async function unpostedAttachedTurns(
         AND o.status IN ('failed', 'uncertain')
         AND o.created_at > now() - ${POSTS_LOOKED_BACK}
         AND o.kind = 'thread_post'
+        AND o.error_code IS DISTINCT FROM ${POSTED_AGAIN}
         AND ${closedByOlderImage(sql.raw("o"))} IS NOT TRUE
         AND NOT EXISTS (
           SELECT 1 FROM slack_outbox n

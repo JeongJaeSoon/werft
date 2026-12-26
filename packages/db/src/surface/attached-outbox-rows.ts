@@ -30,6 +30,40 @@ export const closedByOlderImage = (row: SQL) => sql`(
   AND ${row}.created_at > now() - interval '1 day'
   AND ${ofAttachedSession(row)})`;
 
+/**
+ * Slack may hold outbox row `row`: it never confirmed it, or took it without
+ * naming its post.
+ */
+export const mayBeInSlack = (row: SQL) => sql`(
+  ${row}.status = 'uncertain'
+  OR (${row}.status = 'failed' AND ${row}.error_code IS NOT DISTINCT FROM 'missing_ts'))`;
+
+/** The code of a post that never got to Slack, once its text is posted again. */
+export const POSTED_AGAIN = "posted_again";
+
+/**
+ * Leaves the key of a post that never got to Slack to the row that posts its
+ * text again. The row stays, never sent and told of no more. One no longer
+ * failed keeps its key, and then takes the new row's place.
+ */
+export async function retireUnsent(
+  tx: Database,
+  dedupeKey: string,
+): Promise<void> {
+  await tx
+    .update(slackOutbox)
+    .set({
+      errorCode: POSTED_AGAIN,
+      dedupeKey: sql`'thread_post_again:' || ${slackOutbox.id}`,
+    })
+    .where(
+      and(
+        eq(slackOutbox.dedupeKey, dedupeKey),
+        eq(slackOutbox.status, "failed"),
+      ),
+    );
+}
+
 /** Has what an older image closed wait to be sent again; how many rows. */
 export async function reopenClosedByOlderImage(
   db: Database,

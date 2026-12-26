@@ -19,6 +19,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
@@ -325,14 +326,136 @@ describe("a post of a session attached to a thread", () => {
     });
   }
 
-  test("the same text again, of a send Slack never confirmed, is told nothing is known of it, and is not sent twice", async () => {
-    const of = await session();
-    expect(await post(of, "The summary.")).toBe("posted");
-    await client.query("UPDATE slack_outbox SET status = 'uncertain'");
-    expect(await post(of, "The summary.")).toBe("unsure");
-    expect((await outboxRows()).map((row) => row.status)).toEqual([
-      "uncertain",
-    ]);
+  test.each([
+    ["never confirmed", "uncertain", "lease_expired"],
+    ["took without naming its post", "failed", "missing_ts"],
+  ])(
+    "the same text again, of a send Slack %s, is told nothing is known of it, and is not sent twice, approved anew or not",
+    async (_name, status, code) => {
+      const of = await session();
+      expect(await post(of, "The summary.")).toBe("posted");
+      await client.query(
+        "UPDATE slack_outbox SET status = $1, error_code = $2",
+        [status, code],
+      );
+      expect(await post(of, "The summary.")).toBe("unsure");
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("unsure");
+      expect((await outboxRows()).map((row) => row.status)).toEqual([status]);
+      expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
+        { post: { end: "unconfirmed" } },
+      ]);
+    },
+  );
+
+  describe("that surely never got to Slack", () => {
+    const outbox = () => createPostgresSlackOutboxStore(db);
+    const claimed = () => outbox().claim({ limit: 10, leaseMs: 30_000 });
+    /** Posts the text, and ends its row unsent for `code`. */
+    const unsent = async (
+      code: string,
+      of: { sessionId: string; attemptId: string },
+    ) => {
+      expect(await post(of, "The summary.")).toBe("posted");
+      const [row, ...more] = await claimed();
+      if (row === undefined) throw new Error("the post was not claimed");
+      expect(more).toEqual([]);
+      await outbox().settle(row, { status: "failed", errorCode: code });
+    };
+    const ends = async () =>
+      (
+        await client.query<{ status: string; error_code: string | null }>(
+          "SELECT status, error_code FROM slack_outbox ORDER BY created_at, status",
+        )
+      ).rows.map((row) => [row.status, row.error_code]);
+
+    test.each([
+      ["a guest's coming in stopped", "outsiders_present"],
+      ["Slack kept putting off", "ratelimited"],
+      ["Slack was down for", "http_503"],
+      ["whose channel another organization shared then", "channel_shared"],
+      ["whose channel Slack never told of", "sharing_unconfirmed"],
+    ])(
+      "a post %s goes once its person approves it anew, once",
+      async (_name, code) => {
+        const of = await session();
+        await unsent(code, of);
+        expect(await post(of, "The summary.")).toBe("undelivered");
+        expect(await claimed()).toEqual([]);
+
+        await approve(of, "The summary.");
+        const said = await Promise.all([
+          post(of, "The summary."),
+          post(of, "The summary.", "req_other"),
+        ]);
+        expect(said.sort()).toEqual(["duplicate", "posted"]);
+        // Nobody is told of the one that did not go: its text is on its way.
+        expect(await unpostedAttachedTurns(db, 10)).toEqual([]);
+
+        const [row, ...more] = await claimed();
+        if (row === undefined) throw new Error("the post was not claimed");
+        expect(more).toEqual([]);
+        expect(row.body).toEqual({ text: "The summary.", locale: "ko" });
+        expect(await outbox().beginSend(row)).not.toBe(false);
+        await outbox().settle(row, {
+          status: "sent",
+          slackTs: "1700000000.000300",
+        });
+        expect(await ends()).toEqual([
+          ["failed", "posted_again"],
+          ["sent", null],
+        ]);
+        await approve(of, "The summary.");
+        expect(await post(of, "The summary.")).toBe("duplicate");
+        await outbox().closeUnaddressed();
+        expect(await claimed()).toEqual([]);
+      },
+    );
+
+    test("is told of again when the second one does not go either, and takes another approval", async () => {
+      const of = await session();
+      await unsent("ratelimited", of);
+      await approve(of, "The summary.");
+      await unsent("ratelimited", of);
+      expect(await unpostedAttachedTurns(db, 10)).toHaveLength(1);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await ends()).toEqual([
+        ["failed", "posted_again"],
+        ["failed", "posted_again"],
+        ["pending", null],
+      ]);
+    });
+
+    test("goes once with an older image closing rows beside this one", async () => {
+      const of = await session();
+      // As its pass closes a row of a session with no link.
+      const olderPass = () =>
+        client.query(
+          "UPDATE slack_outbox SET status = 'failed', error_code = 'not_addressed', claim_token = NULL, lease_expires_at = NULL WHERE status = 'pending'",
+        );
+      await unsent("outsiders_present", of);
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+      let begun = 0;
+      for (let pass = 0; pass < 3; pass += 1) {
+        await olderPass();
+        await outbox().closeUnaddressed();
+        for (const row of await claimed()) {
+          if ((await outbox().beginSend(row)) !== false) begun += 1;
+          await outbox().settle(row, {
+            status: "sent",
+            slackTs: "1700000000.000300",
+          });
+        }
+      }
+      expect(begun).toBe(1);
+      expect(await ends()).toEqual([
+        ["failed", "posted_again"],
+        ["sent", null],
+      ]);
+    });
   });
 
   test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {
@@ -870,6 +993,18 @@ describe("a post's row when it is claimed", () => {
       ]);
     });
 
+    test("a row of a session attached to no thread stays closed", async () => {
+      const of = await both();
+      await closedByOlder();
+      await client.query("DELETE FROM thread_personal_sessions");
+      expect(await reopenClosedByOlderImage(db)).toBe(0);
+      await client.query(
+        "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', '1700000000.000100', $5, 'allow')",
+        [of.sessionId, WORKSPACE, AGENT, INSTALL, OWNER],
+      );
+      expect(await reopenClosedByOlderImage(db)).toBe(2);
+    });
+
     test("a post of more than a day ago does not go any more, and its person is told", async () => {
       await both();
       await closedByOlder("25 hours");
@@ -1090,6 +1225,27 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await post(of, SECRET_TEXT)).toBe("unapproved");
     await client.query("DELETE FROM approval_spends");
     await client.query("DELETE FROM pending_requests");
+  });
+
+  test("an approval kept for the session posts the text it was given on, once, and no other", async () => {
+    const of = await session();
+    await reviewAll(true);
+    await listed(of);
+    await approve(of, "The summary.");
+    await client.query(
+      `UPDATE pending_requests SET session_allow_subject = allow_subject,
+         answer = '{"decision":"allow","remember":"session"}'::jsonb
+       WHERE session_id = $1`,
+      [of.sessionId],
+    );
+    expect(await post(of, "The summary.")).toBe("posted");
+    expect(await post(of, "Another text.")).toBe("unapproved");
+    // Nor does it post the same text again, had the post not got there.
+    await client.query(
+      "UPDATE slack_outbox SET status = 'failed', error_code = 'ratelimited'",
+    );
+    expect(await post(of, "The summary.")).toBe("undelivered");
+    expect(await outboxRows()).toHaveLength(1);
   });
 
   test("an engine in auto mode is held to an approval under review too", async () => {

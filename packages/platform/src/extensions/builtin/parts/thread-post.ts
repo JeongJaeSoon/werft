@@ -34,7 +34,7 @@ const SAID: Record<ThreadPostOutcome, string> = {
   duplicate:
     "This text was accepted for the thread before. It is not posted again.",
   undelivered:
-    "Not posted: this text was accepted before and did not get to the thread. It is not sent again. Tell the requester it was not posted.",
+    "Not posted: this text was accepted before and did not get to the thread. It is not sent again unless the requester is shown this text and approves it. Tell the requester it was not posted.",
   unsure:
     "This text was sent to the thread before, and Slack never confirmed it, so whether it is there is not known. It is not sent again. The requester is told to look.",
   masked:
