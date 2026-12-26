@@ -324,17 +324,18 @@ export async function holdsAnything(
 
 /**
  * The sessions, its own first: with `visible`, whether the viewer may see it,
- * whatever hid it.
+ * whatever hid it, and `handed`, whether it does work another agent handed on.
  */
 async function seenBy(
   db: Database,
   held: readonly HeldSession[],
   viewer: SessionViewer,
-): Promise<(HeldSession & { visible: boolean })[]> {
+): Promise<(HeldSession & { visible: boolean; handed: boolean })[]> {
   if (held.length === 0) return [];
-  const rows = rowsOf<{ id: string; visible: boolean }>(
+  const rows = rowsOf<{ id: string; visible: boolean; handed: boolean }>(
     await db.execute(sql`
       SELECT ${sessions.id}::text AS id,
+        ${sessions}.handed_by_agent_id IS NOT NULL AS handed,
         ${sessionVisibleTo(db, viewer)} IS TRUE AS visible
       FROM ${sessions} WHERE ${sessions.id} IN ${idsIn(held.map(({ id }) => id))}
       ORDER BY ${sessions.createdAt}, ${sessions.id}`),
@@ -519,12 +520,17 @@ export async function readPlace(
   const own = held.filter((session) => session.relation === "own");
   const seen =
     own.some((session) => session.visible) || topics.some((t) => t.visible);
+  // Work handed on names the conversation only once nothing else of it is left.
+  const spoken =
+    topics.length > 0 || own.some((session) => !session.handed)
+      ? own.filter((session) => !session.handed)
+      : own;
   // The one it was found by, if they see it, else the first they do.
   const named =
-    own.find((s) => s.visible && s.id === place.sessionId) ??
-    own.find((s) => s.visible) ??
-    own.find((s) => s.id === place.sessionId) ??
-    own[0];
+    spoken.find((s) => s.visible && s.id === place.sessionId) ??
+    spoken.find((s) => s.visible) ??
+    spoken.find((s) => s.id === place.sessionId) ??
+    spoken[0];
   const topic = topics[0];
   const nameId = named?.id ?? topic?.id;
   if (nameId === undefined) return null;

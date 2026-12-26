@@ -14,10 +14,12 @@ import {
   besideAgent,
   copyOf,
   HIDING_TEAM,
+  type HidingTopic,
   type HidingWorld,
   hidingDm,
   hidingThread,
   hidingWorld,
+  openedSession,
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import { releaseBookedDeletions } from "./booked-deletions.ts";
@@ -247,6 +249,124 @@ test("[보안] somebody else's private session is not named to who only wrote in
   expect((await told()).Asker).toMatchObject([
     ["conversation_hidden_yours", { short_id: mine.topicId.slice(0, 8) }],
   ]);
+});
+
+/** Work the thread's turn, or its session, handed another agent: the session that does it. */
+async function handedOn(
+  { topicId, turnId, conversationId, sessionId }: HidingTopic,
+  by: "thread" | "session",
+): Promise<string> {
+  const other = await besideAgent(db, world);
+  const receiverId = await openedSession(db, other, world.member, null);
+  await db.execute(sql`
+    UPDATE sessions SET handed_by_agent_id = ${world.agentId}::uuid,
+      handed_from_session_id = ${by === "session" ? sessionId : null}::uuid
+    WHERE id = ${receiverId}::uuid`);
+  const from =
+    by === "session"
+      ? {
+          columns: sql`giver_session_id, giver_turn_sequence`,
+          values: sql`${sessionId}::uuid, 1`,
+        }
+      : {
+          columns: sql`giver_topic_id, giver_turn_id, giver_source_ts, conversation_id`,
+          values: sql`${topicId}::uuid, ${turnId}::uuid, '1.1', ${conversationId}::uuid`,
+        };
+  await db.execute(sql`
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, send_key, asked_by_user_id, person_wrote_at, state,
+      receiver_session_id, opened_at, ${from.columns})
+    VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${other.agentId}::uuid, 'one',
+      ${idOf(world.member)}::uuid, now(), 'working', ${receiverId}::uuid,
+      now(), ${from.values})`);
+  return receiverId;
+}
+
+test.each(["thread", "session"] as const)(
+  "work a %s handed on: every notice names the agent its person spoke with",
+  async (by) => {
+    const started = async () => {
+      const mine = await hidingThread(db, world, ts());
+      return { mine, work: await handedOn(mine, by) };
+    };
+    const hidden = await started();
+    await store.hide({
+      ...actIn(world, world.admin),
+      ref: { by: "id", id: hidden.work },
+      reason: "other",
+      keep: [],
+    });
+    const done = await started();
+    const granted = await ask(done.mine.sessionId);
+    await store.hide({
+      ...actIn(world, world.admin),
+      requestId: granted?.id ?? "",
+    });
+    const stays = await started();
+    const refused = await ask(stays.mine.sessionId);
+    await store.refuse({
+      ...actIn(world, world.admin),
+      requestId: refused?.id ?? "",
+    });
+
+    const { Asker, Owner } = await told();
+    const at = ({ mine }: typeof hidden) => ({
+      agent_id: world.agentId,
+      place: "thread",
+      short_id: mine.sessionId.slice(0, 8),
+    });
+    expect(Asker).toMatchObject([
+      ["conversation_hidden_yours", at(hidden)],
+      ["conversation_hide_done", at(done)],
+      ["conversation_hide_refused", at(stays)],
+    ]);
+    expect(
+      (Owner as [string, unknown][]).filter(
+        ([kind]) => kind === "conversation_hidden",
+      ),
+    ).toMatchObject([
+      ["conversation_hidden", at(hidden)],
+      ["conversation_hidden", at(done)],
+    ]);
+  },
+);
+
+test("a thread that opened nothing but handed work is named by itself", async () => {
+  const mine = await hidingThread(db, world, ts());
+  const work = await handedOn(mine, "thread");
+  await db.execute(sql`
+    DELETE FROM conversation_turn_sessions
+    WHERE session_id = ${mine.sessionId}::uuid`);
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: work },
+    reason: "other",
+    keep: [],
+  });
+  const facts = {
+    agent_id: world.agentId,
+    place: "thread",
+    short_id: mine.topicId.slice(0, 8),
+  };
+  expect(await told()).toMatchObject({
+    Asker: [["conversation_hidden_yours", facts]],
+    Owner: [["conversation_hidden", facts]],
+  });
+});
+
+test("handed work whose conversation is gone is still hidden by its own session", async () => {
+  const mine = await hidingThread(db, world, ts());
+  const work = await handedOn(mine, "thread");
+  await db.execute(sql`
+    DELETE FROM agent_handoffs WHERE receiver_session_id = ${work}::uuid`);
+  const hidden = await store.hide({
+    ...actIn(world, world.primaryOwner),
+    ref: { by: "id", id: work },
+    reason: "other",
+    keep: [],
+  });
+  expect(hidden.outcome).toBe("hidden");
 });
 
 test("the primary owner alone is told once of the booked deletions let go", async () => {

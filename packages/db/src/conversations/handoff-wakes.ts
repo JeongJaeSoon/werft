@@ -40,7 +40,7 @@ import {
   type WokenPlace,
   writeWokenTurn,
 } from "./follow-up-wake.ts";
-import { lockedTopicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
 
 // What wakes an agent in a conversation's thread with what the agents it
@@ -81,12 +81,25 @@ type EndedWake = {
   end_reason: string | null;
   ended_at: Date | string | null;
   first_woken_at: Date | string;
-  /** Whether an admin hid the conversation, which stopped the turn. */
-  hidden: boolean;
 };
 
-function endOf({ state, end_reason: endReason, hidden }: EndedWake) {
-  if (state === null || hidden || STOPPED.has(endReason)) return "stopped";
+/**
+ * An admin hides the topics, whose turns have ended: none that an answer woke
+ * is brought back, however soon the topics are restored. The end of the turn
+ * does not say so by itself, as a runtime that stops ends one the same way.
+ */
+export async function giveUpWakesOfTopics(
+  tx: Database,
+  topicIds: SQL,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE handoff_wakes k SET state = 'given_up' FROM conversation_turns t
+    WHERE t.id = k.turn_id AND t.topic_id IN (${topicIds})
+      AND k.state = 'open' AND t.state <> 'decided'`);
+}
+
+function endOf({ state, end_reason: endReason }: EndedWake) {
+  if (state === null || STOPPED.has(endReason)) return "stopped";
   // A post it read was deleted: the next is told what is left of the words.
   if (endReason === "voided_by_delete") return "not_run";
   return wokenConversationTurn({ decided: state === "decided", endReason });
@@ -273,7 +286,6 @@ export function createPostgresTopicHandoffWakes(
             coalesce(t.end_reason, (SELECT q.outcome ->> 'reason'
               FROM conversation_turn_queue q WHERE q.turn_id = t.id))
               AS end_reason,
-            ${topicIdHidden(sql`t.topic_id`)} AS hidden,
             (SELECT min(first.created_at) FROM handoff_wakes first
               WHERE first.input_id = k.input_id) AS first_woken_at
           FROM handoff_wakes k

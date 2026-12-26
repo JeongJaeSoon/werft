@@ -1017,13 +1017,34 @@ describe("a stop reaches the work handed on from a thread", () => {
       expect(await wokenTurns()).toBe(0);
     });
 
-    test("while a turn the answer woke runs: it is not woken again", async () => {
+    test("while a turn the answer woke waits to run: it is not woken again, however soon the thread is restored", async () => {
       const { thread } = await cameBack();
       expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
-      await hiding().hide(thread.topicId);
-      expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+      await hiding().restore(await hiding().hide(thread.topicId));
       expect(await h.wakes()).toEqual(QUIET);
       expect(await wokenTurns()).toBe(1);
+    });
+
+    test("once the woken turn answered: what it was told stays told", async () => {
+      const { thread } = await cameBack();
+      await h.wakes();
+      await w.runNext(REPLY);
+      await hiding().restore(await hiding().hide(thread.topicId));
+      expect(await h.wakes()).toEqual(QUIET);
+      const { rows } = await sql("SELECT state FROM handoff_wakes");
+      expect(rows).toEqual([{ state: "taken" }]);
+    });
+
+    test("before the work began: it ends and opens no session", async () => {
+      const thread = await w.newThread();
+      const asked = await w.askedTurn(thread.topicId);
+      await h.within(asked.turnId, (held) => h.handOff(held, receiver));
+      await w.answered(asked.turnId);
+      await hiding().hide(thread.topicId);
+      await h.apiPass();
+      const [given] = await h.given();
+      expect(given?.endReason).toBe("giver_stopped");
+      expect(given?.receiverSessionId).toBeNull();
     });
   });
 

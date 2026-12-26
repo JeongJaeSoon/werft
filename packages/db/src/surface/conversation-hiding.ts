@@ -39,6 +39,7 @@ import {
   cancelFollowUpsOfTopics,
   clearHiddenDeletion,
   deleteHiddenConversation,
+  giveUpWakesOfTopics,
   insertHiddenConversation,
   insertHideRequest,
   lockThreadHiding,
@@ -268,6 +269,7 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
+  await giveUpWakesOfTopics(tx, topics);
   await giveUpAnswers(
     tx,
     sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i
