@@ -1,4 +1,8 @@
-import type { PendingRequest, ToolVerbMessage } from "@werft-ai/contracts";
+import {
+  type PendingRequest,
+  type ToolVerbMessage,
+  writesToAgent,
+} from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
@@ -89,7 +93,8 @@ export function ApprovalCard({
   const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [inputOpen, setInputOpen] = useState(false);
+  // What an allow sends another agent lies open from the start.
+  const [inputOpen, setInputOpen] = useState(writesToAgent(request.tool));
   const inputId = `${titleId}-input`;
   const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);

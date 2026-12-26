@@ -66,10 +66,14 @@ describe("ApprovalRow", () => {
           />,
         );
       const note = '[data-slot="to-agent-note"]';
-      expect(
-        drawn(CONFIRMED_ANSWER_REQUEST_TOOL).container.querySelectorAll(note),
-      ).toHaveLength(1);
-      expect(drawn("Bash").container.querySelectorAll(note)).toHaveLength(0);
+      const asked = drawn(CONFIRMED_ANSWER_REQUEST_TOOL).container;
+      const other = drawn("Bash").container;
+      expect(asked.querySelectorAll(note)).toHaveLength(1);
+      expect(other.querySelectorAll(note)).toHaveLength(0);
+      // What is sent lies open from the start.
+      expect(asked.querySelector("details")?.open).toBe(true);
+      expect(asked.querySelectorAll("pre")).toHaveLength(1);
+      expect(other.querySelectorAll("pre")).toHaveLength(0);
     },
   );
 

@@ -1,3 +1,4 @@
+import { writesToAgent } from "@werft-ai/contracts";
 import {
   Badge,
   cn,
@@ -64,7 +65,8 @@ export function ApprovalRow({
 }: ApprovalRowProps): JSX.Element {
   const titleId = useId();
   const inputId = useId();
-  const [inputOpen, setInputOpen] = useState(false);
+  // What an allow sends another agent lies open from the start.
+  const [inputOpen, setInputOpen] = useState(writesToAgent(request.tool));
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -80,6 +82,7 @@ export function ApprovalRow({
   const inputToggle = (
     <details
       className="min-w-0"
+      open={inputOpen}
       onToggle={(event) => setInputOpen(event.currentTarget.open)}
     >
       <summary

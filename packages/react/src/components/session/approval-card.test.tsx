@@ -325,6 +325,19 @@ describe("ApprovalCard", () => {
     test("another tool's card has no such line", () => {
       expect(drawn("Bash").queryByText("Not asked again")).toBeNull();
     });
+
+    test("lies open from the start, and folds; another tool's is folded", async () => {
+      const toggle = (view: ReturnType<typeof drawn>) =>
+        view.getByRole("button", { name: MESSAGES.input });
+      const view = drawn();
+      const open = toggle(view);
+      expect(open.getAttribute("aria-expanded")).toBe("true");
+      const user = await setupUser();
+      await user.click(open);
+      expect(open.getAttribute("aria-expanded")).toBe("false");
+      view.unmount();
+      expect(toggle(drawn("Bash")).getAttribute("aria-expanded")).toBe("false");
+    });
   });
 
   test("the input view lists named values", () => {
