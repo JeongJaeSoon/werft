@@ -2047,6 +2047,7 @@ const auth = {
   scheduleDeletion: conversationConsole.scheduleDeletion,
   bookedDeletions: conversationConsole.bookedDeletions,
   releasedDeletions: conversationConsole.releasedDeletions,
+  authorization,
   ...access.signedIn,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),

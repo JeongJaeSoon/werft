@@ -267,7 +267,7 @@ async function read(path: string) {
 }
 
 integration(
-  "a session whose spec needs a feature the engine lacks fails before its first input, saying which",
+  "a session whose spec needs a feature the engine lacks fails before its first input, and the session names the kind",
   async () => {
     const response = await app.request("/v1/sessions", {
       method: "POST",
@@ -309,7 +309,7 @@ integration(
     );
     expect(detail.attention).toMatchObject({
       code: "STARTUP_FAILED",
-      reason: REASON,
+      reason: "unsupported_features",
       failures: 1,
     });
     const turns = listTurnsResponseSchema.parse(
