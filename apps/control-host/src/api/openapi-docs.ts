@@ -27,7 +27,7 @@ export type ErrorContext = {
   query: boolean;
 };
 
-export const API_INFO_DESCRIPTION = `Session control plane for Werft agents. This document is generated from the route declarations in apps/control-host/src/api/openapi.ts and the Zod schemas in packages/contracts; do not edit it by hand.
+export const API_INFO_DESCRIPTION = `Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. This document is generated from the route declarations in apps/control-host/src/api/openapi.ts and the Zod schemas in packages/contracts; do not edit it by hand.
 
 ## Authentication
 
