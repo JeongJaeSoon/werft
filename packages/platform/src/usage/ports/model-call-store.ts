@@ -234,6 +234,11 @@ export type ModelCallRows = {
 /**
  * The recorded model calls. Every read is kept to the calls whose session or
  * conversation the reader's viewer may see, as the rules are at that moment.
+ *
+ * Calls older than 30 days may be in file storage. A read of a period with
+ * any answers as if they never moved, or refuses: with BACKEND_UNAVAILABLE
+ * when a file cannot be read, and with BAD_REQUEST when the period is over 24
+ * hours and what is asked is told by every call of it.
  */
 export type ModelCallStore = {
   /**
@@ -241,6 +246,11 @@ export type ModelCallStore = {
    * it; null for none yet.
    */
   recordedSince(workspaceId: string): Promise<Date | null>;
+  /**
+   * The newest UTC day (YYYY-MM-DD) with calls moved to file storage, whoever
+   * may see them; null for none.
+   */
+  movedThrough(workspaceId: string): Promise<string | null>;
   /** The workspace's agents a session list would not name to the viewer. */
   agentsHiddenFrom(
     workspaceId: string,
@@ -297,11 +307,19 @@ export type ModelCallStore = {
     filter: ModelCallFilter,
     chunk: { after?: string; limit: number },
   ): Promise<ModelCallRows>;
-  /** The calls a number names, of any time, newest first. */
+  /**
+   * The calls a number names, of any time or of `period`, newest first. Of
+   * the calls moved to file storage, one that cost nothing and one named by
+   * the provider's number are found in a `period` alone.
+   */
   numbered(
     reader: ModelCallReader,
     number: ModelCallNumber,
-    page: { after?: string; limit: number },
+    page: {
+      after?: string;
+      limit: number;
+      period?: ModelCallPeriod | undefined;
+    },
   ): Promise<ModelCallRows>;
   usual(
     reader: ModelCallReader,
@@ -309,8 +327,9 @@ export type ModelCallStore = {
     until: Date,
   ): Promise<ModelCallUsual>;
   /**
-   * The calls about `row` in its session or conversation, oldest first, at
-   * most `limit`, and which of all of them it is, from 1.
+   * The calls about `row` in its session, or in its conversation on the same
+   * UTC day, oldest first, at most `limit`, and which of all of them it is,
+   * from 1.
    */
   near(
     reader: ModelCallReader,
@@ -318,7 +337,7 @@ export type ModelCallStore = {
     limit: number,
   ): Promise<{ calls: number; position: number; rows: ModelCallRow[] }>;
   /** The tools the call asked for, in order; `row` is one of a read above. */
-  tools(row: ModelCallRow): Promise<ModelCallTool[]>;
+  tools(reader: ModelCallReader, row: ModelCallRow): Promise<ModelCallTool[]>;
   /** The calls that asked for these uses of a tool, by the event of each. */
   ofTools(
     reader: ModelCallReader,

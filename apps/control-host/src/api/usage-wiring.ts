@@ -1,4 +1,5 @@
 import {
+  type ArchivedObjectSource,
   createPostgresModelCallStore,
   createPostgresUsageReader,
   type Database,
@@ -16,12 +17,17 @@ import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
 export function wireUsage(
   db: Database,
-  deps: Omit<Parameters<typeof createUsageService>[0], "reader" | "modelCalls">,
+  {
+    archive,
+    ...deps
+  }: Omit<Parameters<typeof createUsageService>[0], "reader" | "modelCalls"> & {
+    archive: ArchivedObjectSource | undefined;
+  },
 ): UsageService {
   return createUsageService({
     ...deps,
     reader: createPostgresUsageReader(db),
-    modelCalls: createPostgresModelCallStore(db),
+    modelCalls: createPostgresModelCallStore(db, { archive }),
   });
 }
 
@@ -34,6 +40,7 @@ export function wireUsageRoutes(
     catalog: { readonly connections: Readonly<Record<string, unknown>> };
     /** Days added up were not to be trusted, and the calls were read instead. */
     counters: { modelCallDaysUnlike: { add: () => void } };
+    archive: ArchivedObjectSource | undefined;
   },
 ) {
   registerUsageRoutes(router, usage);
@@ -41,10 +48,10 @@ export function wireUsageRoutes(
     router,
     createModelCallService({
       authorization: deps.authorization,
-      store: createPostgresModelCallStore(
-        deps.db,
-        deps.counters.modelCallDaysUnlike.add,
-      ),
+      store: createPostgresModelCallStore(deps.db, {
+        archive: deps.archive,
+        onUnlike: deps.counters.modelCallDaysUnlike.add,
+      }),
       connectionIds: () => Object.keys(deps.catalog.connections),
       traceIds: {
         turn: turnTraceId,

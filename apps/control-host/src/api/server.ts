@@ -248,7 +248,7 @@ import {
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
-  archivedEventSource,
+  archivedObjectSource,
   assertCheckpointBucketEncryption,
   assertCheckpointBucketProtection,
   checkpointGitMemoryBytesFromEnv,
@@ -742,10 +742,11 @@ const agents = createAgentService({
   extensions: extensionDeps,
   fleet: createPostgresSessionFleet(db),
 });
+const archive = archivedObjectSource(checkpointStorage);
 const sessionReader = createPostgresSessionReader(db, {
   logger,
   neutralize,
-  archivedEvents: archivedEventSource(checkpointStorage),
+  archivedEvents: archive,
   line: installationConfig.lineRules(executionSeats),
 });
 const sessions = createSessionService({
@@ -774,6 +775,7 @@ const sessionOutputs = createSessionOutputService({
 // The same limits admission and dispatch run under, so what this reports is
 // what the gates enforce; the worker limits are what the next launch takes.
 const usage = wireUsage(db, {
+  archive,
   authorization,
   limits: async () => ({
     executionSeats: await executionSeats(),
@@ -2160,7 +2162,13 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
+    wireUsageRoutes(router, usage, {
+      db,
+      archive,
+      authorization,
+      catalog,
+      counters,
+    });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

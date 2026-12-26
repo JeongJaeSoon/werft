@@ -16,11 +16,13 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { archiveModelCalls } from "../limits/model-call-archives.ts";
 import { addUpModelCallDays } from "../limits/model-call-days.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   modelCallAddedDays,
+  modelCallArchives,
   modelCallDayHours,
   modelCallDayPlaces,
   modelCallDaySums,
@@ -29,7 +31,9 @@ import {
   sessions,
   workspaces,
 } from "../schema.ts";
+import { memoryBucket } from "../testing/archive-bucket.ts";
 import { modelCallHealth, modelCallSummary } from "./model-call-reads.ts";
+import { createPostgresModelCallStore } from "./model-call-store.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -119,6 +123,7 @@ integration(
         modelCallDayPlaces,
         modelCallDaySums,
         modelCallDayHours,
+        modelCallArchives,
       ]) {
         await db.delete(table);
       }
@@ -194,6 +199,52 @@ integration(
         }
       }
       expect(await told(PERIOD)).toEqual(after);
+    });
+
+    test("a day moved to file storage after a read listed its parts is still told whole by that read", async () => {
+      const day = (Math.floor(Date.now() / DAY) - 40) * DAY;
+      const endedAt = new Date(day + 1_000);
+      await db.update(modelCalls).set({ endedAt, recordedAt: endedAt });
+      await db.insert(modelCallAddedDays).values({
+        day: endedAt.toISOString().slice(0, 10),
+        calls: 9,
+        checked: true,
+      });
+      const bucket = memoryBucket();
+      let moves = 0;
+      // What moves them runs on a connection of its own, and is done before
+      // the read goes on.
+      const paused = drizzle(pool, { schema }) as unknown as Database;
+      const { transaction } = paused;
+      paused.transaction = ((work, config) =>
+        transaction.call(
+          paused,
+          (tx) => {
+            const { execute } = tx;
+            tx.execute = (async (statement: Parameters<typeof execute>[0]) => {
+              const rows = await execute.call(tx, statement);
+              if (moves === 0) {
+                moves += 1;
+                const moved = await archiveModelCalls(db, bucket, {
+                  afterDays: 30,
+                  dryRun: false,
+                });
+                expect(moved).toMatchObject({ calls: 9, failed: 0 });
+              }
+              return rows;
+            }) as typeof execute;
+            return work(tx);
+          },
+          config,
+        )) as typeof transaction;
+      const period = { since: new Date(day), until: new Date(day + DAY) };
+      const store = createPostgresModelCallStore(paused, { archive: bucket });
+
+      const during = await store.summary(reader, period, {}, 1);
+      expect(moves).toBe(1);
+      expect(await db.$count(modelCalls)).toBe(0);
+      expect(during.counts.all).toBe(6);
+      expect(await store.summary(reader, period, {}, 1)).toEqual(during);
     });
   },
 );

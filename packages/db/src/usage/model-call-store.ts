@@ -3,6 +3,7 @@ import type {
   ModelCallBusySpell,
   ModelCallFilter,
   ModelCallNames,
+  ModelCallNumber,
   ModelCallPeriod,
   ModelCallReader,
   ModelCallRow,
@@ -10,7 +11,7 @@ import type {
   ModelCallSort,
   ModelCallStore,
 } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, max, type SQL, sql } from "drizzle-orm";
 import { agentSpans, agentsHiddenFrom } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
@@ -19,15 +20,34 @@ import {
   agents,
   attempts,
   conversations,
+  modelCallArchives,
   modelCalls,
   providerUsage,
   sessions,
 } from "../schema.ts";
+import type { ArchivedObjectSource } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  modelCallsNear,
+  movedInOrder,
+  movedNumbered,
+  movedPage,
+  pageOf,
+  withTurnCalls,
+} from "./model-call-moved.ts";
+import {
+  createPartLines,
+  type Moved,
+  partsOfNumber,
+  recordset,
+  shelvesOf,
+  withMoved,
+} from "./model-call-parts.ts";
 import {
   askedIn,
   inPeriod,
   inReach,
+  oneMoment,
   type Place,
   planned,
   seenOnly,
@@ -55,23 +75,6 @@ function afterOf(cursor: string | undefined, sort: ModelCallSort) {
   if (cursor === undefined) return undefined;
   const { at, id } = decodeModelCallCursor(cursor, sort);
   return { exchangeId: id, [SORTED[sort].of]: at } as ModelCallAfter;
-}
-
-/** `rows` were asked for with one more than the page holds. */
-function pageOf(
-  rows: ModelCallRow[],
-  sort: ModelCallSort,
-  limit: number,
-): ModelCallRows {
-  const last = rows[limit - 1];
-  const at = last?.[SORTED[sort].of];
-  if (rows.length <= limit || last === undefined || at == null) {
-    return { rows, next: null };
-  }
-  return {
-    rows: rows.slice(0, limit),
-    next: encodeModelCallCursor({ sort, at, id: last.exchangeId }),
-  };
 }
 
 type BusyRow = {
@@ -168,7 +171,13 @@ export async function modelCallChunk(
   period: ModelCallPeriod,
   filter: ModelCallFilter,
   { after, limit }: { after?: ModelCallAfter | undefined; limit: number },
+  moved?: Moved,
 ): Promise<ModelCallRows> {
+  if (moved) {
+    const where = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
+      AND ${keptBy(reader, filter)}`;
+    return movedInOrder(moved, where, { after, limit, oldestFirst: true });
+  }
   const from = sql`(${after?.endedAt ?? null}::timestamptz, ${after?.exchangeId ?? null}::text)`;
   const next = await planned<Place & { id: string; at: string }>(
     db,
@@ -202,52 +211,24 @@ export async function modelCallChunk(
   };
 }
 
-/**
- * `row` is one the reader is told of. Others of its session or channel may not
- * be: they are of no count, place or row here.
- */
-export async function modelCallsNear(
-  db: Database,
-  reader: ModelCallReader,
-  row: ModelCallRow,
-  limit: number,
-): Promise<{ calls: number; position: number; rows: ModelCallRow[] }> {
-  const place =
-    row.sessionId === null
-      ? sql`c.conversation_id = ${row.conversationId}::uuid`
-      : sql`c.session_id = ${row.sessionId}::uuid`;
-  const read = sql`${await inReach(db, reader)} AND ${place}`;
-  const [count] = await planned<{ calls: number; position: number }>(
-    db,
-    sql`SELECT count(*)::integer AS calls, (count(*) FILTER (WHERE
-        (c.ended_at, c.exchange_id) <= (${row.endedAt}::timestamptz, ${row.exchangeId})))::integer AS position
-      FROM ${modelCalls} c WHERE ${read}`,
-    false,
-  );
-  const { calls = 0, position = 0 } = count ?? {};
-  const before = Math.max(
-    0,
-    Math.min(position - 1 - Math.floor(limit / 2), calls - limit),
-  );
-  return {
-    calls,
-    position,
-    rows: await planned<ModelCallRow>(
-      db,
-      sql`SELECT ${COLUMNS} FROM ${modelCalls} c WHERE ${read}
-        ORDER BY c.ended_at, c.exchange_id LIMIT ${limit} OFFSET ${before}`,
-      false,
-    ),
-  };
-}
-
 /** What each call's own row does not hold, by its number. */
 export async function modelCallNames(
   db: Database,
   rows: readonly ModelCallRow[],
 ): Promise<Map<string, ModelCallNames>> {
   if (rows.length === 0) return new Map();
-  const ids = sql.param(rows.map(({ exchangeId }) => exchangeId));
+  // Of the rows in hand: a moved call has none in the table.
+  const calls = recordset(
+    rows.map((row) => ({
+      exchange_id: row.exchangeId,
+      agent_id: row.agentId,
+      session_id: row.sessionId,
+      conversation_id: row.conversationId,
+      attempt_id: row.attemptId,
+    })),
+    `exchange_id text, agent_id uuid, session_id uuid, conversation_id uuid,
+     attempt_id text`,
+  );
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
         ${servedTitle("s")} AS "sessionTitle", v.channel_name AS "channelName",
@@ -257,31 +238,66 @@ export async function modelCallNames(
           ELSE COALESCE(u.cost_usd, ${talkCost}) END)::text AS "costUsd",
         COALESCE(u.estimated, (conversation_calls.usage->>'estimated')::boolean, false)
           AS "costEstimated"
-      FROM ${modelCalls} c
+      FROM (${calls}) c
       LEFT JOIN ${agents} a ON a.id = c.agent_id
       LEFT JOIN ${sessions} s ON s.id = c.session_id
       LEFT JOIN ${conversations} v ON v.id = c.conversation_id
       LEFT JOIN ${attempts} t ON t.id = c.attempt_id
       LEFT JOIN ${providerUsage} u ON u.exchange_id = c.exchange_id
-      LEFT JOIN (${talkFrom}) ON conversation_calls.exchange_id = c.exchange_id
-      WHERE c.exchange_id = ANY(${ids}::text[])`),
+      LEFT JOIN (${talkFrom}) ON conversation_calls.exchange_id = c.exchange_id`),
   );
   return new Map(names.map(({ id, ...of }) => [id, of]));
 }
 
+/** The session or conversation a filter keeps, as a moved call's line has it. */
+const placeOf = ({ sessionId, conversationId }: ModelCallFilter) => {
+  const place = sessionId ?? conversationId;
+  return place === undefined ? {} : { named: place.toLowerCase() };
+};
+
+/** What every line of a number's calls has in it, when that is plain. */
+function textOf(number: ModelCallNumber): string | undefined {
+  // Those two are told by other tables than the call's own row.
+  if ("conversationTurnId" in number || "executionId" in number) return;
+  const [text = ""] = Object.values(number);
+  const plain = /^[\w-]+$/.test(text) ? text : undefined;
+  return "sessionId" in number || "agentId" in number
+    ? plain?.toLowerCase()
+    : plain;
+}
+
 export function createPostgresModelCallStore(
   db: Database,
-  /** Days added up were not to be trusted, and the calls were read instead. */
-  onUnlike?: () => void,
+  {
+    archive,
+    onUnlike,
+  }: {
+    /** Where moved calls are read; without it a day with any is refused. */
+    archive?: ArchivedObjectSource | undefined;
+    /** Days added up were not to be trusted, and the calls were read instead. */
+    onUnlike?: () => void;
+  } = {},
 ): ModelCallStore {
+  const lines = createPartLines(archive);
+  const numberedInTurn = async (
+    reader: ModelCallReader,
+    { rows, next }: ModelCallRows,
+  ): Promise<ModelCallRows> => ({
+    rows: await oneMoment(db, (tx) => withTurnCalls(tx, reader, lines, rows)),
+    next,
+  });
   return {
     async recordedSince(workspaceId) {
-      const [row] = rowsOf<{ at: string }>(
-        await db.execute(sql`SELECT date_trunc('hour', c.ended_at, 'UTC')::text AS at
-          FROM ${modelCalls} c WHERE c.workspace_id = ${workspaceId}::uuid
-          ORDER BY c.ended_at LIMIT 1`),
+      const [row] = rowsOf<{ at: string | null }>(
+        await db.execute(sql`SELECT date_trunc('hour', least(
+            (SELECT c.ended_at FROM ${modelCalls} c
+              WHERE c.workspace_id = ${workspaceId}::uuid
+              ORDER BY c.ended_at LIMIT 1),
+            (SELECT min(a.first_ended_at) FROM ${modelCallArchives} a
+              WHERE a.workspace_id = ${workspaceId}::uuid)
+          ), 'UTC')::text AS at`),
       );
-      return row === undefined ? null : new Date(row.at);
+      return row?.at ? new Date(row.at) : null;
     },
 
     agentsHiddenFrom: (workspaceId, viewer) =>
@@ -302,46 +318,121 @@ export function createPostgresModelCallStore(
       return new Map(rows.map(({ id, name }) => [id, name]));
     },
 
+    async movedThrough(workspaceId) {
+      const [row] = await db
+        .select({ day: max(modelCallArchives.day) })
+        .from(modelCallArchives)
+        .where(eq(modelCallArchives.workspaceId, workspaceId));
+      return row?.day ?? null;
+    },
+
     summary: (reader, period, filter, buckets) =>
-      modelCallSummary(db, reader, period, filter, buckets, onUnlike),
-    took: (reader, period, filter) => modelCallTook(db, reader, period, filter),
-    health: (reader, period, picked) =>
-      modelCallHealth(db, reader, period, picked, onUnlike),
+      withMoved(
+        db,
+        reader,
+        lines,
+        period,
+        (tx, moved) =>
+          modelCallSummary(
+            tx,
+            reader,
+            period,
+            filter,
+            buckets,
+            onUnlike,
+            moved,
+          ),
+        placeOf(filter),
+      ),
+    took: (reader, period, filter) =>
+      withMoved(
+        db,
+        reader,
+        lines,
+        period,
+        (tx, moved) => modelCallTook(tx, reader, period, filter, moved),
+        placeOf(filter),
+      ),
+    health(reader, period, picked) {
+      const read = (tx: Database, moved?: Moved) =>
+        modelCallHealth(tx, reader, period, picked, onUnlike, moved);
+      return withMoved(db, reader, lines, period, read, { asked: picked });
+    },
     busy: (reader, spells, filter, until) =>
       modelCallBusy(db, reader, spells, filter, until),
 
     async page(reader, period, filter, { sort, after, limit }) {
       const from = afterOf(after, sort);
-      const rows = await modelCallPage(db, reader, period, filter, {
-        sort,
-        limit: limit + 1,
-        ...(from && { after: from }),
-      });
-      return pageOf(rows, sort, limit);
+      const page = { sort, limit, ...(from && { after: from }) };
+      const read = async (tx: Database, moved?: Moved) =>
+        moved
+          ? movedPage(tx, reader, moved, period, filter, page)
+          : pageOf(
+              await modelCallPage(tx, reader, period, filter, {
+                ...page,
+                limit: limit + 1,
+              }),
+              sort,
+              limit,
+            );
+      return numberedInTurn(
+        reader,
+        await withMoved(db, reader, lines, period, read, {
+          ...placeOf(filter),
+          anyLength: sort === "recent",
+        }),
+      );
     },
 
-    chunk: (reader, period, filter, { after, limit }) =>
-      modelCallChunk(db, reader, period, filter, {
-        after: afterOf(after, "recent"),
-        limit,
-      }),
-
-    async numbered(reader, number, { after, limit }) {
-      const from = afterOf(after, "recent");
-      const rows = await modelCallsNumbered(
-        db,
+    async chunk(reader, period, filter, { after, limit }) {
+      const page = { after: afterOf(after, "recent"), limit };
+      return numberedInTurn(
         reader,
-        number,
-        limit + 1,
-        from,
+        await withMoved(
+          db,
+          reader,
+          lines,
+          period,
+          (tx, moved) =>
+            modelCallChunk(tx, reader, period, filter, page, moved),
+          { ...placeOf(filter), anyLength: true },
+        ),
       );
-      return pageOf(rows, "recent", limit);
+    },
+
+    async numbered(reader, number, { after, limit, period }) {
+      const from = afterOf(after, "recent");
+      const page = { limit, period, ...(from && { after: from }) };
+      const told = await oneMoment(db, async (tx) => {
+        const parts = await partsOfNumber(tx, reader, number, period);
+        if (parts.length > 0) {
+          const moved = await shelvesOf(
+            tx,
+            reader,
+            lines,
+            parts,
+            textOf(number),
+          );
+          return movedNumbered(tx, reader, moved, number, page);
+        }
+        const rows = await modelCallsNumbered(
+          tx,
+          reader,
+          number,
+          limit + 1,
+          from,
+          period,
+        );
+        return pageOf(rows, "recent", limit);
+      });
+      return numberedInTurn(reader, told);
     },
 
     usual: (reader, of, until) => modelCallUsual(db, reader, of, until),
-    near: (reader, row, limit) => modelCallsNear(db, reader, row, limit),
-    tools: (row) => toolsOfModelCall(db, row),
-    ofTools: (reader, ids) => modelCallsOfTools(db, reader, ids),
+    near: (reader, row, limit) =>
+      oneMoment(db, (tx) => modelCallsNear(tx, reader, lines, row, limit)),
+    tools: (reader, row) => toolsOfModelCall(db, reader, lines, row),
+    ofTools: (reader, ids) => modelCallsOfTools(db, reader, lines, ids),
     names: (rows) => modelCallNames(db, rows),
   };
 }

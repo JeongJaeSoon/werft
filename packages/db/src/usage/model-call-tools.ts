@@ -8,7 +8,14 @@ import type { Database } from "../queries.ts";
 import { events, modelCalls, toolCalls } from "../schema.ts";
 import { eventWithNeutralFields } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { inReach, planned, seenOnly } from "./model-call-reach.ts";
+import {
+  mayBeMoved,
+  type PartLines,
+  partsNear,
+  recordset,
+  shelvesOf,
+} from "./model-call-parts.ts";
+import { inReach, oneMoment } from "./model-call-reach.ts";
 
 /** The number the provider gave the message an event `e` is a part of. */
 const MESSAGE = sql`${eventWithNeutralFields(sql`e`)} ->> 'provider_message_id'`;
@@ -26,14 +33,22 @@ const joined = (call: SQL, event: SQL) =>
 /** The tools `row` asked for, in order. `row` is one the reader is told of. */
 export async function toolsOfModelCall(
   db: Database,
+  reader: ModelCallReader,
+  lines: PartLines,
   row: Pick<
     ModelCallRow,
-    "exchangeId" | "sessionId" | "attemptId" | "providerMessageId"
+    "exchangeId" | "sessionId" | "attemptId" | "providerMessageId" | "endedAt"
   >,
 ): Promise<ModelCallTool[]> {
   const { exchangeId, sessionId, attemptId, providerMessageId } = row;
   if (!sessionId || !attemptId || !providerMessageId) return [];
-  const read = await db.execute(sql`
+  const read = rowsOf<{
+    name: string;
+    at: Date | string;
+    ms: string | number | null;
+    outcome: ModelCallTool["outcome"];
+  }>(
+    await db.execute(sql`
     SELECT t.name, t.at, t.ms, t.outcome
     FROM ${toolCalls} t JOIN ${events} e ON e.id = t.use_event_id
     WHERE t.session_id = ${sessionId}::uuid AND t.attempt_key = ${attemptId}
@@ -41,13 +56,28 @@ export async function toolsOfModelCall(
       AND NOT EXISTS (SELECT 1 FROM ${modelCalls} o
         WHERE ${joined(sql`o`, sql`e`)} AND o.provider_message_id = ${providerMessageId}
           AND o.exchange_id <> ${exchangeId})
-    ORDER BY t.use_event_id, t.ord`);
-  return rowsOf<{
-    name: string;
-    at: Date | string;
-    ms: string | number | null;
-    outcome: ModelCallTool["outcome"];
-  }>(read).map(({ name, at, ms, outcome }) => ({
+    ORDER BY t.use_event_id, t.ord`),
+  );
+  if (read.length > 0 && mayBeMoved(new Date(row.endedAt))) {
+    const at = recordset(
+      [{ session: sessionId, at: row.endedAt }],
+      "session uuid, at timestamptz",
+    );
+    for (const part of await partsNear(db, reader, at)) {
+      const calls = (await lines(part))
+        .filter((line) => line.includes(sessionId))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const isOther = calls.some(
+        (call) =>
+          call.session_id === sessionId &&
+          call.attempt_id === attemptId &&
+          call.provider_message_id === providerMessageId &&
+          call.exchange_id !== exchangeId,
+      );
+      if (isOther) return [];
+    }
+  }
+  return read.map(({ name, at, ms, outcome }) => ({
     name,
     occurredAt: new Date(at),
     durationMs: ms === null ? null : Number(ms),
@@ -62,41 +92,54 @@ export async function toolsOfModelCall(
 export async function modelCallsOfTools(
   db: Database,
   reader: ModelCallReader,
+  lines: PartLines,
   useEventIds: readonly number[],
 ): Promise<Map<number, string>> {
   if (useEventIds.length === 0) return new Map();
-  // The numbers first, each event's payload read once: an attempt may hold
-  // thousands of calls, and a payload may be large.
-  const asked = rowsOf<{ event: string | number; call: string }>(
-    await db.execute(sql`
-      WITH uses AS MATERIALIZED (
-        SELECT e.id, e.session_id, e.attempt_id, ${MESSAGE} AS message
+  return oneMoment(db, async (tx) => {
+    // The numbers first, each event's payload read once: an attempt may hold
+    // thousands of calls, and a payload may be large.
+    const uses = rowsOf<object>(
+      await tx.execute(sql`
+        SELECT e.id::text AS id, e.session_id AS session, e.attempt_id AS attempt,
+          ${MESSAGE} AS message, e.created_at::text AS at
         FROM ${events} e
-        WHERE e.id = ANY(${sql.param([...useEventIds])}::bigint[]))
-      SELECT u.id AS event, min(c.exchange_id) AS call
-      FROM uses u JOIN ${modelCalls} c
-        ON ${joined(sql`c`, sql`u`)} AND c.provider_message_id = u.message
-      GROUP BY u.id HAVING count(*) = 1`),
-  );
-  const ids = sql.param([...new Set(asked.map(({ call }) => call))]);
-  const read = await seenOnly(
-    db,
-    reader,
-    sql`${await inReach(db, reader)} AND c.exchange_id = ANY(${ids}::text[])`,
-    { shared: false },
-  );
-  const seen = new Set(
-    (
-      await planned<{ id: string }>(
-        db,
-        sql`SELECT c.exchange_id AS id FROM ${modelCalls} c WHERE ${read}`,
-        false,
-      )
-    ).map(({ id }) => id),
-  );
-  return new Map(
-    asked.flatMap(({ event, call }) =>
-      seen.has(call) ? [[Number(event), call] as const] : [],
-    ),
-  );
+        WHERE e.id = ANY(${sql.param([...useEventIds])}::bigint[])`),
+    );
+    const given = recordset(
+      uses,
+      "id bigint, session uuid, attempt text, message text, at timestamptz",
+    );
+    const parts = await partsNear(tx, reader, given);
+    const { shelves } = await shelvesOf(tx, reader, lines, parts);
+    const reach = await inReach(tx, reader);
+    const found = new Map<number, { call: string; seen: boolean }[]>();
+    for (const shelf of shelves) {
+      const told = await shelf.read<{
+        event: string | number;
+        call: string;
+        seen: boolean;
+      }>(
+        sql`${reach} AND EXISTS (SELECT 1 FROM (${given}) u
+          WHERE u.session = c.session_id AND u.attempt = c.attempt_id
+            AND u.message = c.provider_message_id)`,
+        // Two calls of one number name neither, whoever may see them.
+        ({ from, where }) => sql`SELECT u.id AS event, c.exchange_id AS call,
+            (${where}) AS seen
+          FROM (${given}) u JOIN ${from} ON c.session_id = u.session
+            AND c.attempt_id = u.attempt AND c.provider_message_id = u.message`,
+      );
+      for (const { event, ...call } of told) {
+        const id = Number(event);
+        found.set(id, [...(found.get(id) ?? []), call]);
+      }
+    }
+    return new Map(
+      [...found].flatMap(([event, [first, ...others]]) =>
+        first?.seen === true && others.length === 0
+          ? [[event, first.call] as const]
+          : [],
+      ),
+    );
+  });
 }

@@ -3,6 +3,7 @@ import {
   modelCallBusyResponseSchema,
   modelCallConnectionsQuerySchema,
   modelCallConnectionsResponseSchema,
+  modelCallDetailQuerySchema,
   modelCallDetailResponseSchema,
   modelCallDurationResponseSchema,
   modelCallFileQuerySchema,
@@ -21,6 +22,7 @@ export const MODEL_CALL_REQUEST_COMPONENTS = {
   ModelCallBusyQuery: modelCallBusyQuerySchema,
   ModelCallListQuery: modelCallListQuerySchema,
   ModelCallFindQuery: modelCallFindQuerySchema,
+  ModelCallDetailQuery: modelCallDetailQuerySchema,
   ModelCallFileQuery: modelCallFileQuerySchema,
 };
 
@@ -67,7 +69,9 @@ const CALL = {
 const WHOSE =
   "`scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.";
 const WHEN =
-  "`period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at.";
+  "`period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at.";
+const MOVED =
+  "Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them.";
 const KEPT =
   "Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.";
 const COMMON = {
@@ -83,7 +87,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls/summary",
     operationId: "getModelCallSummary",
     summary: "How a period's model calls went, and what each filter keeps",
-    description: `Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in \`buckets\` in order; a part picked with \`from\` and \`to\` is one bucket. ${WHOSE}\n\n${WHEN} ${KEPT}\n\n\`results\` counts by the result a person is shown: \`succeeded\`, four kinds of failure (\`busy\`, \`refused\`, \`model_error\`, \`interrupted\`), \`stopped\` by a person, and \`unknown\` for a call nothing said the end of. The last two are of no success or failure rate. \`first_response\` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for \`30d\`. \`filters\` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty \`results\`. \`period_call_count\` is the period's, whatever the filters but \`q\`, \`session_id\` and \`conversation_id\`. \`recorded_since\` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.`,
+    description: `Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in \`buckets\` in order; a part picked with \`from\` and \`to\` is one bucket. ${WHOSE}\n\n${WHEN} ${KEPT}\n\n\`results\` counts by the result a person is shown: \`succeeded\`, four kinds of failure (\`busy\`, \`refused\`, \`model_error\`, \`interrupted\`), \`stopped\` by a person, and \`unknown\` for a call nothing said the end of. The last two are of no success or failure rate. \`first_response\` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for \`30d\`. \`filters\` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty \`results\`. \`period_call_count\` is the period's, whatever the filters but \`q\`, \`session_id\` and \`conversation_id\`. \`recorded_since\` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none.\n\n${MOVED} It changes nothing.`,
     query: "ModelCallSummaryQuery",
     success: {
       status: 200,
@@ -128,8 +132,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls/duration",
     operationId: "getModelCallDuration",
     summary: "The median time a period's model calls took",
-    description:
-      "The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest. It changes nothing.",
+    description: `The median time from sending a call to its end, to a tenth of a second, of the calls \`GET /v1/usage/model-calls/summary\` counts for the same query; null with none. It is a read of its own because it takes the longest.\n\n${MOVED} It changes nothing.`,
     query: "ModelCallSummaryQuery",
     success: {
       status: 200,
@@ -144,7 +147,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls/connections",
     operationId: "getModelCallConnections",
     summary: "How each model connection does",
-    description: `How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. ${WHEN}\n\n\`state\` is the first of these that holds: \`idle\` with no call; \`busy\` when in one hour the provider turned a model away twice or more, and over one call in five; \`recovered\` when that model has succeeded five times since; \`failing\` when two or more calls, and over 10%, failed for another reason; \`slow\` when the median first response is three seconds or more; else \`ok\`. \`call_count\` and \`failed_count\` leave out the calls stopped by a person and those of an unknown end. \`last_failed_at\` and \`succeeded_since\`, how often the same model succeeded after it, are of the whole period. It changes nothing.`,
+    description: `How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. ${WHEN}\n\n\`state\` is the first of these that holds: \`idle\` with no call; \`busy\` when in one hour the provider turned a model away twice or more, and over one call in five; \`recovered\` when that model has succeeded five times since; \`failing\` when two or more calls, and over 10%, failed for another reason; \`slow\` when the median first response is three seconds or more; else \`ok\`. \`call_count\` and \`failed_count\` leave out the calls stopped by a person and those of an unknown end. \`last_failed_at\` and \`succeeded_since\`, how often the same model succeeded after it, are of the whole period.\n\n${MOVED} It changes nothing.`,
     query: "ModelCallConnectionsQuery",
     success: {
       status: 200,
@@ -204,7 +207,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     operationId: "findModelCalls",
     summary: "Find model calls by a number",
     description:
-      "The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.",
+      "The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing.\n\nA call moved to file storage is found by its own number through the time it was charged. One with no cost, such as a call that failed, and any moved call by the provider's request id, are found only with `from` and `to`. So an answer that finds nothing and was given neither has `moved_through` when the workspace has moved calls: the last day (UTC) with any. A page may hold fewer calls than `limit` and still have a `next_cursor`. It changes nothing.",
     query: "ModelCallFindQuery",
     success: {
       status: 200,
@@ -234,7 +237,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls",
     operationId: "listModelCalls",
     summary: "List a period's model calls",
-    description: `The calls \`GET /v1/usage/model-calls/summary\` counts for the same query, one page at a time. ${WHOSE}\n\n\`sort=recent\` (the default) lists the latest to end first; \`longest\`, \`slowest_first_response\` and \`most_tokens\` leave out the calls without the figure they sort by. Read the next page with \`next_cursor\`, which is null on the last one; a cursor from another sort is 400. \`turn_call\` is which call of its turn it is, from 1. \`tokens\` is null unless a successful answer began. It changes nothing.`,
+    description: `The calls \`GET /v1/usage/model-calls/summary\` counts for the same query, one page at a time. ${WHOSE}\n\n\`sort=recent\` (the default) lists the latest to end first; \`longest\`, \`slowest_first_response\` and \`most_tokens\` leave out the calls without the figure they sort by. Read the next page with \`next_cursor\`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than \`limit\` and still have a next one. \`turn_call\` is which call of its turn it is, from 1. \`tokens\` is null unless a successful answer began.\n\n${MOVED} \`sort=recent\` takes any part of the time. It changes nothing.`,
     query: "ModelCallListQuery",
     success: {
       status: 200,
@@ -250,7 +253,8 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     operationId: "getModelCall",
     summary: "Get one model call",
     description:
-      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.",
+      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC).`cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.",
+    query: "ModelCallDetailQuery",
     success: {
       status: 200,
       schema: "ModelCallDetailResponse",
@@ -282,6 +286,6 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
         ],
       },
     },
-    errors: [401, 403, 404, 503],
+    errors: [400, 401, 403, 404, 503],
   },
 ] as const satisfies readonly RouteDeclaration[];

@@ -7,7 +7,7 @@ import {
   type ConversationTurnId,
   conversationCallKeySchema,
 } from "@werft-ai/contracts";
-import type { ModelCallReader } from "@werft-ai/platform";
+import type { ModelCallReader, ModelCallStore } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,7 +22,7 @@ import {
 } from "../schema.ts";
 import { createPostgresTelemetryIngestStore } from "../sessions/telemetry-ingest-store.ts";
 import { projectToolCalls } from "../sessions/tool-calls.ts";
-import { modelCallsOfTools, toolsOfModelCall } from "./model-call-tools.ts";
+import { createPostgresModelCallStore } from "./model-call-store.ts";
 
 let client: PGlite;
 let db: Database;
@@ -122,8 +122,16 @@ const toolsOf = async (id: string) => {
     .from(modelCalls)
     .where(eq(modelCalls.exchangeId, id));
   if (row === undefined) throw new Error("no such call");
-  return (await toolsOfModelCall(db, row)).map(({ name }) => name);
+  const { tools } = createPostgresModelCallStore(db);
+  const endedAt = row.endedAt.toISOString();
+  return (
+    await tools(everyCall, { ...row, endedAt, turnCall: null, tokens: null })
+  ).map(({ name }) => name);
 };
+const modelCallsOfTools = (
+  db: Database,
+  ...of: Parameters<ModelCallStore["ofTools"]>
+) => createPostgresModelCallStore(db).ofTools(...of);
 
 test("a call and the tools it asked for are found from each other, by the answer's number alone", async () => {
   const sessionId = await session();

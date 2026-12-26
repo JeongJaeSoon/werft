@@ -231,8 +231,8 @@ export const MODEL_CALL_NUMBER_VALUES = [
 
 /**
  * GET /v1/usage/model-calls/find: the calls a number names, newest first,
- * whatever the period. A number the caller may see no call of answers as one
- * there is none of.
+ * whatever the period unless one is given. A number the caller may see no call
+ * of answers as one there is none of.
  */
 export const modelCallFindResponseSchema = z
   .object({
@@ -240,6 +240,9 @@ export const modelCallFindResponseSchema = z
     found: z.enum(MODEL_CALL_NUMBER_VALUES).nullable(),
     items: z.array(modelCallSchema),
     next_cursor: opaqueCursorSchema.nullable(),
+    // With nothing found and no `from` and `to` given: the last day (UTC) with
+    // calls in file storage. One of them with no cost is found only by its day.
+    moved_through: z.iso.date().optional(),
   })
   .strict();
 
