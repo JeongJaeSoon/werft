@@ -35,7 +35,6 @@ export {
   type CommitFacts,
   type CommitIdentity,
   MAX_REPORTED_MISMATCHES,
-  namesWorkingTreeSnapshot,
   parseCommitFacts,
   type RangeAttribution,
   type RangeGit,

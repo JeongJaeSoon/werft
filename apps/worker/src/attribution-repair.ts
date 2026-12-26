@@ -69,14 +69,13 @@ export type RepairOutcome =
   | ({ status: "repaired" } & Ran)
   /** Two of the session's commits are parents of one merge; nothing written. */
   | ({ status: "nested_merge" } & Ran)
-  /** Not attempted: no tool, no server answer. The pushes' checks still hold. */
+  /** Not attempted: no tool, no server answer. */
   | { status: "skipped"; reason: string }
   | ({ status: "failed"; detail: string } & Ran);
 
 /**
  * What the claim asked this session's commits to carry, or null when it asked
- * for nothing checkable (a server without `git` or `git_author`). The server
- * keeps the same values for the push's own check.
+ * for nothing checkable (a server without `git` or `git_author`).
  */
 export function claimExpectation(
   claim: Pick<BootstrapClaimResponse, "session_id" | "git" | "git_author">,
@@ -104,7 +103,7 @@ export function noteTurnCoAuthor(claim: object, coAuthor: CoAuthor): void {
 
 /**
  * Every bundle a commit of this claim may carry: the claim's own, and one for
- * each co-author a turn named. The server keeps the same set for the push.
+ * each co-author a turn named.
  */
 export function claimExpectations(
   claim: Pick<
@@ -130,7 +129,7 @@ export function claimExpectations(
  * remakes this session's own commits whose attribution is wrong. The tool
  * (apps/worker/git-hooks/werft-repair-attribution) is plumbing only and writes
  * one ref update at the end, or nothing. Never throws: a repair that cannot
- * run leaves the commits for the request_push and push checks to refuse.
+ * run leaves the commits as they are.
  */
 export async function repairAttribution(input: {
   root: string;
@@ -153,9 +152,8 @@ export async function repairAttribution(input: {
   try {
     commits = (await gateway.protectedCommits(input.scope)).commits;
   } catch (error) {
-    // An older server has no route; a failing one leaves the commits to the
-    // pushes' checks. Remaking without the boundary could rewrite pushed
-    // history, so there is no repair without it.
+    // An older server has no route. Remaking without the boundary could
+    // rewrite pushed history, so there is no repair without it.
     return {
       status: "skipped",
       reason: `protected_commits: ${error instanceof Error ? error.name : "error"}`,
@@ -208,10 +206,10 @@ export async function repairAttribution(input: {
 
 /**
  * The commits this workspace holds that no remote-tracking ref does, judged
- * against the claim's values. Advice for request_push: the worker shares a
- * container with the agent, and the push re-checks from what the server
- * issued. Empty when nothing is wrong, or when there is nothing to judge
- * against; a check that fails to run reports every problem on the tip.
+ * against the claim's values: the checkpoint names them, and the next turn's
+ * repair looks at them again. Empty when nothing is wrong, or when there is
+ * nothing to judge against; a check that fails to run reports every problem on
+ * the tip.
  */
 export async function workspaceMismatches(input: {
   root: string;
@@ -220,8 +218,8 @@ export async function workspaceMismatches(input: {
   stripEmails: readonly string[];
   /**
    * The server's protected commits, made under earlier claims whose values
-   * this worker does not know. Null when the repair did not get them: with
-   * no way to tell those commits apart, the push's own check judges alone.
+   * this worker does not know. Null when the repair did not get them: those
+   * commits cannot be told apart, so none is judged.
    */
   protectedCommits: readonly string[] | null;
   /** For tests; otherwise each git gets 30 seconds. */
@@ -306,7 +304,7 @@ async function isolatedTrailers(
 /**
  * A check that could not run is not a pass. The entry keeps the checkpoint
  * out of the protected list (see checkpoint-service protectedCommits), so the
- * next turn looks again, and request_push refuses until a check has run.
+ * next turn looks again.
  */
 function unverified(tip: string): AttributionMismatch[] {
   return [{ commit: tip, problems: [...ATTRIBUTION_PROBLEMS] }];

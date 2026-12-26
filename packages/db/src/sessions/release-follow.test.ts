@@ -596,9 +596,16 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
   /**
    * The configs offered on the model the earlier release ran, tokens apart:
    * the one kept, once, with no server or tool of the claim that offers it.
+   * It is also offered with the github tools of earlier versions, which are
+   * left out here: each of those lists has request_push.
    */
   const earlierOf = (offered: RuntimeConfig[], ran: RuntimeConfig) =>
-    offered.filter((config) => config.model === ran.model).map(tokenless);
+    offered
+      .filter(
+        ({ model, tools }) =>
+          model === ran.model && !tools.includes("mcp__github__request_push"),
+      )
+      .map(tokenless);
 
   test("a workspace server: the claim after a release that changed the model only still offers the config the first claim ran, with that release's binding", async () => {
     const { ran, now, restore, offered } = await movedAfterOneTurn({

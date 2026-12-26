@@ -44,8 +44,6 @@ import {
   createPostgresMemoryStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
-  createPostgresPushIntents,
-  createPostgresPushRequests,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
@@ -135,12 +133,12 @@ import {
   createMemoryService,
   createOutcomeRefresher,
   createPullRequestService,
-  createPushRequestService,
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionPushList,
   createSessionService,
   createSessionShareService,
   createSessionTitler,
@@ -193,7 +191,7 @@ import { createInstallationConfigSource } from "../wiring/installation-config.ts
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
-import { wirePushes } from "../wiring/pushes.ts";
+import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -289,8 +287,9 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   repositorySkillGate,
+  turnHandOut,
   workerAnswerLogs,
-  workerReportStores,
+  workerStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -378,7 +377,6 @@ import { registerSessionShareRoutes } from "./routes/access-control/session-shar
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
-import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
@@ -1440,6 +1438,7 @@ const { github, githubGateStore, githubConnections, githubResolver } =
 const installed = installedAgentDeps(process.env).installedIsolation();
 const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
+const checkText = wireWrittenTextCheck(logger);
 startLookAroundMarks({ db, github, logger });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
@@ -1447,6 +1446,7 @@ const githubWorkFor = (authorization: AuthorizationPolicy) =>
     gate: github,
     store: githubGateStore,
     redact: sanitizeText,
+    checkText,
   });
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
@@ -1490,18 +1490,6 @@ const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
 });
-const pushStore = createPostgresPushRequests(db);
-const pushIntentStore = createPostgresPushIntents(db);
-const pushRequestsFor = (authorization: AuthorizationPolicy) =>
-  createPushRequestService({
-    authorization,
-    store: pushStore,
-    intents: pushIntentStore,
-    source: checkpoints.pushSource,
-    installations: githubResolver,
-    catalog,
-  });
-const pushRequests = pushRequestsFor(authorization);
 const pullRequestStore = createPostgresPullRequests(db);
 const pullRequestsFor = (authorization: AuthorizationPolicy) =>
   createPullRequestService({
@@ -1511,6 +1499,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     gate: github,
     branches: githubGateStore,
     redact: sanitizeText,
+    checkText,
     attribution: sessionAttribution,
     consoleOrigin,
     logger,
@@ -1532,7 +1521,6 @@ const githubMcp = createGitHubMcpServer({
   authorization,
   ...githubMcpLogs(logger),
   services: (bound) => ({
-    pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
     attachments: repositoryAttachments,
@@ -1544,14 +1532,8 @@ const pushes = wirePushes({
   secretKey,
   catalog,
   gate: github,
-  store: pushStore,
-  intents: pushIntentStore,
+  installations: githubResolver,
   sessions: githubMcpStore,
-  bundles: checkpoints.pushSource,
-  attributions: commitAttributions,
-  createFromIntent: (job) => pushRequests.createFromIntent(job),
-  pushRequests: pushRequestsFor,
-  opener: pullRequests,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -1778,11 +1760,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolder,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  leased: (turn) =>
-    conversationCallStore.boundTurnPermitAtomic({
-      turnId: turn.turn_id,
-      until: new Date(turn.lease_expires_at),
-    }),
+  ...turnHandOut(db, conversationCallStore),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1818,7 +1796,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerReportStores(db, logger),
+  ...workerStores(db, logger),
   memory: agentMemory,
   ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
@@ -1938,6 +1916,9 @@ const authorizerListener =
     : Bun.serve({
         hostname: egressAuthorizer.hostname,
         port: egressAuthorizer.port,
+        // A session's push may be of any size and goes to the disk as it is
+        // read. The proxy, the only caller, holds the rest to theirs.
+        maxRequestBodySize: Number.MAX_SAFE_INTEGER,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
           pushes.route(
@@ -2203,8 +2184,11 @@ const app = createApiApp({
       }),
     );
     registerPendingRoutes(router, pendingRequests);
-    registerPushRequestRoutes(router, pushRequests);
-    registerPullRequestRoutes(router, pullRequests);
+    registerPullRequestRoutes(
+      router,
+      pullRequests,
+      createSessionPushList({ authorization, records: pushes.records }),
+    );
     registerGitHubWorkRoutes(router, githubWork);
     registerSessionAttributionRoutes(
       router,

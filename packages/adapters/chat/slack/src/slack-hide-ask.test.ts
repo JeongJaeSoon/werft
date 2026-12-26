@@ -18,12 +18,17 @@ const PERSON = "U0PERSON";
 const THREAD = "100.000100";
 const CONNECT = "https://werft.example/account";
 
-const MAY_ASK: HidingTold = { mayAsk: true, request: null, hidden: null };
+const MAY_ASK: HidingTold = {
+  mayAsk: true,
+  request: null,
+  onConsole: true,
+  hidden: null,
+};
 const ASKED: HidingTold = {
   ...MAY_ASK,
   request: { id: "r", requestedAt: new Date(0) },
 };
-const NOT_THEIRS: HidingTold = { ...MAY_ASK, mayAsk: false };
+const NOT_THEIRS: HidingTold = { ...MAY_ASK, mayAsk: false, onConsole: false };
 const HIDDEN: HidingTold = {
   ...NOT_THEIRS,
   hidden: {
@@ -150,6 +155,11 @@ describe("asking in a thread that its conversation be hidden", () => {
 
   test.each([
     ["one who asked already", ASKED, "hideAlreadyAsked"],
+    [
+      "one who asked already, with no page of it in the console,",
+      { ...ASKED, onConsole: false },
+      "hideAlreadyAskedNoPage",
+    ],
     ["one who did not start it", NOT_THEIRS, "hideNotYours"],
   ] as const)("%s is told so, with no button", async (_who, told, message) => {
     expect(
@@ -248,6 +258,12 @@ describe("[Ask to hide] pressed", () => {
       },
     ]);
     expect((await press(MAY_ASK)).requests[0]?.reason).toBeNull();
+  });
+
+  test("names an admin to cancel it where the console has no page of it", async () => {
+    const { lines, requests } = await press({ ...MAY_ASK, onConsole: false });
+    expect(lines).toEqual(line("hideAskedNoPage"));
+    expect(requests.length).toBe(1);
   });
 
   test.each([

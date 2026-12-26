@@ -11,9 +11,7 @@ import {
   createPostgresSessionShareStore as createSessionShareStore,
   sessionAudienceCount,
 } from "./access-control/session-shares.ts";
-import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
-import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
-import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import { createPostgresPushTargets as createPushTargetsWith } from "./action/push-targets.ts";
 import {
   createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
   readAgentBudget,
@@ -116,7 +114,6 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
-import { noticeSent } from "./surface/action-notice-sent.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import {
   enqueueApprovalWaitDm,
@@ -189,10 +186,7 @@ export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
-export * from "./action/push-follow-ups.ts";
-export * from "./action/push-intents.ts";
-export { branchPushesOf } from "./action/push-request-reads.ts";
-export * from "./action/push-requests.ts";
+export * from "./action/retired-pushes.ts";
 export * from "./action/session-pushes.ts";
 export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
@@ -546,13 +540,8 @@ export const createSessionUnitOfWorkWithoutSurface = (
 export const createPostgresWorkerPendingStore = (db: Database) =>
   createWorkerPendingStoreWith(db, slackSessionThreadNotices);
 
-/** The push requests: an ended push tells the thread. */
-export const createPostgresPushRequests = (db: Database) =>
-  createPushRequestsWith(db, slackSessionThreadNotices, sessionHeld);
-
-/** The push intents: an ended intent tells the thread. */
-export const createPostgresPushIntents = (db: Database) =>
-  createPushIntentsWith(db, slackSessionThreadNotices, sessionHeld);
+export const createPostgresPushTargets = (db: Database) =>
+  createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
   createGitHubGateStoreWith(db, sessionHeld);
@@ -992,13 +981,6 @@ export const createPostgresSchedulerStore = (
   options: Parameters<typeof createSchedulerStoreWith>[2],
 ) => createSchedulerStoreWith(db, workerSources, options);
 
-/** The pull request drain: an opened PR the thread already heard of is updated. */
-export const createPostgresPullRequestDrain = (db: Database) =>
-  createPullRequestDrainWith(db, {
-    noticeSent,
-    enqueueActionNotice: slackSessionThreadNotices.enqueueActionNotice,
-  });
-
 /** The reconciler's settle of unknown reservations whose call can no longer run. */
 export const settleDeadUnknownBudget = (
   db: Database,
@@ -1096,6 +1078,7 @@ export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
+export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";

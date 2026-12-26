@@ -19,8 +19,6 @@ import {
   createCheckpointService,
   createExtensionBundleService,
   type ObjectProtection,
-  type PushBundleSource,
-  type PushSource,
   rejectUnverifiedCheckpoints,
   type SessionOutputSource,
   serviceCheckpointVerifier,
@@ -323,7 +321,6 @@ function optional(value: string | undefined): string | undefined {
 export type ApiCheckpoints = {
   verifier: CheckpointVerifier;
   protocol: CheckpointProtocol | undefined;
-  pushSource: PushSource & PushBundleSource;
   outputs: SessionOutputSource & CheckpointHistorySource;
 };
 
@@ -341,18 +338,9 @@ export function createApiCheckpoints(
   // The rows say what each checkpoint changed whether or not a store is set.
   const history = createCheckpointHistorySource(db);
   if (config === "disabled") {
-    const disabled = {
-      status: "unavailable",
-      reason: "the checkpoint object store is disabled",
-    } as const;
     return {
       verifier: rejectUnverifiedCheckpoints,
       protocol: undefined,
-      pushSource: {
-        readPushSource: async () => disabled,
-        readPushSourceAt: async () => disabled,
-        spoolPushBundles: async () => disabled,
-      },
       // Without a store no checkpoint is ever committed.
       outputs: {
         readOutputs: async () => ({ status: "none" }),
@@ -377,7 +365,6 @@ export function createApiCheckpoints(
   return {
     verifier: serviceCheckpointVerifier(service),
     protocol: service,
-    pushSource: service,
     outputs: {
       readOutputs: service.readOutputs,
       openOutput: service.openOutput,

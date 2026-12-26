@@ -42,12 +42,9 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 AGENT=$(scripts/local.sh demo-agent release-notes)
-# The receipt of a push request is read with a second key, not the key that opened the session.
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 AUTH=("${H[@]}")
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
@@ -108,7 +105,7 @@ curl -sS "$API/v1" "${H[@]}"
 | scope | できること |
 | --- | --- |
 | `sessions:read` | セッション・ターン・イベント・使用量・出力を読む |
-| `sessions:write` | セッションを作る、メッセージを送る、push を要求する |
+| `sessions:write` | セッションを作る、メッセージを送る、PR の作成・コメント |
 | `sessions:approve` | PR の作成・コメント。この scope があってもキーでは権限リクエストと質問に答えられず、ログインした人だけが答えます（[3 節](#3-pending-requests-で承認と質問に答える)） |
 | `sessions:control` | interrupt、pause、resume、terminate、close |
 | `sessions:recover` | 復旧判断 |
@@ -414,7 +411,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 - 閉じたセッションは開き直せません。その後のメッセージと制御は `409 SESSION_CLOSED` です。
 - 答えを待つ権限リクエストや質問があると、`close` は答えが来るまで待ちます。
-- 結果を push するには、`close` の receipt が `succeeded` になった後に要求します（[10 節](#10-セッション結果の-push-を要求する)）。
+- 結果を push するには、閉じる前にエージェントに頼みます（[10 節](#10-セッションが-push-したものと-pr)）。push はターンが動いている間だけ送られます。
 
 ## 7. outcome_unknown と RECOVERY_REQUIRED の復旧判断
 
@@ -494,42 +491,22 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 - 同じキーで別の本文を送ると `409 IDEMPOTENCY_CONFLICT` です。新しい仕事には新しいキーを使います。
 - `429` と `503` には `Retry-After` ヘッダーが付きます。その秒数だけ待ってから、同じキーと本文で送り直します。
 
-## 10. セッション結果の push を要求する
+## 10. セッションが push したものと PR
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
+OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-セッションが作ったコミットを、GitHub リポジトリの `agent/<session-id>` ブランチへ送ります。
+push は、エージェントがセッションの中で `git push` して行います。API では、何を push したかを読み、push したブランチから PR を開きます。
 
-```sh
-curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
-```
-
-{/*
 ```bash
-push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" --data '{}')
-echo "$push_request" | jq -e --arg branch "agent/$SID" \
-  '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
-PUSH_ID=$(echo "$push_request" | jq -r .id)
-curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
-  | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-for _ in $(seq 1 30); do
-  pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
-  echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
-  sleep 1
-done
-curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
+curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'
+curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 ```
-*/}
 
-- 空の本文 `{}` は最新の保存状態を送ります。
-- エージェントの push ポリシーが `allow` なら、すぐに承認されます。`deny` なら `403 FORBIDDEN` です。
-- 応答の `id` で `GET …/push-requests/{id}` を読み、`state` が `pushed` か `failed` になったかを見ます。
-- `409 PUSH_REQUEST_OPEN`: 同じブランチへのリクエストがすでに開いています。
-- `409 PUSH_SOURCE_MISSING`: セッションにリポジトリがありません。
+- push させるには、メッセージでエージェントに頼みます。
+- PR は `POST …/pull-requests` に `{"head": "<ブランチ>", "title": "…"}` を送って開きます。
+- `409 PUSH_NOT_PUSHED`: このセッションがそのブランチを push した記録がありません。
 
-拒否の理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
+push が拒否される理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
 
 ## 11. セッションの出力を一覧してダウンロードする
 

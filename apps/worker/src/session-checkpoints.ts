@@ -1572,9 +1572,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     const { capture } = captured;
     // A snapshot of uncommitted tracked files is the platform's own commit:
-    // it is not judged, it is named so request_push can say what to do. The
-    // commits under it are judged once the agent commits and the turn's
-    // repair has run.
+    // it is not judged, only named. The commits under it are judged once the
+    // agent commits and the turn's repair has run.
     const mismatches =
       capture.gitCommit === capture.headCommit
         ? await timer.time("attribution_check", () =>

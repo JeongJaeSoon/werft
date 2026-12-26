@@ -2,30 +2,28 @@ import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
   commentPullRequestResponseSchema,
-  GITHUB_CEILING_NONE,
+  listPullRequestsResponseSchema,
+  listSessionPushesResponseSchema,
   openPullRequestResponseSchema,
-  openPullRequestResultSchema,
-  type PullRequest,
+  type SessionPush,
   type SessionScope,
+  updatePullRequestResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   createAuthorizationPolicy,
-  createGitHubGate,
-  createPullRequestService,
-  ForgeCredentialError,
-  type GitHubApi,
-  type GitHubConnection,
-  type GitHubGateReceipt,
-  type GitHubSessionContext,
-  type PullRequestReceipt,
-  type PullRequestSource,
-  type PullRequestStore,
-  repositoryBinding,
-  type ScheduleOutcome,
-  type SessionCatalog,
+  createSessionPushList,
 } from "@werft-ai/platform";
-import { releasePolicy } from "@werft-ai/platform/testing/github";
+import {
+  HEAD,
+  MOVED,
+  PUSHED,
+  type PullRequestWorldOptions,
+  pullRequestWorld,
+  RECORDED,
+  SESSION,
+  WORKSPACE,
+} from "@werft-ai/platform/testing/pull-request-world";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -33,309 +31,70 @@ import { registerPullRequestRoutes } from "./pull-requests.ts";
 
 const createApiApp = recordRouteErrors("routes/action/pull-requests.test.ts");
 
-const WORKSPACE = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
-const SESSION = "11111111-1111-4111-8111-111111111111";
-const PUSH = "22222222-2222-4222-8222-222222222222";
 const AGENT = "019a0000-0000-7000-8000-0000000000e1";
+/** A session of another workspace, or one the caller may not see. */
+const UNSEEN = "22222222-2222-4222-8222-222222222222";
+/** A session whose rows the database does not answer. */
+const DOWN = "44444444-4444-4444-8444-444444444444";
+const OUTAGE = () =>
+  Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
 const KEYS: Record<string, readonly SessionScope[]> = {
   csp_reader: ["sessions:read"],
   csp_writer: ["sessions:read", "sessions:write"],
   csp_approver: ["sessions:read", "sessions:approve"],
   csp_agent: ["sessions:read", "sessions:write"],
 };
-const CATALOG = {
-  connections: {},
-  repositories: {
-    app: {
-      url: "https://github.com/acme/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-} satisfies SessionCatalog;
+const PUSH: SessionPush = {
+  id: "33333333-3333-4333-8333-333333333333",
+  session_id: SESSION,
+  turn_id: "3",
+  repository_id: "app",
+  ref: `refs/heads/${HEAD}`,
+  previous_commit: null,
+  commit: PUSHED,
+  state: "pushed",
+  reason: null,
+  sent_at: "2026-10-13T00:00:00.000Z",
+};
 
 function app(
-  options: {
-    state?: PullRequestSource["state"];
-    binding?: string;
-    failing?: "lookup" | "comment";
-    release?: GitHubSessionContext["release"];
-    policy?: GitHubSessionContext["policy"];
-    schedule?: ScheduleOutcome;
-    frozen?: boolean;
-    authorization?: AuthorizationPolicy;
+  options: PullRequestWorldOptions & {
+    opened?: boolean;
   } = {},
 ) {
-  const receipts: PullRequestReceipt[] = [];
-  const scheduleCalls: Array<Parameters<PullRequestStore["schedule"]>[0]> = [];
-  const gateReceipts: GitHubGateReceipt[] = [];
-  let recorded: PullRequest | null = null;
-  const source: PullRequestSource = {
-    id: PUSH,
-    sessionId: SESSION,
-    repositoryId: "app",
-    repositoryBinding:
-      options.binding ?? repositoryBinding("app", CATALOG.repositories.app),
-    state: options.state ?? "pushed",
-    targetBranch: `agent/${SESSION}`,
-    gitCommit: "a".repeat(40),
-    prState: null,
-    prError: null,
-    prErrorDetails: null,
-  };
-  const fail = (call: "lookup" | "comment" | "compare") => {
-    if (options.failing === call) {
-      throw new ForgeCredentialError("GitHub failed (502)");
-    }
-  };
-  let comments = 0;
-  const forge: GitHubApi = {
-    maxBodyLength: 65_536,
-    getRepository: async () => {
-      throw new Error("not used");
-    },
-    itemState: async () => {
-      throw new Error("not used");
-    },
-    lastChangedItem: async () => {
-      throw new Error("not used");
-    },
-    listItemTimeline: async () => {
-      throw new Error("not used");
-    },
-    listItemEdits: async () => {
-      throw new Error("not used");
-    },
-    listWorkflowRuns: async () => {
-      throw new Error("not used");
-    },
-    checkedByActionsAlone: async () => {
-      throw new Error("not used");
-    },
-    listOpenPullRequestHeads: async () => {
-      throw new Error("not used");
-    },
-    hasBranch: async () => {
-      throw new Error("not used");
-    },
-    getBranchHead: async () => {
-      throw new Error("not used");
-    },
-    readTree: async () => {
-      throw new Error("not used");
-    },
-    readBlob: async () => {
-      throw new Error("not used");
-    },
-    listPullRequestFiles: async () => {
-      throw new Error("not used");
-    },
-    listPullRequestReviews: async () => {
-      throw new Error("not used");
-    },
-    getRepositoryPermission: async () => {
-      throw new Error("not used");
-    },
-    listWorkflowRunJobs: async () => {
-      throw new Error("not used");
-    },
-    readJobLog: async () => {
-      throw new Error("not used");
-    },
-    findPullRequestForBranch: async () => {
-      fail("lookup");
-      return null;
-    },
-    findPullRequestsForBranch: async () => {
-      fail("lookup");
-      return [];
-    },
-    isAncestor: async () => {
-      fail("compare");
-      return false;
-    },
-    createPullRequest: async (input) => ({
-      number: 5,
-      url: "https://github.com/acme/app/pull/5",
-      state: "open",
-      head: input.head,
-      headSha: "a".repeat(40),
-      base: input.base,
-      mergedAt: null,
-      closedAt: null,
-      created: true,
-    }),
-    listPullRequestFileStatuses: async () => {
-      throw new Error("not used");
-    },
-    getPullRequest: () => {
-      throw new Error("not used");
-    },
-    setPullRequestState: async () => {
-      throw new Error("not used");
-    },
-    mergePullRequest: async () => {
-      throw new Error("not used");
-    },
-    upsertComment: async () => {
-      fail("comment");
-      comments += 1;
-      return {
-        id: 77,
-        url: "https://github.com/acme/app/pull/5#issuecomment-77",
-        created: comments === 1,
-      };
-    },
-    updatePullRequestBody: async () => {
-      throw new Error("not used");
-    },
-    dispatchWorkflow: async () => {
-      throw new Error("not used");
-    },
-    getWorkflowRun: async () => {
-      throw new Error("not used");
-    },
-    getCommitCi: async () => {
-      throw new Error("not used");
-    },
-    submitReview: async () => {
-      throw new Error("not used");
-    },
-    rerunWorkflow: async () => {
-      throw new Error("not used");
-    },
-  };
-  const connection: GitHubConnection = {
-    kind: "app",
-    githubCom: true,
-    appId: 101,
-    installedOn: async (repos) =>
-      new Map(
-        repos.map((repo) => [`${repo.owner}/${repo.name}`.toLowerCase(), true]),
-      ),
-    quotaKey: () => {
-      throw new Error("not used");
-    },
-    installed: async () => true,
-    credential: async () => ({
-      credential: { username: "x-access-token", password: "fixture" },
-      fresh: false,
-    }),
-    api: () => forge,
-  };
-  const gate = createGitHubGate({
-    catalog: CATALOG,
-    connections: (_id, role) =>
-      role === "author" ? { kind: "fixed", connection } : null,
-    store: {
-      context: async (sessionId) => ({
-        ownerId: WORKSPACE,
-        sessionId,
-        repositoryId: "app",
-        attachedRepositoryIds: null,
-        repository: { url: "https://github.com/acme/app.git", branch: "main" },
-        startedBy: null,
-        agent: null,
-        release: options.release ?? null,
-        policy: options.policy ?? releasePolicy(null),
-        ceiling: GITHUB_CEILING_NONE,
-        repositoryCeiling: {
-          repository_ids: ["app"],
-          github_app_repositories: "listed",
-        },
-        ceilingRevision: 0,
-      }),
-      findDispatch: async () => null,
-      holdForRun: async () => true,
-      ownPullRequest: async () => null,
-      recordReceipt: async (receipt) => {
-        gateReceipts.push(receipt);
-        return "66666666-6666-4666-8666-666666666666";
-      },
-    },
-  });
-  const service = createPullRequestService({
-    authorization:
-      options.authorization ??
-      createAuthorizationPolicy({
-        // The approver's key is an admin's; the others stand for no person.
-        identity: {
-          reread: async ({ principal }) => ({
-            status: "ok",
-            principal,
-            ...(principal.id === "key-csp_approver" && {
-              keyCreator: { userId: ADMIN, role: "admin" },
-            }),
+  const authorization =
+    options.authorization ??
+    createAuthorizationPolicy({
+      // The approver's key is an admin's; the others stand for no person.
+      identity: {
+        reread: async ({ principal }) => ({
+          status: "ok",
+          principal,
+          ...(principal.id === "key-csp_approver" && {
+            keyCreator: { userId: ADMIN, role: "admin" },
           }),
-        },
-        sessions: {
-          visibleTo: async () => true,
-          originOf: async () => ({
-            creatorUserId: null,
-            creatorApiKeyId: null,
-          }),
-          cleanedUp: async () => null,
-          hiddenByAdmin: async () => false,
-          frozen: async () => options.frozen ?? false,
-        },
-      }),
-    catalog: CATALOG,
-    gate,
-    branches: undefined as never,
-    redact: (line) => line,
-    attribution: {
-      attribution: async () => null,
-      githubLinkOf: async () => null,
-      lastRequesterOf: async () => null,
-      requesterOfPushRequest: async () => null,
+        }),
+      },
+      sessions: {
+        visibleTo: async (_ownerId, sessionId) =>
+          sessionId === SESSION || sessionId === DOWN,
+        originOf: async () => ({ creatorUserId: null, creatorApiKeyId: null }),
+        cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
+        frozen: async () => options.frozen === true,
+      },
+    });
+  const world = pullRequestWorld({ ...options, authorization });
+  if (options.opened) world.opened();
+  const service: typeof world.service = {
+    ...world.service,
+    list: async (actor, sessionId) => {
+      if (sessionId === DOWN) throw OUTAGE();
+      return await world.service.list(actor, sessionId);
     },
-    consoleOrigin: null,
-    logger: { warn: () => {} },
-    store: {
-      previewAgent: async () => null,
-      isFrozenSession: async () => options.frozen ?? false,
-      listPullRequestSources: async () => [],
-      failHeadMoved: async () => {},
-      schedule: async (input) => {
-        scheduleCalls.push(input);
-        if (options.schedule === undefined) throw new Error("not used");
-        return options.schedule;
-      },
-      scheduleTarget: async () => null,
-      findSource: async (ownerId, sessionId, pushRequestId) =>
-        ownerId === WORKSPACE && sessionId === SESSION && pushRequestId === PUSH
-          ? source
-          : null,
-      findPullRequest: async () => recorded,
-      findBranchPullRequest: async () => null,
-      recordReceipt: async (input) => {
-        receipts.push(input as PullRequestReceipt);
-        return "44444444-4444-4444-8444-444444444444";
-      },
-      recordStateChange: async () => {
-        throw new Error("not used");
-      },
-      savePullRequest: async (input) => {
-        recorded = {
-          push_request_id: input.pushRequestId,
-          session_id: input.sessionId,
-          repository_id: input.repositoryId,
-          number: input.number,
-          url: input.url,
-          head: input.head,
-          base: input.base,
-          created_at: "2026-10-13T00:00:00.000Z",
-          receipt_id: "55555555-5555-4555-8555-555555555555",
-        };
-        return {
-          pullRequest: recorded,
-          created: input.created,
-          receiptId: recorded.receipt_id,
-        };
-      },
-    },
-  });
+  };
+  const listed: string[] = [];
   const api = createApiApp({
     keyStore: {
       async find(hash) {
@@ -357,30 +116,49 @@ function app(
         };
       },
     },
-    registerRoutes: (router) => registerPullRequestRoutes(router, service),
+    registerRoutes: (router) =>
+      registerPullRequestRoutes(
+        router,
+        service,
+        createSessionPushList({
+          authorization,
+          records: {
+            list: async (_ownerId, sessionId) => {
+              if (sessionId === DOWN) throw OUTAGE();
+              listed.push(sessionId);
+              return [PUSH];
+            },
+          },
+        }),
+      ),
   });
-  return { api, receipts, gateReceipts, scheduleCalls };
+  return { api, world, listed };
 }
+type App = ReturnType<typeof app>;
 
-function post(
-  target: ReturnType<typeof app>,
+function call(
+  target: App,
+  method: "GET" | "POST" | "PATCH",
   path: string,
-  body: unknown,
-  key = "csp_approver",
-  push = PUSH,
+  body?: unknown,
+  { key = "csp_approver", session = SESSION } = {},
 ) {
-  return target.api.request(
-    `/v1/sessions/${SESSION}/push-requests/${push}/pull-request${path}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+  return target.api.request(`/v1/sessions/${session}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
-  );
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
+type As = Parameters<typeof call>[4];
+const open = (target: App, body: object = {}, as?: As) =>
+  call(target, "POST", "/pull-requests", { head: HEAD, ...body }, as);
+const update = (target: App, body: unknown, as?: As) =>
+  call(target, "PATCH", "/pull-requests/7", body, as);
+const comment = (target: App, body: unknown, as?: As) =>
+  call(target, "POST", "/pull-requests/7/comments", body, as);
 
 async function errorOf(response: Response | Promise<Response>) {
   const settled = await response;
@@ -388,254 +166,224 @@ async function errorOf(response: Response | Promise<Response>) {
   return { status: settled.status, code: error.code, details: error.details };
 }
 
+describe("what a session pushed, and its pull requests", () => {
+  test("are listed for whoever may read the session", async () => {
+    const target = app({ opened: true });
+    const as = { key: "csp_reader" };
+    const pushes = await call(target, "GET", "/pushes", undefined, as);
+    expect(pushes.status).toBe(200);
+    expect(listSessionPushesResponseSchema.parse(await pushes.json())).toEqual({
+      items: [PUSH],
+    });
+    const pulls = await call(target, "GET", "/pull-requests", undefined, as);
+    expect(pulls.status).toBe(200);
+    expect(listPullRequestsResponseSchema.parse(await pulls.json())).toEqual({
+      items: [RECORDED],
+    });
+  });
+
+  test("are not there for anyone else, who is told of no session and for whom nothing is read", async () => {
+    const target = app({ opened: true });
+    for (const path of ["/pushes", "/pull-requests"]) {
+      const get = (from: App, as?: As) =>
+        errorOf(call(from, "GET", path, undefined, as));
+      expect(await get(target, { session: UNSEEN })).toMatchObject({
+        status: 404,
+        code: "NOT_FOUND",
+      });
+      expect(await get(target, { key: "csp_nobody" })).toMatchObject({
+        status: 401,
+      });
+      expect(await get(target, { session: DOWN })).toMatchObject({
+        status: 503,
+      });
+    }
+    expect(target.listed).toEqual([]);
+  });
+});
+
 describe("pull request routes", () => {
-  test("opens with 201, answers the same pull request with 200 after", async () => {
+  test("open with 201, and answer the same pull request with 200 after", async () => {
     const target = app();
-    const first = await post(target, "", { title: "Result" });
+    const first = await open(target, { title: "Result" });
     expect(first.status).toBe(201);
     expect(
       openPullRequestResponseSchema.parse(await first.json()),
     ).toMatchObject({
       created: true,
-      pull_request: { number: 5, head: `agent/${SESSION}`, base: "main" },
+      pull_request: { number: 7, head: HEAD, base: "develop" },
     });
-    const again = await post(target, "", {});
+    const again = await open(target);
     expect(again.status).toBe(200);
     expect(
       openPullRequestResponseSchema.parse(await again.json()).created,
     ).toBe(false);
   });
 
-  describe("?schedule=true", () => {
-    const SCHEDULED: ScheduleOutcome = {
-      kind: "scheduled",
-      pushRequestId: PUSH,
-      pushIntentId: null,
-      receiptId: "66666666-6666-4666-8666-666666666666",
-    };
+  test("change, close and reopen it", async () => {
+    const target = app({ opened: true });
+    for (const [body, state, changed] of [
+      [{ title: "Ready" }, "open", false],
+      [{ state: "closed" }, "closed", true],
+      [{ state: "open" }, "open", true],
+    ] as const) {
+      const response = await update(target, body);
+      expect(response.status).toBe(200);
+      expect(
+        updatePullRequestResponseSchema.parse(await response.json()),
+      ).toMatchObject({ state, changed, pull_request: { number: 7 } });
+    }
+    expect(target.world.pulls.get(7)?.title).toBe("Ready");
+  });
 
-    test("without the query a push that is not finished is still 409 not_pushed", async () => {
-      const target = app({ state: "approved", schedule: SCHEDULED });
-      expect(await errorOf(post(target, "", { title: "T" }))).toMatchObject({
+  test("comment with 201 each time, and edit the marked one with 200", async () => {
+    const target = app({ opened: true });
+    const posted = async (body: object) => {
+      const response = await comment(target, body);
+      const { comment: made } = commentPullRequestResponseSchema.parse(
+        await response.json(),
+      );
+      return [response.status, made.created, made.marker];
+    };
+    expect(await posted({ body: "Started" })).toEqual([201, true, null]);
+    expect(await posted({ body: "Going on" })).toEqual([201, true, null]);
+    const marked = { body: "Half done", marker: "status" };
+    expect(await posted(marked)).toEqual([201, true, "status"]);
+    expect(await posted(marked)).toEqual([200, false, "status"]);
+  });
+
+  test("an agent key that may only submit to the session writes, and its receipts name it", async () => {
+    const target = app();
+    const as = { key: "csp_agent" };
+    expect((await open(target, { title: "Result" }, as)).status).toBe(201);
+    expect((await update(target, { title: "Ready" }, as)).status).toBe(200);
+    expect((await comment(target, { body: "Done" }, as)).status).toBe(201);
+    expect(target.world.receipts).toHaveLength(3);
+    for (const { actor } of target.world.receipts) {
+      expect(actor).toMatchObject({
+        principal: { kind: "api_key", id: "key-csp_agent" },
+        agent_id: AGENT,
+      });
+    }
+  });
+
+  test("a branch this session did not push, or that moved since, opens none", async () => {
+    expect(await errorOf(open(app(), { head: "someone/elses" }))).toMatchObject(
+      {
         status: 409,
         code: "PUSH_NOT_PUSHED",
-      });
-      expect(target.scheduleCalls).toEqual([]);
-    });
-
-    test("with the query it answers 202 scheduled and holds the content", async () => {
-      const target = app({ state: "approved", schedule: SCHEDULED });
-      const response = await post(target, "?schedule=true", { title: "T" });
-      expect(response.status).toBe(202);
-      expect(openPullRequestResultSchema.parse(await response.json())).toEqual({
-        status: "scheduled",
-        push_request_id: PUSH,
-        push_intent_id: null,
-        receipt_id: SCHEDULED.receiptId,
-      });
-      expect(target.scheduleCalls).toMatchObject([
-        {
-          sessionId: SESSION,
-          ref: { pushRequestId: PUSH },
-          content: { title: "T" },
-        },
-      ]);
-    });
-
-    test("a request past scheduling is answered through the open path (200/201)", async () => {
-      const target = app({
-        schedule: { kind: "open_now", pushRequestId: PUSH },
-      });
-      const response = await post(target, "?schedule=true", { title: "T" });
-      expect(response.status).toBe(201);
-      expect(
-        openPullRequestResponseSchema.parse(await response.json()),
-      ).toMatchObject({ created: true });
-    });
-
-    test("a superseded request is 409 PUSH_REQUEST_RESOLVED with the later id", async () => {
-      const LATER = "33333333-3333-4333-8333-333333333333";
-      const target = app({
-        schedule: {
-          kind: "refused",
-          refusal: "superseded",
-          details: { push_request_id: LATER },
-        },
-      });
-      expect(await errorOf(post(target, "?schedule=true", {}))).toMatchObject({
-        status: 409,
-        code: "PUSH_REQUEST_RESOLVED",
-        details: { refusal: "superseded", push_request_id: LATER },
-      });
-    });
-
-    test("only the string true is accepted", async () => {
-      const target = app({ schedule: SCHEDULED });
-      for (const query of [
-        "?schedule=false",
-        "?schedule=1",
-        "?schedule=true&x=1",
-      ]) {
-        expect((await post(target, query, {})).status).toBe(400);
-      }
-      expect(target.scheduleCalls).toEqual([]);
-    });
-  });
-
-  test("comments with 201, edits the marked one with 200", async () => {
-    const target = app();
-    await post(target, "", {});
-    const first = await post(target, "/comments", { body: "Started" });
-    expect(first.status).toBe(201);
-    expect(
-      commentPullRequestResponseSchema.parse(await first.json()).comment,
-    ).toMatchObject({ id: 77, marker: "status", created: true });
-    expect((await post(target, "/comments", { body: "Done" })).status).toBe(
-      200,
+        details: { refusal: "not_pushed" },
+      },
     );
-  });
-
-  test("an agent key that may only submit to the session opens and comments on a pushed request", async () => {
-    const target = app();
-    const opened = await post(target, "", { title: "Result" }, "csp_agent");
-    expect(opened.status).toBe(201);
-    expect(
-      openPullRequestResponseSchema.parse(await opened.json()).pull_request,
-    ).toMatchObject({ number: 5, head: `agent/${SESSION}` });
-    expect(
-      (await post(target, "/comments", { body: "Done" }, "csp_agent")).status,
-    ).toBe(201);
-    expect(target.receipts.at(0)?.actor).toMatchObject({
-      principal: { kind: "api_key", id: "key-csp_agent" },
-      agent_id: AGENT,
-    });
-    // Before the push lands, only someone who may decide it may open one.
-    expect(
-      await errorOf(post(app({ state: "approved" }), "", {}, "csp_agent")),
-    ).toMatchObject({
+    const moved = app();
+    moved.world.branches.set(HEAD, MOVED);
+    expect(await errorOf(open(moved))).toMatchObject({
       status: 409,
-      code: "PUSH_NOT_PUSHED",
-      details: { refusal: "not_pushed" },
+      code: "REVISION_CONFLICT",
+      details: { refusal: "head_moved" },
     });
   });
 
-  test("refusals map to their statuses, each with a receipt", async () => {
-    expect(
-      await errorOf(post(app({ state: "approved" }), "", {})),
-    ).toMatchObject({
-      status: 409,
-      code: "PUSH_NOT_PUSHED",
-      details: { refusal: "not_pushed" },
-    });
-    expect(
-      await errorOf(post(app({ binding: "sha256:old" }), "", {})),
-    ).toMatchObject({ status: 409, code: "CATALOG_MISMATCH" });
-    expect(
-      await errorOf(post(app(), "/comments", { body: "x" })),
-    ).toMatchObject({
-      status: 409,
-      code: "PULL_REQUEST_MISSING",
-    });
-    const unknown = app();
-    expect(
-      await errorOf(
-        post(
-          unknown,
-          "",
-          {},
-          "csp_approver",
-          "66666666-6666-4666-8666-666666666666",
-        ),
-      ),
-    ).toMatchObject({ status: 404, code: "NOT_FOUND" });
-    expect(
-      await errorOf(
-        post(
-          unknown,
-          "/comments",
-          { body: "x" },
-          "csp_approver",
-          "66666666-6666-4666-8666-666666666666",
-        ),
-      ),
-    ).toMatchObject({ status: 404, code: "NOT_FOUND" });
-    expect(unknown.receipts.map((r) => r.result.refusal)).toEqual([
-      "not_found",
-      "not_found",
-    ]);
-    expect(
-      await errorOf(post(app({ failing: "lookup" }), "", {})),
-    ).toMatchObject({
-      status: 503,
-      code: "BACKEND_UNAVAILABLE",
-      details: { refusal: "forge_failed" },
-    });
-    const invalid = app({
-      release: { id: crypto.randomUUID() },
-      policy: releasePolicy("invalid"),
-    });
-    expect(await errorOf(post(invalid, "", {}))).toMatchObject({
-      status: 409,
-      code: "GITHUB_REFUSED",
-      details: {
-        refusal: "github_refused",
-        reason_code: "github_settings_unsupported",
-      },
-    });
-    expect(invalid.receipts.map((r) => r.result.refusal)).toEqual([
-      "github_refused",
-    ]);
-    expect(invalid.gateReceipts).toMatchObject([
-      {
-        operation: "mint_github_token",
-        status: "failed",
-        result: {
-          purpose: "pull_request",
-          reason_code: "github_settings_unsupported",
-        },
-      },
-    ]);
+  test("a pull request that is not the session's is neither changed nor commented on", async () => {
+    for (const write of [
+      () => update(app(), { title: "x" }),
+      () => comment(app(), { body: "x" }),
+    ]) {
+      expect(await errorOf(write())).toMatchObject({
+        status: 409,
+        code: "PULL_REQUEST_MISSING",
+      });
+    }
   });
 
-  test("a forge failure on a comment is a 503", async () => {
-    const target = app({ failing: "comment" });
-    await post(target, "", {});
-    expect(
-      await errorOf(post(target, "/comments", { body: "x" })),
-    ).toMatchObject({
-      status: 503,
-      code: "BACKEND_UNAVAILABLE",
-      details: { refusal: "forge_failed" },
-    });
-  });
-
-  test("a read-only key and a bad body are refused", async () => {
-    for (const path of ["", "/comments"]) {
-      const reader = app();
+  const writes = {
+    open: (target: App, as?: As) => open(target, { body: "x" }, as),
+    update: (target: App, as?: As) => update(target, { body: "x" }, as),
+    comment: (target: App, as?: As) => comment(target, { body: "x" }, as),
+  };
+  for (const [name, write] of Object.entries(writes)) {
+    test(`${name}: every other refusal has its status and changes nothing on GitHub`, async () => {
+      const refused = async (target: App, as?: As) => {
+        const answer = await errorOf(write(target, as));
+        expect(target.world.comments).toEqual([]);
+        expect(
+          target.world.calls.filter((made) => /^(create|update)/.test(made)),
+        ).toEqual([]);
+        return answer;
+      };
+      const opened = name !== "open";
       expect(
-        await errorOf(post(reader, path, { body: "x" }, "csp_reader")),
+        await refused(app({ opened }), { key: "csp_reader" }),
       ).toMatchObject({
         status: 403,
         code: "FORBIDDEN",
         details: { refusal: "missing_scope" },
       });
-      expect(reader.receipts).toHaveLength(1);
       expect(
-        await errorOf(post(app(), path, { body: "x", head: "main" })),
-      ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+        await refused(app({ opened }), { key: "csp_nobody" }),
+      ).toMatchObject({ status: 401 });
+      expect(await refused(app({ opened }), { session: UNSEEN })).toMatchObject(
+        { status: 404, code: "NOT_FOUND" },
+      );
       expect(
-        await errorOf(post(app(), path, { body: "x".repeat(70 * 1024) })),
-      ).toMatchObject({ status: 413, code: "PAYLOAD_TOO_LARGE" });
+        await refused(app({ opened, gateRefusal: "github_disabled" })),
+      ).toMatchObject({
+        code: "GITHUB_REFUSED",
+        details: { refusal: "github_refused", reason_code: "github_disabled" },
+      });
+      expect(await refused(app({ opened, secrets: ["x"] }))).toMatchObject({
+        status: 400,
+        details: { refusal: "secret_found" },
+      });
+      expect(
+        await refused(
+          app({
+            opened,
+            scanAnswer: () => ({ kind: "failed", reason: "timeout" }),
+          }),
+        ),
+      ).toMatchObject({
+        status: 503,
+        details: { refusal: "secret_check_unfinished" },
+      });
+    });
+
+    test(`${name}: GitHub failing the call is a 503`, async () => {
+      const target = app({ opened: name !== "open" });
+      target.world.failing = true;
+      expect(await errorOf(write(target))).toMatchObject({
+        status: 503,
+        code: "BACKEND_UNAVAILABLE",
+        details: { refusal: "forge_failed" },
+      });
+    });
+  }
+
+  test("a body or a number the routes do not take is refused", async () => {
+    const bad = { status: 400, code: "BAD_REQUEST" };
+    const long = "x".repeat(70 * 1024);
+    for (const write of [open, update, comment]) {
+      const target = app({ opened: true });
+      expect(
+        await errorOf(write(target, { body: "x", unknown: "main" })),
+      ).toMatchObject(bad);
+      expect(await errorOf(write(target, { body: long }))).toMatchObject({
+        status: 413,
+        code: "PAYLOAD_TOO_LARGE",
+      });
     }
+    const target = app({ opened: true });
+    expect(await errorOf(update(target, {}))).toMatchObject(bad);
     expect(
-      await errorOf(
-        post(app(), "/comments", { body: "x", marker: "Bad Marker" }),
-      ),
-    ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+      await errorOf(comment(target, { body: "x", marker: "Bad Marker" })),
+    ).toMatchObject(bad);
+    expect(
+      await errorOf(call(target, "PATCH", "/pull-requests/0", { title: "x" })),
+    ).toMatchObject({ status: 404 });
   });
 
-  test("closes a frozen session's pull requests for an admin, and no other session's", async () => {
-    const close = (target: ReturnType<typeof app>, body: unknown) =>
+  test("close a frozen session's pull requests for an admin, and no other session's", async () => {
+    const close = (target: App, body: unknown) =>
       target.api.request(`/v1/admin/sessions/${SESSION}/pull-requests/close`, {
         method: "POST",
         headers: {
@@ -646,10 +394,12 @@ describe("pull request routes", () => {
       });
     const body = { justification: "left the company" };
 
-    const frozen = await close(app({ frozen: true }), body);
+    const frozen = await close(app({ opened: true, frozen: true }), body);
     expect(frozen.status).toBe(200);
-    expect(await frozen.json()).toEqual({ pull_requests: [] });
-    expect(await errorOf(close(app(), body))).toMatchObject({
+    expect(await frozen.json()).toEqual({
+      pull_requests: [{ number: 7, state: "closed" }],
+    });
+    expect(await errorOf(close(app({ opened: true }), body))).toMatchObject({
       status: 404,
       code: "NOT_FOUND",
     });
@@ -661,11 +411,8 @@ describe("pull request routes", () => {
     ).toMatchObject({ status: 413 });
     const hidden = app({
       authorization: {
-        authorize: async () => ({
-          outcome: "deny",
-          reason_code: "not_found",
-        }),
-      } as never,
+        authorize: async () => ({ outcome: "deny", reason_code: "not_found" }),
+      } as unknown as AuthorizationPolicy,
     });
     expect(await errorOf(close(hidden, body))).toMatchObject({ status: 404 });
   });

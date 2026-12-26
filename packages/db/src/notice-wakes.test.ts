@@ -16,7 +16,6 @@ import {
 } from "./schema.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import {
-  enqueueActionNotice,
   enqueueCallerLimitedNotice,
   enqueueNoApproverNotice,
 } from "./surface/action-notices.ts";
@@ -161,12 +160,6 @@ const waitNotice = (w: World) => ({
 });
 
 const WRITERS: Record<string, (tx: Database, w: World) => Promise<string>> = {
-  "an action notice": (tx, w) =>
-    enqueueActionNotice(tx, {
-      sessionId: w.sessionId,
-      pushRequestId: "push-1",
-      notice: { result: "pushed", repository: "acme/app", branch: "main" },
-    }),
   "a no-approver notice": (tx, w) =>
     enqueueNoApproverNotice(tx, {
       sessionId: w.sessionId,

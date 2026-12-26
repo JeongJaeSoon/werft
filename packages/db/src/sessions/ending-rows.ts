@@ -34,9 +34,9 @@ import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
-  pushRequests,
   sessionEndingNotices,
   sessionEndings,
+  sessionPushes,
   sessions,
   turns,
 } from "../schema.ts";
@@ -129,10 +129,9 @@ export function createPostgresSessionEndingReadStore(
               push.state === "lost"
                 ? [
                     {
-                      kind: push.step,
-                      pushRequestId: push.id,
+                      pushId: push.id,
                       repositoryId: push.repositoryId,
-                      branch: push.branch,
+                      branch: branchOf(push.ref),
                       commit: push.commit,
                     },
                   ]
@@ -152,11 +151,11 @@ export function createPostgresSessionEndingReadStore(
           .for("update");
         if (!ending) return;
         const said = new Map(
-          answers.map((answer) => [answer.pushRequestId, answer.outcome]),
+          answers.map((answer) => [answer.pushId, answer.outcome]),
         );
         const work = (ending.work ?? []).map((item): EndingWork => {
-          if (item.kind === "tool" || item.kind === "other") return item;
-          const outcome = said.get(item.pushRequestId);
+          if (item.kind !== "push") return item;
+          const outcome = said.get(item.pushId);
           return outcome !== undefined &&
             (item.outcome === "unread" || item.outcome === "unknown")
             ? { ...item, outcome }
@@ -195,6 +194,9 @@ export const kindsOf = (work: readonly EndingWork[]) => [
 
 const GITHUB_WEB = "https://github.com";
 
+/** A branch by its name; a tag by its whole ref, so it is not taken for one. */
+const branchOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
+
 /**
  * What a closed session was doing outside that nobody could confirm, for
  * whoever may see the session. None before the ending is settled.
@@ -217,7 +219,7 @@ export async function unconfirmedWorkOf(
     .orderBy(asc(sessionEndings.createdAt));
   const left = endings.flatMap(({ work }) => unconfirmedOf(work));
   const pushIds = left.flatMap((item) =>
-    "pushRequestId" in item ? [item.pushRequestId] : [],
+    item.kind === "push" ? [item.pushId] : [],
   );
   const pushes = new Map(
     pushIds.length === 0
@@ -225,19 +227,19 @@ export async function unconfirmedWorkOf(
       : (
           await db
             .select({
-              id: pushRequests.id,
-              branch: pushRequests.targetBranch,
-              repositoryId: pushRequests.repositoryId,
+              id: sessionPushes.id,
+              ref: sessionPushes.ref,
+              repositoryId: sessionPushes.repositoryId,
               owner: catalogRepositories.owner,
               name: catalogRepositories.name,
               url: catalogRepositories.url,
             })
-            .from(pushRequests)
+            .from(sessionPushes)
             .leftJoin(
               catalogRepositories,
-              eq(catalogRepositories.id, pushRequests.repositoryId),
+              eq(catalogRepositories.id, sessionPushes.repositoryId),
             )
-            .where(inArray(pushRequests.id, pushIds))
+            .where(inArray(sessionPushes.id, pushIds))
         ).map((push) => [push.id, push]),
   );
   return left.flatMap((item): UnconfirmedWork[] => {
@@ -245,26 +247,26 @@ export async function unconfirmedWorkOf(
       return [{ kind: "tool", server: item.server, tool: item.tool }];
     }
     if (item.kind === "other") return [{ kind: "other" }];
-    const push = pushes.get(item.pushRequestId);
+    const push = pushes.get(item.pushId);
     if (push === undefined) return [];
     const ref =
       push.url?.startsWith(`${GITHUB_WEB}/`) === true
         ? repoRefOf(push.url)
         : null;
-    const branch = push.branch.split("/").map(encodeURIComponent).join("/");
+    // GitHub shows a branch and a tag at one address.
+    const name = push.ref.replace(/^refs\/(heads|tags)\//, "");
+    const at = name.split("/").map(encodeURIComponent).join("/");
     return [
       {
         kind: item.kind,
         repository: push.owner
           ? `${push.owner}/${push.name}`
           : push.repositoryId,
-        branch: push.branch,
+        branch: branchOf(push.ref),
         url:
           ref === null
             ? null
-            : item.kind === "push"
-              ? `${GITHUB_WEB}/${ref.owner}/${ref.name}/tree/${branch}`
-              : `${GITHUB_WEB}/${ref.owner}/${ref.name}/pulls?q=${encodeURIComponent(`is:pr head:${push.branch}`)}`,
+            : `${GITHUB_WEB}/${ref.owner}/${ref.name}/tree/${at}`,
       },
     ];
   });

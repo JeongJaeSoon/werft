@@ -7102,8 +7102,7 @@ describe("세션 상세 레이아웃", () => {
   });
   /** Every list the outputs tab counts, answered for one session. */
   const outputsRoutes = (id: string, pulls: number, refusals: number) => ({
-    [`GET /v1/sessions/${id}/push-requests`]: () =>
-      json(200, { items: [], intents: [] }),
+    [`GET /v1/sessions/${id}/pushes`]: () => json(200, { items: [] }),
     [`GET /v1/sessions/${id}/outcomes`]: () =>
       json(200, { items: Array.from({ length: pulls }, (_, n) => pull(n)) }),
     [`GET /v1/sessions/${id}/achievements`]: () =>

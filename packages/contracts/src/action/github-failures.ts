@@ -2,6 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import type {
   PushIntentRefusal,
   PushRefusal,
+  RetiredPushRefusal,
   WorkflowsPushReason,
 } from "../api/push-request.ts";
 
@@ -17,12 +18,11 @@ import type {
 export type GitHubFailureWhy =
   | WorkflowsPushReason
   | Extract<
-      PushRefusal,
+      PushRefusal | RetiredPushRefusal,
       | "default_branch"
       | "non_fast_forward"
       | "repository_not_allowed"
       | "attribution_mismatch"
-      | "uncommitted_changes"
       | "internal_registry_address"
       | "secret_found"
       | "secret_check_unfinished"
@@ -32,6 +32,7 @@ export type GitHubFailureWhy =
     >
   | Extract<
       PushIntentRefusal,
+      | "uncommitted_changes"
       | "github_disabled"
       | "over_workspace_ceiling"
       | "superseded_by_turn"

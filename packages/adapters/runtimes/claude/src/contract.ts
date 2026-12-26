@@ -268,6 +268,8 @@ export function claudeStartConfig(
     ...(config.agentInstructions === undefined
       ? {}
       : { agentInstructions: config.agentInstructions }),
+    // Same reason: a person may change their language between two starts.
+    ...(config.hideAsk === undefined ? {} : { hideAsk: config.hideAsk }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}

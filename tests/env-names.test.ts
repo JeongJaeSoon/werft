@@ -509,6 +509,8 @@ const ADDED: Readonly<Record<string, string>> = {
   GIT_SSL_CAINFO: TOOL_TRUST,
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
+  PUSH_SCRATCH_DIR:
+    "a fact of the container, not a behavior switch: where Compose and the chart mount the api's disk volume for the pushes it holds. The image's root is read-only and its /tmp memory or small, so the mount alone decides the path, before any setting is read. No operator sets it",
   REQUESTS_CA_BUNDLE: TOOL_TRUST,
   SSL_CERT_FILE: TOOL_TRUST,
   WERFT_DOCKER_DISK_BYTES: DOCKER_SLOT,

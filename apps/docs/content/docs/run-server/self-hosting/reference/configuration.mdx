@@ -133,6 +133,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | proxy credential 포트(`EGRESS_CREDENTIAL_PORT`와 일치) |
 | `API_MEMORY_MB` | `8192` | Compose `api` 컨테이너 `mem_limit`(MiB) |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | bundle 검증 git 프로세스 하나의 주소 공간 MiB(최소 `512`) |
+| `PUSH_SCRATCH_DIR` | `/var/tmp` | 세션의 `git push`를 검사하고 보내는 동안 담아 두는 디스크 경로. Compose와 chart가 볼륨을 붙이고 정한다. 모두 합쳐 `8`GiB까지 쓴다 |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 판단 버퍼 본문의 합계가 이 MiB를 넘으면 오래된 글부터 지운다(API·reconciler 동일 값, 최소 `1`) |
 
 - **worker 이미지 선택(`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`과 직전 이미지(`WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) 또는 JSON 배열 `WORKER_IMAGES`(엔진당 미철회 최대 `2`개, `released_at` 내림차순, 단일 변수와 혼용 금지)를 쓴다. 취약 이미지는 목록에서 빼지 말고 `"retracted": true`로 철회하면 진행 중 worker가 drain 기한 후 교체되고 복원 불가 세션은 `RESTORE_FAILED`(`runtime_retired`) 또는 `NO_WORKER_IMAGE`로 멈춘다. 실제 이미지 조합이 선언과 다르면 `LAUNCH_FAILED`(`worker_image_mismatch`)로 거절된다.

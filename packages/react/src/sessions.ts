@@ -45,8 +45,8 @@ import {
   scopedKey,
   sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
-  sessionGithubWorkQuery,
   sessionLaunchRecordsQuery,
+  sessionPushesQuery,
   sessionQuery,
   sessionRestartsQuery,
   sessionShareQuery,
@@ -216,7 +216,7 @@ function refreshSession(
         void queryClient.invalidateQueries(sessionRestartsQuery(client, id));
         break;
       case "github":
-        void queryClient.invalidateQueries(sessionGithubWorkQuery(client, id));
+        void queryClient.invalidateQueries(sessionPushesQuery(client, id));
         break;
       case "denials":
         void queryClient.invalidateQueries(

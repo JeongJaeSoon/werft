@@ -8,9 +8,10 @@ import type { UserLocale } from "../access-control/auth.ts";
  */
 export const unconfirmedWorkSchema = z.discriminatedUnion("kind", [
   z.object({
-    kind: z.enum(["push", "pull_request"]),
+    kind: z.literal("push"),
     /** `owner/name`. */
     repository: z.string(),
+    /** A tag is `refs/tags/<tag>`. */
     branch: z.string(),
     /** Where a person can look; null when the repository is not on GitHub. */
     url: z.string().nullable(),
@@ -22,7 +23,6 @@ export type UnconfirmedWork = z.infer<typeof unconfirmedWorkSchema>;
 
 export const UNCONFIRMED_WORK_KIND_VALUES = [
   "push",
-  "pull_request",
   "tool",
   "other",
 ] as const satisfies readonly UnconfirmedWork["kind"][];
@@ -112,7 +112,6 @@ const COPY: Record<
     work: "하던 일",
     kinds: {
       push: "GitHub에 올리기",
-      pull_request: "PR 열기",
       tool: "바깥 도구 호출",
       other: "바깥 주소에 보낸 요청",
     },
@@ -147,7 +146,6 @@ const COPY: Record<
     work: "Work in progress",
     kinds: {
       push: "Push to GitHub",
-      pull_request: "Open a pull request",
       tool: "Call to an outside tool",
       other: "Request to an outside address",
     },
@@ -182,7 +180,6 @@ const COPY: Record<
     work: "進行中の作業",
     kinds: {
       push: "GitHub へのプッシュ",
-      pull_request: "PR の作成",
       tool: "外部ツールの呼び出し",
       other: "外部アドレスへのリクエスト",
     },

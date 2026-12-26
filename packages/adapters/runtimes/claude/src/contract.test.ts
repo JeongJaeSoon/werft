@@ -1259,8 +1259,8 @@ describe("gitEnvironment", () => {
 });
 
 describe("trustedTools", () => {
-  const PUSH = "mcp__github__request_push";
-  const tools = ["Bash", PUSH, "mcp__github__submit_review"];
+  const OPEN = "mcp__github__open_pull_request";
+  const tools = ["Bash", OPEN, "mcp__github__submit_review"];
   const server = {
     name: "github",
     binding: `sha256:${"0".repeat(64)}`,
@@ -1300,17 +1300,17 @@ describe("trustedTools", () => {
         {
           ...server,
           platform: true,
-          trusted: [PUSH, "mcp__github__not_exposed", "mcp__other__tool"],
+          trusted: [OPEN, "mcp__github__not_exposed", "mcp__other__tool"],
         },
       ]),
       deps,
     );
-    expect(config.trustedTools).toEqual([PUSH]);
+    expect(config.trustedTools).toEqual([OPEN]);
   });
 
   test("are absent for a server that is not the platform's, or marks nothing", () => {
     expect(
-      claudeStartConfig(start([{ ...server, trusted: [PUSH] }]), deps),
+      claudeStartConfig(start([{ ...server, trusted: [OPEN] }]), deps),
     ).not.toHaveProperty("trustedTools");
     expect(
       claudeStartConfig(start([{ ...server, platform: true }]), deps),
@@ -1360,7 +1360,7 @@ describe("trustedTools", () => {
   test("leave the checkpoint fingerprint as it is", () => {
     expect(
       claudeRuntimeModule.fingerprint(
-        start([{ ...server, platform: true, trusted: [PUSH] }]),
+        start([{ ...server, platform: true, trusted: [OPEN] }]),
       ),
     ).toEqual(claudeRuntimeModule.fingerprint(start([server])));
   });
@@ -1379,13 +1379,13 @@ describe("trustedTools", () => {
     test("its trusted tools are served, not trusted: in no allowlist, and the github server's stay as they were", () => {
       const config = claudeStartConfig(
         start([
-          { ...server, platform: true, trusted: [PUSH] },
-          { ...werft, trusted: [FIND, "mcp__github__request_push"] },
+          { ...server, platform: true, trusted: [OPEN] },
+          { ...werft, trusted: [FIND, "mcp__github__open_pull_request"] },
         ]),
         deps,
       );
       expect(config.servedTools).toEqual([FIND]);
-      expect(config.trustedTools).toEqual([PUSH]);
+      expect(config.trustedTools).toEqual([OPEN]);
       expect(config.tools).not.toContain(FIND);
     });
 

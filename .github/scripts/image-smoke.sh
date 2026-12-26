@@ -105,13 +105,17 @@ const pushed = [...planted, ...others.map(([path, bytes]) => ({ path, bytes }))]
   writeFileSync(`${dir}/${at}`, bytes);
   return { from: `${dir}/${at}`, path };
 });
-const push = await gitleaksPushScanner().scan(pushed, Date.now() + 60_000);
-if (JSON.stringify(push).includes(value)) throw new Error("the answer to a push carries the token");
-const holding = push.kind === "scanned" ? [...new Set(push.findings.map((f) => pushed[f.at].path))].sort() : [];
-if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
-  throw new Error(`token in a push: ${push.kind} ${holding.join(", ")}`);
+const push = await gitleaksPushScanner().scan(pushed);
+// A skill of the same files is answered the same.
+const skill = await scanner.scan([...planted, ...others.map(([path, bytes]) => ({ path, bytes }))]);
+for (const [what, scan, pathOf] of [["a push", push, (f) => pushed[f.at].path], ["a skill", skill, (f) => f.path]]) {
+  if (JSON.stringify(scan).includes(value)) throw new Error(`the answer to ${what} carries the token`);
+  const holding = scan.kind === "scanned" ? [...new Set(scan.findings.map(pathOf))].sort() : [];
+  if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
+    throw new Error(`token in ${what}: ${scan.kind} ${holding.join(", ")}`);
+  }
+  console.log(`the scan of ${what} finds it in ${holding.join(", ")}`);
 }
-console.log(`the scan of a push finds it in ${holding.join(", ")}`);
 '
 
 # The skill gate in its child process (apps/control-host/src/wiring/skill-gate.ts)

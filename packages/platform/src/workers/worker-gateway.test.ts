@@ -2240,7 +2240,10 @@ describe("WorkerGateway", () => {
         manifest_sha256: "0".repeat(64),
       },
       workspaceMcp: [docs],
-      githubMcp: { releaseId: "rel-1", tools: ["mcp__github__request_push"] },
+      githubMcp: {
+        releaseId: "rel-1",
+        tools: ["mcp__github__open_pull_request"],
+      },
     });
     const claimWith = async (neutral: boolean) => {
       const response = await createWorkerGateway({

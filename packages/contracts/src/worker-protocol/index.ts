@@ -63,8 +63,8 @@ import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
   claimPrincipalSchema,
+  claimSessionShape,
   egressTokenAuthSchema,
-  sessionEnvironmentSchema,
 } from "./claim-session.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
@@ -596,7 +596,7 @@ export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
 }
 
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
-  session_environment: sessionEnvironmentSchema.optional(),
+  ...claimSessionShape,
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),

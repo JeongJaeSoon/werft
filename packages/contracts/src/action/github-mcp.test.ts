@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { AgentGitHub } from "../agents/agents.ts";
 import { PULL_REQUEST_REFUSAL_VALUES } from "../api/pull-request.ts";
-import { PUSH_REFUSAL_VALUES } from "../api/push-request.ts";
 import { runtimeConfigSchema } from "../worker-protocol/index.ts";
 import {
   ACTION_REFUSAL_CODE_PATTERN,
@@ -20,7 +19,6 @@ import {
   GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_REFUSALS,
-  GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
@@ -30,7 +28,6 @@ import {
   LISTED_REPOSITORY_STATUS_VALUES,
   listedGitHubMcpTools,
   listedRepositorySchema,
-  PUSH_CLASS_VALUES,
   repositoryAttachmentSchema,
   waitedRepositoryAttachmentSchema,
 } from "./github-mcp.ts";
@@ -74,18 +71,11 @@ describe("the tool table", () => {
   // Pinned by name so that a row dropped from GITHUB_MCP_TOOLS fails here,
   // not only in the columns derived from it.
   const TOOL_NAMES = [
-    "request_push",
     "open_pull_request",
-    "get_push_request",
-    "get_pull_request",
     "update_pull_request",
     "comment_pull_request",
-    "close_pull_request",
-    "reopen_pull_request",
     "merge_pull_request",
     "dispatch_workflow",
-    "get_workflow_run",
-    "get_ci_status",
     "rerun_workflow",
     "submit_review",
     "list_repositories",
@@ -102,7 +92,6 @@ describe("the tool table", () => {
       GITHUB_MCP_TOOL_OUTPUTS,
       GITHUB_MCP_TOOL_REFUSALS,
       GITHUB_MCP_TOOL_WRITES_AT_ONCE,
-      GITHUB_MCP_TOOL_WRITES,
       GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
     ]) {
       expect(Object.keys(column)).toEqual(TOOL_NAMES);
@@ -125,15 +114,7 @@ describe("the tool table", () => {
           ([tool, overrides]) => [tool, Object.keys(overrides ?? {})],
         ),
       ),
-    ).toEqual({
-      open_pull_request: ["push_failed"],
-      get_pull_request: ["push_failed"],
-      update_pull_request: ["push_failed"],
-      comment_pull_request: ["push_failed"],
-      close_pull_request: ["push_failed", "forge_failed"],
-      reopen_pull_request: ["push_failed", "forge_failed"],
-      merge_pull_request: ["push_failed"],
-    });
+    ).toEqual({ update_pull_request: ["forge_failed"] });
   });
 
   test("keeps a refusal override only on a row that lists the code", () => {
@@ -170,66 +151,36 @@ describe("the action class every tool carries", () => {
     expect(listedGitHubMcpTools(names)).toEqual(
       Object.keys(GITHUB_MCP_TOOL_ARGUMENTS) as GitHubMcpTool[],
     );
-    // Without request_push's class the tool vanishes from the list.
-    const { request_push: _left, ...without } = GITHUB_MCP_TOOL_CLASSES;
-    expect(listedGitHubMcpTools(names, without)).not.toContain("request_push");
+    // Without its class a tool vanishes from the list.
+    const { open_pull_request: _left, ...without } = GITHUB_MCP_TOOL_CLASSES;
+    expect(listedGitHubMcpTools(names, without)).not.toContain(
+      "open_pull_request",
+    );
     expect(
-      listedGitHubMcpTools(["request_push"], {
-        request_push: "administration" as ActionClass,
+      listedGitHubMcpTools(["open_pull_request"], {
+        open_pull_request: "administration" as ActionClass,
       }),
     ).toEqual([]);
     // A name that is an Object.prototype key is not a tool either.
     expect(listedGitHubMcpTools(["constructor", "toString"])).toEqual([]);
   });
-
-  test("the stored push classes still parse, so an older row is read", () => {
-    expect(PUSH_CLASS_VALUES).toEqual([
-      "push",
-      "push.primary",
-      "push.attached",
-    ]);
-  });
 });
 
 describe("githubMcpTools", () => {
   test("exposes the default work always and a feature's tools only when it is on", () => {
-    expect(githubMcpTools(settings({}))).toEqual([
-      "request_push",
+    const always: GitHubMcpTool[] = [
       "open_pull_request",
-      "get_push_request",
-      "get_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "close_pull_request",
-      "reopen_pull_request",
       "merge_pull_request",
       "list_repositories",
       "attach_repository",
-    ]);
-    // Workflow edits read CI; running a workflow is its own switch.
+    ];
+    expect(githubMcpTools(settings({}))).toEqual(always);
+    // Workflow edits add no tool; running a workflow is its own switch.
     expect(
       githubMcpTools(settings({ workflows: true, checks: true, issues: true })),
-    ).toEqual([
-      "request_push",
-      "open_pull_request",
-      "get_push_request",
-      "get_pull_request",
-      "update_pull_request",
-      "comment_pull_request",
-      "close_pull_request",
-      "reopen_pull_request",
-      "merge_pull_request",
-      "get_workflow_run",
-      "get_ci_status",
-      "list_repositories",
-      "attach_repository",
-    ]);
-    expect(githubMcpTools(settings({ actions: true }))).not.toContain(
-      "get_workflow_run",
-    );
-    expect(githubMcpTools(settings({ actions: true }))).not.toContain(
-      "get_ci_status",
-    );
+    ).toEqual(always);
     expect<string[]>(
       githubMcpTools(
         settings({ workflows: true, actions: true, review: true }),
@@ -268,49 +219,31 @@ describe("the refusal code tables", () => {
     }
   });
 
-  test("the push and pull request refusals that exist today keep their names in the table", () => {
-    for (const value of [
-      ...PUSH_REFUSAL_VALUES,
-      ...PULL_REQUEST_REFUSAL_VALUES,
-    ]) {
+  test("every pull request refusal has a row", () => {
+    for (const value of PULL_REQUEST_REFUSAL_VALUES) {
       expect(ACTION_REFUSAL_CODES).toHaveProperty(value);
     }
   });
 
   test("by and retryable are fixed per code (catalog 5.5 to 5.7)", () => {
-    expect(githubMcpRefusalSpec("request_push", "session_stopped")).toEqual({
-      by: "platform",
-      retryable: false,
-    });
-    expect(githubMcpRefusalSpec("request_push", "no_repository")).toEqual({
+    expect(githubMcpRefusalSpec("open_pull_request", "no_repository")).toEqual({
       by: "policy",
       retryable: false,
     });
-    expect(githubMcpRefusalSpec("request_push", "request_open")).toEqual({
+    expect(githubMcpRefusalSpec("open_pull_request", "not_pushed")).toEqual({
       by: "platform",
       retryable: true,
-    });
-    expect(githubMcpRefusalSpec("open_pull_request", "push_rejected")).toEqual({
-      by: "person",
-      retryable: false,
     });
     expect(githubMcpRefusalSpec("open_pull_request", "forge_failed")).toEqual({
       by: "github",
       retryable: true,
     });
-    // Close and reopen cannot tell an outage from a final refusal.
-    expect(githubMcpRefusalSpec("close_pull_request", "forge_failed")).toEqual({
-      by: "github",
-      retryable: false,
-    });
-    // The pull request tools read a failed push as final.
-    expect(githubMcpRefusalSpec("request_push", "push_failed")).toBeNull();
-    expect(githubMcpRefusalSpec("open_pull_request", "push_failed")).toEqual({
-      by: "platform",
-      retryable: false,
-    });
+    // An update cannot tell an outage from a final refusal.
+    expect(githubMcpRefusalSpec("update_pull_request", "forge_failed")).toEqual(
+      { by: "github", retryable: false },
+    );
     expect(
-      githubMcpRefusalSpec("close_pull_request", "pull_request_merged"),
+      githubMcpRefusalSpec("update_pull_request", "pull_request_merged"),
     ).toEqual({
       by: "platform",
       retryable: false,
@@ -414,14 +347,7 @@ describe("the tool envelope", () => {
 
   // A worktree inside the workspace is a nested repository the checkpoint
   // refuses, and `git worktree` asks a person: a demo session stopped on both.
-  test("the push and attach tools name git switch -c in the workspace, not a worktree", () => {
-    const push = GITHUB_MCP_TOOL_DESCRIPTIONS.request_push;
-    expect(push).toContain(
-      "`git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository)",
-    );
-    expect(push).toContain(
-      "`git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`",
-    );
+  test("the attach tool names git switch -c in the workspace, not a worktree", () => {
     const attach = GITHUB_MCP_TOOL_DESCRIPTIONS.attach_repository;
     expect(attach).toContain(
       "on a branch such as one made with `git switch -c <branch> <repository_id>/<branch>`",
@@ -429,8 +355,15 @@ describe("the tool envelope", () => {
     expect(attach).toContain(
       "one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses",
     );
-    expect(GITHUB_MCP_TOOL_DESCRIPTIONS.get_push_request).toContain(
-      "`turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused",
+  });
+
+  // A model that read these through a tool before has to find the other way.
+  test("the pull request tools say which branch and commit they take", () => {
+    expect(GITHUB_MCP_TOOL_DESCRIPTIONS.open_pull_request).toContain(
+      "`git push`",
+    );
+    expect(GITHUB_MCP_TOOL_DESCRIPTIONS.merge_pull_request).toContain(
+      "`commit_sha` the full id of the head commit whose changes and checks were looked at",
     );
   });
 

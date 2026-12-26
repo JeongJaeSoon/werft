@@ -6698,12 +6698,6 @@
       "where \"permission_grants\".\"turn_id\" in ($1)"
     ],
     [
-      "select \"turn_id\",",
-      "\"parked_turn_id\"",
-      "from \"turn_continuations\"",
-      "where \"turn_continuations\".\"turn_id\" in ($1)"
-    ],
-    [
       "delete",
       "from \"turn_continuations\"",
       "where \"turn_continuations\".\"turn_id\" in ($1)"
@@ -12000,29 +11994,7 @@
       "EXISTS (SELECT 1",
       "FROM turns t",
       "WHERE t.session_id = \"sessions\".\"id\"",
-      "AND t.status IN ('outcome_unknown')),",
-      "coalesce((",
-      "SELECT json_agg(stage",
-      "ORDER BY stage.created_at)",
-      "FROM (",
-      "SELECT 'push_intent' AS kind,",
-      "i.id,",
-      "i.status AS state,",
-      "i.created_at",
-      "FROM push_intents i",
-      "WHERE i.session_id = \"sessions\".\"id\"",
-      "AND i.status IN ('deferred',",
-      "'pinned')",
-      "UNION ALL",
-      "SELECT 'pull_request',",
-      "p.id,",
-      "p.pr_state,",
-      "p.created_at",
-      "FROM push_requests p",
-      "WHERE p.session_id = \"sessions\".\"id\"",
-      "AND p.pr_state IN ('due',",
-      "'opening') ) stage ),",
-      "'[]'::json)",
+      "AND t.status IN ('outcome_unknown'))",
       "from \"sessions\"",
       "where \"sessions\".\"id\" IN ($5::uuid)"
     ]
@@ -12840,16 +12812,6 @@
       "returning \"issued_at\",",
       "\"id\",",
       "\"receipt_id\""
-    ],
-    [
-      "update \"push_intents\"",
-      "set \"status\" = $1,",
-      "\"refusal_code\" = $2,",
-      "\"updated_at\" = now(),",
-      "\"settled_at\" = now()",
-      "where (\"push_intents\".\"turn_id\" = $3",
-      "and \"push_intents\".\"status\" = $4)",
-      "returning \"id\""
     ],
     [
       "delete",
@@ -19305,21 +19267,6 @@
       "order by \"turns\".\"sequence\" asc"
     ],
     [
-      "select \"id\"",
-      "from \"turns\"",
-      "where (\"turns\".\"session_id\" = $1",
-      "and \"turns\".\"sequence\" > $2",
-      "and \"turns\".\"sequence\" < $3",
-      "and (\"turns\".\"attempt_id\" is not null",
-      "or \"turns\".\"status\" not in ($4,",
-      "$5))",
-      "and not exists (SELECT 1",
-      "FROM \"turn_continuations\" c",
-      "WHERE c.turn_id = \"turns\".\"id\"",
-      "AND c.parked_turn_id = $6))",
-      "limit $7"
-    ],
-    [
       "select \"sources\"",
       "from \"turns\"",
       "where (\"turns\".\"session_id\" = $1",
@@ -19431,14 +19378,6 @@
       "\"parked_turn_id\")",
       "values ($1,",
       "$2)"
-    ],
-    [
-      "update \"push_intents\"",
-      "set \"turn_id\" = $1,",
-      "\"updated_at\" = now()",
-      "where (\"push_intents\".\"turn_id\" = $2",
-      "and \"push_intents\".\"status\" = $3)",
-      "returning \"id\""
     ],
     [
       "insert into \"queue_messages\" (\"id\",",

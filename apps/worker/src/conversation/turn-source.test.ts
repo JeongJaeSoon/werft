@@ -129,6 +129,7 @@ describe("HttpConversationTurnSource", () => {
           "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
+          "hide_ask",
           "beats_at_once",
         ],
       },

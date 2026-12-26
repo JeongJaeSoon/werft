@@ -40,7 +40,7 @@ export const sessionEndings = pgTable(
       .references(() => sessions.id, { onDelete: "cascade" }),
     // The turn the ending may have cut; no key: a purge takes both.
     turnId: bigint("turn_id", { mode: "number" }),
-    // The push requests on their way then; later ones count too.
+    // The pushes (`session_pushes`) on their way then; later ones count too.
     openPushIds: uuid("open_push_ids").array().notNull(),
     work: jsonb().$type<EndingWork[]>(),
     /** When the execution was seen gone. */

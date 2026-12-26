@@ -294,7 +294,7 @@ describe("inbox screen", () => {
               verb: { key: "action.tool.runCommand" },
               target: "git push",
               excerpt: null,
-              details: [{ name: "branch", value: "fix/retry" }],
+              details: [{ name: "reason", value: "fix/retry" }],
             },
           } as typeof old.request,
         },

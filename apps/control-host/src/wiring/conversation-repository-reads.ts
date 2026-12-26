@@ -21,6 +21,7 @@ import {
   createConversationWaitTool,
   createFollowUpTool,
   createTopicSessionChecks,
+  type FOLLOW_UP_WAKING,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
@@ -120,6 +121,8 @@ export function wireConversationReads(
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       > &
         Parameters<typeof slackTimeZoneOf>[0]["logger"];
+      /** `FOLLOW_UP_WAKING`; a test sets its own. */
+      waking?: typeof FOLLOW_UP_WAKING;
     },
 ) {
   const { store } = deps;
@@ -138,6 +141,7 @@ export function wireConversationReads(
       sharingOf,
       budgets,
       chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
+      ...(deps.waking === undefined ? {} : { waking: deps.waking }),
     }),
     waitTool: createConversationWaitTool({
       store,

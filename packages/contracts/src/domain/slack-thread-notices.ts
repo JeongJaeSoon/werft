@@ -120,6 +120,11 @@ const ko = {
     "어드민에게 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있고, 부탁은 콘솔에서 취소할 수 있어요.",
   hideAlreadyAsked:
     "이미 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있고, 부탁은 콘솔에서 취소할 수 있어요.",
+  // The same two where the console has no page of the conversation.
+  hideAskedNoPage:
+    "어드민에게 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있고, 취소하려면 어드민에게 말해 주세요.",
+  hideAlreadyAskedNoPage:
+    "이미 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있고, 취소하려면 어드민에게 말해 주세요.",
   hideNotYours:
     "숨기기는 이 대화를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 어드민에게 이 스레드의 링크를 보내 주세요.",
   hideNothing:
@@ -225,6 +230,10 @@ export const SLACK_THREAD_NOTICES = {
       "管理者に依頼しました。非表示になるまでは今までどおり続けられます。依頼はコンソールで取り消せます。",
     hideAlreadyAsked:
       "すでに依頼しています。非表示になるまでは今までどおり続けられます。依頼はコンソールで取り消せます。",
+    hideAskedNoPage:
+      "管理者に依頼しました。非表示になるまでは今までどおり続けられます。取り消すには、管理者に伝えてください。",
+    hideAlreadyAskedNoPage:
+      "すでに依頼しています。非表示になるまでは今までどおり続けられます。取り消すには、管理者に伝えてください。",
     hideNotYours:
       "非表示を依頼できるのは、この会話を始めた人だけです。非表示が必要な場合は、このスレッドのリンクを管理者に送ってください。",
     hideNothing:
@@ -327,6 +336,10 @@ export const SLACK_THREAD_NOTICES = {
       "Your request was sent to the admins. Until one hides it you can go on here as before, and you can cancel the request in the console.",
     hideAlreadyAsked:
       "You already asked. Until an admin hides it you can go on here as before, and you can cancel the request in the console.",
+    hideAskedNoPage:
+      "Your request was sent to the admins. Until one hides it you can go on here as before. To cancel, tell an admin.",
+    hideAlreadyAskedNoPage:
+      "You already asked. Until an admin hides it you can go on here as before. To cancel, tell an admin.",
     hideNotYours:
       "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an admin the link to this thread.",
     hideNothing:

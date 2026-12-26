@@ -9,10 +9,8 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { askedPush, pushNotMade, requestedPush } from "../testing/waits.ts";
 import {
-  branchPushesOf,
-  pushDeciderKind,
+  pushCardOf,
   pushIntentActorOf,
-  pushOnItsWayTo,
   pushRequesterOf,
   pushRequestWaiting,
   sessionPushOf,
@@ -58,41 +56,70 @@ async function request(input: {
   return { id, sessionId };
 }
 
-describe("pushDeciderKind", () => {
-  test("reads the kind of the principal that decided the request", async () => {
-    const slack = await request({
-      requestedBy: { actor_user_id: crypto.randomUUID() },
-      decidedBy: { principal: { kind: "installation", id: "I1" } },
+describe("pushCardOf", () => {
+  const cardOf = ({ id, sessionId }: { id: string; sessionId: string }) =>
+    pushCardOf(db, { ownerId: "owner", sessionId }, id);
+
+  test("shows a request as it stands and who decided it", async () => {
+    const decider = crypto.randomUUID();
+    const open = await request({ requestedBy: {} });
+    const decided = await request({
+      requestedBy: {},
+      decidedBy: {
+        principal: { kind: "installation", id: "I1" },
+        actor_user_id: decider,
+      },
     });
-    const web = await request({
-      requestedBy: { actor_user_id: crypto.randomUUID() },
-      decidedBy: { principal: { kind: "user", id: "U1" } },
+    expect(await cardOf(open)).toEqual({
+      repositoryId: "repo",
+      repositoryName: null,
+      targetBranch: `agent/${open.sessionId}`,
+      gitCommit: "a".repeat(40),
+      state: "requested",
+      endedUnsent: false,
+      decidedByUserId: null,
+      decidedBy: null,
     });
-    expect(await pushDeciderKind(db, slack.id)).toBe("installation");
-    expect(await pushDeciderKind(db, web.id)).toBe("user");
+    expect(await cardOf({ ...decided, id: decided.id.toUpperCase() })).toEqual({
+      repositoryId: "repo",
+      repositoryName: null,
+      targetBranch: `agent/${decided.sessionId}`,
+      gitCommit: "a".repeat(40),
+      state: "rejected",
+      endedUnsent: false,
+      decidedByUserId: decider,
+      decidedBy: "installation",
+    });
   });
 
-  test("finds a request named in upper case", async () => {
-    const slack = await request({
-      requestedBy: { actor_user_id: crypto.randomUUID() },
-      decidedBy: { principal: { kind: "installation", id: "I1" } },
+  test("names no one for a request the update ended, whoever its row names", async () => {
+    const ended = await request({
+      requestedBy: {},
+      decidedBy: {
+        principal: { kind: "user", id: "U1" },
+        actor_user_id: crypto.randomUUID(),
+      },
     });
-    expect(await pushDeciderKind(db, slack.id.toUpperCase())).toBe(
-      "installation",
+    await client.query(
+      "UPDATE push_requests SET decision_reason = 'push_approval_removed' WHERE id = $1",
+      [ended.id],
     );
+    expect(await cardOf(ended)).toMatchObject({
+      state: "rejected",
+      endedUnsent: true,
+      decidedByUserId: null,
+      decidedBy: null,
+    });
   });
 
-  test("is null for an undecided request, a decision with no principal, and no request", async () => {
-    const open = await request({
-      requestedBy: { actor_user_id: crypto.randomUUID() },
-    });
-    const bare = await request({
-      requestedBy: { actor_user_id: crypto.randomUUID() },
-      decidedBy: { reason: "policy" },
-    });
-    expect(await pushDeciderKind(db, open.id)).toBeNull();
-    expect(await pushDeciderKind(db, bare.id)).toBeNull();
-    expect(await pushDeciderKind(db, crypto.randomUUID())).toBeNull();
+  test("is null outside the owner's session", async () => {
+    const { id, sessionId } = await request({ requestedBy: {} });
+    const other = crypto.randomUUID();
+    expect(await cardOf({ id, sessionId: other })).toBeNull();
+    expect(
+      await pushCardOf(db, { ownerId: "someone-else", sessionId }, id),
+    ).toBeNull();
+    expect(await cardOf({ id: "not-an-id", sessionId })).toBeNull();
   });
 });
 
@@ -172,68 +199,6 @@ async function pushing() {
   const branch = (name: string) => `agent/${sessionId}-${name}`;
   return { sessionId, repositoryId: "acme/api", ask, branch };
 }
-const secondsAgo = (seconds: number) => new Date(Date.now() - seconds * 1000);
-
-describe("branchPushesOf", () => {
-  test("a branch is being pushed to while a push of the session goes out, and for a minute after it did", async () => {
-    const { ask, branch, ...asked } = await pushing();
-    const to = (name: string) => ask({ branch: branch(name) });
-    await to("deferred");
-    await pushNotMade(db, await to("failed-early"), "failed", "source_missing");
-    await pushNotMade(db, await to("cancelled"), "cancelled", "session_closed");
-    for (const state of ["requested", "approved", "pushing", "rejected"]) {
-      await requestedPush(db, await to(state), { state });
-    }
-    const pushed = async (name: string, state: string, seconds: number) =>
-      requestedPush(db, await to(name), {
-        state,
-        finishedAt: secondsAgo(seconds),
-      });
-    await pushed("just-pushed", "pushed", 30);
-    await pushed("pushed-before", "pushed", 120);
-    await pushed("failed", "failed", 1);
-
-    const going = (await branchPushesOf(db, asked)).filter(
-      ({ onItsWay }) => onItsWay,
-    );
-    expect(going.map((at) => at.branch).sort()).toEqual(
-      ["approved", "deferred", "just-pushed", "pushing", "requested"].map(
-        branch,
-      ),
-    );
-    for (const other of [
-      { ...asked, repositoryId: "acme/web" },
-      { ...asked, sessionId: crypto.randomUUID() },
-    ]) {
-      expect(await branchPushesOf(db, other)).toEqual([]);
-    }
-  });
-
-  test("the commits pushed before the last one are replaced, and a failed push replaces none", async () => {
-    const { ask, ...asked } = await pushing();
-    const commit = (n: number) => String(n).repeat(40);
-    // Written newest first: the order is by when each was pushed.
-    for (const [n, state] of [
-      [2, "failed"],
-      [1, "pushed"],
-      [0, "pushed"],
-    ] as const) {
-      await requestedPush(db, await ask(), {
-        state,
-        gitCommit: commit(n),
-        finishedAt: secondsAgo(600 - n),
-      });
-    }
-    expect(await branchPushesOf(db, asked)).toMatchObject([
-      { onItsWay: false, replaced: [commit(0)] },
-    ]);
-    // The next push has no commit on the branch yet, so it replaces none.
-    await ask();
-    expect(await branchPushesOf(db, asked)).toMatchObject([
-      { onItsWay: true, replaced: [commit(0)] },
-    ]);
-  });
-});
 
 describe("sessionPushOf", () => {
   type Pushing = Awaited<ReturnType<typeof pushing>>;
@@ -379,6 +344,36 @@ describe("sessionPushOf", () => {
     expect(await number()).toBe(5);
   });
 
+  test("one the update ended says so, and is not its turn's cut", async () => {
+    const endedBy = (requested: boolean) =>
+      stood(async ({ ask, sessionId }) => {
+        const push = await ask({}, "interrupted");
+        const id = requested
+          ? await requestedPush(db, push, { state: "failed" })
+          : push.intentId;
+        if (!requested) {
+          await pushNotMade(
+            db,
+            push,
+            "cancelled",
+            "turn_finalized_without_pin",
+          );
+        }
+        await client.query(
+          `INSERT INTO session_pushes (id, owner_id, session_id, request_id, actor, repository_id, ref, state, reason, ended_at)
+           VALUES ($1, 'owner', $2, $3, '{}'::jsonb, 'acme/api', $4, 'refused', 'server_updated', now())`,
+          [id, sessionId, id, `refs/heads/${push.branch}`],
+        );
+        return push;
+      });
+    for (const requested of [true, false]) {
+      expect(await endedBy(requested)).toMatchObject({
+        ...GOING,
+        failure: "server_updated",
+      });
+    }
+  });
+
   test("another session's is as one that is not there", async () => {
     const { ask } = await pushing();
     const { intentId } = await ask();
@@ -390,32 +385,6 @@ describe("sessionPushOf", () => {
         intentId: crypto.randomUUID(),
       }),
     ).toBeNull();
-  });
-});
-
-describe("pushOnItsWayTo", () => {
-  test("is the session's push still going out to that branch, and none once it ended", async () => {
-    const { ask, branch, sessionId, repositoryId } = await pushing();
-    await ask({ branch: branch("other") });
-    const push = await ask();
-    const at = { sessionId, repositoryId, branch: push.branch };
-    expect(await pushOnItsWayTo(db, at)).toBe(push.intentId);
-    for (const other of [
-      { ...at, sessionId: crypto.randomUUID() },
-      { ...at, repositoryId: "acme/web" },
-    ]) {
-      expect(await pushOnItsWayTo(db, other)).toBeNull();
-    }
-    const id = await requestedPush(db, push, { state: "pushing" });
-    expect(await pushOnItsWayTo(db, at)).toBe(push.intentId);
-    await client.query(
-      "UPDATE push_requests SET state = 'pushed' WHERE id = $1",
-      [id],
-    );
-    expect(await pushOnItsWayTo(db, at)).toBeNull();
-    await ask();
-    const newest = await ask();
-    expect(await pushOnItsWayTo(db, at)).toBe(newest.intentId);
   });
 });
 

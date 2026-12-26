@@ -1,22 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { pushBranchFor, type ReceiptActor } from "@werft-ai/contracts";
 import {
   approverRule,
   type ClaimedRoutine,
-  type PushWriteResult,
+  type PushOutcome,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { turnRowPlace } from "../access-control/session-shares.ts";
-import { createPostgresPushRequests } from "../action/push-requests.ts";
+import { createPostgresSessionPushes } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { receipts, sessions, turns } from "../schema.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
-import { testPolicyApproval } from "../testing/push-approval.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -27,7 +24,7 @@ import { causeOfTurn } from "./routine-of-turn.ts";
 
 // What a routine's session records and asks when the agent's own turn writes
 // to GitHub: the same path as a person's session, with the routine named on
-// the push request's record and the approval card going to the agent's admins.
+// the push's receipt and the approval card going to the agent's admins.
 
 let client: PGlite;
 let db: Database;
@@ -194,155 +191,79 @@ describe("where a request is asked", () => {
   });
 });
 
-describe("what a request_push record names", () => {
-  const installation: ReceiptActor = {
-    principal: { kind: "installation", id: crypto.randomUUID() },
-    actor_user_id: null,
-    agent_id: null,
-  };
-  const actor = (): ReceiptActor => ({ ...installation, agent_id: agentId });
-
-  const anotherBranch = () =>
-    pushBranchFor(world.sessionId, crypto.randomUUID().slice(0, 8));
-
-  const pushFor = (turnId: number | undefined, branch: string) =>
-    createPostgresPushRequests(db, slackSessionThreadNotices).create({
+describe("what the receipt of a push names", () => {
+  /** The receipt of a push made in the session's turn at `sequence`. */
+  async function receiptOf(
+    sequence: number,
+    outcome: PushOutcome = {
+      state: "pushed",
+      previousCommit: null,
+      remoteUrl: "https://github.com/acme/app.git",
+      remoteRef: "refs/heads/fix/it",
+    },
+  ) {
+    const requestId = crypto.randomUUID();
+    await createPostgresSessionPushes(db).end({
       ownerId,
       sessionId: world.sessionId,
-      actor: actor(),
-      requestId: null,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
+      turnId: String(sequence),
+      actor: {
+        principal: { kind: "installation", id: crypto.randomUUID() },
+        actor_user_id: null,
+        agent_id: agentId,
+      },
+      requestId,
       repositoryId: "sample-app",
-      repositoryBinding: "sha256:binding",
-      targetBranch: branch,
-      checkpointRevision: 1,
-      gitCommit: "b".repeat(40),
-      origin: "intent",
-      policyApproval: testPolicyApproval,
-      policyFields: {},
-      ...(turnId === undefined ? {} : { turnId }),
+      policyApproval: null,
+      policyFields: null,
+      id: null,
+      command: { ref: "refs/heads/fix/it", previous: null, commit: null },
+      outcome,
+      unknown: false,
+      reason: outcome.state === "pushed" ? null : "refused",
     });
-
-  async function recordOf(result: PushWriteResult) {
-    const receiptId =
-      result.outcome === "written"
-        ? result.request.request_receipt_id
-        : result.outcome === "refused"
-          ? result.receiptId
-          : null;
-    if (receiptId === null) throw new Error(JSON.stringify(result));
     const [row] = await db
       .select({ result: receipts.result })
       .from(receipts)
-      .where(eq(receipts.id, receiptId));
+      .where(eq(receipts.requestId, requestId));
     if (row === undefined) throw new Error("no receipt");
     return row.result as Record<string, unknown>;
   }
 
-  test("a push the agent's own turn asked after a routine's turn names the routine and its run", async () => {
+  test("a push of a routine's turn, or of the agent's own turn after it, names the routine and its run", async () => {
     const { routineId, runId } = await routineRun(2);
-    const record = await recordOf(
-      await pushFor(await agentAsks(3), anotherBranch()),
-    );
-    expect(record).toMatchObject({
-      verdict: "allow",
+    await agentAsks(3);
+    for (const sequence of [2, 3]) {
+      expect(await receiptOf(sequence)).toMatchObject({
+        verdict: "allow",
+        routine_id: routineId,
+        routine_run_id: runId,
+      });
+    }
+  });
+
+  test("a refused push names the routine too", async () => {
+    const { routineId, runId } = await routineRun(2);
+    expect(
+      await receiptOf(2, { state: "failed", refusal: "target_refused" }),
+    ).toMatchObject({
+      verdict: "refuse",
+      refusal: "target_refused",
       routine_id: routineId,
       routine_run_id: runId,
     });
   });
 
-  test("a push the routine's own turn asked names the routine and its run", async () => {
-    const { routineId, runId, turnId } = await routineRun(2);
-    const record = await recordOf(await pushFor(turnId, anotherBranch()));
-    expect(record).toMatchObject({
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-  });
-
-  test("a push the agent's own turn asked after a person's word that followed a routine's run names no routine", async () => {
+  test("a push before the routine's run, of a person's turn after it, or of the agent's own turn after that, names no routine", async () => {
+    await agentAsks(1);
     await routineRun(2);
     await personAsks(3);
-    const record = await recordOf(
-      await pushFor(await agentAsks(4), anotherBranch()),
-    );
-    expect(record).toMatchObject({ verdict: "allow" });
-    expect(record).not.toHaveProperty("routine_id");
-    expect(record).not.toHaveProperty("routine_run_id");
-  });
-
-  test("a push a person's turn asked in the same session names no routine", async () => {
-    await routineRun(2);
-    const record = await recordOf(
-      await pushFor(await personAsks(3), anotherBranch()),
-    );
-    expect(record).toMatchObject({ verdict: "allow" });
-    expect(record).not.toHaveProperty("routine_id");
-    expect(record).not.toHaveProperty("routine_run_id");
-  });
-
-  test("a push from before the routine's run names no routine", async () => {
-    await routineRun(2);
-    const record = await recordOf(
-      await pushFor(await agentAsks(1), anotherBranch()),
-    );
-    expect(record).not.toHaveProperty("routine_id");
-  });
-
-  test("a push that no turn asked for names no routine", async () => {
-    await routineRun(1);
-    const record = await recordOf(await pushFor(undefined, anotherBranch()));
-    expect(record).not.toHaveProperty("routine_id");
-  });
-
-  test("a refused request names the routine too", async () => {
-    const { routineId, runId } = await routineRun(2);
-    const turnId = await agentAsks(3);
-    const branch = anotherBranch();
-    expect((await pushFor(turnId, branch)).outcome).toBe("written");
-    // The same target is still open: the second request is refused.
-    const record = await recordOf(await pushFor(turnId, branch));
-    expect(record).toMatchObject({
-      verdict: "refuse",
-      refusal: "request_open",
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
-  });
-
-  test("a refusal the service records names the routine of its turn", async () => {
-    const { routineId, runId } = await routineRun(2);
-    const receiptId = await createPostgresPushRequests(
-      db,
-      slackSessionThreadNotices,
-    ).recordRefusal({
-      ownerId,
-      sessionId: world.sessionId,
-      actor: actor(),
-      requestId: null,
-      operation: "request_push",
-      refusal: "repository_not_allowed",
-      turnId: await agentAsks(3),
-      result: {
-        push_request_id: null,
-        action: null,
-        verdict: "refuse",
-        refusal: "repository_not_allowed",
-        repository_id: "sample-app",
-        checkpoint_revision: null,
-        git_commit: null,
-        target_branch: null,
-      },
-    });
-    const [row] = await db
-      .select({ result: receipts.result })
-      .from(receipts)
-      .where(eq(receipts.id, receiptId));
-    expect(row?.result).toMatchObject({
-      refusal: "repository_not_allowed",
-      routine_id: routineId,
-      routine_run_id: runId,
-    });
+    await agentAsks(4);
+    for (const sequence of [1, 3, 4]) {
+      const record = await receiptOf(sequence);
+      expect(record).toMatchObject({ verdict: "allow" });
+      expect(record).not.toHaveProperty("routine_id");
+      expect(record).not.toHaveProperty("routine_run_id");
+    }
   });
 });

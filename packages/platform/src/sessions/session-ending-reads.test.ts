@@ -27,17 +27,15 @@ const failed = (status: number | null, retryAt: Date | null = null) =>
 
 /** One ended session with one thing to ask, and GitHub as it stands. */
 async function readOf(
-  kind: EndingLook["kind"],
   github: {
     head?: string | Error;
     ancestor?: boolean;
     repository?: Error;
-    pullRequests?: { state: string; headSha: string }[] | Error;
     refuse?: Error;
     share?: number;
   },
+  commit: EndingLook["commit"] = COMMIT,
 ) {
-  const pushRequestId = randomUUID();
   const works: GitHubWork[] = [];
   const noted: unknown[] = [];
   const recorded: EndingAnswer[][] = [];
@@ -49,7 +47,6 @@ async function readOf(
     getBranchHead: async () => ({ commitSha: given(github.head ?? COMMIT) }),
     isAncestor: async () => github.ancestor ?? false,
     getRepository: async () => given(github.repository ?? {}),
-    findPullRequestsForBranch: async () => given(github.pullRequests ?? []),
   };
   let due = [
     {
@@ -57,11 +54,10 @@ async function readOf(
       sessionId: SESSION,
       looks: [
         {
-          kind,
-          pushRequestId,
+          pushId: randomUUID(),
           repositoryId: "acme/api",
           branch: BRANCH,
-          commit: COMMIT,
+          commit,
         },
       ],
     },
@@ -104,24 +100,16 @@ test("a push is there when its commit is on the branch, and not when the branch 
     [{ head: other }, "not_done"],
     [{ head: failed(404) }, "not_done"],
   ] as const) {
-    expect((await readOf("push", github)).outcome).toBe(outcome);
+    expect((await readOf(github)).outcome).toBe(outcome);
   }
 });
 
-test("a pull request is there when one of the branch is open or was of the commit", async () => {
-  const other = randomBytes(20).toString("hex");
-  for (const [pullRequests, outcome] of [
-    [[{ state: "open", headSha: other }], "done"],
-    [[{ state: "closed", headSha: COMMIT }], "done"],
-    [[{ state: "closed", headSha: other }], "not_done"],
-    [[], "not_done"],
-    // A full page may hide it on the next.
-    [Array(30).fill({ state: "closed", headSha: other }), "unknown"],
+test("a push that deleted its branch is there when the branch is gone, and not while it stands", async () => {
+  for (const [head, outcome] of [
+    [failed(404), "done"],
+    [COMMIT, "not_done"],
   ] as const) {
-    const { outcome: read } = await readOf("pull_request", {
-      pullRequests: [...pullRequests],
-    });
-    expect(read).toBe(outcome);
+    expect((await readOf({ head }, null)).outcome).toBe(outcome);
   }
 });
 
@@ -133,10 +121,10 @@ test("GitHub not answering, or a share that is spent, is no answer and never 'no
     { refuse: new GitHubUnavailableError("no token") },
     { share: 0 },
   ]) {
-    expect((await readOf("push", github)).outcome).toBeNull();
+    expect((await readOf(github)).outcome).toBeNull();
   }
   const until = new Date();
-  const limited = await readOf("push", { head: failed(403, until) });
+  const limited = await readOf({ head: failed(403, until) });
   expect(limited.outcome).toBeNull();
   expect(limited.noted).toEqual([
     ["unit-1", { limit: null, pausedUntil: until }],
@@ -144,20 +132,18 @@ test("GitHub not answering, or a share that is spent, is no answer and never 'no
 });
 
 test("asks as the session's own read of the repository, and one it may not read stays unknown", async () => {
-  const pull = await readOf("pull_request", {});
-  expect(pull.works).toEqual([
+  expect((await readOf({})).works).toEqual([
     {
       sessionId: SESSION,
-      purpose: "pull_request_read",
+      purpose: "clone",
       repositoryId: "acme/api",
       actor: null,
     },
   ]);
-  const refused = await readOf("push", {
+  const refused = await readOf({
     refuse: new GitHubGateError("repository_not_allowed", null),
   });
   expect(refused.outcome).toBe("unknown");
-  expect(refused.works[0]?.purpose).toBe("clone");
 });
 
 test("a notice is marked seen by the person it is for; anyone else's is 404, and a key is refused", async () => {

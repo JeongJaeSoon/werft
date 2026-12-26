@@ -133,6 +133,7 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | Proxy credential port (must match `EGRESS_CREDENTIAL_PORT`) |
 | `API_MEMORY_MB` | `8192` | Compose `api` container `mem_limit` (MiB) |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | Per-git-process address-space MiB for bundle verification (min `512`) |
+| `PUSH_SCRATCH_DIR` | `/var/tmp` | Disk path that holds a session's `git push` while it is checked and sent. Compose and the chart mount a volume there and set it. All pushes together take up to `8` GiB |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).

@@ -98,7 +98,7 @@ test("each outbox row that names no session is one of these", () => {
 
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
-    [`${db}/action-notices.ts`]: 3,
+    [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
@@ -144,9 +144,6 @@ test("each call that writes in Slack is one of these", () => {
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 7,
-    // Example posts of one trial agent, and one value of its app's settings;
-    // nothing of a session is in them.
-    [`${slack}/slack-fold-trial.ts`]: 4,
     [`${slack}/slack-thread-commands.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.

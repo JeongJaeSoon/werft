@@ -61,6 +61,7 @@ export async function collectTail(
   stream: ReadableStream<Uint8Array>,
   limit: number,
   abandon: Promise<void>,
+  heard?: () => void,
 ): Promise<string> {
   const chunks: Uint8Array[] = [];
   let held = 0;
@@ -76,6 +77,7 @@ export async function collectTail(
     }
     const { done, value } = next;
     if (done) break;
+    heard?.();
     chunks.push(value);
     held += value.byteLength;
     while (

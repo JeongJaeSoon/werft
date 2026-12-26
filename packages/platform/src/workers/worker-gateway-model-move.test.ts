@@ -2,10 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   bootstrapClaimResponseSchema,
+  GITHUB_FEATURES_NONE,
   GITHUB_MCP_TOOLS,
   githubMcpToolNames,
 } from "@werft-ai/contracts";
 import type { CatalogConnection } from "../catalog/catalog.ts";
+import {
+  earlierGitHubTools,
+  GITHUB_TOOL_CHANGES,
+} from "../catalog/earlier-github-tools.ts";
 import {
   testBinding,
   testCatalog,
@@ -13,10 +18,6 @@ import {
   testSpecSource,
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import {
-  earlierGitHubServers,
-  GITHUB_TOOL_ADDITIONS,
-} from "./github-tool-additions.ts";
 import {
   LEGACY_CONFIG_TOKEN,
   storableLegacyConfig,
@@ -148,7 +149,10 @@ describe("run configs kept on the session row, at claim", () => {
     };
     const response = await claimWith(connection, {
       legacyRuntimeConfigs: [held],
-      githubMcp: { releaseId: "rel-2", tools: ["mcp__github__request_push"] },
+      githubMcp: {
+        releaseId: "rel-2",
+        tools: ["mcp__github__open_pull_request"],
+      },
     }).claimed;
     const [github] = response.runtime_config.mcp_servers ?? [];
     if (github === undefined) throw new Error("no server claimed");
@@ -183,8 +187,13 @@ describe("run configs kept on the session row, at claim", () => {
     ).toEqual(["sonnet-5-0/bypassPermissions"]);
   });
 
-  test("with github tools added, the configs offered before keep their places and the earlier lists fill what the cap leaves", async () => {
+  test("with the github tools changed, the list of the version before comes first and the ones before it fill what the cap leaves", async () => {
     const live = (await claimWith(connection).claimed).runtime_config;
+    const [one, two, three] = githubMcpToolNames([
+      "open_pull_request",
+      "merge_pull_request",
+      "list_repositories",
+    ]) as [string, string, string];
     const shapesWith = async (count: number) => {
       const models = Array.from({ length: count }, (_, at) => `sonnet-4-${at}`);
       const response = await claimWith(connection, {
@@ -193,11 +202,8 @@ describe("run configs kept on the session row, at claim", () => {
         ),
         githubMcp: {
           releaseId: "rel-1",
-          tools: [
-            "mcp__github__request_push",
-            "mcp__github__merge_pull_request",
-            "mcp__github__get_pull_request",
-          ],
+          tools: [one, two, three],
+          earlierTools: [[one, two], [one]],
         },
       }).claimed;
       return {
@@ -208,61 +214,78 @@ describe("run configs kept on the session row, at claim", () => {
         ),
       };
     };
-    // What the claim offered before any earlier list: the running config
-    // without the server, then each kept one with it and without it.
-    const before = (models: string[]) => [
+    // What a session's newest checkpoint may name, made before the update by
+    // what it runs now or by the config it kept last.
+    const newest = (models: string[]) => [
+      "sonnet-5-1 1 2",
+      ...models.slice(0, 1).map((model) => `${model} 1 2`),
+    ];
+    // Then the running config without the server, and each kept one with it
+    // and without it.
+    const now = (models: string[]) => [
       "sonnet-5-1 0 0",
       ...models.flatMap((model) => [`${model} 1 3`, `${model} 0 0`]),
     ];
-    // The running config before get_pull_request, then each kept one the
-    // same way, to the cap.
-    const five = await shapesWith(5);
-    expect(five.shapes).toEqual([
-      ...before(five.models),
-      "sonnet-5-1 1 2",
-      ...five.models.slice(0, 4).map((model) => `${model} 1 2`),
+    const none = await shapesWith(0);
+    expect(none.shapes).toEqual([...newest([]), ...now([]), "sonnet-5-1 1 1"]);
+    const few = await shapesWith(3);
+    expect(few.shapes).toEqual([
+      ...newest(few.models),
+      ...now(few.models),
+      ...few.models.slice(1).map((model) => `${model} 1 2`),
+      "sonnet-5-1 1 1",
+      ...few.models.map((model) => `${model} 1 1`),
     ]);
-    const seven = await shapesWith(7);
-    expect(seven.shapes).toEqual([...before(seven.models), "sonnet-5-1 1 2"]);
-    // Eight kept configs already overflowed the cap: the same 16 as before.
+    // Many kept configs overflow the cap, and never push the newest out.
     const eight = await shapesWith(8);
-    expect(eight.shapes).toEqual(before(eight.models).slice(0, 16));
+    expect(eight.shapes).toEqual(
+      [...newest(eight.models), ...now(eight.models)].slice(0, 16),
+    );
   });
 
-  test("every github tool has its place in the order the server gained them", () => {
-    const listed: string[] = GITHUB_TOOL_ADDITIONS.flat();
-    expect(new Set(listed).size).toBe(listed.length);
-    expect([...listed].sort()).toEqual(Object.keys(GITHUB_MCP_TOOLS).sort());
+  test("every change the github server's tools went through, applied in turn, gives the tools it has", () => {
+    const tools = new Set<string>();
+    for (const { added = [], removed = [] } of GITHUB_TOOL_CHANGES) {
+      for (const tool of added) {
+        expect([tool, tools.has(tool)]).toEqual([tool, false]);
+        tools.add(tool);
+      }
+      for (const tool of removed) {
+        expect([tool, tools.delete(tool)]).toEqual([tool, true]);
+      }
+    }
+    expect([...tools].sort()).toEqual(Object.keys(GITHUB_MCP_TOOLS).sort());
   });
 
-  test("each earlier list leaves out its addition and every later one, newest first, and a list the server never held is not offered", () => {
-    const server = {
-      name: "github",
-      endpoint: "http://egress/mcp/github",
-      binding: "rel-1",
-      tools: githubMcpToolNames([
-        "request_push",
-        "merge_pull_request",
-        "get_pull_request",
-      ]),
-      trusted: githubMcpToolNames(["request_push", "get_pull_request"]),
-    };
-    const lists = earlierGitHubServers(server, [
-      ["request_push"],
-      ["merge_pull_request"],
-      ["dispatch_workflow"],
-      ["get_pull_request"],
-    ]).map(({ tools, trusted }) => ({ tools, trusted }));
-    expect(lists).toEqual([
-      {
-        tools: githubMcpToolNames(["request_push", "merge_pull_request"]),
-        trusted: githubMcpToolNames(["request_push"]),
-      },
-      {
-        tools: githubMcpToolNames(["request_push"]),
-        trusted: githubMcpToolNames(["request_push"]),
-      },
-    ]);
+  test("the lists of earlier versions are those a session of these switches was given, newest first and without this version's", () => {
+    const names = (lists: string[][]) =>
+      lists.map((list) =>
+        list.map((tool) => tool.replace(/^mcp__github__/, "")),
+      );
+    const every = names(earlierGitHubTools(null));
+    expect(every.map((list) => list.length)).toEqual([16, 15, 14]);
+    expect(every[0]).toContain("request_push");
+    expect(every[0]).toContain("get_ci_status");
+    expect(every[1]).not.toContain("get_ci_status");
+    expect(every[2]).not.toContain("get_pull_request");
+    // Nothing of a switch that was off: the CI reads and the workflow and
+    // review tools; the last addition, a CI read, made no list of its own.
+    const plain = names(earlierGitHubTools(GITHUB_FEATURES_NONE));
+    expect(plain.map((list) => list.length)).toEqual([11, 10]);
+    for (const list of plain) {
+      for (const tool of [
+        "get_ci_status",
+        "get_workflow_run",
+        "dispatch_workflow",
+        "submit_review",
+      ]) {
+        expect(list).not.toContain(tool);
+      }
+    }
+    const reads = names(
+      earlierGitHubTools({ ...GITHUB_FEATURES_NONE, workflows: true }),
+    );
+    expect(reads.map((list) => list.length)).toEqual([13, 12, 11]);
   });
 
   test("an entry that no longer parses, or no entry, offers nothing", async () => {

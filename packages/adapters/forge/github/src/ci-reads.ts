@@ -15,6 +15,7 @@ type CiReads = Pick<
   GitHubApi,
   | "getWorkflowRun"
   | "getCommitCi"
+  | "hasActiveWorkflow"
   | "listWorkflowRuns"
   | "checkedByActionsAlone"
   | "listOpenPullRequestHeads"
@@ -123,6 +124,16 @@ export function ciReadsOf(deps: {
           checks.data.total_count > checks.data.check_runs.length ||
           runs.data.total_count > runs.data.workflow_runs.length,
       };
+    },
+    async hasActiveWorkflow() {
+      const { data } = await quiet("workflow lookup", () =>
+        client.request("GET /repos/{owner}/{repo}/actions/workflows", {
+          ...target,
+          per_page: 100,
+          headers,
+        }),
+      );
+      return data.workflows.some(({ state }) => state === "active");
     },
     async listWorkflowRuns() {
       try {

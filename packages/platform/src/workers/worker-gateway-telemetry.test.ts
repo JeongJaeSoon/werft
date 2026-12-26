@@ -57,6 +57,7 @@ function build(
   telemetry: ClaimTelemetrySource | undefined,
   bound = binding,
   attribution?: Attribution,
+  hideAsk?: Parameters<typeof createWorkerGateway>[0]["hideAsk"],
 ) {
   const work = {
     claimAtomic: async () => ({ outcome: "claimed", binding: bound }),
@@ -82,6 +83,7 @@ function build(
     checkpoints: acceptAllCheckpoints,
     ...(telemetry === undefined ? {} : { telemetry }),
     ...(attribution === undefined ? {} : { attribution }),
+    ...(hideAsk === undefined ? {} : { hideAsk }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -94,8 +96,9 @@ function claim(
   telemetry: ClaimTelemetrySource | undefined,
   bound = binding,
   attribution?: Attribution,
+  hideAsk?: Parameters<typeof build>[3],
 ) {
-  return build(telemetry, bound, attribution).bootstrapClaim(
+  return build(telemetry, bound, attribution, hideAsk).bootstrapClaim(
     { kind: "bootstrap" },
     {
       execution_id: "e",
@@ -142,6 +145,28 @@ describe("claim telemetry", () => {
 
   test("without a source the claim has no telemetry key, as before", async () => {
     expect("telemetry" in (await claim(undefined))).toBe(false);
+  });
+});
+
+describe("claim hide_ask", () => {
+  test("says how the session's person asks for a hide, and is left out when that cannot be read", async () => {
+    const hide = { locale: "ja", page: true } as const;
+    const asked: string[] = [];
+    const response = await claim(
+      undefined,
+      binding,
+      undefined,
+      async (sessionId) => {
+        asked.push(sessionId);
+        return hide;
+      },
+    );
+    expect(asked).toEqual([binding.sessionId]);
+    expect(bootstrapClaimResponseSchema.parse(response).hide_ask).toEqual(hide);
+    const unread = await claim(undefined, binding, undefined, async () => {
+      throw new Error("the database is away");
+    });
+    expect("hide_ask" in unread).toBe(false);
   });
 });
 

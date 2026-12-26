@@ -65,13 +65,12 @@ test("GitHub's token names are the platform's alone to set", () => {
   const value = "stand-in";
   const named = (name: string, source: "api_connection" | "repository_file") =>
     sessionEnvironments([{ name, value, source }]);
-  expect(named("GH_TOKEN", "api_connection")).toEqual({
-    sessionEnvironment: { GH_TOKEN: value },
-  });
-  expect(named("GITHUB_TOKEN", "api_connection")).toEqual({
-    sessionEnvironment: { GITHUB_TOKEN: value },
-  });
-  expect(named("GH_TOKEN", "repository_file")).toEqual({});
+  for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"]) {
+    expect(named(name, "api_connection")).toEqual({
+      sessionEnvironment: { [name]: value },
+    });
+    expect(named(name, "repository_file")).toEqual({});
+  }
   expect(named("GH_HOST", "api_connection")).toEqual({});
 });
 

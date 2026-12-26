@@ -12,7 +12,7 @@ import {
   githubLendRefusal,
   recordEgressAccess,
   recordEgressDenial,
-  sessionLendsGitHub,
+  sessionGitHubApi,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -416,10 +416,10 @@ export function routeEgressReports(
       observePlace: deps.observePlace,
       holds: (question) => service.mark(question),
       github: {
-        lends: (sessionId) => sessionLendsGitHub(db, sessionId),
+        api: (sessionId, at) => sessionGitHubApi(db, sessionId, at),
         refusal: (caller) => githubLendRefusal(db, caller),
-        readToken: async (sessionId, wanted) => {
-          const grant = await deps.github.sessionGrant?.(sessionId, wanted);
+        readToken: async (sessionId, wanted, at) => {
+          const grant = await deps.github.sessionGrant?.(sessionId, wanted, at);
           return grant?.credential.password ?? null;
         },
       },

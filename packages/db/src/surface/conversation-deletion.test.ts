@@ -208,6 +208,11 @@ describe("a deletion carried out", () => {
     // The scan finds a word in every column that is to hold none after.
     const words = await rowsHolding(db, word);
     expect(EMPTIED_WORDS.filter((column) => !(column in words))).toEqual([]);
+    // The purge of the sessions takes the rows of these.
+    expect(words).toMatchObject({
+      "session_pushes.ref": 2,
+      "session_pushes.reason": 2,
+    });
 
     const ids = [await hidden(mine.sessionId), await hidden(dm.topicId)];
     for (const id of ids) expect(await book(id)).toEqual({ outcome: "done" });

@@ -160,6 +160,7 @@ describe("settings files", () => {
         ["Bash(git * --global*)", "deny"], // 12
         ["Bash(git format-patch*)", "judged"], // 13
         ["Bash(git add --force*)", "judged"], // 14
+        ["Bash(git push *--force*)", "judged"], // 14
         ["Bash(gh auth *)", "deny"], // 15
         ["Bash(rm /*)", "judged"], // 16
         ["Bash(cp *.key*)", "deny"], // 17
@@ -382,9 +383,9 @@ describe("settings files", () => {
   });
 
   test("the platform's tools are exact allow rules after the workspace's, in every mode but plan; ask and deny stay as they were", () => {
-    const PUSH = "mcp__github__request_push";
+    const OPEN = "mcp__github__open_pull_request";
     const READ = "mcp__conversation__read_thread";
-    const allowedTools = [PUSH, READ, "mcp__github__*", PUSH];
+    const allowedTools = [OPEN, READ, "mcp__github__*", OPEN];
     expect(
       modeSettings({ ...base, permissionMode: "plan", allowedTools }),
     ).toEqual({});
@@ -405,7 +406,7 @@ describe("settings files", () => {
       }) as { permissions: typeof workspace };
       expect(permissions).toEqual({
         ...workspace,
-        allow: [...workspace.allow, PUSH, READ],
+        allow: [...workspace.allow, OPEN, READ],
       });
       // No rule of the engine's syntax that reaches past a name.
       for (const rule of permissions.allow.filter((r) =>
