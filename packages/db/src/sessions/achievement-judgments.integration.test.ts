@@ -34,6 +34,10 @@ import {
 } from "../action/pull-requests.ts";
 import { findPgError } from "../control-shared.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
+import {
+  createPostgresAchievementJudgments,
+  createPostgresJudgmentEgress,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -60,12 +64,7 @@ import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
-import {
-  createPostgresAchievementJudgments,
-  createPostgresJudgmentEgress,
-  queueAchievementJudgment,
-  utcDayOf,
-} from "./achievement-judgments.ts";
+import { queueAchievementJudgment, utcDayOf } from "./achievement-judgments.ts";
 import {
   createPostgresAchievementRuleStore,
   insertBuiltinAchievementTypes,
@@ -1083,7 +1082,7 @@ integration("achievement judgments on PostgreSQL", () => {
       leaseToken: randomUUID(),
     };
 
-    const before = await judgments.context(claimed);
+    const before = await contextOf(claimed);
     expect(before.outcomes.map((outcome) => outcome.id)).toEqual([
       mergedLater.id,
     ]);
@@ -1106,7 +1105,7 @@ integration("achievement judgments on PostgreSQL", () => {
       resultJson: { result: "answer 2" },
     });
     await reportListed(sessionId, 2);
-    const after = await judgments.context(claimed);
+    const after = await contextOf(claimed);
     expect(after.since).toEqual({
       at: before.since.at,
       conversation: true,
@@ -1139,7 +1138,7 @@ integration("achievement judgments on PostgreSQL", () => {
     } finally {
       enabling.release();
     }
-    const context = await judgments.context({
+    const context = await contextOf({
       id: randomUUID(),
       sessionId,
       trigger: "evidence",
@@ -1192,7 +1191,7 @@ integration("achievement judgments on PostgreSQL", () => {
       await quietPassed(sessionId);
       const one = await claimOne(sessionId);
       if (!one) throw new Error("not claimed");
-      return { one, context: await judgments.context(one) };
+      return { one, context: await contextOf(one) };
     };
 
     const stale = await claimed();
@@ -1588,6 +1587,12 @@ integration("achievement judgments on PostgreSQL", () => {
     return claimed;
   }
 
+  async function contextOf(claimed: ClaimedJudgment) {
+    const context = await judgments.context(claimed);
+    if (context === null) throw new Error("the session is not judged");
+    return context;
+  }
+
   test("a deferred judgment waits for the next UTC day and is claimed again once due; a trigger meanwhile queues it again after the quiet time", async () => {
     const ws = await workspace();
     const sessionId = await session(ws.workspaceId);
@@ -1720,7 +1725,7 @@ integration("achievement judgments on PostgreSQL", () => {
     const midnight = await db.execute<{ at: string }>(
       sql`SELECT ${utcDayOf(sql`now()`).next}::text AS at`,
     );
-    expect((await judgments.context(claimed)).judge).toEqual({
+    expect((await contextOf(claimed)).judge).toEqual({
       connectionId: "conn-1",
       refused: false,
       dailyBudgetUsd: 0.5,
@@ -1739,7 +1744,7 @@ integration("achievement judgments on PostgreSQL", () => {
       firstRefusedAt: new Date(),
       lastRefusedAt: new Date(),
     });
-    expect((await judgments.context(claimed)).judge.refused).toBe(true);
+    expect((await contextOf(claimed)).judge.refused).toBe(true);
     await db.delete(schema.providerRefusals);
   });
 
@@ -2773,7 +2778,7 @@ integration("achievement judgments on PostgreSQL", () => {
       await quietPassed(sessionId);
       const claimed = await claimOne(sessionId);
       if (!claimed) throw new Error("not claimed");
-      const [ruleRow] = (await judgments.context(claimed)).rules;
+      const [ruleRow] = (await contextOf(claimed)).rules;
       if (!ruleRow) throw new Error("no rule");
       const result = {
         status: "succeeded" as const,

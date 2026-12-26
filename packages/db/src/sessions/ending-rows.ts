@@ -40,6 +40,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -336,6 +337,7 @@ export function createPostgresEndingNoticeStore(
             eq(userId, input.userId),
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
+            sql`NOT ${sessionCleanedUp(sessions.id)}`,
             sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {

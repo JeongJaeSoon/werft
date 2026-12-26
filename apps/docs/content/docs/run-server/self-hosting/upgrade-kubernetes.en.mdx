@@ -234,6 +234,10 @@ From the release after `v0.6.19`, the server no longer refuses the default branc
 - The migration of this change is `20261225231808_session_pushes`, and it only adds or widens checks.
 - You can roll back to `v0.6.19`. What changes when you do is the same as in the [single-server upgrade](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기).
 
+### Release that hides and deletes conversations [#대화를-숨기고-삭제하는-릴리스]
+
+From the release after `v0.6.19`, conversations are hidden and deleted in the console. **Do not roll back to an earlier release while any conversation is hidden or being deleted.** An earlier release shows hidden conversations again. For where to see hidden conversations and scheduled deletions, and what happens when you roll back and upgrade again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스).
+
 ### Release that cuts what is not picked when the responsible team changes [#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스]
 
 From the release after `v0.6.19`, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. Past sessions and past usage belong to the team of that time. For what the upgrade changes at once and the SQL to run before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스).

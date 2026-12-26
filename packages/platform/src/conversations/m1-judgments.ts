@@ -37,7 +37,11 @@ import {
   summaryTextFits,
 } from "./m1-judge.ts";
 import { namesOnlyOthers } from "./named-in-post.ts";
-import { type OpenQuestions, openQuestionTo } from "./open-question.ts";
+import {
+  type NoOpenQuestion,
+  type OpenQuestions,
+  openQuestionTo,
+} from "./open-question.ts";
 import type {
   ChannelSummaryWriteResult,
   NewChannelSummaryLine,
@@ -901,6 +905,7 @@ async function judgeReply(
     deps.onWait,
   );
   let judged: JudgedReply;
+  const asked: { question?: "open" | NoOpenQuestion } = {};
   try {
     const judgment = await deps.judge.judge(claimed.subject, {
       rejudge,
@@ -908,8 +913,20 @@ async function judgeReply(
       ...(claimed.lastAttempt === undefined
         ? {}
         : { firstAttempt: claimed.lastAttempt + 1 }),
-      questionTo: () => openQuestionTo(deps, claimed),
+      questionTo: async () => {
+        const found = await openQuestionTo(deps, claimed);
+        if (found === null) return null;
+        asked.question = typeof found === "string" ? found : "open";
+        return typeof found === "string" ? null : found;
+      },
     });
+    if (asked.question !== undefined) {
+      deps.logger.info?.("Reply judged by what the agent asked its writer", {
+        judgment_id: claimed.id,
+        question: asked.question,
+        kind: judgment.saidKind ?? null,
+      });
+    }
     judged = {
       claimed,
       record: judgment.record,

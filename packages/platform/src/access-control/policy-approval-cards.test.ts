@@ -114,6 +114,7 @@ function policy(options: {
         return sessionId === SESSION && requestId === REQUEST ? at : null;
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     },
   });
 }

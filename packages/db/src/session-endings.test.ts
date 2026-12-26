@@ -1351,6 +1351,20 @@ describe("who is told", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
+  test("nobody, of a session an admin hid", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await called(s, await trackerServer(w), "create_issue");
+    await end(s, "terminate");
+    await db.execute(sql`
+      INSERT INTO hidden_sessions (session_id, hidden_id, relation)
+      VALUES (${s.sessionId}::uuid, ${randomUUID()}::uuid, 'own')`);
+    await pass();
+    expect(await dmsOf(w)).toEqual([]);
+    expect(await inbox(w, w.requester)).toEqual([]);
+  });
+
   test("a message Slack never took is in the inbox instead", async () => {
     const w = await world();
     await linkSlack(w, w.requester);

@@ -11,7 +11,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions } from "../sessions/index.ts";
+import { fromSessions, sessionHiddenByAdmin } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // Binding `b` (its install `bi`) is one an emergency stop of outbox row
@@ -205,6 +205,22 @@ export async function emergencyStopHolds(
       ) AS held`),
   );
   return row?.held === true;
+}
+
+/**
+ * Whether nothing goes into the session or out of it for now: an emergency
+ * stop holds it, or an admin hid it.
+ */
+export async function sessionHeld(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ hidden: boolean }>(
+    await tx.execute(
+      sql`SELECT ${sessionHiddenByAdmin(sql`${sessionId}::uuid`)} AS hidden`,
+    ),
+  );
+  return row?.hidden === true || (await emergencyStopHolds(tx, sessionId));
 }
 
 /**

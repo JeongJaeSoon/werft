@@ -1047,12 +1047,14 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const script = maintenance?.command?.join(" ") ?? "";
     expect(script).toContain("apps/control-host/src/cli/checkpoint-gc.ts");
     expect(script).toContain("apps/control-host/src/cli/session-archive.ts");
-    // After both: the purge lets go of objects the other two may still list.
+    // Every day, and after both on theirs: the purge lets go of objects the
+    // other two may still list.
     expect(script).toEndWith(
-      "bun run apps/control-host/src/cli/session-purge.ts; done",
+      "fi; bun run apps/control-host/src/cli/session-purge.ts; done",
     );
-    // A restart keeps the weekly slot instead of starting a fresh week.
-    expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
+    // A restart keeps the slot instead of starting a fresh day or week.
+    expect(script).toContain("$$(( 86400 - $$(date +%s) % 86400 ))");
+    expect(script).toContain('if [ "$$(( $$(date +%s) / 86400 % 7 ))" = 0 ];');
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
     // The archive's days and dry run are the console's; migrate only names
     // a value set the old way as ignored.

@@ -157,7 +157,7 @@ async function topic(
 /** A turn that ran, written as its rows end up; `at` is its start. */
 async function turn(row: {
   conversationId: string;
-  topicId: string;
+  topicId: string | null;
   at: string;
   agentId?: string;
   rootKind?: string;
@@ -1490,7 +1490,7 @@ describe("an agent's conversation turns, for its admins", () => {
     ).toBeNull();
   });
 
-  test("an audit page holds one conversation's turns, a DM's or a private channel's, with the sessions each thread opened, and none for another workspace", async () => {
+  test("an audit page holds the turns of the one thread or topic asked for, or those in none, with the sessions the thread opened, and none for another workspace", async () => {
     const dm = await conversation(AGENT, null);
     const privately = await conversation(AGENT, "G0PRIVATE");
     const dmTopic = await topic(AGENT, dm, "D0DIRECT", "dm");
@@ -1503,8 +1503,18 @@ describe("an agent's conversation turns, for its admins", () => {
     });
     const newer = await turn({
       conversationId: dm,
-      topicId: otherDmTopic.id,
+      topicId: dmTopic.id,
       at: "2026-11-25 10:00:02+00",
+    });
+    const beside = await turn({
+      conversationId: dm,
+      topicId: otherDmTopic.id,
+      at: "2026-11-25 10:00:04+00",
+    });
+    const inNone = await turn({
+      conversationId: dm,
+      topicId: null,
+      at: "2026-11-25 10:00:05+00",
     });
     const inChannel = await turn({
       conversationId: privately,
@@ -1538,41 +1548,51 @@ describe("an agent's conversation turns, for its admins", () => {
     );
     const page = (
       conversationId: string,
-      workspaceId = WORKSPACE,
-      limit = 10,
+      topicId: ConversationTopicId | null,
+      more: { workspaceId?: string; limit?: number; cursor?: string } = {},
     ) =>
       store().conversationPage({
-        workspaceId,
+        workspaceId: WORKSPACE,
         conversationId,
+        topicId,
         cursor: undefined,
-        limit,
+        limit: 10,
+        ...more,
       });
-    const rows = async (conversationId: string) =>
-      (await page(conversationId))?.items.map((row) => [
+    const rows = async (
+      conversationId: string,
+      topicId: ConversationTopicId | null,
+    ) =>
+      (await page(conversationId, topicId))?.items.map((row) => [
         String(row.item.id),
         row.sessionIds,
       ]);
 
-    expect(await rows(dm)).toEqual([
-      [newer, []],
+    expect(await rows(dm, dmTopic.id)).toEqual([
+      [newer, [linked]],
       [older, [linked]],
     ]);
-    expect(await rows(privately)).toEqual([[inChannel, [routed]]]);
-    expect((await page(dm))?.conversation).toEqual({
+    expect(await rows(dm, otherDmTopic.id)).toEqual([[beside, []]]);
+    expect(await rows(dm, null)).toEqual([[inNone, []]]);
+    expect(await rows(privately, privateTopic.id)).toEqual([
+      [inChannel, [routed]],
+    ]);
+    expect(await rows(privately, dmTopic.id)).toEqual([]);
+    expect((await page(dm, dmTopic.id))?.conversation).toEqual({
       id: dm,
       kind: "dm",
       agent_id: AGENT,
     });
-    const first = await page(dm, WORKSPACE, 1);
-    const second = await store().conversationPage({
-      workspaceId: WORKSPACE,
-      conversationId: dm,
-      cursor: first?.nextCursor ?? undefined,
+    const first = await page(dm, dmTopic.id, { limit: 1 });
+    const second = await page(dm, dmTopic.id, {
       limit: 1,
+      cursor: first?.nextCursor ?? "",
     });
     expect(second?.items.map((row) => String(row.item.id))).toEqual([older]);
     expect(second?.nextCursor).toBeNull();
-    expect(await page(dm, randomUUID())).toBeNull();
+    expect(
+      await page(dm, dmTopic.id, { workspaceId: randomUUID() }),
+    ).toBeNull();
 
     expect(first?.slackTextHidden).toBe(false);
     await db.insert(schema.workspaces).values({
@@ -1581,7 +1601,7 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "ws",
       settings: { audit_slack_text_hidden: true },
     });
-    expect((await page(dm))?.slackTextHidden).toBe(true);
+    expect((await page(dm, null))?.slackTextHidden).toBe(true);
   });
 
   test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {

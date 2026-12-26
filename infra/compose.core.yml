@@ -791,13 +791,12 @@ services:
       api:
         condition: service_healthy
 
-  # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's, then the purge of sessions deleted as
-  # long unused, which so runs up to a week after their restore days, never
-  # before.
-  # It sleeps to the next multiple of a
-  # week (604800s) since the Unix epoch, so restarts neither run them at once nor
-  # push them back; `docker compose exec maintenance bun run <job>` runs one
+  # Every day the purge of deleted sessions, so what a console says is deleted
+  # on a day is gone within one more; every seventh day before it checkpoint
+  # GC, then the session event archive, whose days and dry run are the
+  # console's. It sleeps to the next multiple of a day (86400s) since the Unix
+  # epoch, so restarts neither run them at once nor push them back;
+  # `docker compose exec maintenance bun run <job>` runs one
   # now. A writer: backup.sh refuses to start while it runs. Its object store
   # endpoint and credentials are the layer's, as for api.
   maintenance:
@@ -809,9 +808,11 @@ services:
       - sh
       - -c
       - >-
-        while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
+        while sleep "$$(( 86400 - $$(date +%s) % 86400 ))"; do
+        if [ "$$(( $$(date +%s) / 86400 % 7 ))" = 0 ]; then
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        fi;
         bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped

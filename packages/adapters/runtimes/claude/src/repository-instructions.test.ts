@@ -7,6 +7,7 @@ import type {
 import { claudeProfileConfig } from "./contract.ts";
 import {
   GITHUB_TOOLS_NOT_GH,
+  HIDING_IS_ASKED_FOR,
   instructionsChangedNotice,
   systemPromptAppend,
 } from "./repository-instructions.ts";
@@ -50,18 +51,20 @@ describe("the appended system prompt of a profile", () => {
 
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
-      `${PLATFORM}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${PLATFORM}\n\n${HIDING_IS_ASKED_FOR}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
-    expect(appended([])).toBe(`${REPO_HEADING}\n\nrepo rules`);
-    expect(appended([], null)).toBeUndefined();
+    expect(appended([])).toBe(
+      `${HIDING_IS_ASKED_FOR}\n\n${REPO_HEADING}\n\nrepo rules`,
+    );
+    expect(appended([], null)).toBe(HIDING_IS_ASKED_FOR);
   });
 });
 
 describe("systemPromptAppend", () => {
   test("adds nothing of the repository's unless the config lets it in", () => {
-    expect(systemPromptAppend({})).toBeUndefined();
+    expect(systemPromptAppend({})).toBe(HIDING_IS_ASKED_FOR);
     expect(systemPromptAppend({ appendSystemPrompt: "platform" })).toBe(
-      "platform",
+      `platform\n\n${HIDING_IS_ASKED_FOR}`,
     );
   });
 
@@ -72,7 +75,7 @@ describe("systemPromptAppend", () => {
         repositoryClaudeMd: { contents: "repo rules" },
       }),
     ).toBe(
-      "platform\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules",
+      `platform\n\n${HIDING_IS_ASKED_FOR}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
     );
   });
 
@@ -84,18 +87,20 @@ describe("systemPromptAppend", () => {
         agentInstructions: "be brief",
       }),
     ).toStartWith(
-      `platform\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
+      `platform\n\n${HIDING_IS_ASKED_FOR}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
-    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBeUndefined();
+    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(
+      HIDING_IS_ASKED_FOR,
+    );
   });
 
   test("an empty or missing file adds nothing", () => {
-    expect(
-      systemPromptAppend({ repositoryClaudeMd: { contents: null } }),
-    ).toBeUndefined();
+    expect(systemPromptAppend({ repositoryClaudeMd: { contents: null } })).toBe(
+      HIDING_IS_ASKED_FOR,
+    );
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
-    ).toBeUndefined();
+    ).toBe(HIDING_IS_ASKED_FOR);
   });
 });
 

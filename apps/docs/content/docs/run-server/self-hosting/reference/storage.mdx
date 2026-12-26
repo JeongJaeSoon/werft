@@ -89,7 +89,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 
 ## 데이터별 보존
 
-Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켠 설치만 미사용 세션의 본문을 비우고 뼈대를 남긴다.
+Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 대화의 내용이 지워지는 길은 둘이다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켠 설치는 미사용 세션의 본문을 비우고 뼈대를 남긴다. 프라이머리 오너는 콘솔에서 [숨긴 대화를 삭제](#대화-숨기기와-삭제)한다. 아래 표에서 `대화 삭제`는 이것을 가리킨다.
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
@@ -102,14 +102,15 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
 | Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
 | Slack 이벤트 inbox 원문(`payload`) | PostgreSQL | 처리 완료까지(실패 시 `7`일) | slack 역할 즉시·reconciler(`7`일) | 없음 |
-| 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한 | 없음 | 없음 |
+| 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
-| 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | 없음 | 없음 |
+| 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 읽은 Slack 글의 글쓴이(`slack_post_authors`, id만) | PostgreSQL | 그 글을 출처로 쓰는 기록이 있는 동안(하루에 한 번 확인) | reconciler·출처 삭제·앱 삭제 | 없음 |
-| 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | 없음 | 없음 |
-| 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정 | 없음 |
+| 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | 대화 삭제 | 없음 |
+| 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
-| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
+| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
+| 숨긴 대화와 부탁(`hidden_conversations`·`hidden_sessions`·`conversation_hide_requests`, 내용 없음) | PostgreSQL | 무기한(되살리면 숨긴 줄은 삭제) | 되살리기 | 없음 |
 | 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 어드민 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지) | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
@@ -129,7 +130,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다. 에이전트가 건 기다리기가 끝나지 않은 세션은 그 기다리기가 끝나거나 기한이 될 때까지 알리지도 숨기지도 않는다.
 
 - **삭제 범위**: 세션 이벤트, checkpoint 행·객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 기록, `slack_outbox`. 세션·turn 행은 뼈대만 남기고, receipt·도구 호출·사용량·PR·대화 기록·메모리는 유지한다(`purge_inactive_session` receipt 기록).
-- **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 주 `1`회 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
+- **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 `1`회(UTC 자정) 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
@@ -139,9 +140,60 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 
 설정을 읽지 못하면 reconciler는 정리를 건너뛰고 purge job은 아무것도 지우지 않은 채 exit `1`로 종료한다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
 
+## 대화 숨기기와 삭제
+
+개인정보나 비밀값이 들어간 대화는 어드민이 콘솔의 **세션 > 숨긴 대화**에서 숨긴다. 단위는 Slack 스레드 하나나 DM 주제 하나이고, 거기서 연 세션과 그 세션에서 갈라서 시작한 세션을 함께 숨긴다. 누가 무엇을 할 수 있는지는 [역할과 권한](/roles-and-permissions)을 본다.
+
+### 숨기면
+
+- **데이터는 서버에 그대로 남는다.** 화면, 검색, API, 에이전트의 맥락과 채널 요약에 나오지 않을 뿐이다. 프라이머리 오너만 사유를 적고 [감사 보기](/run-server/self-hosting/users-and-keys#audit-view)로 읽는다.
+- 도는 일은 멈추고 기다리던 승인과 질문은 취소한다. 되살려도 저절로 다시 시작하지 않으며, 누가 글을 쓰면 이어진다.
+- 그 스레드에 새 글이 오면 에이전트는 새 스레드에서 말해 달라고 한 번만 답한다. 루틴은 다음 차례에 새 세션을 연다.
+- 안 쓰는 세션 정리는 숨긴 대화를 건드리지 않는다.
+- Slack에 올라간 글과 에이전트의 기억 파일은 남는다. Slack의 글은 Slack에서 직접 삭제하고, 기억은 [기억 화면](/agents/memory)에서 확인한다.
+- 이미 다른 스레드에서 쓴 답은 그 스레드의 것으로 남는다. 사용량과 비용의 합계에는 숨긴 대화의 것도 계속 들어간다.
+
+### 삭제하면
+
+- 프라이머리 오너만 숨긴 대화를 콘솔에서 삭제한다. 이유를 고르고 지금 비밀번호나 다시 로그인으로 본인임을 확인하면 `7`일 뒤로 예약된다. 그 전에는 취소할 수 있고, 취소하면 숨긴 채로 남는다.
+- 기한이 지나면 reconciler가 대화의 턴과 입력, 판단·관여 기록, 채널 요약의 줄, 제안, 게시한 글의 본문을 지우고, 세션의 내용과 파일은 하루 한 번 도는 [purge job](#안-쓰는-세션-정리)이 지운다. 그래서 기한부터 하루쯤 콘솔에 "삭제하는 중"으로 보인다. 시작한 뒤에는 되돌릴 수 없다.
+- 결과를 확인하지 못한 일이 있어 작업 공간을 보존하던 세션도 보존 기간을 기다리지 않고 함께 삭제한다. 예약하는 화면이 그런 일이 있는지 말하고, 있었다는 사실은 내용 없이 감사 기록에 남는다.
+- 예약한 뒤 프라이머리 오너가 바뀌어도 예약은 그대로다. 남은 시간이 하루보다 짧으면 바뀐 때부터 하루로 늘어난다. 새 프라이머리 오너는 콘솔 위쪽의 안내에서 예약된 수와 가장 이른 시각을 보고 **숨긴 대화**에서 취소할 수 있다. 서버 명령으로 바꾼 때도 같다.
+- 세션이 있었다는 사실, 비용, 내용 없는 감사 기록은 남는다. Slack에 올라간 글과 [아래의 것](#삭제해도-남는-것)도 남는다.
+- 삭제한 스레드는 계속 닫혀 있다. 거기서 에이전트를 다시 부르면 새 스레드에서 말해 달라고 답하고, 세션은 열리지 않는다. 이 답은 숨긴 때부터 한 번뿐이라, 이미 했으면 더 하지 않는다.
+- 지우기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 쓰고, 쓰지 못하면 다음 회차로 미룬다. 그래서 옛 백업으로 복원해도 다시 지운다. 숨긴 기록도 같은 곳에 남아, 숨기기 전 백업으로 복원하면 다시 숨긴다.
+- DB를 복원하거나 DB 서버를 다시 시작하면 [예약한 삭제가 풀릴 수 있다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). 대화는 숨긴 채로 남고, 프라이머리 오너에게 DM과 콘솔 위쪽의 안내로 알린다. 풀린 대화는 **숨긴 대화** 목록에 **삭제 예약 풀림**으로 보이고, 다시 예약할 수 있다.
+
+로그인 방식이 방금 로그인했다는 것을 알려 주지 않으면 삭제는 예약되지 않고 대화는 숨긴 채로 남는다.
+
+### 삭제해도 남는 것
+
+아래의 칸에는 대화에서 나온 말이 들어 있을 수 있고, 대화를 삭제해도 남는다.
+
+| 남는 것 | PostgreSQL의 칸 | 할 일 |
+| --- | --- | --- |
+| 풀 리퀘스트의 제목 | `session_outcomes.metadata` | GitHub에도 있다. GitHub에서도 고친다 |
+| 브랜치 이름. 대화의 말로 지은 이름일 수 있다 | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub에 올라간 브랜치는 GitHub에서도 삭제한다. 거절된 push의 브랜치 이름은 Werft에만 있고 감사 기록이라 고칠 수 없다 |
+| 에이전트의 기억 파일 | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | [기억 화면](/agents/memory)에서 확인하고 고친다 |
+| 대화에서 만든 루틴 | `routines.name`, `routines.instructions` | 루틴의 설정에서 고친다. 삭제하기 전의 화면이 그런 루틴을 알려 준다 |
+| 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
+| 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |
+
+감사 기록의 행은 모두 남는다. 다만 삭제한 대화의 감사 기록에서는 거절된 push의 파일 목록(`receipts.result`)과 오류 글(`receipts.error`)을 비우고, 오류 글 자리에 삭제로 비웠다고 적는다. 누가 언제 무엇을 했는지, 결과, 오류 코드, 브랜치, commit은 그대로다. 이미 내보낸 사본과 [파일 저장소에 둔 사본](#감사-기록의-사본)에는 비우기 전의 것이 남는다.
+
+Werft 밖에 이미 있는 사본은 삭제되지 않는다. 필요하면 각각 삭제한다.
+
+- 서버 로그와 내보낸 trace
+- 삭제하기 전에 만든 DB 백업
+- 내보낸 파일과 이미 받은 CSV
+- GitHub에 올라간 commit, 브랜치, 풀 리퀘스트
+- Slack에 남은 글
+
+삭제하기 전의 백업으로 복원하면 API가 시작할 때 object store의 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)대로 다시 삭제한다. object store를 쓰지 않거나, object store까지 삭제하기 전으로 되돌렸거나, 기록을 읽지 못하면 대화가 돌아온다. 그때는 다시 숨기고 삭제한다.
+
 ## 예전에 지운 대화 기록 [#대화-기록의-관리자-삭제]
 
-채널 대화의 기록만 골라 지우는 길은 지금 없다. 예전 릴리스의 서버 명령으로 지운 대화에는 다음이 계속 적용된다.
+예전 릴리스의 서버 명령으로 지운 대화에는 다음이 계속 적용된다. 그 명령은 없어졌고, 이제는 [숨긴 대화를 콘솔에서 삭제](#대화-숨기기와-삭제)한다.
 
 - 지운 기록을 출처로 가진 세션은 `admin_deleted` 표식으로 멈춘다(`SOURCE_DELETED`). 이 표식은 Slack에 글이 남아 있는 동안 지우지 않으므로 그 글은 다시 출처나 참고로 쓰이지 않는다. Slack에서 그 글이 지워졌다는 알림을 받으면 다른 삭제 표식처럼 정리한다. 표식에는 글 내용이 없다.
 - `v0.6.16`까지의 명령이 남긴 것은 reconciler가 대화마다 한 번 지운다. 지운 턴이 Slack에 올렸거나 올리려던 글의 발송 줄(`slack_outbox`), 지우던 때에 이미 끝난 루틴(정해진 시각마다 실행) 턴, 채널 첫 소개가 제안한 작업이다. 지우던 때에 돌고 있던 루틴 턴과, 지운 뒤에 대기열에 들어갔거나 움직인 것은 남는다.

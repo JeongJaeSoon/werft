@@ -3,9 +3,10 @@
  * that names a session, by a foreign key to sessions or a column ending in
  * session_id: purge them with the session's content, or keep them. Kept are
  * usage and cost, the records of what it left outside (pull requests,
- * commits, workflow runs, its achievements and its threads, without their
- * text), audits that keep their own days, memory, and the conversation
- * records the cleanup does not reach. The sessions row itself stays, its
+ * commits, workflow runs and its threads), its achievements with their
+ * titles, audits that keep their own days, memory, and the conversation
+ * records the cleanup does not reach; a deletion of its conversation goes
+ * further (testing/words-at-deletion.ts). The sessions row itself stays, its
  * content columns emptied, and so do its turns (cleanup-skeleton.ts): usage
  * counts both as they are read. A table whose delete trigger counts its rows
  * again is kept, or the count would fall. A table that names a session goes
@@ -16,12 +17,13 @@
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
   // What a session waited for and how it ended. The note, its one text, is
-  // empty once the wait has ended, and a session that is purged is long closed.
+  // empty once the wait has ended, or at the latest once its session closed.
   agent_waits: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
-  // No text; the usage ledger and the provider exchanges point at it.
+  // The usage ledger and the provider exchanges point at it. Its one text, why
+  // it ended, goes with a deletion of the conversation.
   attempts: "keep",
   authz_decisions: "keep",
   checkpoint_bundle_verdicts: "purge",
@@ -32,6 +34,8 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoints: "purge",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // Who asked to have it hidden and what became of it: ids and times.
+  conversation_hide_requests: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
@@ -47,6 +51,9 @@ export const SESSION_TABLES_ON_PURGE = {
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // That it is hidden stays true of what the purge leaves.
+  hidden_conversations: "keep",
+  hidden_sessions: "keep",
   // What set the agent moving, with no text; its turn is kept too.
   inbound_events: "keep",
   // Operator notice: its session ids are a JSON array, not a key.

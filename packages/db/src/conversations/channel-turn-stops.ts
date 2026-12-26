@@ -99,10 +99,28 @@ export async function stopWorkspaceConversationTurns(
   return stopConversationTurnsOf(tx, workspaceId, sql``);
 }
 
+/**
+ * The same for every turn of the topics an admin hides, as a turn that was
+ * cut off: no stop is to be read as its reason.
+ */
+export async function stopTopicConversationTurns(
+  tx: Database,
+  workspaceId: string,
+  topicIds: SQL,
+): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    workspaceId,
+    sql`AND ct.topic_id IN (${topicIds})`,
+    "interrupted",
+  );
+}
+
 async function stopConversationTurnsOf(
   tx: Database,
   workspaceId: string,
-  ofAgent: SQL,
+  covered: SQL,
+  reason: ConversationTurnEndReason = EMERGENCY_STOPPED,
 ): Promise<number> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
@@ -111,7 +129,7 @@ async function stopConversationTurnsOf(
     await tx.execute(sql`
       SELECT ct.id::text AS id FROM conversation_turns ct
       WHERE ct.workspace_id = ${workspaceId}::uuid
-        ${ofAgent}
+        ${covered}
         AND (ct.state = 'running' OR EXISTS (
           SELECT 1 FROM conversation_turn_queue q
           WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased')))
@@ -120,7 +138,7 @@ async function stopConversationTurnsOf(
   const { ended, dequeued } =
     open.length === 0
       ? { ended: [], dequeued: [] }
-      : await endOpenTurns(tx, open);
+      : await endOpenTurns(tx, open, reason);
   const endedHere =
     ended.length === 0
       ? sql`false`
@@ -131,7 +149,7 @@ async function stopConversationTurnsOf(
   const waiting = rowsOf<{ id: string }>(
     await tx.execute(sql`
     UPDATE conversation_turn_queue q
-    SET outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
     FROM conversation_turns ct
     WHERE q.turn_id = ct.id AND q.state = 'ended'
@@ -141,7 +159,7 @@ async function stopConversationTurnsOf(
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
       AND ct.requester_kind <> 'operator'
       AND ct.workspace_id = ${workspaceId}::uuid
-      ${ofAgent}
+      ${covered}
     RETURNING q.turn_id::text AS id`),
   );
   return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
@@ -152,6 +170,7 @@ async function stopConversationTurnsOf(
 async function endOpenTurns(
   tx: Database,
   open: readonly string[],
+  reason: ConversationTurnEndReason = EMERGENCY_STOPPED,
 ): Promise<{ ended: { id: string }[]; dequeued: { id: string }[] }> {
   const ids = sql.join(
     open.map((id) => sql`${id}::uuid`),
@@ -163,7 +182,7 @@ async function endOpenTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp(), end_reason = ${EMERGENCY_STOPPED}
+        ended_at = clock_timestamp(), end_reason = ${reason}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   );
@@ -177,7 +196,7 @@ async function endOpenTurns(
     await tx.execute(sql`
     UPDATE conversation_turn_queue
     SET state = 'ended',
-      outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+      outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       ended_at = clock_timestamp(), search_pass = NULL,
       turn_nonce = NULL, turn_ciphertext = NULL
     WHERE turn_id IN (${ids}) AND state IN ('queued', 'leased')

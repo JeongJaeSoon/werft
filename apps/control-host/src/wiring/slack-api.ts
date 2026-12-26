@@ -9,6 +9,7 @@ import {
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
+  createPostgresHideAsks,
   createPostgresLinkedAccountStore,
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
@@ -770,6 +771,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),

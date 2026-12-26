@@ -115,6 +115,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitEnded"
   | "session.event.inputWaitTeamChanged"
   | "session.event.agentDeleted"
+  | "session.event.conversationHidden"
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
   | "session.event.turnStopped"

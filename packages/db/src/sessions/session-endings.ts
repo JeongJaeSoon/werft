@@ -44,6 +44,7 @@ import {
   type ApprovalWaitSubjects,
   tellParkExpired,
 } from "./approval-reminders.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import {
   finishClose,
   recordDrainedTaskClose,
@@ -59,7 +60,6 @@ import {
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { sessionHidden } from "./hidden-session.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
@@ -264,12 +264,12 @@ async function settle(
 }
 
 async function hidden(tx: Database, sessionId: string): Promise<boolean> {
-  const [row] = rowsOf(
+  const [row] = rowsOf<{ hidden: boolean }>(
     await tx.execute(
-      sql`SELECT 1 FROM sessions s WHERE s.id = ${sessionId}::uuid AND ${sessionHidden("s")}`,
+      sql`SELECT ${sessionCleanedUp(sql`${sessionId}::uuid`)} AS hidden`,
     ),
   );
-  return row !== undefined;
+  return row?.hidden === true;
 }
 
 /**

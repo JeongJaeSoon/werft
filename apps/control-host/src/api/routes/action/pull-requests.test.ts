@@ -81,6 +81,7 @@ function app(
           sessionId === SESSION || sessionId === DOWN,
         originOf: async () => ({ creatorUserId: null, creatorApiKeyId: null }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
         frozen: async () => options.frozen === true,
       },
     });

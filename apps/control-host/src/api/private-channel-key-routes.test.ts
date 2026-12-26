@@ -99,6 +99,7 @@ const sessions: SessionAccess = {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [

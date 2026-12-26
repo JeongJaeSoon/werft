@@ -34,7 +34,6 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
-  createPostgresJudgmentReviewStore,
   createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
   createPostgresLoginProviderAdminStore,
@@ -129,7 +128,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
   createMemoryService,
@@ -442,7 +440,6 @@ import { registerSlackEventRoutes } from "./routes/surface/slack-events.ts";
 import { registerSlackInstallRoutes } from "./routes/surface/slack-install.ts";
 import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-instructions-head.ts";
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
-import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
@@ -815,10 +812,6 @@ const slackBindings = wireSlackBindings(db, logger, {
   join: slackJoin,
   welcome: slackWelcome,
 });
-const slackJudgments = createJudgmentReviewService({
-  authorization,
-  store: createPostgresJudgmentReviewStore(db),
-});
 const conversationConsole = conversationConsoleRoutes({
   db,
   secretKey,
@@ -827,6 +820,8 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: slackPostTexts,
   ...inboxNotices,
+  deletionRecords,
+  channels: slackStartChannels,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -2058,6 +2053,9 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
+  scheduleDeletion: conversationConsole.scheduleDeletion,
+  bookedDeletions: conversationConsole.bookedDeletions,
+  releasedDeletions: conversationConsole.releasedDeletions,
   permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,
@@ -2234,10 +2232,9 @@ const app = createApiApp({
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
-    registerSlackJudgmentRoutes(router, slackJudgments);
     workerReportRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
-    conversationConsole(router);
+    conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });

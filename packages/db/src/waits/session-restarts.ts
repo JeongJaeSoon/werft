@@ -14,6 +14,7 @@ import {
   lockSessionForControl,
   requesterRootOf,
   sessionClosedUnstarted,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { rearmWait, restartedWaits } from "./wait-restart.ts";
@@ -109,7 +110,10 @@ export function createPostgresSessionRestartStore(
           attempt,
         });
         if (session === null) return { outcome: "not_found" };
-        const refused = await writer.refusal(session);
+        const refused =
+          (await sessionHidingOf(tx, sessionId)) !== null
+            ? "not_found"
+            : await writer.refusal(session);
         const userId = writer.requester?.userId ?? null;
         if (refused !== null || writer.requester === null || userId === null) {
           return { outcome: refused ?? "actor_inactive" };

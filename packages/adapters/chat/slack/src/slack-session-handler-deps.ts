@@ -51,6 +51,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     | "setMuted"
   >;
   threadConversations: ThreadCommandDeps["threadConversations"];
+  /** Who may ask that a thread's conversation be hidden. */
+  hides: ThreadCommandDeps["hides"];
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its

@@ -60,6 +60,10 @@ import {
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
+  createPostgresAchievementJudgments as createAchievementJudgmentsWith,
+  createPostgresJudgmentEgress as createJudgmentEgressWith,
+} from "./sessions/achievement-judgments.ts";
+import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
@@ -122,6 +126,7 @@ import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
+  sessionHeld,
 } from "./surface/emergency-stop-hold.ts";
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
@@ -217,6 +222,10 @@ export { createPostgresDirectMessageReadStore } from "./conversations/direct-mes
 export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
+export {
+  bookedDeletions,
+  releasedDeletions,
+} from "./conversations/hidden-conversations.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -439,6 +448,7 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 export * from "./slack-wake.ts";
+export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's
@@ -529,10 +539,10 @@ export const createPostgresWorkerPendingStore = (db: Database) =>
   createWorkerPendingStoreWith(db, slackSessionThreadNotices);
 
 export const createPostgresPushTargets = (db: Database) =>
-  createPushTargetsWith(db, emergencyStopHolds);
+  createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, emergencyStopHolds);
+  createGitHubGateStoreWith(db, sessionHeld);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -918,6 +928,14 @@ export const createPostgresSessionPurge = (
 export const createPostgresPendingRequests = (db: Database) =>
   createPendingRequestsWith(db, continuationSources);
 
+/** The achievement judgments: a session with a deleted source is not judged. */
+export const createPostgresAchievementJudgments = (db: Database) =>
+  createAchievementJudgmentsWith(db, sessionSources);
+
+/** The judge's calls, of the sessions that are judged alone. */
+export const createPostgresJudgmentEgress = (db: Database) =>
+  createJudgmentEgressWith(db, sessionSources);
+
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>
   createSessionFleetWith(db, sessionSources);
@@ -1036,6 +1054,14 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export {
+  type ConversationDeletionRun,
+  createPostgresConversationDeletion,
+} from "./surface/conversation-deletion.ts";
+export {
+  createPostgresConversationHiding,
+  createPostgresHideAsks,
+} from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";

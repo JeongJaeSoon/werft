@@ -460,10 +460,10 @@ async function dropReply(
 /**
  * Gives up, for good, every unasked answer of the judgments `covered` picks
  * (over alias `j`) that is not in Slack yet, in an emergency stop's
- * transaction: a reply still waiting for its judgment is judged no more, and
- * an answer decided on is not started, judged again or sent again, during the
- * stop or after it. The stop cancels the posts after this, as a look at an
- * unconfirmed send takes its judgment before its post.
+ * transaction or a hide's: a reply still waiting for its judgment is judged no
+ * more, and an answer decided on is not started, judged again or sent again,
+ * during the stop or after it. The caller cancels the posts after this, as a
+ * look at an unconfirmed send takes its judgment before its post.
  */
 export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
   const waiting = rowsOf<

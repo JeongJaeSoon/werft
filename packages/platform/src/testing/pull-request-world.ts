@@ -51,6 +51,7 @@ export const UNTRACED_SESSIONS: SessionAccess = {
   visibleTo: async () => true,
   originOf: async () => null,
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
 };
 
 const CATALOG = {
