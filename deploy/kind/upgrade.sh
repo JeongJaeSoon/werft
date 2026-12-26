@@ -624,8 +624,9 @@ if [ -n "$FROM_RELEASE" ]; then
   # Each turn a runtime failed, beside what the server kept of it. The server
   # keeps a decision as the reply tool is called, so a turn whose last model
   # call failed after that was answered, and the tallies count it as decided.
+  # Runtimes before v0.6.20 log the turn's id as turn_id.
   grep -h 'conversation_turn\.ended.*"failed"' "$work"/pod-*.log |
-    jq -r '"\(.turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
+    jq -r '"\(.conversation_turn_id // .turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
   : >"$work/dm-answered-first"
   tried_again=0
   while read -r turn at version reason detail took; do
