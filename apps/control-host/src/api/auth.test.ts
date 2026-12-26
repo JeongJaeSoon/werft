@@ -40,7 +40,6 @@ import {
 import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { Hono } from "hono";
 import { issueTestSetupToken as issueSetupToken } from "../testing/setup-link.ts";
-import type { SlackChannelMembers } from "../wiring/chat-slack.ts";
 import { BODY_IDLE_TIMEOUT_SECONDS } from "./app.ts";
 import {
   apiKeyPrincipal,
@@ -62,6 +61,7 @@ import { hashApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 import {
+  type AuthRouteDeps,
   permissionsOf,
   registerAuthRoutes,
   registerPublicAuthRoutes,
@@ -502,7 +502,7 @@ function harness(
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
-    slackMembers?: Pick<SlackChannelMembers, "appFailure">;
+    slackMembers?: AuthRouteDeps["slackMembers"];
     bookedDeletions?: BookedDeletionsRead;
     releasedDeletions?: ReleasedDeletionsRead;
   } = {},
@@ -1716,7 +1716,9 @@ describe("login, logout, me", () => {
   });
 
   test("me says why a Slack app cannot read who is in its channels, dated for a rate limit alone, and answers without it when that read fails", async () => {
-    type Failure = Awaited<ReturnType<SlackChannelMembers["appFailure"]>>;
+    type Failure = Awaited<
+      ReturnType<NonNullable<AuthRouteDeps["slackMembers"]>["appFailure"]>
+    >;
     let answer = async (): Promise<Failure> => null;
     const asked: unknown[] = [];
     const h = harness({

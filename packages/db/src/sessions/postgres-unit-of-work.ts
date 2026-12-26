@@ -213,7 +213,6 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
-import { startFailureEventShown } from "./start-failures.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -221,7 +220,7 @@ import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
-import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
+import { eventShown } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1927,13 +1926,10 @@ export function createPostgresSessionReader(
           row.turn_sequence === null
             ? undefined
             : withheld.get(Number(row.turn_sequence));
-        const told = startFailureEventShown(neutral);
-        const payload =
-          deletedAt !== undefined
-            ? withheldEventPayload(told)
-            : owned.titleDeleted && told.event === "status"
-              ? withoutTitle(told)
-              : told;
+        const payload = eventShown(neutral, {
+          withheld: deletedAt !== undefined,
+          titleDeleted: owned.titleDeleted,
+        });
         if (payload !== stored.payload) {
           filledBytes +=
             byteLength(payload.data) - byteLength(stored.payload.data);

@@ -123,7 +123,8 @@ export function wireAuthorization(deps: {
       storageUnavailable: isStorageUnavailable,
       logger,
     }),
-    permissionReader,
+    /** What a signed-in person is told of themselves (`/v1/auth/me`). */
+    signedIn: { authorization, permissionReader, slackMembers: channelMembers },
     permissions: createPermissionService({
       authorization,
       store: permissionReader,

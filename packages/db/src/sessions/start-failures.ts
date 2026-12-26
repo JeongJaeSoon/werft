@@ -1,12 +1,16 @@
 import type { ApiErrorCode, SessionEventPayload } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { WORKER_LEASE_LOST_END_REASON } from "@werft-ai/platform";
+import {
+  type ReleaseInput,
+  WORKER_LEASE_LOST_END_REASON,
+} from "@werft-ai/platform";
 import {
   isRestoreRefusedReason,
   isUnsupportedFeaturesReason,
   type RestoreRefusalCode,
 } from "@werft-ai/runtime-core";
 import { INPUT_RECEIPT_OPERATIONS } from "../control-shared.ts";
+import type { sessions, workerLaunches } from "../schema.ts";
 import { RESUME } from "./drain.ts";
 
 /**
@@ -54,16 +58,41 @@ export function startFailure<Code extends StartFailureCode>(code: Code) {
 
 /** What stopped a start, for whoever runs the server. */
 export function logStartFailure(
-  logger: Pick<StructuredLogger, "warn"> | undefined,
-  failure: {
-    session_id: string;
-    detail: string;
-    execution_id?: string;
-    launch_attempts?: number;
-    attempt_id?: string;
-  },
+  logger: StructuredLogger | undefined,
+  /** The attempt, or a launch no attempt claimed. */
+  start:
+    | Pick<ReleaseInput["fence"], "sessionId" | "attemptId">
+    | Pick<
+        typeof workerLaunches.$inferSelect,
+        "sessionId" | "executionId" | "launchAttempts"
+      >,
+  detail: string,
 ): void {
-  logger?.warn("Session could not be started", failure);
+  logger?.warn("Session could not be started", {
+    session_id: start.sessionId,
+    ...("attemptId" in start
+      ? { attempt_id: start.attemptId }
+      : {
+          execution_id: start.executionId,
+          launch_attempts: start.launchAttempts + 1,
+        }),
+    detail,
+  });
+}
+
+/** The same of a worker that released before it was ready, but for a drain. */
+export function logCutStartup(
+  logger: StructuredLogger | undefined,
+  session: Pick<
+    typeof sessions.$inferSelect,
+    "admissionState" | "restoreAttemptId"
+  >,
+  { fence, drained, reason }: ReleaseInput,
+): void {
+  const starting =
+    session.admissionState === "resuming" ||
+    session.restoreAttemptId === fence.attemptId;
+  if (starting && !drained) logStartFailure(logger, fence, reason);
 }
 
 /** A failed resume's error: another code than a failed start's stays. */

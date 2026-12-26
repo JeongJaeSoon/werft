@@ -147,11 +147,25 @@ export class OwedCapture {
     this.tellStorageLost();
   }
 
+  /** The capture a turn ends with, by how it ended. */
+  captureTurn(
+    run: AgentRun,
+    ended: {
+      cut: boolean;
+      interrupted: boolean;
+      parked: WorkerCheckpointState | null;
+    },
+  ): Promise<Captured> {
+    if (ended.cut) return this.captureCut(run);
+    if (ended.parked !== null) return this.capture(run, ended.parked);
+    return ended.interrupted ? this.captureInterrupted(run) : this.capture(run);
+  }
+
   /**
    * The capture of a turn cut for a drain, tried twice: this worker leaves,
    * and the gateway carries no unsaved turn on.
    */
-  async captureCut(run: AgentRun): Promise<Captured> {
+  private async captureCut(run: AgentRun): Promise<Captured> {
     const first = await this.capture(run).catch(() => undefined);
     return first?.ref ? first : this.capture(run);
   }
@@ -161,7 +175,7 @@ export class OwedCapture {
    * nobody is left to wait for that work, and while it runs there is no
    * checkpoint for the session to go on from.
    */
-  async captureInterrupted(run: AgentRun): Promise<Captured> {
+  private async captureInterrupted(run: AgentRun): Promise<Captured> {
     const first = await this.capture(run);
     if (first.refusal?.reason !== "background_writer") return first;
     const below = await this.descendantsNow();

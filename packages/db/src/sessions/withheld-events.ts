@@ -4,6 +4,7 @@ import {
   PLATFORM_SYSTEM_SUBTYPE_VALUES,
   type SessionEventPayload,
 } from "@werft-ai/contracts";
+import { startFailureEventShown } from "./start-failures.ts";
 
 /** What a withheld turn's `error` event says in place of its own words. */
 export const WITHHELD_ERROR_MESSAGE =
@@ -111,10 +112,18 @@ export function withheldEventPayload(
   }
 }
 
-/** A status event without the title a withheld one would show. */
-export function withoutTitle(
+/** An event as any reader is served it. */
+export function eventShown(
   payload: SessionEventPayload,
+  { withheld, titleDeleted }: { withheld: boolean; titleDeleted: boolean },
 ): SessionEventPayload {
+  const told = startFailureEventShown(payload);
+  if (withheld) return withheldEventPayload(told);
+  return titleDeleted ? withoutTitle(told) : told;
+}
+
+/** A status event without the title a withheld one would show. */
+function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
   if (payload.event !== "status" || payload.data.title === undefined) {
     return payload;
   }

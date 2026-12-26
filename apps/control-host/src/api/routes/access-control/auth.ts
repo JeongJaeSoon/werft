@@ -25,6 +25,7 @@ import {
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   type ReauthAction,
+  type SlackMemberCheckCause,
   scopesForRole,
   setupLinkCheckRequestSchema,
   startMyLoginMethodLinkRequestSchema,
@@ -69,7 +70,6 @@ import {
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import type { SlackChannelMembers } from "../../../wiring/chat-slack.ts";
 import {
   type ApiRouter,
   apiRoute,
@@ -140,7 +140,13 @@ export interface AuthRouteDeps {
   /** Absent: no provider test can finish. */
   authorization?: AuthorizationPolicy;
   /** Absent: nobody is told that a Slack app cannot read its channels. */
-  slackMembers?: Pick<SlackChannelMembers, "appFailure">;
+  slackMembers?: {
+    appFailure(asked: { workspaceId: string; userId: string }): Promise<{
+      cause: SlackMemberCheckCause;
+      againAt: Date;
+      linked: boolean;
+    } | null>;
+  };
   /** Absent: nobody renames themselves, and nobody has a photo. */
   profiles?: ProfileStore;
   /** Started after a Google sign-in, which does not wait for it. */
