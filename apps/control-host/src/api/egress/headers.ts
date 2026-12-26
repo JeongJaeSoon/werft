@@ -39,6 +39,11 @@ export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 // would hold the call past what its caller waits.
 export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
 export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
+// On a session call's open and on a turn call's grant question, from a proxy
+// that holds the call while other calls hold what it needs of the budget:
+// told so, it asks again. Without it the call is refused at once, which is
+// how the wait ends too.
+export const EGRESS_BUDGET_WAIT_HEADER = "x-werft-budget-wait";
 // On a report of a busy answer (throttleSecondsOf): the proxy kept it from
 // the engine and asks the call again in its place, and how many such answers
 // in a row the call has had, this one included. A proxy from before sends 1.

@@ -109,6 +109,37 @@ integration("budget accounts on PostgreSQL", () => {
     });
   });
 
+  test("six calls at once with room for two, each asking again while held: all get in, and spent and held never reach the budget", async () => {
+    const asked = agent("user");
+    if (asked.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, asked.owner, { costUsd: 20 });
+    const reached: number[] = [];
+    const run = async () => {
+      const callId = `call-${crypto.randomUUID()}`;
+      for (;;) {
+        const got = await ledger().reserve({
+          callId,
+          workspaceId,
+          choice: asked,
+          reserve: { costUsd: 6, tokens: 10 },
+          unmetered: false,
+        });
+        if (got.outcome === "reserved") {
+          const row = await accountOf(got.accountId);
+          reached.push((row?.spentCostUsd ?? 0) + (row?.reservedCostUsd ?? 0));
+          await ledger().settle({ callId, actual: { costUsd: 2, tokens: 5 } });
+          return;
+        }
+        if (got.outcome !== "refused") throw new Error(got.outcome);
+        expect(got.limitBy?.reason).toBe("held");
+        await Bun.sleep(5);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, run));
+    expect(reached).toHaveLength(6);
+    expect(Math.max(...reached)).toBeLessThan(20);
+  }, 30_000);
+
   test("settling 4 of a 6 reserve: spent +4, reserved -6, once per call id", async () => {
     const callId = `call-${crypto.randomUUID()}`;
     const reserved = await ledger().reserve({
