@@ -37,7 +37,10 @@ export {
   reusableStamp,
 } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
-export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export {
+  cancelQueuedInput,
+  expireOverdueTerminations,
+} from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -74,7 +77,11 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
-export type { EndingMessages, EndingNoticeOf } from "./ending-rows.ts";
+export {
+  cutOffWork,
+  type EndingMessages,
+  type EndingNoticeOf,
+} from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
 export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
@@ -233,7 +240,12 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
-export { confirmsAtSave, cutTurnAtSave, waitsAtSave } from "./saved-point.ts";
+export {
+  confirmsAtSave,
+  cutTurnAtSave,
+  waitsAtSave,
+  waitsOnPerson,
+} from "./saved-point.ts";
 export {
   readSchedulerPassTotals,
   recordSchedulerPass,

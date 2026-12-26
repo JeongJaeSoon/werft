@@ -93,6 +93,7 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "./schema.ts";
+import { earliestUnknownTurn } from "./sessions/control-locks.ts";
 import {
   CHECK_UNCONFIRMED_LINE,
   LEFT_TRACE_LINE,
@@ -2440,7 +2441,35 @@ describe("a session cut off after its last save", () => {
     expect({ restored, turn }).toEqual({ restored: 0, turn: "3" });
   });
 
+  test("a later turn of unknown outcome holds the session, which the one it went on without does not", async () => {
+    const s = await savedOnce(await world());
+    await s.finish("outcome_unknown");
+    await cut(s);
+    await says(s, "third input");
+    const next = await nextWorker(s);
+    expect(next.turn).toBe("3");
+    expect(await earliestUnknownTurn(db, s.sessionId)).toBeNull();
+    await finalizeTurn(next.gateway, next.worker, "3", null, "outcome_unknown");
+    expect(await earliestUnknownTurn(db, s.sessionId)).toBe("3");
+  });
+
   describe("does not go on", () => {
+    test("for a person's message while its worker is not seen gone", async () => {
+      const s = await savedOnce(await world());
+      await s.finish("outcome_unknown");
+      await expect(says(s)).rejects.toThrow();
+      expect(await sessionRow(db, s.sessionId)).toMatchObject({
+        executionId: s.executionId,
+        unsavedTurnSequence: null,
+      });
+      await cut(s);
+      await says(s);
+      expect(await sessionRow(db, s.sessionId)).toMatchObject({
+        admissionState: "active",
+        unsavedTurnSequence: 2,
+      });
+    });
+
     test.each<[string, (s: Working) => Promise<unknown>]>([
       [
         "with no save",

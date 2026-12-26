@@ -398,3 +398,12 @@ export const confirmsAtSave = (session: "s") => sql<boolean>`EXISTS (
   WHERE se.session_id = ${sql.raw(session)}.id AND se.saved_at IS NOT NULL
     AND se.continued_at IS NULL AND se.told_at IS NULL
     AND se.next_look_at IS NOT NULL)`;
+
+/**
+ * Whether the session `s` goes on only as a person decides, whatever is in
+ * line there or would wake it: it was cut off, and nobody confirms any more
+ * what it left outside.
+ */
+export const waitsOnPerson = (session: "s") =>
+  sql<boolean>`(${sql.raw(session)}.admission_state = 'recovery_required'
+    AND NOT ${confirmsAtSave(session)})`;

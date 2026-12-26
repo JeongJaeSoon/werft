@@ -1,4 +1,5 @@
 import {
+  CUT_OFF_TURN_REASONS,
   type EndingCause,
   parseSessionId,
   type UnconfirmedWork,
@@ -44,6 +45,8 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -270,6 +273,41 @@ export async function unconfirmedWorkOf(
   return namedWork(
     db,
     endings.flatMap(({ work }) => unconfirmedOf(work)),
+  );
+}
+
+/**
+ * Of sessions as they stood at `at`, those whose last turn to run was cut off
+ * midway, each with the work outside that nobody could confirm; none of
+ * it for one that nothing was noted of.
+ */
+export async function cutOffWork(
+  db: Database,
+  of: readonly { sessionId: string; at: Date }[],
+): Promise<Map<string, EndingWork[]>> {
+  if (of.length === 0) return new Map();
+  const rows = rowsOf<{ session_id: string; work: EndingWork[] | null }>(
+    await db.execute(sql`
+      SELECT s.id AS session_id, cut.work
+      FROM jsonb_to_recordset(${JSON.stringify(
+        of.map(({ sessionId, at }) => ({ id: sessionId, at })),
+      )}::jsonb) AS s(id uuid, at timestamptz)
+      JOIN LATERAL (
+        SELECT gone.sequence, se.work FROM session_endings se
+          JOIN turns gone ON gone.id = se.turn_id
+        WHERE se.session_id = s.id AND se.saved_at IS NOT NULL
+          AND se.created_at <= s.at
+        UNION ALL
+        SELECT t.sequence, NULL FROM turns t
+        WHERE t.session_id = s.id AND (t.status = 'outcome_unknown'
+          OR t.terminal_reason IN (${sqlLiterals(CUT_OFF_TURN_REASONS)}))
+        ORDER BY 1 DESC, 2 NULLS LAST LIMIT 1) cut ON NOT EXISTS (
+          SELECT 1 FROM turns later WHERE later.session_id = s.id
+            AND later.sequence > cut.sequence
+            AND later.delivery_started_at <= s.at)`),
+  );
+  return new Map(
+    rows.map(({ session_id, work }) => [session_id, unconfirmedOf(work)]),
   );
 }
 
