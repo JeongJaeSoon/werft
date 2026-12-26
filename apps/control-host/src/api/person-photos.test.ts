@@ -66,8 +66,9 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "putSlackAppBots.name",
     "requester.name",
   ],
-  "an agent or its release": [
+  "an agent or its settings": [
     "active_release.label",
+    "active_settings.label",
     "administered_agents.name",
     "agent.name",
     "agent_name",
@@ -75,14 +76,22 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "agents.name",
     "agents_left_without_admin.name",
     "by_agent.name",
+    "giver.name",
     "listAdministeredAgents.name",
     "listAgentBudgets.name",
     "listAgents.name",
     "listShadowDayResults.name",
     "listUsableAgents.name",
+    "receiver.name",
     "release.label",
     "releases.label",
+    "replaced_by.name",
+    "settings.label",
+    "settings_history.label",
+    "stays_open_to.name",
+    "unused_for.name",
     "updates.name",
+    "used_by.name",
   ],
   "a team, a workspace or a permission group": [
     "getTeam.name",
@@ -242,13 +251,15 @@ test("every name in an answer has the person's photo beside it, or is listed as 
   const missing = new Set<string>();
   visitAnswerObjects((operationId, path, properties) => {
     if ("photo_url" in properties) return;
+    const beside = (field: string) =>
+      `${field.replace(/name$/, "")}photo_url` in properties;
     const parent = path.filter((key) => key !== "*").at(-1);
     const holder =
       parent === undefined || ["items", "groups", "rows"].includes(parent)
         ? operationId
         : parent;
     for (const [field, value] of Object.entries(properties)) {
-      if (!NAMES.test(field) || !holdsText(value)) continue;
+      if (!NAMES.test(field) || !holdsText(value) || beside(field)) continue;
       const known = listed.filter(
         (key) => key === field || key === `${holder}.${field}`,
       );
@@ -276,16 +287,26 @@ describe("each answer that names a person", () => {
     personPaths().has(operationId),
   );
 
-  /** A body with one `object()` at each path, each list holding one item. */
-  const bodyOf = (operationId: ApiOperationId, object: () => object) =>
+  /** A body with one person at each path, each list holding one item. */
+  const bodyOf = (
+    operationId: ApiOperationId,
+    person: () => { user_id: string; display_name: string | null },
+  ) =>
     (personPaths().get(operationId) ?? []).reduce<unknown>((body, path) => {
-      const put = (node: unknown, [key, ...rest]: string[]): unknown => {
-        if (key === undefined) return { ...(node as object), ...object() };
+      const put = (node: unknown, [key = "", ...rest]: string[]): unknown => {
+        if (rest.length === 0) {
+          const prefix = key.replace(/photo_url$/, "");
+          const { user_id, display_name } = person();
+          const named = prefix
+            ? { [`${prefix}id`]: user_id, [`${prefix}name`]: display_name }
+            : { user_id, display_name };
+          return { ...(node as object), ...named };
+        }
         if (key === "*") return [put((node as unknown[])?.[0], rest)];
         const record = (node ?? {}) as Record<string, unknown>;
         return { ...record, [key]: put(record[key], rest) };
       };
-      return put(body, path === "" ? [] : path.split("."));
+      return put(body, path.split("."));
     }, undefined);
 
   const answer = async (
@@ -341,7 +362,7 @@ describe("each answer that names a person", () => {
       );
       expect(ids.length).toBeGreaterThan(0);
       for (const id of ids) {
-        expect(text).toContain(`"photo_url":"/v1/members/${id}/photo?v=a1"`);
+        expect(text).toContain(`photo_url":"/v1/members/${id}/photo?v=a1"`);
       }
       for (const none of [null, ""]) {
         const unnamed = bodyOf(operation.operationId, someone(none));

@@ -75,17 +75,23 @@ export function visitAnswerObjects(
 
 let paths: Map<ApiOperationId, string[]> | undefined;
 
+const PHOTO = "photo_url";
+
 /**
- * Where each operation's answer holds a person: every object whose schema
- * declares `photo_url`, as a dotted path; `*` is every item of a list.
+ * Where each operation's answer puts a photo: every such field its schemas
+ * declare, as a dotted path; `*` is every item of a list. An object that is
+ * the person has `photo_url`. One that only names a person puts a prefix on
+ * all three: `requester_photo_url` beside `requester_id` and `requester_name`.
  */
 export function personPaths(): ReadonlyMap<ApiOperationId, readonly string[]> {
   if (!paths) {
     const found = new Map<ApiOperationId, Set<string>>();
     visitAnswerObjects((operationId, path, properties) => {
-      if (!("photo_url" in properties)) return;
-      const at = found.get(operationId) ?? new Set();
-      found.set(operationId, at.add(path.join(".")));
+      for (const field of Object.keys(properties)) {
+        if (!field.endsWith(PHOTO)) continue;
+        const at = found.get(operationId) ?? new Set();
+        found.set(operationId, at.add([...path, field].join(".")));
+      }
     });
     paths = new Map([...found].map(([id, at]) => [id, [...at]]));
   }
@@ -106,10 +112,15 @@ function objectsAt(node: unknown, path: readonly string[]): Json[] {
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** The person an object names; null when it leaves out who, or their name. */
-function namedPersonId(object: Json): string | null {
-  const id = object.user_id ?? object.id ?? object.key;
-  const name = object.display_name ?? object.name ?? object.label;
+/** The person a photo field is for; null when who, or their name, is left out. */
+function namedPersonId(object: Json, field: string): string | null {
+  const prefix = field.slice(0, -PHOTO.length);
+  const id = prefix
+    ? (object[`${prefix}id`] ?? object[prefix.slice(0, -1)])
+    : (object.user_id ?? object.id ?? object.key);
+  const name = prefix
+    ? object[`${prefix}name`]
+    : (object.display_name ?? object.name ?? object.label);
   return typeof id === "string" &&
     UUID.test(id) &&
     typeof name === "string" &&
@@ -128,13 +139,16 @@ export type PhotoVersions = (
 ) => Promise<ReadonlyMap<string, string>>;
 
 /**
- * Puts `photo_url` beside the name of every person the answer names. A person
- * whose name the reader is not given gets none.
+ * Fills in the photo of every person the answer names. A person whose name the
+ * reader is not given gets none.
  */
 export function withPersonPhotos(
   at: readonly string[],
 ): MiddlewareHandler<ApiEnvironment> {
-  const split = at.map((path) => (path === "" ? [] : path.split(".")));
+  const split = at.map((path) => {
+    const keys = path.split(".");
+    return { field: keys.pop() ?? PHOTO, keys };
+  });
   return async (context, next) => {
     await next();
     const { res } = context;
@@ -145,20 +159,21 @@ export function withPersonPhotos(
       return;
     }
     const body: unknown = await res.clone().json();
-    const people = split
-      .flatMap((path) => objectsAt(body, path))
-      .flatMap((object) => {
-        const userId = namedPersonId(object);
-        return userId === null ? [] : [{ object, userId }];
-      });
+    const people = split.flatMap(({ keys, field }) =>
+      objectsAt(body, keys).flatMap((object) => {
+        const userId = namedPersonId(object, field);
+        return userId === null ? [] : [{ object, field, userId }];
+      }),
+    );
     if (people.length === 0) return;
     const versions = await context.get("photoVersions")(
       context.get("ownerId"),
       [...new Set(people.map(({ userId }) => userId))],
     );
     if (versions.size === 0) return;
-    for (const { object, userId } of people) {
-      Object.assign(object, photoUrlOf(userId, versions.get(userId) ?? null));
+    for (const { object, field, userId } of people) {
+      const { photo_url } = photoUrlOf(userId, versions.get(userId) ?? null);
+      if (photo_url !== undefined) object[field] = photo_url;
     }
     context.res = new Response(JSON.stringify(body), res);
   };
