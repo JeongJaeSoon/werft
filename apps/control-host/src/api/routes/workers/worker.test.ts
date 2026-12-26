@@ -52,6 +52,7 @@ import {
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { REDACTED } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -208,6 +209,32 @@ describe("/internal/worker", () => {
         code: "UNAUTHORIZED",
       });
     }
+  });
+
+  test("a request whose card cannot show what the call does is a 409 not to be sent again", async () => {
+    const { session_id } = await seedSession();
+    const { binding } = await claimed(session_id);
+    const response = await post(
+      "register-pending",
+      binding.session_credential,
+      {
+        ...scope(binding, "1"),
+        request_id: `req_${crypto.randomUUID()}`,
+        input_hash: new Bun.CryptoHasher("sha256").digest("hex"),
+        request: {
+          kind: "permission",
+          tool: "mcp__github__dispatch_workflow",
+          input: { workflow: "ci.yml", ref: "main", inputs: { a: REDACTED } },
+        },
+      },
+    );
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatchObject({
+      code: "GITHUB_REFUSED",
+      retryable: false,
+      message: expect.stringContaining(": inputs holds"),
+    });
+    expect(await db.select().from(schema.pendingRequests)).toEqual([]);
   });
 
   test("a waiting next-input is told when its caller leaves, and answers nobody once the gateway stops for it", async () => {

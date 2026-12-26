@@ -8,6 +8,7 @@ import {
   type WorkerFence,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -70,7 +71,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const HASH = "a".repeat(64);
+const HASH = approvalInputHash("Bash", { command: "git status" });
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

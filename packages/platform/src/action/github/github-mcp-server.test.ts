@@ -11,6 +11,7 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
+import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
 import {
@@ -1837,8 +1838,62 @@ describe("a call the engine asks a person for", () => {
         ...grant,
         tool: "mcp__github__submit_review",
         inputHash: approvalInputHash("mcp__github__submit_review", review),
+        shownHash: approvalInputHash("mcp__github__submit_review", review),
       },
     ]);
+  });
+
+  describe("whose card may not have shown its input", () => {
+    const secret = () => `https://${crypto.randomUUID()}:x@example.com/`;
+    const hintOf = async (
+      h: ReturnType<typeof harness>,
+      tool: GitHubMcpTool,
+      args: Record<string, unknown>,
+    ) => {
+      const { refusal } = payload(await h.call(tool, args)).body;
+      expect(refusal).toMatchObject({
+        code: "forbidden",
+        retryable: false,
+        details: { reason_code: "approval_unconfirmed" },
+      });
+      return (refusal?.details as { hint: string }).hint;
+    };
+
+    test("a text is compared as the card masks and stores it", async () => {
+      const h = under();
+      const nul = String.fromCharCode(0);
+      await h.call("submit_review", { ...review, body: `${secret()}${nul}` });
+      expect(h.control.approvalsAsked[0]?.shownHash).toBe(
+        approvalInputHash("mcp__github__submit_review", {
+          ...review,
+          body: `https://${REDACTED}@example.com/${REPLACEMENT}`,
+        }),
+      );
+    });
+
+    test("the agent is told not to repeat it, and hears the same each time", async () => {
+      const h = under();
+      h.control.approval = { kind: "unconfirmed" };
+      const first = await hintOf(h, "submit_review", review);
+      expect(first).toMatch(/even if it is approved again.*on GitHub/);
+      expect(await hintOf(h, "submit_review", review)).toBe(first);
+      expect(h.forge.reviews).toEqual([]);
+    });
+
+    test("a masked field that decides what it does matches no card, and is named without its value", async () => {
+      const h = harness({ source: "agent", github: github({ actions: true }) });
+      h.control.approval = { kind: "unconfirmed" };
+      const value = secret();
+      const hint = await hintOf(h, "dispatch_workflow", {
+        workflow: "ci.yml",
+        ref: "main",
+        inputs: { target: value },
+      });
+      expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
+      expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
+      expect(hint).not.toContain(value);
+      expect(h.dispatches).toEqual([]);
+    });
   });
 
   test("with no allow on record it is refused, and GitHub is not called", async () => {

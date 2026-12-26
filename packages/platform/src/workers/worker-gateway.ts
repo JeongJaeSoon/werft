@@ -172,6 +172,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { registeredInputHash } from "./approval-input.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -2711,6 +2712,7 @@ export function createWorkerGateway(
       request: RegisterPendingRequest,
     ): Promise<RegisterPendingResponse> {
       const fence = requireScope(principal, request);
+      const inputHash = registeredInputHash(request);
       const checkpoint =
         request.checkpoint === undefined
           ? undefined
@@ -2743,7 +2745,7 @@ export function createWorkerGateway(
         fence,
         turnId: request.turn_id,
         requestId: request.request_id,
-        inputHash: request.input_hash,
+        inputHash,
         request: request.request,
         ...(request.announce === undefined
           ? {}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   appendEventsRequestSchema,
@@ -12,6 +12,8 @@ import type {
   CatalogProvider,
   WorkerGateway,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
+import { REDACTED } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -185,13 +187,20 @@ async function carriedOn(run: Run, answered: () => Promise<void>) {
   return claimRun(run.sessionId);
 }
 
-type Call = { id: string; hash: string };
-const call = (): Call => {
-  const id = `req_${randomUUID()}`;
-  return { id, hash: createHash("sha256").update(id).digest("hex") };
-};
+type Call = { id: string; input: Record<string, unknown>; hash: string };
+const call = (
+  tool = MERGE,
+  input: Call["input"] = { call: randomUUID() },
+): Call => ({
+  id: `req_${randomUUID()}`,
+  input,
+  hash: approvalInputHash(tool, input),
+});
 /** The same call, asked again. */
-const sameAs = (asked: Call): Call => ({ ...call(), hash: asked.hash });
+const sameAs = (asked: Call): Call => ({
+  ...asked,
+  id: `req_${randomUUID()}`,
+});
 
 async function ask(
   run: Run,
@@ -202,7 +211,7 @@ async function ask(
   const request: RegisterPendingRequest["request"] = {
     kind: "permission",
     tool,
-    input: { call: asked.id },
+    input: asked.input,
     ...(offer === null ? {} : { remember_offer: offer }),
   };
   await gateway.registerPending(run.worker.principal, {
@@ -236,7 +245,7 @@ async function allowed(
   offer: PendingRememberRule[] = MERGE_RULE,
   tool = MERGE,
 ): Promise<Call> {
-  const asked = call();
+  const asked = call(tool);
   await ask(run, asked, offer, tool);
   await answer(run, asked, "session");
   // Unreported, the request would settle as lost once the worker goes.
@@ -252,12 +261,18 @@ async function allowed(
   return asked;
 }
 
-const serverRuns = (run: Run, made: Call, tool = MERGE) =>
+const serverRuns = (
+  run: Run,
+  made: Call,
+  tool = MERGE,
+  shownHash: string | null = made.hash,
+) =>
   spendCallApproval(db, {
     sessionId: run.sessionId,
     attemptId: run.worker.scope.attempt_id,
     tool,
     inputHash: made.hash,
+    shownHash,
   });
 
 /** What each place that checks says of `made`, a call `allow` would cover. */
@@ -342,7 +357,7 @@ describe("an allow given after the turn parked", () => {
   /** Parked on `calls`, each answered in turn; the worker that goes on. */
   async function carried(answers: ("once" | "session" | "deny")[]) {
     const run = await started();
-    const calls = answers.map(call);
+    const calls = answers.map(() => call());
     for (const asked of calls) await ask(run, asked);
     const next = await carriedOn(run, async () => {
       for (const [index, asked] of calls.entries()) {
@@ -477,7 +492,7 @@ describe("the audit row of a call it covered", () => {
     };
   }
   async function kept(run: Run, given: "once" | "session" = "session") {
-    const allow = call();
+    const allow = call("Bash");
     await ask(run, allow, RULES, "Bash");
     await answer(run, allow, given);
     return allow;
@@ -529,7 +544,7 @@ describe("the audit row of a call it covered", () => {
 
   test("does so on the worker a parked allow was carried to, and on no other", async () => {
     const run = await started();
-    const allow = call();
+    const allow = call("Bash");
     await ask(run, allow, RULES, "Bash");
     const second = await carriedOn(run, async () => {
       await answer(run, allow, "session");
@@ -587,11 +602,11 @@ describe("the audit row of a call it covered", () => {
 
   test("a report on a refused request, or on one refused since, stays unverified", async () => {
     const run = await started();
-    const refused = call();
+    const refused = call("Bash");
     await ask(run, refused, RULES, "Bash");
     await answer(run, refused, "deny");
     const allow = await kept(run);
-    const later = call();
+    const later = call("Bash");
     await ask(run, later, RULES, "Bash");
     await answer(run, later, "deny");
     const { rows, unverified } = await audited(run, [
@@ -659,13 +674,13 @@ describe("a call denied after it", () => {
 
   test("leaves it where its rules do not cover the denied call", async () => {
     const run = await started();
-    const allow = call();
+    const allow = call("Bash");
     const rule = (content: string) => [
       { tool_name: "Bash", rule_content: content },
     ];
     await ask(run, allow, rule("git status:*"), "Bash");
     await answer(run, allow, "session");
-    const denied = call();
+    const denied = call("Bash");
     await ask(run, denied, rule("git push:*"), "Bash");
     await answer(run, denied, "deny");
     expect(await checks(run, allow, call(), "Bash")).toEqual(COVERED);
@@ -712,5 +727,120 @@ describe("a call denied after it", () => {
       expect((await serverRuns(run, allow)).kind).toBe("spent");
       expect((await serverRuns(run, allow)).kind).not.toBe("spent");
     });
+  });
+});
+
+describe("the card a person answered", () => {
+  const input = { repository_id: "repo", number: 2 };
+  const REVIEW = "mcp__github__submit_review";
+  /** `called`: the tool the worker says the call is of. */
+  type Shown = {
+    input?: Call["input"];
+    tool?: string;
+    rule?: string;
+    called?: string;
+  };
+
+  /**
+   * Allowed on a card that showed `shown` for a call of `made`. `earlier`: the
+   * row holds the digest sent, as one from an earlier release does.
+   */
+  async function answeredOn(
+    run: Run,
+    made: Call,
+    {
+      input: shown = made.input,
+      tool = MERGE,
+      rule = MERGE,
+      called = MERGE,
+    }: Shown,
+    given: "once" | "session" = "once",
+    earlier = false,
+  ) {
+    await gateway.registerPending(run.worker.principal, {
+      ...run.worker.scope,
+      turn_id: run.turnId,
+      request_id: made.id,
+      input_hash: made.hash,
+      request: {
+        kind: "permission",
+        tool,
+        input: shown,
+        remember_offer: [{ tool_name: rule }],
+      },
+      announce: { tool_use_id: `toolu_${made.id}`, tool: called },
+    });
+    if (earlier) {
+      await db
+        .update(pendingRequests)
+        .set({ inputHash: made.hash })
+        .where(eq(pendingRequests.requestId, made.id));
+    }
+    await answer(run, made, given);
+  }
+
+  const DIFFERENT: [string, Shown][] = [
+    ["another value", { input: { ...input, number: 1 } }],
+    ["one field more", { input: { ...input, method: "squash" } }],
+    ["one field less", { input: { number: 2 } }],
+    ["the number as text", { input: { ...input, number: "2" } }],
+    ["another tool", { tool: "Read" }],
+  ];
+
+  test.each([false, true])(
+    "runs the call it showed once, in whatever order its fields came (earlier release: %p)",
+    async (earlier) => {
+      const run = await started();
+      const made = call(MERGE, input);
+      const shown = { input: { number: 2, repository_id: "repo" } };
+      await answeredOn(run, made, shown, "once", earlier);
+      expect((await serverRuns(run, made)).kind).toBe("spent");
+      expect((await serverRuns(run, made)).kind).toBe("none");
+    },
+  );
+
+  test.each(DIFFERENT)("with %s runs nothing", async (_, shown) => {
+    const run = await started();
+    const made = call(MERGE, input);
+    await answeredOn(run, made, shown);
+    expect((await serverRuns(run, made)).kind).toBe("none");
+  });
+
+  test.each(DIFFERENT)(
+    "with %s, answered before an upgrade, runs nothing and says so each time",
+    async (_, shown) => {
+      const run = await started();
+      const made = call(MERGE, input);
+      await answeredOn(run, made, shown, "once", true);
+      expect((await serverRuns(run, made)).kind).toBe("unconfirmed");
+      expect((await serverRuns(run, made)).kind).toBe("unconfirmed");
+      // Asked again on a card that shows it, the call runs.
+      await answeredOn(run, sameAs(made), {});
+      expect((await serverRuns(run, made)).kind).toBe("spent");
+    },
+  );
+
+  test("with a masked text runs the very call it was given for", async () => {
+    const run = await started();
+    const secret = () => call(REVIEW, { ...input, body: randomUUID() });
+    const made = secret();
+    const shown = { ...input, body: REDACTED };
+    await answeredOn(run, made, { input: shown, tool: REVIEW, called: REVIEW });
+    const runs = async (asked: Call, shownHash: string | null) =>
+      (await serverRuns(run, asked, REVIEW, shownHash)).kind;
+    const shownHash = approvalInputHash(REVIEW, shown);
+    expect(await runs(secret(), shownHash)).toBe("none");
+    expect(await runs(made, null)).toBe("unconfirmed");
+    expect(await runs(made, shownHash)).toBe("spent");
+  });
+
+  test.each<[string, Shown, "kept" | "none"]>([
+    ["the tool and its rule", {}, "kept"],
+    ["another tool", { tool: "Read" }, "none"],
+    ["a rule for another tool", { rule: "Read" }, "none"],
+  ])("kept for the session, it named %s", async (_, shown, kind) => {
+    const run = await started();
+    await answeredOn(run, call(), shown, "session");
+    expect((await serverRuns(run, call())).kind).toBe(kind);
   });
 });

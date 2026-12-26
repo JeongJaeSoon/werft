@@ -1,9 +1,4 @@
-import {
-  GITHUB_MCP_SERVER,
-  type GitHubMcpTool,
-  givenSubjectSchema,
-  MCP_TOOL_PREFIX,
-} from "@werft-ai/contracts";
+import { type GitHubMcpTool, givenSubjectSchema } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { trustedGitHubTools } from "../../catalog/index.ts";
@@ -11,6 +6,12 @@ import type {
   GitHubMcpStore,
   GivenAllow,
 } from "../../github/ports/github-mcp.ts";
+import {
+  GITHUB_TOOL_PREFIX,
+  hiddenFields,
+  maskedFieldsMessage,
+  shownInput,
+} from "./approval-fields.ts";
 
 type JudgedAllow = {
   sessionId: string;
@@ -77,6 +78,16 @@ const allowStillStands = async (
   ...judged: Parameters<typeof judgeGiverSafely>
 ) => (await judgeGiverSafely(...judged)) === "allowed";
 
+/** The `details` of a call refused for want of an approval. */
+type ApprovalRefusal = {
+  reason_code: "approval_missing" | "approval_changed" | "approval_unconfirmed";
+  hint?: string;
+};
+
+/** What the agent is told, so it does not have the same card answered again. */
+const UNCONFIRMED_MESSAGE =
+  "The call was not run: it could not be confirmed that the approval card showed the same input. The same call is refused again even if it is approved again, so do not repeat it. Tell the person it did not run, and that they can do this on GitHub themselves.";
+
 /**
  * Why a call of a tool the engine asks a person for (merge, review, a
  * workflow run: every tool the server does not judge itself) may not run, or
@@ -99,26 +110,40 @@ export async function callApproved(
   call: {
     grant: { sessionId: string; attemptId: string };
     tool: GitHubMcpTool;
-    args: unknown;
+    args: Record<string, unknown>;
     requestId: string;
   },
-): Promise<"approval_missing" | "approval_changed" | null> {
-  const name = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${call.tool}`;
+): Promise<ApprovalRefusal | null> {
+  const name = `${GITHUB_TOOL_PREFIX}${call.tool}`;
   if (trustedGitHubTools([name]).length > 0) return null;
   let inputHash: string;
   try {
     // What the engine hashed: the arguments as the model sent them.
-    inputHash = approvalInputHash(name, call.args ?? {});
+    inputHash = approvalInputHash(name, call.args);
   } catch {
-    return "approval_missing";
+    return { reason_code: "approval_missing" };
   }
+  const shown = shownInput(call.args);
+  const masked = hiddenFields(
+    name,
+    call.args,
+    (field, value) => JSON.stringify(value) !== JSON.stringify(shown[field]),
+  );
   const approval = await deps.store.spendApproval({
     ...call.grant,
     tool: name,
     inputHash,
+    shownHash: masked.length > 0 ? null : approvalInputHash(name, shown),
   });
   if (approval.kind === "not_needed") return null;
-  if (approval.kind === "none") return "approval_missing";
+  if (approval.kind === "none") return { reason_code: "approval_missing" };
+  if (approval.kind === "unconfirmed") {
+    return {
+      reason_code: "approval_unconfirmed",
+      hint:
+        masked.length > 0 ? maskedFieldsMessage(masked) : UNCONFIRMED_MESSAGE,
+    };
+  }
   const context = {
     sessionId: call.grant.sessionId,
     requestId: call.requestId,
@@ -135,10 +160,12 @@ export async function callApproved(
       (error) => deps.onJudgeError?.(error, context),
     );
   if (approval.kind === "spent") {
-    return (await judged(approval.allow)) ? null : "approval_changed";
+    return (await judged(approval.allow))
+      ? null
+      : { reason_code: "approval_changed" };
   }
   for (const allow of approval.allows) {
     if (await judged(allow)) return null;
   }
-  return "approval_missing";
+  return { reason_code: "approval_missing" };
 }

@@ -15,6 +15,7 @@ import {
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -66,7 +67,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const CALL_HASH = "c".repeat(64);
+const CALL_HASH = approvalInputHash("Bash", { command: "ls" });
 const OTHER_HASH = "d".repeat(64);
 const INPUT_SHA = "a".repeat(64);
 const REFUSED = { verdict: "blocked", reason: "Reads outside the repository" };

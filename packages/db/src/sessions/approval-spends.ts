@@ -1,5 +1,6 @@
 import { permissionModeOf, specSourceSchema } from "@werft-ai/contracts";
 import { type CallApproval, permissionEffect } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import {
   readPermissionSources,
@@ -23,10 +24,11 @@ import { turnCallerRefusal } from "./turn-caller-limit.ts";
  * read from the server's own records only. A session whose engine runs in
  * auto mode needs none. Otherwise nothing runs once the running turn's
  * requester is denied submits. A one-time allow of the running turn of this
- * attempt, or one a parked turn's grant carried to it, for this very call, is
- * spent on it and handed back to be judged again on who gave it; failing
- * that, the allows kept for the session that cover the running turn are. A
- * session whose spec cannot be read needs an approval.
+ * attempt, or one a parked turn's grant carried to it, for this very call and
+ * given on a card that showed it, is spent on it and handed back to be judged
+ * again on who gave it; failing that, the allows kept for the session that
+ * cover the running turn are. A session whose spec cannot be read needs an
+ * approval.
  */
 export async function spendCallApproval(
   db: Database,
@@ -35,6 +37,7 @@ export async function spendCallApproval(
     attemptId: string;
     tool: string;
     inputHash: string;
+    shownHash: string | null;
   },
 ): Promise<CallApproval> {
   const [session] = await db
@@ -116,6 +119,7 @@ export async function spendCallApproval(
     .select({
       requestId: pendingRequests.requestId,
       subject: pendingRequests.allowSubject,
+      payload: pendingRequests.payload,
       carried: sql<boolean>`COALESCE(${carried}, false)`,
     })
     .from(pendingRequests)
@@ -143,7 +147,15 @@ export async function spendCallApproval(
     // The newest first: an older one may have been withheld from the worker
     // because its giver no longer stands, and is still unspent.
     .orderBy(desc(pendingRequests.answeredAt));
+  let unconfirmed = false;
   for (const row of once) {
+    const card = row.payload as { tool?: string; input?: unknown };
+    if (
+      approvalInputHash(card.tool ?? "", card.input ?? null) !== input.shownHash
+    ) {
+      unconfirmed = true;
+      continue;
+    }
     if (row.carried && (await callerLimited())) return { kind: "none" };
     // The insert is the spend: of two calls on one allow, one runs.
     const [spent] = await db
@@ -175,6 +187,11 @@ export async function spendCallApproval(
         allowed,
         // Set only on an allow kept for the session.
         sql`${pendingRequests.sessionAllowSubject} IS NOT NULL`,
+        // The card named this tool, and offered to keep allowing it.
+        sql`${pendingRequests.payload} @> ${JSON.stringify({
+          tool: input.tool,
+          remember_offer: [{ tool_name: input.tool }],
+        })}::jsonb`,
         sessionAllowLasts(db, input),
       ),
     );
@@ -192,6 +209,6 @@ export async function spendCallApproval(
     }
   }
   return allows.length === 0
-    ? { kind: "none" }
+    ? { kind: unconfirmed ? "unconfirmed" : "none" }
     : { kind: "kept", allows, ownerScope: session.ownerId };
 }

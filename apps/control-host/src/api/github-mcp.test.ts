@@ -708,6 +708,8 @@ describe("the built-in github MCP server on stored rows", () => {
         overrides: {
           attemptId?: string;
           tool?: string;
+          /** What its card showed, where that is not the call's input. */
+          shown?: Record<string, unknown>;
           /** Kept for the session, given by this person. */
           keptBy?: string;
           decision?: "deny";
@@ -784,7 +786,12 @@ describe("the built-in github MCP server on stored rows", () => {
             overrides.attemptId ??
             (over ? `att-${randomUUID()}` : seed.claim.attempt_id),
           kind: "permission",
-          payload: {},
+          payload: {
+            kind: "permission",
+            tool: overrides.tool ?? MERGE,
+            input: overrides.shown ?? args(id),
+            remember_offer: [{ tool_name: overrides.tool ?? MERGE }],
+          },
           inputHash: approvalInputHash(overrides.tool ?? MERGE, args(id)),
           tool: overrides.tool ?? MERGE,
           expiresAt: new Date(Date.now() + 60_000),
@@ -854,6 +861,17 @@ describe("the built-in github MCP server on stored rows", () => {
       await allow(id, { attemptId: `att-${randomUUID()}` });
       await allow(id, { tool: "mcp__github__submit_review" });
       expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow given on a card that showed another input runs nothing, however often it is asked", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      for (let asked = 0; asked < 2; asked += 1) {
+        await allow(id, { shown: { ...args(id), number: 8 } });
+        expect(outcome(await merge(token, id))).toBe("approval_unconfirmed");
+      }
+      await allow(id);
+      expect(outcome(await merge(token, id))).toBe("internal_error");
     });
 
     test("a denial, or an allow from before who allowed was recorded, lets nothing run", async () => {
