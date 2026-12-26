@@ -1,6 +1,11 @@
-import { isChannelThread, SLACK_FEATURES } from "@werft-ai/contracts";
+import {
+  isChannelThread,
+  SLACK_CHANNEL_THREAD_TS,
+  SLACK_FEATURES,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { sessionLinks } from "../schema.ts";
 import {
   fromTurns,
   linkedSessionNarrowed,
@@ -49,11 +54,20 @@ export const underEarlierLink = (link: SQL, at: SQL) => sql<boolean>`EXISTS (
   WHERE mc.session_id = ${link}.session_id AND ml.id <> ${link}.id
     AND ml.closed_at > ${at})`;
 
-/** `originThreadOfTurn` of the turns row `turn` under the link `l`. */
-const originThreadOf = (turn: SQL) =>
+/** `originThreadOfTurn` of the turns row `turn` under the link `link`. */
+const originThreadOf = (turn: SQL, link = sql`l.id`) =>
   turnPlace(turn, (askedIn, askedAt) =>
-    originThreadOfTurn(sql`l.id`, askedIn, askedAt),
+    originThreadOfTurn(link, askedIn, askedAt),
   );
+
+/**
+ * The channel the outer statement's `turns` row is answered in under its
+ * `session_links` row, as `askedInOrigin` places it.
+ */
+export const answeredInChannel = sql<string>`coalesce(
+  CASE WHEN ${sessionLinks.threadId} = ${SLACK_CHANNEL_THREAD_TS}::text
+    THEN ${originThreadOf(sql.raw('"turns"'), sql`${sessionLinks.id}`)}->>'channelId'
+  END, ${sessionLinks.channelId})`;
 
 /**
  * The thread the work of link `linkId` came from, for a turn of it that was
