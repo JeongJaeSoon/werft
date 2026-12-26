@@ -145,8 +145,8 @@ From this release, a session that was cut off before all of its work was saved a
 
 - **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
 - A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
-- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision as before. A session that had already gone on, with a turn whose result is unknown still in it, refuses to resume once it is paused, and refuses answers to its approval requests. Upgrading again clears this.
-- Leave a session that was waiting for a person's message when you rolled back to `v0.6.20` as it is until you upgrade again. It then goes on with the next message. If you press **Start over** or make a recovery decision in the meantime, it may no longer go on from its saved conversation.
+- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
+- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
 - To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
 <a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
