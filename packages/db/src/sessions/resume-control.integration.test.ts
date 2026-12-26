@@ -492,8 +492,7 @@ integration(
       expect(row.admissionState).toBe("recovery_required");
       const receipt = await receiptRow(resume.receipt_id);
       expect(receipt.status).toBe("failed");
-      expect(receipt.error).toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
-      expect(JSON.stringify(receipt.error)).toContain("sdkVersion");
+      expect(receipt.error).toEqual(startFailure("CHECKPOINT_UNAVAILABLE"));
       // Nothing reaches the queue, and a late ready cannot undo the failure.
       expect(
         (await gateway.nextInput(worker.principal, worker.scope)).input,

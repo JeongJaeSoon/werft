@@ -2092,11 +2092,10 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       // A turn cut off before it answered goes in again with the next one that
       // reaches the engine: the second here never did.
       const cut = await memberSession(gateway, "read_write", 3);
-      await turnAskedBy(
-        cut.sessionId,
-        1,
-        onTheWeb(first === "team" ? cut.userId : await outsider(cut)),
-      );
+      const asker = first === "team" ? cut.userId : await outsider(cut);
+      // Whoever's turn was cut off may still ask in the session.
+      await madeBy(cut.sessionId, asker);
+      await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
       await db.execute(sql`UPDATE turns SET status = 'failed', ended_at = now(),
           started_at = now(), memory_access = 'read_write',
           attempt_id = ${cut.scope.attempt_id},
