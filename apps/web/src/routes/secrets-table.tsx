@@ -43,6 +43,9 @@ export interface SecretRow {
   readonly actions?: ReactNode;
 }
 
+/** How many agents a note names; the rest are a number. */
+const NAMED = 3;
+
 const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
   state?.label ??
   (secret.last_used_on === null
@@ -107,7 +110,13 @@ export function SecretsTable({
                   agents.length > 0 &&
                   t("secrets.unusedFor", {
                     address: secretAddress(host),
-                    agents: names(agents),
+                    agents:
+                      agents.length > NAMED
+                        ? t("secrets.agentsMore", {
+                            agents: names(agents.slice(0, NAMED)),
+                            count: agents.length - NAMED,
+                          })
+                        : names(agents),
                   }),
               ),
               missing &&

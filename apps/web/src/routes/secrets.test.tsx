@@ -3,6 +3,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
+  older,
   requestLine,
   shared,
   WORKSPACE_LIST,
@@ -298,6 +299,17 @@ describe("[보안] the workspace's secrets", () => {
     ]);
   });
 
+  test("an older API's list, which does not say what a delete closes, is not shown even where answers are not held to the contract", async () => {
+    renderAt(
+      PAGE,
+      routes([older(shared("SENTRY_TOKEN", "sentry.example.com")) as never]),
+      "ko",
+      "warn",
+    );
+    await screen.findByText("불러오지 못했습니다");
+    expect(document.body.textContent).not.toContain("SENTRY_TOKEN");
+  });
+
   /** What deleting each one is said to do. */
   const said = async (name: string) => {
     const { user, dialog } = await openChange(name);
@@ -331,12 +343,12 @@ describe("[보안] the workspace's secrets", () => {
     expect(await said("NEW_KEY")).toEqual([
       every,
       none,
-      "이 값으로 열린 api.example.com 주소는 나중에 만드는 에이전트에게만 닫힙니다. 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 그대로입니다.",
+      "api.example.com 주소는 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 닫히지 않습니다. 나중에 만드는 에이전트에게는 닫힙니다.",
     ]);
     expect(await said("SAME_KEY")).toEqual([
       every,
       none,
-      "api.example.com 주소가 열려 있는지는 달라지지 않습니다.",
+      "api.example.com 주소의 접속 허용은 그대로입니다.",
     ]);
   });
 
@@ -344,22 +356,28 @@ describe("[보안] the workspace's secrets", () => {
     [
       "ko",
       "ghe.example.com 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
-      "ghe.example.com 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: 배포 지기",
+      "ghe.example.com 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: ",
+      " 외 4개",
     ],
     [
       "en",
       "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used.",
-      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used by: 배포 지기",
+      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used by: ",
+      " and 4 more",
     ],
     [
       "ja",
       "ghe.example.com へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
-      "ghe.example.com へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: 배포 지기",
+      "ghe.example.com へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: ",
+      " ほか4件",
     ],
   ] as const)(
-    "a value not used at a GitHub Enterprise Server's address is listed with the reason, for all or by name (%s)",
-    async (locale, unused, unusedFor) => {
-      const agent = { agent_id: crypto.randomUUID(), name: "배포 지기" };
+    "a value not used at a GitHub Enterprise Server's address is listed with the reason, for all or by up to three names (%s)",
+    async (locale, unused, unusedFor, more) => {
+      const agents = ["가", "나", "다", "라", "마", "바", "사"].map((name) => ({
+        agent_id: crypto.randomUUID(),
+        name,
+      }));
       const host = {
         host: "ghe.example.com",
         port: 443,
@@ -371,14 +389,18 @@ describe("[보안] the workspace's secrets", () => {
           shared("ALL_TOKEN", host.host, {
             hosts: [{ ...host, unused: true }],
           }),
-          shared("SOME_TOKEN", host.host, {
-            hosts: [{ ...host, unused_for: [agent] }],
+          shared("THREE_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents.slice(0, 3) }],
+          }),
+          shared("SEVEN_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents }],
           }),
         ]),
         locale,
       );
       await screen.findByText(unused);
-      await screen.findByText(unusedFor);
+      await screen.findByText(`${unusedFor}가, 나, 다`);
+      await screen.findByText(`${unusedFor}가, 나, 다${more}`);
     },
   );
 

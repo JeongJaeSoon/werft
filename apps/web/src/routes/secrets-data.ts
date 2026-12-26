@@ -29,10 +29,27 @@ export const secretKeys = (client: ApiClient) => [
   agentSecretsKey(client),
 ];
 
+/**
+ * An older API does not say what a delete closes. Its list is taken as not
+ * read, for a delete would be told of wrongly.
+ */
+function sayingWhatCloses<List extends { connections: readonly Secret[] }>(
+  list: List,
+): List {
+  const said = list.connections.every(({ hosts }) =>
+    hosts.every((host) => host.closes_on_delete !== undefined),
+  );
+  if (!said) throw new Error("the API is older than this console");
+  return list;
+}
+
 export const workspaceSecretsQuery = (client: ApiClient) =>
   queryOptions({
     queryKey: workspaceSecretsKey(client),
-    queryFn: () => unwrap(client.GET("/v1/workspace/api-connections")),
+    queryFn: async () =>
+      sayingWhatCloses(
+        await unwrap(client.GET("/v1/workspace/api-connections")),
+      ),
     retry: false,
     staleTime: 0,
   });
@@ -42,11 +59,13 @@ export function useAgentSecrets(agentId: string) {
   const { client } = useWerft();
   return useQuery({
     queryKey: agentSecretsKey(client, agentId),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/api-connections", {
-          params: { path: { id: agentId } },
-        }),
+    queryFn: async () =>
+      sayingWhatCloses(
+        await unwrap(
+          client.GET("/v1/agents/{id}/api-connections", {
+            params: { path: { id: agentId } },
+          }),
+        ),
       ),
     retry: false,
   });

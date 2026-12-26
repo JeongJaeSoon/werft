@@ -183,7 +183,7 @@ describe("a routine draft's card in the card settle pass", () => {
       ["finish", "ended"],
     ]);
     const words = JSON.stringify(ended.blocks);
-    expect(words).toContain("에이전트가 삭제되어 끝났어요");
+    expect(words).toContain("에이전트가 삭제되어 이 루틴은 더 실행되지 않아요");
     expect(words).not.toContain("U0STARTER");
     expect(hasStart(ended.blocks)).toBe(false);
   });

@@ -75,6 +75,24 @@ export const listed = (
   };
 };
 
+/** One as v0.6.20 tells of it. */
+export const older = (secret: Shared | Mine) => {
+  const { id, name, hosts, fields, opens_hosts, updated_at, updated_by } =
+    secret;
+  return {
+    id,
+    name,
+    hosts: hosts.map(({ host, port }) => ({ host, port })),
+    fields,
+    opens_hosts,
+    updated_at,
+    updated_by,
+    ...("level" in secret
+      ? { level: secret.level, overridden: secret.overridden }
+      : { last_used_at: null }),
+  };
+};
+
 export const requestLine = (
   over: Partial<EgressRequestLine> = {},
 ): EgressRequestLine => ({

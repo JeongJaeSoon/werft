@@ -45,7 +45,7 @@ import { cardTokenPurgeStep } from "./card-token-purge.ts";
 // is kept for that edit alone, and for ten minutes at most.
 
 const CARD_TS = "1700000000.000300";
-const ENDED = "Ended because the agent was deleted";
+const ENDED = "The agent was deleted, so this routine no longer runs";
 
 let client: PGlite;
 let db: Database;
