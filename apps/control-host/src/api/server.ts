@@ -199,6 +199,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { startSentFiles, wireSentFiles } from "../wiring/sent-files.ts";
 import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
@@ -1575,7 +1576,16 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, slackChannelMembers, logger);
+// Skill trees and sessions' files live in the checkpoint bucket; without one
+// the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
+const dueReads = [
+  ...startDueReads(db, github, slackChannelMembers, logger),
+  ...startSentFiles(
+    { ...slackReads, access, consoleOrigin, secretKey },
+    skillObjects,
+  ),
+];
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -1653,9 +1663,14 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
+const sentFiles = wireSentFiles(db, checkpoints.outputs, skillObjects);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
+  {
+    ...werftMcpStores(db, installationConfig, github, logger),
+    ...sentFiles.tool,
+    authorization,
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -1673,8 +1688,6 @@ const werftMcp = createWerftMcpServer({
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
-// Skill trees live in the checkpoint bucket; without one the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
@@ -1826,6 +1839,7 @@ const workers = createWorkerGateway({
   ...workerReportStores(db, logger),
   memory: agentMemory,
   ...wireWorkerSessionFiles(slackReads, skillObjects),
+  ...sentFiles.gateway,
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,

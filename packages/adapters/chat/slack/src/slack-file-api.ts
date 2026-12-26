@@ -4,6 +4,7 @@ import {
   type TurnFileNotRead,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import { rateLimitedBy } from "./slack-api-error.ts";
 import {
   SLACK_API_URL,
   SlackApiError,
@@ -13,7 +14,13 @@ import {
 
 /** Where Slack keeps the files uploaded to it. */
 const SLACK_FILES_ORIGIN = "https://files.slack.com";
-const DOWNLOAD_TIMEOUT_MS = 90_000;
+const TRANSFER_TIMEOUT_MS = 90_000;
+
+// A stand-in for Slack keeps its files itself.
+const filesOriginOf = ({ apiUrl = SLACK_API_URL }: SlackApiOptions) =>
+  new URL(apiUrl).origin === new URL(SLACK_API_URL).origin
+    ? SLACK_FILES_ORIGIN
+    : new URL(apiUrl).origin;
 
 const fileInfoAnswer = z.object({
   file: z.object({
@@ -51,12 +58,7 @@ export function createSlackFileReader(
   const call = slackCaller(options);
   const fetchImpl = options.fetch ?? fetch;
   const maxBytes = options.maxBytes ?? TURN_FILE_MAX_BYTES;
-  const apiUrl = options.apiUrl ?? SLACK_API_URL;
-  // A stand-in for Slack serves its files itself.
-  const filesOrigin =
-    new URL(apiUrl).origin === new URL(SLACK_API_URL).origin
-      ? SLACK_FILES_ORIGIN
-      : new URL(apiUrl).origin;
+  const filesOrigin = filesOriginOf(options);
 
   return {
     async read(botToken: string, fileId: string): Promise<SlackFileRead> {
@@ -91,7 +93,7 @@ export function createSlackFileReader(
         // Slack answers a token it does not take with its sign-in page's
         // address; the token is not carried on to that or any other.
         redirect: "manual",
-        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+        signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
       });
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -104,6 +106,70 @@ export function createSlackFileReader(
       if (bytes === null) return unread("too_large");
       return told(bytes);
     },
+  };
+}
+
+const uploadUrlAnswer = z.object({
+  upload_url: z.string(),
+  file_id: z.string().min(1),
+});
+
+/**
+ * Hands Slack a file's bytes and answers Slack's id of it. Nobody sees it
+ * until a post names it (`SlackBotSender.postFiles`), so one handed in twice
+ * shows once. Throws `SlackApiError` when Slack did not take it.
+ */
+export function createSlackFileUploader(options: SlackApiOptions = {}) {
+  const call = slackCaller(options);
+  const fetchImpl = options.fetch ?? fetch;
+  const filesOrigin = filesOriginOf(options);
+  return async (
+    token: string,
+    file: { name: string; bytes: Uint8Array },
+  ): Promise<string> => {
+    const method = "files.getUploadURLExternal";
+    const { upload_url, file_id } = await call(
+      method,
+      {
+        token,
+        body: new URLSearchParams({
+          filename: file.name,
+          length: String(file.bytes.byteLength),
+        }),
+      },
+      uploadUrlAnswer,
+    );
+    const url = URL.parse(upload_url);
+    if (url?.origin !== filesOrigin) {
+      throw new SlackApiError(method, "unexpected_answer", false, {
+        failure: "unexpected_answer",
+      });
+    }
+    let response: Response;
+    try {
+      response = await fetchImpl(url.href, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: new Blob([file.bytes as Uint8Array<ArrayBuffer>]),
+        redirect: "manual",
+        signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
+      });
+    } catch {
+      throw new SlackApiError("files.upload", "unreachable", false, {
+        failure: "unreachable",
+      });
+    }
+    await response.body?.cancel();
+    if (response.status === 429) throw rateLimitedBy("files.upload", response);
+    if (response.status !== 200) {
+      throw new SlackApiError(
+        "files.upload",
+        `http_${response.status}`,
+        false,
+        { httpStatus: response.status, failure: "http_status" },
+      );
+    }
+    return file_id;
   };
 }
 

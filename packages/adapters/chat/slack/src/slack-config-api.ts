@@ -710,6 +710,19 @@ export interface SlackBotSender {
   ): Promise<SlackSendResponse>;
   /** `reactions.remove` of the bot's own; answers as `addReaction`. */
   removeReaction?: SlackBotSender["addReaction"];
+  /**
+   * `files.completeUploadExternal` (`files:write`): shows files uploaded
+   * before (`createSlackFileUploader`) in one post, which the answer does not
+   * name. Answers as `addReaction`.
+   */
+  postFiles?(
+    botToken: string,
+    input: {
+      channelId: string;
+      threadTs: string;
+      files: readonly { id: string; title: string }[];
+    },
+  ): Promise<SlackSendResponse>;
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
   /**
@@ -1404,6 +1417,14 @@ export function createSlackBotApi(
         channel: input.channelId,
         timestamp: input.ts,
         name: input.name,
+      });
+    },
+
+    postFiles(botToken, input) {
+      return send("files.completeUploadExternal", botToken, {
+        channel_id: input.channelId,
+        ...slackThreadField(input.threadTs),
+        files: input.files,
       });
     },
 

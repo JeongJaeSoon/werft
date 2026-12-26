@@ -65,6 +65,14 @@ const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
   "user_not_found",
 ]);
 
+/** Errors of Slack's own after which it may have done what was asked. */
+const IN_DOUBT: ReadonlySet<string> = new Set([
+  "fatal_error",
+  "internal_error",
+  "request_timeout",
+  "service_unavailable",
+]);
+
 export function slackOutboxSettleFor(
   attempts: number,
   response: SlackSendResponse,
@@ -145,6 +153,7 @@ export type RowDeliveryDeps = {
     | "editMessage"
     | "deleteMessage"
     | "addReaction"
+    | "postFiles"
   >;
   /** Null when the app has no readable token: the row waits, unsent. */
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
@@ -523,6 +532,48 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return outcomeOf(slackOutboxSettleFor(attempts, response));
   };
 
+  // Shows files Slack holds unseen, in one post. The call is made once: asked
+  // again it could show them twice, so only a refusal for the rate limit is,
+  // and an answer that leaves doubt is `uncertain`. Slack names no post in its
+  // answer, so the row keeps its thread's, as a reaction's does.
+  const postFiles = async (
+    botToken: string,
+    claim: SurfaceOutboxClaim,
+    attempts: number,
+  ): Promise<DeliveryOutcome> => {
+    if (deps.slack.postFiles === undefined) {
+      return { kind: "failed", code: "unsupported" };
+    }
+    let response: SlackSendResponse;
+    try {
+      response = await deps.slack.postFiles(botToken, {
+        channelId: claim.channelId,
+        threadTs: claim.threadTs,
+        files: claim.body.files ?? [],
+      });
+    } catch (error) {
+      return {
+        kind: "uncertain",
+        code: error instanceof SlackApiError ? error.code : "send_threw",
+      };
+    }
+    const body = response.body as { ok?: unknown; error?: unknown } | null;
+    if (body?.ok === true) return { kind: "sent", ref: claim.threadTs };
+    if (response.httpStatus === 429 || body?.error === "ratelimited") {
+      return outcomeOf(slackOutboxSettleFor(attempts, response));
+    }
+    const code =
+      typeof body?.error === "string"
+        ? body.error
+        : `http_${response.httpStatus}`;
+    const refused =
+      response.httpStatus < 500 &&
+      (body === null
+        ? response.httpStatus >= 400
+        : body.ok === false && !IN_DOUBT.has(code));
+    return { kind: refused ? "failed" : "uncertain", code };
+  };
+
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
     const { guard, dropped, body: said, words } = guardedRow(row);
@@ -572,6 +623,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       claim = { ...claim, body: { ...claim.body, text: postedAs.text } };
     }
     if (claim.kind === "reaction") return react(botToken, claim, attempts);
+    if (claim.kind === "file_post") {
+      return postFiles(botToken, claim, attempts);
+    }
 
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval

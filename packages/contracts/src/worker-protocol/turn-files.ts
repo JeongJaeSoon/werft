@@ -80,10 +80,18 @@ export const sentFilesRequestSchema = workerScopeSchema
   .strict();
 export type SentFilesRequest = z.infer<typeof sentFilesRequestSchema>;
 
-/** The files left to check, each as the turn's checkpoint stored it. */
+/**
+ * The files left to check, each as the turn's checkpoint stored it: the bytes
+ * of `sha256` are the ones that go out.
+ */
 export const sentFilesResponseSchema = z.object({
   files: z.array(
-    z.object({ id: z.uuid(), path: z.string().min(1), key: z.string().min(1) }),
+    z.object({
+      id: z.uuid(),
+      path: z.string().min(1),
+      key: z.string().min(1),
+      sha256: z.string().min(1),
+    }),
   ),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;

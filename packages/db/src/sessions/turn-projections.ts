@@ -451,6 +451,16 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/** The newest checkpoint the outer statement's turn `t` committed, if any. */
+export const checkpointRevisionOfTurn = sql<number | null>`(
+  SELECT max(cp.revision) FROM checkpoints cp
+  WHERE cp.session_id = t.session_id AND cp.turn_id = t.id)`;
+
+/** Whether the attempt's worker checks the files its agent picks to send. */
+export const attemptChecksFiles = (attemptId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM attempts ca
+    WHERE ca.id = ${attemptId} AND ca.checks_files)`;
+
 /**
  * Whether the platform runs the outer statement's cut-off turn `as` again by
  * itself: a `retry` turn goes on from it (cut-turn-retry.ts).

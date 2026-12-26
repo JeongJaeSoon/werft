@@ -1,0 +1,839 @@
+// Files an agent picked for its answer, over the stored rows and what the api
+// and slack roles are wired with, to a stand-in Slack: the answer first, then
+// one post of the files, and nothing where the answer would not go.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { AttemptId, SentFileFound, SessionId } from "@werft-ai/contracts";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresChannelMemberStore,
+  createPostgresSecretStore,
+  createPostgresSentFiles,
+  createPostgresSlackAppStore,
+  createPostgresSlackOutboxStore,
+  withUnsentFiles,
+} from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { StructuredLogger } from "@werft-ai/observability";
+import {
+  createWorkerSentFiles,
+  SecretKey,
+  type TurnRecord,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { wireAuthorization } from "./authorization.ts";
+import { slackOutboxSharing, wireOutboxReadChecks } from "./channel-reading.ts";
+import {
+  createRowDelivery,
+  createSlackBotApi,
+  drainSlackOutbox,
+} from "./chat-slack.ts";
+import { wireSentFilesStep } from "./sent-files.ts";
+import { slackApiOptions, wireSlackChannelMembers } from "./slack-api.ts";
+
+const WORKSPACE = randomUUID();
+const AGENT = randomUUID();
+const INSTALL = randomUUID();
+const APP = randomUUID();
+const PERSON = randomUUID();
+const HERE = "C0HERE";
+const SCOPES = ["chat:write", "files:write"];
+
+let client: PGlite;
+let db: Database;
+let secretKey: SecretKey;
+/** What Slack was asked for, in order, as far as a thread shows it. */
+let seen: { method: string; body: Record<string, unknown> }[];
+let logged: string;
+let slack: {
+  people: string[];
+  shared: boolean | null;
+  uploads: Map<string, string>;
+  /** Answers a method instead of the stand-in, once each. */
+  answers: Record<string, (() => Response | Promise<Response>)[]>;
+};
+let objects: Map<string, Uint8Array>;
+
+const PEOPLE = [
+  { id: "U0PERSON", team_id: "T0SENT" },
+  { id: "U0MATE", team_id: "T0SENT" },
+  { id: "U0GUEST", team_id: "T0SENT", is_restricted: true },
+];
+
+/** What Slack says of who shares the channel from now on, none heard before. */
+async function sharedNow(shared: boolean | null) {
+  slack.shared = shared;
+  await client.exec(
+    "UPDATE surface_bindings SET external_shared_at = now() - interval '1 day'",
+  );
+}
+
+const answerOf = async (method: string, body: Record<string, unknown>) => {
+  const instead = slack.answers[method]?.shift();
+  if (instead !== undefined) return instead();
+  switch (method) {
+    case "conversations.info":
+      if (slack.shared === null) return new Response(null, { status: 503 });
+      return Response.json({
+        ok: true,
+        channel: {
+          id: HERE,
+          is_private: false,
+          is_ext_shared: slack.shared,
+          is_pending_ext_shared: false,
+        },
+      });
+    case "conversations.members":
+      return Response.json({ ok: true, members: slack.people });
+    case "users.list":
+      return Response.json({ ok: true, members: PEOPLE });
+    case "chat.postMessage":
+      return Response.json({ ok: true, ts: `950.${100_000 + seen.length}` });
+    case "files.getUploadURLExternal": {
+      const id = `F${slack.uploads.size}`;
+      slack.uploads.set(id, String(body.filename));
+      return Response.json({
+        ok: true,
+        file_id: id,
+        upload_url: `http://slack.invalid/upload/${id}`,
+      });
+    }
+    default:
+      return Response.json({ ok: true });
+  }
+};
+
+const slackFetch = (async (input: string | URL, init?: RequestInit) => {
+  const url = new URL(input);
+  if (url.pathname.startsWith("/upload/")) {
+    seen.push({ method: "bytes", body: {} });
+    return (await slack.answers.bytes?.shift()?.()) ?? new Response("OK");
+  }
+  const method = url.pathname.split("/").at(-1) ?? "";
+  const sent = String(init?.body ?? "");
+  const body = sent.startsWith("{")
+    ? JSON.parse(sent)
+    : Object.fromEntries(new URLSearchParams(sent));
+  if (/^(?:chat|files)\./.test(method)) seen.push({ method, body });
+  return answerOf(method, body);
+}) as typeof fetch;
+
+/** What both roles are wired with. */
+const wired = () => {
+  const deps = {
+    db,
+    apiUrl: "http://slack.invalid/api/",
+    fetch: slackFetch,
+    appStore: createPostgresSlackAppStore(db, secretKey),
+    secrets: () => createPostgresSecretStore(db, secretKey),
+    logger: new StructuredLogger({
+      sinks: [
+        {
+          write: (record: unknown) => {
+            logged += JSON.stringify(record);
+          },
+        },
+      ] as never,
+    }),
+  };
+  return {
+    ...deps,
+    access: wireAuthorization(deps),
+    consoleOrigin: "https://werft.example",
+    secretKey,
+  };
+};
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  seen = [];
+  logged = "";
+  slack = {
+    people: ["U0PERSON", "U0MATE"],
+    shared: false,
+    uploads: new Map(),
+    answers: {},
+  };
+  objects = new Map();
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'sent', 'sent')",
+    [WORKSPACE],
+  );
+  await fixtureAgent(db, {
+    id: AGENT,
+    workspaceId: WORKSPACE,
+    managingTeamId: await fixtureTeam(db, WORKSPACE),
+    slug: "sent",
+    name: "Sent",
+  });
+  // Only the rows the files, the outbox and the checks read.
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Kim')`,
+    [PERSON, `${PERSON}@example.invalid`],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+    [WORKSPACE, PERSON],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url, bot_scopes)
+     VALUES ($1, $2, 'agent', $3, 'created', 'A0SENT', 'A0SENT.c',
+       'https://example.invalid/slack/callback', $4)`,
+    [APP, WORKSPACE, AGENT, SCOPES],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id,
+       bot_user_id, status, verified_at)
+     VALUES ($1, $2, 'A0SENT', 'T0SENT', 'U0BOT', 'verified',
+       now() - interval '1 hour')`,
+    [INSTALL, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO agent_identities (id, workspace_id, agent_id, provider,
+       installation_id, external_principal_id, credential_ref, status)
+     VALUES (gen_random_uuid(), $1, $2, 'slack_bot', $3, 'U0BOT', 'sent',
+       'active')`,
+    [WORKSPACE, AGENT, INSTALL],
+  );
+  for (const channel of [HERE, "C0PUB"]) {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, status,
+         membership, external_shared, external_shared_at, mode,
+         ceiling_actions, ceiling_disclosure)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, 'public_channel',
+         'ready', 'joined', false, now(), 'on', '{}', 'full')`,
+      [WORKSPACE, AGENT, INSTALL, channel],
+    );
+  }
+  await createPostgresSecretStore(db, secretKey).put(
+    {
+      workspaceId: WORKSPACE,
+      owner: { kind: "slack_app", id: APP },
+      purpose: "slack_bot_token",
+    },
+    randomUUID(),
+  );
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+type Work = {
+  sessionId: SessionId;
+  attemptId: AttemptId;
+  link: string;
+  thread: string;
+};
+let threads = 0;
+
+/** A session whose turn 1 runs in a thread; `told` of other channels, if any. */
+async function work(told?: readonly string[]): Promise<Work> {
+  const [session, link] = [randomUUID(), randomUUID()];
+  const attempt = `att-${link}`;
+  threads += 1;
+  const thread = `900.${String(threads).padStart(6, "0")}`;
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode,
+       agent_release_id, created_by_user_id, closed_to_guests,
+       told_channel_ids)
+     VALUES ($1, $2::uuid, $2::uuid, 'none', 'rel-1', $3, $4, $5)`,
+    [session, WORKSPACE, PERSON, told !== undefined, told ?? null],
+  );
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, report_mode, created_at)
+     VALUES ($1, $2::uuid, $2::uuid, $3, $4, gen_random_uuid(), $5, $6, $7, $7,
+       $8, 'rel-1', 'per_step', now() - interval '1 hour')`,
+    [
+      link,
+      WORKSPACE,
+      session,
+      INSTALL,
+      `${HERE}:${thread}`,
+      HERE,
+      thread,
+      AGENT,
+    ],
+  );
+  await client.query(
+    `INSERT INTO executions (id, session_id, backend, generation,
+       desired_state, observed_state)
+     VALUES ($2, $1, 'local_docker', 0, 'running', 'running')`,
+    [session, `exec-${link}`],
+  );
+  await client.query(
+    `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+       execution_generation, auth_revision, state, lease_expires_at,
+       checks_files)
+     VALUES ($3, $1, $2, 0, 0, 0, 'running', now() + interval '1 hour', true)`,
+    [session, `exec-${link}`, attempt],
+  );
+  const at = {
+    sessionId: session as SessionId,
+    attemptId: attempt as AttemptId,
+    link,
+    thread,
+  };
+  await turn(at, 1);
+  return at;
+}
+
+const turn = (at: Work, sequence: number) =>
+  client.query(
+    `INSERT INTO turns (session_id, sequence, message, status, attempt_id)
+     VALUES ($1, $2, 'make the report', 'running', $3)`,
+    [at.sessionId, sequence, at.attemptId],
+  );
+
+const files = () => createPostgresSentFiles(db);
+
+/** What the worker finds in each file, by its path. */
+type Found = Record<string, SentFileFound | "missing" | "too_large">;
+
+/**
+ * The turn picks the files, ends with an answer queued for its thread, and its
+ * worker tells what it found; without `check`, it is yet to.
+ */
+async function answered(
+  at: Work,
+  found: Found,
+  {
+    sequence = 1,
+    check = true,
+    revision,
+  }: { sequence?: number; check?: boolean; revision?: number } = {},
+) {
+  expect(await files().pick(at, Object.keys(found))).toBe("picked");
+  await client.query(
+    `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+       manifest_sha256, turn_id)
+     SELECT session_id, $2, 'manifest', 'made-up', id FROM turns
+     WHERE session_id = $1 AND sequence = $2`,
+    [at.sessionId, sequence],
+  );
+  await client.query(
+    `UPDATE turns SET status = 'completed', ended_at = now()
+     WHERE session_id = $1 AND sequence = $2`,
+    [at.sessionId, sequence],
+  );
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       session_id, session_link_id)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'reply', $5, $6, $7, $8, $9, $10)`,
+    [
+      WORKSPACE,
+      AGENT,
+      APP,
+      INSTALL,
+      HERE,
+      at.thread,
+      JSON.stringify({ text: "Here is the report.", locale: "ko" }),
+      `reply:${at.link}:${sequence}`,
+      at.sessionId,
+      at.link,
+    ],
+  );
+  if (check) await checked(at, found, sequence, revision);
+}
+
+async function checked(
+  at: Work,
+  found: Found,
+  sequence = 1,
+  revision = sequence,
+) {
+  const outputs = Object.entries(found).flatMap(([path, what]): object[] => {
+    if (what === "missing") return [];
+    if (what === "too_large") return [{ path, bytes: 1, omitted: "too_large" }];
+    const bytes = new TextEncoder().encode(`${path} of turn ${sequence}`);
+    const key = `${at.sessionId}/${sequence}/${path}`;
+    objects.set(key, bytes);
+    return [
+      {
+        path,
+        key,
+        bytes: bytes.byteLength,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      },
+    ];
+  });
+  const gateway = createWorkerSentFiles({
+    store: files(),
+    outputs: {
+      readOutputs: async () =>
+        ({ status: "ready", revision, outputs }) as never,
+    },
+  });
+  const ran = { ...at, turn: sequence };
+  const toCheck = await gateway.toCheck(ran);
+  await gateway.checked(
+    ran,
+    toCheck.map(({ id, path }) => ({
+      id,
+      found: found[path] as SentFileFound,
+    })),
+  );
+}
+
+const over = new AbortController().signal;
+
+/** The api's loop until it finds nothing due. */
+async function step() {
+  const run = wireSentFilesStep(
+    wired(),
+    { get: async (key: string) => objects.get(key) } as never,
+    over,
+  );
+  while ((await run()) > 0);
+}
+
+/** One pass of the slack role. */
+async function pass() {
+  const deps = wired();
+  const api = createSlackBotApi(slackApiOptions(deps));
+  const botToken = async () => randomUUID();
+  await drainSlackOutbox({
+    outbox: createPostgresSlackOutboxStore(db),
+    slack: api,
+    botToken,
+    delivery: createRowDelivery({
+      slack: api,
+      botToken,
+      consoleOrigin: deps.consoleOrigin,
+    }),
+    sharingOf: slackOutboxSharing({ ...deps, slack: api }),
+    members: wireSlackChannelMembers({
+      ...deps,
+      store: createPostgresChannelMemberStore(db),
+    }),
+    ...wireOutboxReadChecks(deps, over),
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: deps.consoleOrigin,
+    batchSize: 30,
+    leaseMs: 30_000,
+    deadline: Date.now() + 20_000,
+  });
+}
+
+/** Both roles by turns, every wait over, until nothing more comes of it. */
+async function settle(rounds = 4) {
+  for (let round = 0; round < rounds; round += 1) {
+    await pass();
+    await client.exec(
+      `UPDATE session_sent_files SET next_at = now() WHERE next_at IS NOT NULL;
+       UPDATE slack_outbox SET next_attempt_at = NULL WHERE status = 'pending'`,
+    );
+    await step();
+  }
+}
+
+const methods = () => seen.map(({ method }) => method);
+const posts = () =>
+  seen
+    .filter(({ method }) => method === "chat.postMessage")
+    .map(({ body }) => JSON.stringify(body));
+const shown = () =>
+  seen
+    .filter(({ method }) => method === "files.completeUploadExternal")
+    .map(({ body }) => body);
+/** What the session's page has of them. */
+const kept = async (at: Work, sequence = 1) => {
+  const turns: TurnRecord[] = [
+    { turn_id: String(sequence), source_deleted_at: null } as TurnRecord,
+  ];
+  const [read] = await withUnsentFiles(db, at.sessionId, turns);
+  return read?.unsent_files ?? [];
+};
+const open = async () =>
+  (
+    await client.query(
+      "SELECT 1 FROM session_sent_files WHERE next_at IS NOT NULL",
+    )
+  ).rows.length;
+
+describe("files an agent picked for its answer", () => {
+  test("go under it in one post, once Slack has the answer", async () => {
+    const at = await work();
+    await answered(at, {
+      "out/report.xlsx": "clear",
+      "out/b/notes.docx": "clear",
+    });
+    await step();
+    expect(seen).toEqual([]);
+    await settle();
+    expect(methods()).toEqual([
+      "chat.postMessage",
+      "files.getUploadURLExternal",
+      "bytes",
+      "files.getUploadURLExternal",
+      "bytes",
+      "files.completeUploadExternal",
+    ]);
+    expect(shown()).toEqual([
+      {
+        channel_id: HERE,
+        thread_ts: at.thread,
+        files: [
+          { id: "F0", title: "report.xlsx" },
+          { id: "F1", title: "notes.docx" },
+        ],
+      },
+    ]);
+    expect(await kept(at)).toEqual([]);
+    expect(await open()).toBe(0);
+  });
+
+  test("made again go in a post of their own, the first left as it is", async () => {
+    const at = await work();
+    await answered(at, { "out/report.xlsx": "clear" });
+    await settle();
+    await turn(at, 2);
+    await answered(at, { "out/report.xlsx": "clear" }, { sequence: 2 });
+    await settle();
+    expect(shown().map(({ files: posted }) => posted)).toEqual([
+      [{ id: "F0", title: "report.xlsx" }],
+      [{ id: "F1", title: "report.xlsx" }],
+    ]);
+    expect(methods().filter((method) => /delete|update/i.test(method))).toEqual(
+      [],
+    );
+  });
+
+  test("stay in the session when it said nothing of them", async () => {
+    const at = await work();
+    await answered(at, {});
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage"]);
+  }, 20_000);
+
+  test("[보안] that hold a value or could not be checked stay out, told by number alone", async () => {
+    const at = await work();
+    await answered(at, {
+      "out/ok.csv": "clear",
+      "out/payroll-plan.csv": "secret",
+      "out/locked.pdf": "unchecked",
+      "out/huge.zip": "too_large",
+      "out/never-made.txt": "missing",
+    });
+    await settle();
+    expect(shown().map(({ files: posted }) => posted)).toEqual([
+      [{ id: "F0", title: "ok.csv" }],
+    ]);
+    const [, line = "", ...more] = posts();
+    expect(more).toEqual([]);
+    expect(line).toContain("파일 4개는 Slack에 올리지 못했어요");
+    expect(line).toContain(`https://werft.example/sessions/${at.sessionId}`);
+    expect(JSON.stringify(seen)).not.toMatch(/payroll|locked|huge|never-made/);
+    expect(logged).not.toMatch(/payroll|locked|huge|never-made/);
+    expect(await kept(at)).toEqual([
+      { path: "out/payroll-plan.csv", reason: "secret" },
+      { path: "out/locked.pdf", reason: "unchecked" },
+      { path: "out/huge.zip", reason: "too_large" },
+      { path: "out/never-made.txt", reason: "missing" },
+    ]);
+  });
+
+  test("[보안] are unchecked when a later turn's files took their place", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" }, { revision: 2 });
+    await settle();
+    expect(shown()).toEqual([]);
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "unchecked" },
+    ]);
+  });
+
+  test("[보안] are unchecked once their worker has not told in time", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" }, { check: false });
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage"]);
+    expect(await open()).toBe(1);
+    await client.exec("UPDATE turns SET ended_at = now() - interval '1 hour'");
+    await settle();
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "unchecked" },
+    ]);
+    // A worker that tells it later changes nothing.
+    await checked(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(shown()).toEqual([]);
+    expect(posts()).toHaveLength(2);
+  });
+
+  test("[보안] whose bytes are not the ones checked never reach Slack", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    for (const key of objects.keys()) objects.set(key, new Uint8Array(3));
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "refused" }]);
+  });
+
+  test("of a turn that ended without an answer go nowhere, untold", async () => {
+    const at = await work();
+    expect(await files().pick(at, ["out/a.csv"])).toBe("picked");
+    await client.exec(
+      "UPDATE turns SET status = 'cancelled', ended_at = now()",
+    );
+    await settle();
+    expect(seen).toEqual([]);
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "no_answer" },
+    ]);
+  });
+});
+
+describe("what Slack answers of the post", () => {
+  const complete = "files.completeUploadExternal";
+  for (const [what, answer] of [
+    [
+      "a cut answer",
+      () => {
+        throw new Error("cut");
+      },
+    ],
+    ["a server error", () => new Response("", { status: 502 })],
+    [
+      "an error of its own",
+      () => Response.json({ ok: false, error: "internal_error" }),
+    ],
+  ] as const) {
+    test(`${what} is never posted again, and the thread is told once`, async () => {
+      const at = await work();
+      await answered(at, { "out/a.csv": "clear" });
+      slack.answers[complete] = [answer];
+      await settle(6);
+      expect(shown()).toHaveLength(1);
+      expect(posts()).toHaveLength(2);
+      expect(posts()[1]).toContain("올라갔는지 확인하지 못했어요");
+      expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "unsure" }]);
+    });
+  }
+
+  test("a refusal is told once", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    slack.answers[complete] = [
+      () => Response.json({ ok: false, error: "restricted_action" }),
+    ];
+    await settle(6);
+    expect(shown()).toHaveLength(1);
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "refused" }]);
+  });
+
+  test("its rate limit is waited out", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    const limited = () =>
+      Response.json(
+        { ok: false, error: "ratelimited" },
+        { status: 429, headers: { "retry-after": "1" } },
+      );
+    slack.answers["files.getUploadURLExternal"] = [limited];
+    slack.answers[complete] = [limited];
+    await settle(3);
+    await client.exec("DELETE FROM slack_outbox_rate_blocks");
+    await settle(6);
+    expect(await kept(at)).toEqual([]);
+    expect(posts()).toHaveLength(1);
+    expect(shown()).toHaveLength(2);
+  });
+
+  test("bytes it did not take are sent again, then given up on", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    slack.answers.bytes = [() => new Response("", { status: 500 })];
+    await settle();
+    expect(shown()).toHaveLength(1);
+    await turn(at, 2);
+    await answered(at, { "out/a.csv": "clear" }, { sequence: 2 });
+    slack.answers.bytes = Array.from(
+      { length: 20 },
+      () => () => new Response("", { status: 500 }),
+    );
+    await settle(8);
+    expect(shown()).toHaveLength(1);
+    expect(await kept(at, 2)).toEqual([
+      { path: "out/a.csv", reason: "refused" },
+    ]);
+    expect(posts()).toHaveLength(3);
+  });
+
+  test("a permission it lacks keeps every file, and the answer stands", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear", "out/b.csv": "clear" });
+    slack.answers["files.getUploadURLExternal"] = [
+      () => Response.json({ ok: false, error: "missing_scope" }),
+    ];
+    await settle();
+    expect(methods()).not.toContain("bytes");
+    expect(posts()).toHaveLength(2);
+    expect((await kept(at)).map(({ reason }) => reason)).toEqual([
+      "no_permission",
+      "no_permission",
+    ]);
+  });
+});
+
+describe("[보안] files go only where their answer may", () => {
+  test("not to a channel shared with another organization, whose bytes Slack never gets", async () => {
+    await sharedNow(true);
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
+    expect(posts()[1]).toContain("만든 파일이 1개 있어요");
+    expect(posts()[1]).toContain(`/sessions/${at.sessionId}`);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
+  });
+
+  test("nor to one Slack does not tell of", async () => {
+    await sharedNow(null);
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await settle(8);
+    expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
+  });
+
+  test("nor to one shared between the upload and the post", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    slack.answers.bytes = [
+      async () => {
+        await sharedNow(true);
+        return new Response("OK");
+      },
+    ];
+    await settle();
+    expect(methods()).toContain("bytes");
+    expect(shown()).toEqual([]);
+    expect(posts()).toHaveLength(2);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
+  });
+
+  test("with a guest there, as the answer goes", async () => {
+    slack.people.push("U0GUEST");
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(shown()).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
+  });
+
+  test("with a guest there and work that read another channel, not at all", async () => {
+    slack.people.push("U0GUEST");
+    const at = await work(["C0PUB"]);
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(posts().join()).not.toContain("Here is the report.");
+    expect(methods().filter((method) => /files|bytes/.test(method))).toEqual(
+      [],
+    );
+    expect(posts().join()).not.toContain("파일");
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "no_answer" },
+    ]);
+  });
+
+  test("nor once a guest came after the answer", async () => {
+    const at = await work(["C0PUB"]);
+    await answered(at, { "out/a.csv": "clear" });
+    await pass();
+    expect(posts()).toHaveLength(1);
+    slack.people.push("U0GUEST");
+    await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
+    await settle();
+    expect(methods().filter((method) => /files|bytes/.test(method))).toEqual(
+      [],
+    );
+    expect(posts()).toHaveLength(2);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "withheld" }]);
+  });
+
+  test("nor once a guest came between the upload and the post", async () => {
+    const at = await work(["C0PUB"]);
+    await answered(at, { "out/a.csv": "clear" });
+    slack.answers.bytes = [
+      async () => {
+        slack.people.push("U0GUEST");
+        await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
+        return new Response("OK");
+      },
+    ];
+    await settle();
+    expect(shown()).toEqual([]);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "withheld" }]);
+  });
+
+  test("nor from a session with no thread, or one that takes no word", async () => {
+    for (const change of [
+      "DELETE FROM session_links",
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'completed'",
+      "UPDATE session_links SET muted = true",
+      "UPDATE session_links SET report_mode = 'none'",
+      "UPDATE slack_apps SET bot_scopes = '{chat:write}'",
+      "UPDATE attempts SET checks_files = false",
+    ]) {
+      const at = await work();
+      expect(await files().availableTo(at)).toBe(true);
+      await client.exec(change);
+      expect([change, await files().availableTo(at)]).toEqual([change, false]);
+      expect(await files().pick(at, ["out/a.csv"])).toBe("no_turn");
+      await client.query("UPDATE slack_apps SET bot_scopes = $1", [SCOPES]);
+    }
+    await settle();
+    expect(seen).toEqual([]);
+  });
+
+  test("nor once the thread stopped taking the work's words", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await pass();
+    await client.exec("UPDATE session_links SET muted = true");
+    await settle();
+    expect(methods()).toEqual(["chat.postMessage"]);
+    expect(await kept(at)).toEqual([
+      { path: "out/a.csv", reason: "no_answer" },
+    ]);
+  });
+});
+
+test("a kind of row an image does not know waits, neither ended nor sent", async () => {
+  const at = await work();
+  await answered(at, { "out/a.csv": "clear" });
+  await pass();
+  await client.exec(
+    `ALTER TABLE slack_outbox DROP CONSTRAINT slack_outbox_kind_check;
+     UPDATE session_sent_files SET next_at = now()`,
+  );
+  await step();
+  // As this image's own rows look to the one before it.
+  await client.exec(
+    "UPDATE slack_outbox SET kind = 'later_kind' WHERE kind = 'file_post'",
+  );
+  await pass();
+  await pass();
+  expect(shown()).toEqual([]);
+  await client.exec(
+    "UPDATE slack_outbox SET kind = 'file_post' WHERE kind = 'later_kind'",
+  );
+  await settle();
+  expect(shown()).toHaveLength(1);
+  expect(await kept(at)).toEqual([]);
+});

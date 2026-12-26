@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   SentFilesRequest,
   SentFilesResponse,
@@ -12,12 +12,15 @@ import { sentFileCheck } from "./sent-files.ts";
 const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
 const VALUE = `made-up-${randomUUID()}`;
 const scrubber = new SecretScrubber([VALUE]);
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function stage(options: {
   objects?: Record<string, string>;
   fails?: (call: number) => Error | undefined;
   noRoute?: boolean;
   checkMs?: number;
+  /** The one whose bytes are not those the server names. */
+  changed?: string;
 }) {
   const objects = options.objects ?? {};
   const asked: SentFilesRequest[] = [];
@@ -37,6 +40,10 @@ function stage(options: {
                       id: `id-${key}`,
                       path: `out/${key}`,
                       key,
+                      sha256:
+                        key === options.changed
+                          ? hash("as it was")
+                          : hash(objects[key] ?? ""),
                     }))
                   : [],
             };
@@ -83,6 +90,19 @@ describe("the check of the files a turn's agent picked", () => {
       },
     ]);
     expect(JSON.stringify([asked, warned])).not.toContain(VALUE);
+  });
+
+  test("bytes other than the ones that would go out are unchecked", async () => {
+    const { asked, run } = stage({
+      objects: { "a.csv": "a", "b.csv": "b" },
+      changed: "a.csv",
+    });
+    await run();
+    expect(asked[1]?.found?.map((file) => file.found)).toEqual([
+      "unchecked",
+      "clear",
+      "unchecked",
+    ]);
   });
 
   test("out of time or cancelled, what is left is unchecked", async () => {

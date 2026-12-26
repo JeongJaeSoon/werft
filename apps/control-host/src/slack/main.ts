@@ -78,7 +78,6 @@ import {
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
-  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createDmRequesterCheck,
@@ -131,6 +130,8 @@ import {
   slackCarriedAuthors,
 } from "../wiring/carried-authors.ts";
 import {
+  slackOutboxSharing,
+  slackSharingNow,
   wireChannelReadGate,
   wireOutboxReadChecks,
 } from "../wiring/channel-reading.ts";
@@ -140,7 +141,6 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
-  createSlackChannelSharingReader,
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
@@ -745,38 +745,6 @@ export function slackConversationTasks(deps: {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
-}
-
-/** Whether another organization shares an agent's channel now. */
-function slackSharingNow(deps: {
-  db: Database;
-  secretKey: SecretKey;
-  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
-}) {
-  const { db, secretKey, slack } = deps;
-  return channelSharingNow({
-    sharing: createSlackChannelSharingReader({
-      apps: createPostgresSlackAppStore(db, secretKey),
-      secrets: createPostgresSecretStore(db, secretKey),
-      slack,
-      bindings: createPostgresSurfaceBindingStore(db),
-    }),
-  });
-}
-
-/** The same of an outbox row's channel, from its live binding's last word. */
-export function slackOutboxSharing(
-  deps: Parameters<typeof slackSharingNow>[0],
-): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
-  const sharingNow = slackSharingNow(deps);
-  const bindings = createPostgresSurfaceBindingStore(deps.db);
-  return async ({ workspaceId, agentId, installationId, channelId }) =>
-    sharingNow({
-      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
-      workspaceId,
-      agentId,
-      channelId,
-    });
 }
 
 /**

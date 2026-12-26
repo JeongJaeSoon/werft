@@ -33,7 +33,8 @@ const DESCRIPTION = [
 const PICKED =
   "Noted. Once this turn ends, Werft checks the files and puts them under your answer. They are not in Slack yet, and one may be held back: Werft tells the thread if so. In your answer, say what the files are, not that they were uploaded.";
 const REFUSED = {
-  no_turn: "Refused: no turn is running to answer with files.",
+  no_turn:
+    "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.",
   too_many: `Refused: an answer goes with up to ${SENT_FILES_MAX} files. Pick fewer, or put them in one archive.`,
 };
 

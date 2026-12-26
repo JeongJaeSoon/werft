@@ -3,6 +3,7 @@ import {
   type CodeChannelAsker,
   codeChannelPart,
   docsPart,
+  type FileSender,
   guidePart,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
@@ -11,6 +12,7 @@ import {
   progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
+  sendFilesPart,
   statusPart,
   type ThreadPeopleReader,
   threadPeoplePart,
@@ -31,6 +33,8 @@ export type WerftMcpPartDeps = {
   threadPeople: ThreadPeopleReader;
   codeChannels: CodeChannelAsker;
   repositoryCommands: RepositoryCommandStore;
+  /** Absent where the install keeps no copies of a session's files. */
+  fileSender?: FileSender;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -72,6 +76,7 @@ export function werftMcpParts(
     threadPeoplePart(deps.threadPeople),
     // Where a person had the work moved to.
     codeChannelPart(deps.codeChannels),
+    ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({

@@ -102,6 +102,8 @@ export const SLACK_FEATURES = {
    * deleted in Slack takes its copy with it.
    */
   files: { scopes: ["files:read"], events: ["file_deleted"] },
+  /** Puts the files the agent picked in the thread, under its answer. */
+  send_files: { scopes: ["files:write"], events: [] },
   /**
    * An ask by an emoji on someone's message or from that message's ⋯ menu.
    * Slack tells of every emoji in the channels the app is in; one with no

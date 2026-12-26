@@ -3,7 +3,10 @@ import {
   createPostgresChannelReadStore,
   createPostgresCodeChannelStore,
   createPostgresConversationReadToolStore,
+  createPostgresSecretStore,
+  createPostgresSlackAppStore,
   createPostgresSurfaceBindingStore,
+  type Database,
   readByMembersOnly,
 } from "@werft-ai/db";
 import {
@@ -136,6 +139,38 @@ export function wireOutboxReadChecks(
     readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>
       readByMembersOnly(deps.db, row),
   };
+}
+
+/** Whether another organization shares an agent's channel now. */
+export function slackSharingNow(deps: {
+  db: Database;
+  secretKey: SecretKey;
+  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
+}) {
+  const { db, slack } = deps;
+  return channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: createPostgresSecretStore(db, deps.secretKey),
+      slack,
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+  });
+}
+
+/** The same of an outbox row's channel, from its live binding's last word. */
+export function slackOutboxSharing(
+  deps: Parameters<typeof slackSharingNow>[0],
+): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
+  const sharingNow = slackSharingNow(deps);
+  const bindings = createPostgresSurfaceBindingStore(deps.db);
+  return async ({ workspaceId, agentId, installationId, channelId }) =>
+    sharingNow({
+      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
+      workspaceId,
+      agentId,
+      channelId,
+    });
 }
 
 /** Whether words may pass between a code channel and where its work came from. */

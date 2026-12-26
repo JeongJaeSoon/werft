@@ -4,6 +4,7 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
 import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
@@ -133,6 +134,17 @@ export const turnUnreadFileSchema = z.object({
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
 
+export const turnUnsentFileSchema = z.object({
+  path: z.string().min(1).meta({
+    description: "Where the agent made it, from the session's workspace.",
+  }),
+  reason: z.enum(SENT_FILE_KEPT_VALUES).meta({
+    description:
+      "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it.",
+  }),
+});
+export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -208,6 +220,10 @@ export const turnSummarySchema = z.object({
   unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
     description:
       "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+  }),
+  unsent_files: z.array(turnUnsentFileSchema).min(1).optional().meta({
+    description:
+      "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
   }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:

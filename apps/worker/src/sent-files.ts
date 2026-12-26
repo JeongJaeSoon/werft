@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import type { SentFileFound, WorkerScope } from "@werft-ai/contracts";
 import {
@@ -98,12 +99,13 @@ export function sentFileCheck(options: {
     try {
       const deadline = performance.now() + (options.checkMs ?? CHECK_MS);
       const found: { id: string; found: SentFileFound }[] = [];
-      for (const { id, path, key } of await ask(scope)) {
+      for (const { id, path, key, sha256 } of await ask(scope)) {
         const bytes = await options.objects.get(key).catch(() => undefined);
         found.push({
           id,
           found:
-            bytes === undefined
+            bytes === undefined ||
+            createHash("sha256").update(bytes).digest("hex") !== sha256
               ? "unchecked"
               : await scanFile(
                   { name: basename(path), bytes },

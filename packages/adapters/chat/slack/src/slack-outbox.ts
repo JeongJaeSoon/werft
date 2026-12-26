@@ -1,10 +1,8 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
-  type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
-  ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
   SurfaceOutboxBody,
@@ -15,10 +13,10 @@ import type {
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
-  SurfaceToldPlace,
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  CHANNEL_SHARED_CODE,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   messageOf,
@@ -40,7 +38,6 @@ import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
-import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
 import {
   CODE_CHANNEL_AUDIENCE_CODE,
@@ -59,6 +56,7 @@ import {
   slackEnqueueEach,
 } from "./slack-enqueue-each.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
 import {
   enqueueSlackAfterTurnReplies,
   enqueueSlackCapacityWaits,
@@ -188,110 +186,74 @@ type SendStep = "claimed" | "begun" | "settled";
  * it by at most one row's calls. A row is `sending` only while its request is in
  * flight, so nothing Slack may already hold is sent twice.
  */
-export async function drainSlackOutbox(deps: {
-  outbox: SurfaceOutboxDelivery &
-    SurfaceOutboxDue &
-    SurfaceOutboxWriter &
-    Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
-    SlackBotSender &
-    SlackDirectMessageApi;
-  /** Null without a master key: rows wait, unsent. */
-  botToken:
-    | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
-    | null;
-  /** How a claimed row reaches the channel; see `createRowDelivery`. */
-  delivery: RowDelivery;
-  /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
-  foot?: SlackPostFootReader;
-  /** Told when Slack no longer finds a channel a row was sent to. */
-  bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
-  /**
-   * Whether a person is in a private channel now, read from Slack when the
-   * cached list is cold. Without it, a direct message that needs it is not
-   * sent.
-   */
-  members?: Pick<SlackChannelMembers, "membership">;
-  /**
-   * Whether another organization shares a row's channel now, null when that
-   * cannot be told.
-   */
-  sharingOf: (
-    row: Pick<
-      SurfaceOutboxClaim,
-      "workspaceId" | "agentId" | "installationId" | "channelId"
-    >,
-  ) => Promise<SlackChannelSharing | null>;
-  /**
-   * Whether a guest or someone of another organization is in a row's channel
-   * now. Without it that is never known, and a row for members alone waits.
-   */
-  outsidersIn?: (
-    row: Pick<
-      SurfaceOutboxClaim,
-      "workspaceId" | "agentId" | "installationId" | "channelId"
-    >,
-  ) => ReturnType<ChannelReadAudience["outsidersIn"]>;
-  /**
-   * Whether the person a `finish_dm` row is for may read the channel its work
-   * was asked in. Without it that is never known, and the row waits.
-   */
-  mayReadFinished?: (
-    row: SurfaceOutboxClaim,
-  ) => Promise<"yes" | "no" | "unknown">;
-  /**
-   * Whether the store knows, now, that the company's members alone read a
-   * row's channel. Without it no row's line for members goes out.
-   */
-  readByMembersOnly?: (
-    row: Pick<SurfaceOutboxClaim, "installationId" | "channelId">,
-  ) => Promise<boolean>;
-  /**
-   * Channels not told to be read by members alone, each with when to ask again.
-   * The role's, kept across passes; without it, this pass's alone.
-   */
-  readersUntold?: Map<string, number>;
-  /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
-  membersWaitMs?: number;
-  /**
-   * Judges what a turn read of other channels, and what a session was told of
-   * them; absent, no turn reads any.
-   */
-  channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
-  /** Who may read the words of work moved to a code channel, as they go. */
-  codeChannels?: CodeChannelGate | undefined;
-  /**
-   * Whether an error says the store is away for every row, not one: the pass
-   * then ends on it. Without it every error is its row's own.
-   */
-  storeDown?: (error: unknown) => boolean;
-  logger: SlackInboxLogger;
-  consoleOrigin: string | null;
-  batchSize: number;
-  leaseMs: number;
-  deadline: number;
-  /** Sends what is queued already, judged as ever, and does nothing else. */
-  queuedOnly?: boolean;
-  /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
-  statusesFirst?: boolean;
-  /**
-   * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
-   * read: held rows stay held, none closed on a time nobody chose.
-   */
-  inputHoldMs?: number | null;
-  /** The role's, kept across passes; without it, this pass's alone. */
-  dmOpenWait?: SlackDmOpenWait;
-  /** The same, so a post that throws as it is queued is timed over passes. */
-  enqueueErrors?: SlackEnqueueErrors;
-  /**
-   * Closes the links of closed sessions once their last report is in, so the
-   * thread's next mention opens a new link. Off (or absent), only those a
-   * person ended close; the slack role sets it as the console's
-   * `slack_close_links` says, each pass.
-   */
-  closeLinks?: boolean;
-  now?: () => number;
-}): Promise<SlackOutboxDrain> {
+export async function drainSlackOutbox(
+  deps: SlackMayTellDeps & {
+    outbox: SurfaceOutboxDelivery &
+      SurfaceOutboxDue &
+      SurfaceOutboxWriter &
+      Pick<SurfaceOutboxCards, "cards">;
+    slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
+      SlackBotSender &
+      SlackDirectMessageApi;
+    /** Null without a master key: rows wait, unsent. */
+    botToken:
+      | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
+      | null;
+    /** How a claimed row reaches the channel; see `createRowDelivery`. */
+    delivery: RowDelivery;
+    /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
+    foot?: SlackPostFootReader;
+    /** Told when Slack no longer finds a channel a row was sent to. */
+    bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
+    /**
+     * Whether the person a `finish_dm` row is for may read the channel its work
+     * was asked in. Without it that is never known, and the row waits.
+     */
+    mayReadFinished?: (
+      row: SurfaceOutboxClaim,
+    ) => Promise<"yes" | "no" | "unknown">;
+    /**
+     * Channels not told to be read by members alone, each with when to ask again.
+     * The role's, kept across passes; without it, this pass's alone.
+     */
+    readersUntold?: Map<string, number>;
+    /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
+    membersWaitMs?: number;
+    /** Who may read the words of work moved to a code channel, as they go. */
+    codeChannels?: CodeChannelGate | undefined;
+    /**
+     * Whether an error says the store is away for every row, not one: the pass
+     * then ends on it. Without it every error is its row's own.
+     */
+    storeDown?: (error: unknown) => boolean;
+    logger: SlackInboxLogger;
+    consoleOrigin: string | null;
+    batchSize: number;
+    leaseMs: number;
+    deadline: number;
+    /** Sends what is queued already, judged as ever, and does nothing else. */
+    queuedOnly?: boolean;
+    /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
+    statusesFirst?: boolean;
+    /**
+     * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
+     * read: held rows stay held, none closed on a time nobody chose.
+     */
+    inputHoldMs?: number | null;
+    /** The role's, kept across passes; without it, this pass's alone. */
+    dmOpenWait?: SlackDmOpenWait;
+    /** The same, so a post that throws as it is queued is timed over passes. */
+    enqueueErrors?: SlackEnqueueErrors;
+    /**
+     * Closes the links of closed sessions once their last report is in, so the
+     * thread's next mention opens a new link. Off (or absent), only those a
+     * person ended close; the slack role sets it as the console's
+     * `slack_close_links` says, each pass.
+     */
+    closeLinks?: boolean;
+    now?: () => number;
+  },
+): Promise<SlackOutboxDrain> {
   const now = deps.now ?? Date.now;
   const started = now();
   const drain: SlackOutboxDrain = {
@@ -408,8 +370,8 @@ export async function drainSlackOutbox(deps: {
           code,
           retryAfterMs: slackInboundBackoffMs(input.attempts),
         };
-  // What a look-around proposed, and a line on an agent's budget, go only to a
-  // channel no other organization shares as of this try; null lets it go.
+  // What a look-around proposed, a line on an agent's budget and files go only
+  // to a channel no other organization shares as of this try; null lets it go.
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
@@ -419,8 +381,8 @@ export async function drainSlackOutbox(deps: {
       return {
         kind: "failed",
         code:
-          input.row.kind === "budget_notice"
-            ? "channel_shared"
+          input.row.kind === "budget_notice" || input.row.kind === "file_post"
+            ? CHANNEL_SHARED_CODE
             : LOOK_AROUND_CHANNEL_SHARED_CODE,
       };
     }
@@ -496,56 +458,7 @@ export async function drainSlackOutbox(deps: {
     });
     return { kind: "failed", code: reason };
   };
-  // Whether a session told of other channels may speak in a place now: who
-  // reads there, then whether they could read each channel it was told of.
-  const mayTell = async (
-    told: SurfaceToldPlace,
-  ): Promise<"yes" | "no" | "unknown"> => {
-    const { channels, dm, personUserId, ...to } = told;
-    try {
-      if (!dm) {
-        const [sharing, outsiders] = await Promise.all([
-          deps.sharingOf(to),
-          deps.outsidersIn?.(to),
-        ]);
-        if (sharing === "external" || outsiders === "present") return "no";
-        if (sharing !== "internal" || outsiders !== "absent") return "unknown";
-        // Someone may have joined since: the stored list says so.
-        if (!(await deps.readByMembersOnly?.(to))) return "unknown";
-        // From before the channels were kept: its readers are all there is.
-        if (channels === null) return "yes";
-      } else if (personUserId === null) {
-        return "no";
-      }
-      if (channels === null || deps.channelReads === undefined) {
-        return "unknown";
-      }
-      return await deps.channelReads.mayTell(
-        {
-          ...to,
-          person:
-            personUserId === null || !dm
-              ? null
-              : {
-                  userId: personUserId,
-                  isIn: async (channelId) =>
-                    (await deps.members?.membership({
-                      workspaceId: to.workspaceId,
-                      agentId: to.agentId,
-                      channelId,
-                      userId: personUserId,
-                    })) ?? "unconfirmed",
-                },
-        },
-        channels,
-      );
-    } catch (error) {
-      deps.logger.warn("Not judged whether a session may speak in Slack", {
-        error: messageOf(error),
-      });
-      return "unknown";
-    }
-  };
+  const mayTell = createSlackMayTell(deps);
   // Held, a session's words stay on the web and its work goes on. The thread
   // is told, once, where; null lets the row go.
   const toldHeld = async (
@@ -559,7 +472,14 @@ export async function drainSlackOutbox(deps: {
       may === "no"
         ? { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON }
         : untold(input, "channel_read_unconfirmed");
-    if (held.kind !== "failed" || row.sessionLinkId === null) return held;
+    // Of files held back, their thread is told by a line of its own.
+    if (
+      held.kind !== "failed" ||
+      row.sessionLinkId === null ||
+      row.kind === "file_post"
+    ) {
+      return held;
+    }
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
     const link_url =
       row.sessionId === null
@@ -600,7 +520,7 @@ export async function drainSlackOutbox(deps: {
       judged.may === "no"
         ? { kind: "failed", code: CODE_CHANNEL_AUDIENCE_CODE }
         : untold(input, CODE_CHANNEL_AUDIENCE_CODE);
-    if (held.kind !== "failed") return held;
+    if (held.kind !== "failed" || row.kind === "file_post") return held;
     const link = sessionUrl(deps.consoleOrigin, row.sessionId);
     await tellCodeChannelHeld(deps.outbox, row, judged.audience, link);
     return held;
@@ -680,6 +600,7 @@ export async function drainSlackOutbox(deps: {
       case "direct":
         if (
           input.row.kind === "budget_notice" ||
+          input.row.kind === "file_post" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {

@@ -181,6 +181,7 @@ export const SLACK_FEATURE_ID_VALUES = [
   "reactions",
   "direct_messages",
   "files",
+  "send_files",
   "quick_asks",
   "code_channels",
   "channel_search",

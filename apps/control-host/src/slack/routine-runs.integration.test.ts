@@ -97,15 +97,11 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
+import { slackOutboxSharing } from "../wiring/channel-reading.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import {
-  slackCatalog,
-  slackOutboxSharing,
-  slackRoutineRuns,
-  slackSessionHandler,
-} from "./main.ts";
+import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.

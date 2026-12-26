@@ -4,6 +4,7 @@ import type {
   DeletionRecords,
   SecretKey,
   SessionReader,
+  TurnRecord,
 } from "@werft-ai/platform";
 import { createPostgresManagingTeamStoreWith as createManagingTeamStoreWith } from "./access-control/managing-team-change.ts";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
@@ -139,6 +140,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
+import { withUnsentFiles } from "./surface/slack-sent-files.ts";
 import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
@@ -591,6 +593,17 @@ export const createPostgresSessionReader = (
     options,
     slackSessionCloseParticipation,
   );
+  /** The turns with what Slack gave them, and what of them it did not take. */
+  const withSlackWords = async <T extends TurnRecord>(
+    sessionId: string,
+    turns: T[],
+  ) => {
+    let found = await withTurnWords(db, sessionId, turns);
+    for (const read of [withLateAnswers, withUnreadFiles, withUnsentFiles]) {
+      found = await read(db, sessionId, found);
+    }
+    return found;
+  };
   return {
     ...reader,
     async listTurns(ownerId, sessionId, query) {
@@ -602,15 +615,7 @@ export const createPostgresSessionReader = (
         items: await withStartingRoutines(
           db,
           ownerId,
-          await withUnreadFiles(
-            db,
-            sessionId,
-            await withLateAnswers(
-              db,
-              sessionId,
-              await withTurnWords(db, sessionId, items),
-            ),
-          ),
+          await withSlackWords(sessionId, items),
           sources,
         ),
       };
@@ -621,15 +626,7 @@ export const createPostgresSessionReader = (
       const [asked] = await withStartingRoutines(
         db,
         ownerId,
-        await withUnreadFiles(
-          db,
-          sessionId,
-          await withLateAnswers(
-            db,
-            sessionId,
-            await withTurnWords(db, sessionId, [turn]),
-          ),
-        ),
+        await withSlackWords(sessionId, [turn]),
         sources,
       );
       return asked ?? turn;
@@ -1096,6 +1093,7 @@ export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";
 export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-request-marks.ts";
+export * from "./surface/slack-sent-files.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-system-app.ts";
