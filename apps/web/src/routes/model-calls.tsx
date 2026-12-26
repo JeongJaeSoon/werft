@@ -205,7 +205,6 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
           params: { query: stateQuery },
         }),
       ) as Promise<ModelCallConnectionsResponse>,
-    placeholderData: keepPreviousData,
   });
   const { result: _, ...others } = filters;
   const busyQuery = { ...base, ...others };

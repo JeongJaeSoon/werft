@@ -726,6 +726,93 @@ describe("모델 호출 탭", () => {
     expect((await dayField()).value).toBe("");
   });
 
+  test("고른 날의 연결 상태를 기다리는 동안 앞 기간의 상태를 보이지 않는다", async () => {
+    const usual = routes()[`${BASE}/connections`];
+    let answer: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const shown = at("", {
+      ...oldRoutes([oldCall()]),
+      [`${BASE}/connections`]: (request) =>
+        new URL(request.url).searchParams.has("from")
+          ? held
+          : (usual?.(request) as Response),
+    });
+    const states = await screen.findByRole("group", { name: "연결 상태" });
+    const before = { name: /3개 중 1개/ };
+    await within(states).findByRole("button", before);
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    await waitFor(() =>
+      expect(asked(shown, "/connections").at(-1)?.get("from")).toBe(
+        OLD_RANGE.from,
+      ),
+    );
+    await list();
+    expect(within(states).queryAllByRole("button", before)).toHaveLength(0);
+    answer(
+      json(200, {
+        period: { since: OLD_RANGE.from, until: OLD_RANGE.to },
+        refreshed_at: NOW.toISOString(),
+        connections: [
+          {
+            connection_id: "기본 연결",
+            state: "failing",
+            call_count: 7,
+            failed_count: 7,
+            first_response_p50_ms: null,
+            last_failed_at: `${OLD}T09:12:00.000Z`,
+            succeeded_since: 0,
+          },
+        ],
+      }),
+    );
+    expect(
+      await within(states).findByRole("button", { name: /7개 중 7개/ }),
+    ).toBeTruthy();
+  });
+
+  // The graph and the figures of a whole old day are one read.
+  test.each([
+    ["그래프와 요약", "/summary"],
+    ["연결 상태", "/connections"],
+    ["목록", ""],
+  ])(
+    "옛날 하루의 %s만 제한 시간을 넘으면 그 자리만 오류이고, 나머지는 그대로 보인다",
+    async (_, late) => {
+      const all: Routes = { ...routes(), ...oldRoutes([oldCall()]) };
+      const usual = all[`${BASE}${late}`];
+      at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+        ...all,
+        [`${BASE}${late}`]: (request) =>
+          new URL(request.url).searchParams.has("from")
+            ? apiError(503, "BACKEND_UNAVAILABLE", "x", true)
+            : (usual?.(request) as Response),
+      });
+      const parts: Record<string, () => unknown> = {
+        "/summary": () => screen.queryByText("66.7%"),
+        "/connections": () =>
+          screen.queryByRole("button", { name: /기본 연결.*3개 중 1개/ }),
+        "": () => screen.queryByRole("table", { name: "호출" }),
+      };
+      await waitFor(() => {
+        expect(
+          screen.queryAllByRole("button", { name: "다시 시도" }).length,
+        ).toBe(1);
+        expect(
+          Object.keys(parts).filter((path) => parts[path]?.() === null),
+        ).toEqual([late]);
+      });
+      // What was not read is told of neither as none nor as 0. The graph's
+      // scale begins at 0 where it is drawn.
+      const none = [/호출이 없습니다/, /부른 일이 없습니다/, /^0(\.0)?%$/];
+      if (late === "/summary") none.push(/^0$/);
+      for (const words of none) {
+        expect(screen.queryAllByText(words).length).toBe(0);
+      }
+    },
+  );
+
   test("옮긴 호출이 있는 기간을 하루 넘게 물은 주소는 까닭을 한 번만 알리고, 목록은 보인다", async () => {
     const over = () =>
       json(400, {
@@ -744,7 +831,7 @@ describe("모델 호출 탭", () => {
     expect(await list()).toBeTruthy();
     expect(
       await screen.findAllByText(
-        "오래된 호출은 하루씩 볼 수 있습니다. 날짜를 하나만 골라 주세요.",
+        "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
       ),
     ).toHaveLength(1);
     expect(screen.queryAllByRole("button", { name: "다시 시도" })).toEqual([]);
@@ -763,7 +850,9 @@ describe("모델 호출 탭", () => {
         ),
     });
     expect(
-      await screen.findByText(/11월 15일까지의 호출이면 위에서 날짜도/),
+      await screen.findByText(
+        /11월 15일까지의 호출이라면 맨 위 날짜 칸에서 호출한 날\(UTC\)을 고르세요\.$/,
+      ),
     ).toBeTruthy();
     fireEvent.change(await dayField(), { target: { value: OLD } });
     expect(await screen.findByText(/^11월 5일의 호출에서 찾았/)).toBeTruthy();

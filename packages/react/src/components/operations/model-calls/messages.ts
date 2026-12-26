@@ -203,7 +203,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     period: "기간",
     oneDay: "하루 고르기 (UTC)",
     oneDayOnly:
-      "오래된 호출은 하루씩 볼 수 있습니다. 날짜를 하나만 골라 주세요.",
+      "오래된 호출은 하루씩 볼 수 있습니다. 맨 위 날짜 칸에서 하루를 고르세요.",
     periods: {
       "1h": "1시간",
       "6h": "6시간",
@@ -353,7 +353,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     idle: (period) => `지난 ${period} 동안 모델을 부른 일이 없습니다.`,
     seePeriod: (period) => `${period} 보기`,
     numberNeedsDay: (day) =>
-      `실패해서 비용이 없는 호출과 모델 회사의 요청 번호는 ${day}까지의 호출이면 위에서 날짜도 골라야 찾습니다.`,
+      `${day}까지의 호출이라면 맨 위 날짜 칸에서 호출한 날(UTC)을 고르세요.`,
     foundBy: (what) => `기간과 필터에 상관없이 찾았습니다. 찾은 것: ${what}`,
     foundOn: (day, what) => `${day}의 호출에서 찾았습니다. 찾은 것: ${what}`,
     ofAll: (count) => `전체 ${count}개 가운데`,
@@ -446,7 +446,8 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     managed: "Agents I manage",
     period: "Period",
     oneDay: "Pick a day (UTC)",
-    oneDayOnly: "Older calls are shown one day at a time. Pick a single day.",
+    oneDayOnly:
+      "Older calls are shown one day at a time. Pick a day in the date field at the top.",
     periods: {
       "1h": "1 hour",
       "6h": "6 hours",
@@ -595,7 +596,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     idle: (period) => `No model was called in the last ${period}.`,
     seePeriod: (period) => `See ${period}`,
     numberNeedsDay: (day) =>
-      `A failed call with no cost and a provider's request number are found only with their day picked above, if they are from ${day} or before.`,
+      `If the call was made on ${day} or earlier, pick its day (UTC) in the date field at the top.`,
     foundBy: (what) => `Found whatever the period and filters are, by: ${what}`,
     foundOn: (day, what) => `Found among the calls of ${day}, by: ${what}`,
     ofAll: (count) => `of ${count}`,
@@ -690,7 +691,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     period: "期間",
     oneDay: "1日を選ぶ (UTC)",
     oneDayOnly:
-      "古い呼び出しは1日ずつ表示します。日付を1つだけ選んでください。",
+      "古い呼び出しは1日ずつ表示します。いちばん上の日付欄で日付を選んでください。",
     periods: {
       "1h": "1時間",
       "6h": "6時間",
@@ -837,7 +838,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     idle: (period) => `過去${period}にモデルの呼び出しはありません。`,
     seePeriod: (period) => `${period}を見る`,
     numberNeedsDay: (day) =>
-      `失敗して費用がない呼び出しと、モデル提供会社のリクエスト番号は、${day}以前のものなら上で日付も選ぶと見つかります。`,
+      `${day}以前の呼び出しなら、いちばん上の日付欄で呼び出した日（UTC）を選んでください。`,
     foundBy: (what) =>
       `期間とフィルターに関係なく見つけました。検索対象: ${what}`,
     foundOn: (day, what) =>
