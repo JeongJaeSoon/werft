@@ -43,6 +43,7 @@ const NAMED_TO_THOSE_TOLD = {
     "hideConversation",
     "listAdminSessions",
     "listAgentBudgets",
+    "listApiConnections",
     "listAuditTargets",
     "listConversationRuntimeTokens",
     "listEgressAllowRequests",

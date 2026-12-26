@@ -1,0 +1,159 @@
+import {
+  Badge,
+  Code,
+  formatTableDateTime,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Text,
+} from "@werft-ai/ui";
+import type { ReactNode } from "react";
+import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  neverUsed,
+  type Secret,
+  secretAddress,
+  secretAddresses,
+  secretName,
+  withoutValue,
+} from "./secrets-data.ts";
+import { changedText } from "./secrets-dialogs.tsx";
+
+/** A UTC date, as the day it names wherever it is read. */
+export const dayText = (day: string, locale: Locale) =>
+  formatTableDateTime(day, locale, { timeZone: "UTC", dateAlone: true });
+
+export interface SecretRow {
+  readonly secret: Secret;
+  /** Beside the name: where it is kept, what it replaces. */
+  readonly tag?: string | undefined;
+  /** In place of the last use, which a value held back has none of. */
+  readonly state?:
+    | {
+        readonly label: string;
+        readonly variant: "amber" | "gray";
+      }
+    | undefined;
+  readonly notes?: readonly ReactNode[] | undefined;
+  readonly actions?: ReactNode;
+}
+
+const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
+  state?.label ??
+  (secret.last_used_on === null
+    ? t("secrets.never")
+    : dayText(secret.last_used_on, locale));
+
+export function SecretsTable({
+  rows,
+}: {
+  readonly rows: readonly SecretRow[];
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <TableContainer label={t("secrets.title")} framed>
+      <Table aria-label={t("secrets.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={3}>
+              {t("secrets.column.name")}
+            </TableHead>
+            <TableHead scope="col" ratio={3}>
+              {t("secrets.column.address")}
+            </TableHead>
+            <TableHead scope="col" ratio={1.2}>
+              {t("secrets.column.last")}
+            </TableHead>
+            <TableHead scope="col" ratio={2}>
+              {t("secrets.column.changed")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="actions">
+              <span className="sr-only">{t("settings.column.actions")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const { secret, tag, actions } = row;
+            const idle = neverUsed(secret);
+            const missing = !idle && withoutValue(secret);
+            const unused = secret.hosts.filter((host) => host.unused);
+            const state = idle
+              ? {
+                  label: t("secrets.tag.unused"),
+                  variant: "gray" as const,
+                }
+              : (row.state ??
+                (missing
+                  ? {
+                      label: t("secrets.tag.noValue"),
+                      variant: "amber" as const,
+                    }
+                  : undefined));
+            const notes = [
+              secret.fields.some((field) => !field.env_name_usable) &&
+                t("secrets.nameUnusable"),
+              unused.length > 0 &&
+                t("secrets.unused", {
+                  address: unused.map(secretAddress).join(", "),
+                }),
+              missing &&
+                t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
+              ...(row.notes ?? []),
+            ].filter(Boolean);
+            const last = lastText(t, locale, { secret, state });
+            const changed = changedText(t, locale, secret);
+            return (
+              <TableRow key={secret.id}>
+                <TableCell
+                  className="py-2 whitespace-normal"
+                  summary={
+                    <span className="wrap-anywhere whitespace-normal">
+                      {[secretAddresses(secret), last, changed].join(" · ")}
+                    </span>
+                  }
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Code className="wrap-anywhere">{secretName(secret)}</Code>
+                    {tag ? <Badge>{tag}</Badge> : null}
+                  </span>
+                  {notes.map((note, at) => (
+                    <Text
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the notes of a row keep their order
+                      key={at}
+                      as="span"
+                      variant="meta"
+                      className="block"
+                    >
+                      {note}
+                    </Text>
+                  ))}
+                </TableCell>
+                <TableCell className="py-2 whitespace-normal">
+                  <Code className="wrap-anywhere">
+                    {secretAddresses(secret)}
+                  </Code>
+                </TableCell>
+                <TableCell>
+                  {state ? (
+                    <Badge variant={state.variant}>{state.label}</Badge>
+                  ) : (
+                    last
+                  )}
+                </TableCell>
+                <TableCell>{changed}</TableCell>
+                <TableCell variant="actions" keepOnPhone>
+                  {actions}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
