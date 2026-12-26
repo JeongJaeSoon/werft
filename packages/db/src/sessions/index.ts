@@ -414,7 +414,7 @@ export {
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
-  closedReasonMark,
+  cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
@@ -491,6 +491,7 @@ export {
 } from "./warm-launches.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export {
+  closedReasonMark,
   endedTurnMark,
   personStop,
   personStopMark,

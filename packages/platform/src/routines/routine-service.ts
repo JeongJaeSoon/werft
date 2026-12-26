@@ -13,6 +13,7 @@ import type {
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
+  RoutineRun,
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
@@ -49,6 +50,7 @@ import type {
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
@@ -264,11 +266,33 @@ export function createRoutineService(deps: {
     const viewer = await conversationViewerFor(authorization, caller, [
       agentId,
     ]);
-    const guest = viewer.guest !== undefined;
+    // A person who cannot be told not to be a guest is taken for one; a key's
+    // own reading of sessions says whether its maker is.
+    const guest =
+      viewer.guest !== undefined ||
+      (caller.subject.principal?.kind === "user"
+        ? viewer.userId === null
+        : (await viewerFor(authorization, caller)).viewer.guest !== undefined);
     return Object.assign(
       (routine: RoutineRecord) => routineView(routine, { readable, guest }),
       {
         guest,
+        /**
+         * What the caller is told of a place a run did not read: why, unless
+         * they are a guest, who hears only of a place whose name is theirs to
+         * see.
+         */
+        unread: ({
+          sourceId,
+          kind,
+          unread,
+        }: LookAroundPlaceRead): NonNullable<RoutineRun["unread_places"]> => {
+          if (!unread) return [];
+          if (!guest) return [{ source_id: sourceId, reason: unread }];
+          return kind === "channel" || kind === "connector"
+            ? []
+            : [{ source_id: sourceId }];
+        },
         // Whoever is told less than the whole routine is not told whose it is.
         maker: async (routine: RoutineRecord) =>
           readable && !guest ? store.makerOf(routine) : [],
@@ -738,7 +762,7 @@ export function createRoutineService(deps: {
     }
     if (routine.kind !== "look_around") return { block };
     const marks = await deps.runs.watched(routine);
-    return marks === "unreadable"
+    return "unreadable" in marks
       ? { block: "source_unreadable" }
       : {
           block,
@@ -937,6 +961,11 @@ export function createRoutineService(deps: {
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, toldName) }),
+          ...(run.placeReads === null
+            ? {}
+            : {
+                unread_places: run.placeReads.flatMap(view.unread),
+              }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
