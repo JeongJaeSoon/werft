@@ -1106,6 +1106,24 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       });
     }
 
+    test(`an emergency stop of the ${whose} between two files keeps the bytes of the second`, async () => {
+      const at = await work();
+      await answered(at, { "out/a.csv": "clear", "out/b.csv": "clear" });
+      slack.answers.bytes = [
+        async () => {
+          await stop();
+          return new Response("OK");
+        },
+      ];
+      await settle();
+      expect([...slack.uploads.values()]).toEqual(["a.csv"]);
+      expect(shown()).toEqual([]);
+      expect((await kept(at)).map(({ reason }) => reason)).toEqual([
+        "stopped",
+        "stopped",
+      ]);
+    });
+
     test(`the line on those kept is not told after an emergency stop of the ${whose}`, async () => {
       const at = await work();
       await answered(at, { "out/plan.csv": "secret" });
