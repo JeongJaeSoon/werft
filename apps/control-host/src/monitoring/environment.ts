@@ -73,7 +73,7 @@ export async function carryOverEnvironmentCollector(deps: {
       });
       if (outcome === "carried") {
         logger.info(
-          "The collector in OTEL_EXPORTER_OTLP_* was carried into Settings > Monitoring; traces go on to it",
+          "The collector in OTEL_EXPORTER_OTLP_* was carried into Settings > System > Monitoring; traces go on to it",
           { event: "monitoring.carried" },
         );
         await deps.carried();

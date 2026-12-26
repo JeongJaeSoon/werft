@@ -134,21 +134,24 @@ The API gathers what the other processes and the workers produce and sends it. T
 
 - **If you already collect container logs or `/metrics`, the same data is stored twice in the tool.** Turn one of them off.
 - **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
-- Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped receiver. The number dropped is in the `monitoring.dropped` line of standard output.
+- Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
 - Counters go to Datadog as what was added since the last sending (delta), and elsewhere as running totals (cumulative). Datadog answers cumulative counters with a success and drops them.
 
 #### When the connection fails [#연결이-실패할-때]
 
-The states are **Connected**, **Some data not sent**, **Not sending** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the receiver wrote is copied to neither the screen nor the log.
+The states are **Connected**, **Some data not sent**, **Not sending** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the destination wrote is copied to neither the screen nor the log.
 
 | Reason shown | What to do |
 | --- | --- |
-| Sign-in failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
+| Authentication failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
 | Address not found (404, 405) | The endpoint includes `/v1/…`, or it is not an address that takes OTLP |
-| Too many requests (429), receiver error (5xx) | It is sent again after a moment. If it goes on, check the receiver's status and plan |
-| Some data was not accepted | The receiver refused some of the records in a request. Check its ingestion rules |
-| Cannot connect, no answer in time | Check the way out from the server to that address (firewall, DNS) |
-| Address that cannot be used | It is a metadata, link-local, loopback or Werft server address. Enter another |
+| Data too large (413) | Check how much the destination takes at once |
+| Too many requests (429), destination error (5xx) | It is sent again after a moment. If it goes on, check the destination's status and plan |
+| Redirected (3xx) | Redirects are not followed. Enter the address it redirects to as the endpoint |
+| Request refused (any other 4xx) | Check that the destination takes OTLP/HTTP (protobuf) |
+| Some data was rejected | The destination refused some of the records in a request. Check its ingestion rules |
+| Cannot connect, timed out | Check the way out from the server to that address (firewall, DNS) |
+| Address not allowed | It is a metadata, link-local, loopback or Werft server address. Enter another |
 | A public address with `http://` or without an authorization header | Enter `https://` and an authorization header, or use a private network address |
 | The stored key cannot be read | The server's master key changed. Enter the key again |
 
