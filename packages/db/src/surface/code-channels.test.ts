@@ -200,7 +200,7 @@ async function kinds(of: Record<string, "member" | "guest" | "external">) {
 async function queue(input: {
   kind: string;
   key: string;
-  link: string;
+  link: string | null;
   channel: string;
   thread: string;
   session?: string | null;
@@ -1176,6 +1176,48 @@ describe("who may read it", () => {
     const id = await queue({ ...at, kind: "reply", key: `reply:${link}:1` });
     expect(await store().audienceOfRow(id)).toBeNull();
     expect(await sent()).toEqual([`reply:${link}:1`]);
+  });
+
+  // It has no link, and the session is its person's own.
+  async function postTo(channel: string, thread: string) {
+    const session = randomUUID();
+    await run(
+      `INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+         installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'allow')`,
+      [session, WORKSPACE, AGENT, INSTALLATION, channel, thread, ASKER],
+    );
+    return queue({
+      kind: "thread_post",
+      key: `thread_post:${channel}`,
+      link: null,
+      session,
+      channel,
+      thread,
+    });
+  }
+  test("a person's own session posts to the code channel of a private origin while everyone there is in both", async () => {
+    await kinds(PEOPLE);
+    await members(CODE, ["U1", "U2"]);
+    await members(ORIGIN, ["U1"]);
+    await moved({ originPrivate: true });
+    const there = await postTo(CODE, SLACK_CHANNEL_THREAD_TS);
+    expect(await store().audienceOfRow(there)).toMatchObject({
+      toOrigin: false,
+    });
+    // One attached to the thread was told nothing of the code channel.
+    const back = await postTo(ORIGIN, THREAD);
+    expect(await store().audienceOfRow(back)).toBeNull();
+    expect(await sent()).toEqual([`thread_post:${ORIGIN}`]);
+    await letGo();
+    await members(ORIGIN, ["U1", "U2"]);
+    expect(await sent()).toEqual([`thread_post:${CODE}`]);
+  });
+
+  test("and to that of a public one whoever is there", async () => {
+    await moved();
+    const id = await postTo(CODE, SLACK_CHANNEL_THREAD_TS);
+    expect(await store().audienceOfRow(id)).toBeNull();
   });
 
   test("a line of Werft's own goes whoever is there", async () => {

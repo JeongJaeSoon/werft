@@ -747,6 +747,26 @@ describe("installationConfigOf, a pass's own source", () => {
       await client.close();
     }
   }, 60_000);
+
+  test("an installation that saved the removed workspace_reuse as false still reads every setting", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const store = createPostgresInstallationConfigStore(db);
+      await store.importValue("workspace_reuse", false);
+      await store.importValue("worker_idle_sec", 300);
+      const source = installationConfigOf(db, { warn: () => {} });
+      await source.started;
+      const view = await source.view();
+      expect(Object.keys(view).sort()).toEqual(
+        [...INSTALLATION_CONFIG_KEYS].sort(),
+      );
+      expect(view.worker_idle_sec).toMatchObject({ value: 300, saved: true });
+      expect(Object.values(view).some(({ blocked }) => blocked)).toBe(false);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
 });
 
 describe("requireSnapshotCarry", () => {

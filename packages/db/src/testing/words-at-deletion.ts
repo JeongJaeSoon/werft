@@ -112,7 +112,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_links:
     "owner_id surface_ref channel_id thread_id opened_by_ts release_id report_mode",
   session_model_usage: "model",
-  thread_personal_sessions: "channel_id thread_ts",
+  thread_personal_sessions: "channel_id thread_ts unmarked_attempt_id",
   tool_call_outcomes: "name outcome",
   tool_calls: "attempt_key tool_use_id name",
   // How the engine describes the tool.
@@ -298,7 +298,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   user_photos: "bytes version",
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
-  workspace_egress_destinations: "host network",
   workspace_mcp_connections:
     "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list",
   workspace_mcp_servers:

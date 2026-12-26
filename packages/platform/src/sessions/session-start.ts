@@ -178,10 +178,15 @@ export function sessionStart(
         fork?: { id: string; linkId?: string };
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
+        /** As `AcceptSessionInput.accountAskId`; needs `private`. */
+        accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
         handoffId?: string;
       },
     ): Promise<CreateSessionResponse> {
+      if (input.accountAskId !== undefined && input.shareScope !== "private") {
+        throw new Error("a session on a person's own account is theirs alone");
+      }
       if (
         input.shareScope === "private_channel" &&
         input.parentConversationId === undefined
@@ -437,6 +442,7 @@ export function sessionStart(
         ...(input.threadLinkId === undefined
           ? {}
           : { threadLinkId: input.threadLinkId }),
+        ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
         limits: await inputLimits(),
       });

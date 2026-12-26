@@ -98,7 +98,6 @@ export const LIMITS = {
     rule: number("seconds", 1, WEEK_SEC),
   },
   yield: { key: "turn_yield_enabled", rule: { kind: "switch" } },
-  workspaceReuse: { key: "workspace_reuse", rule: { kind: "switch" } },
   stopped: {
     key: "workspace_stopped_ttl_sec",
     env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
@@ -245,7 +244,6 @@ export const SECTION_ROWS = {
   cost: ["cost", "tokens", "budgetTimeZone"],
   share: ["share", "warmSeats", "hold", "longTurn", "yield"],
   keep: [
-    "workspaceReuse",
     "stopped",
     "paused",
     "detached",

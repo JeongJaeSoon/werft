@@ -4,6 +4,7 @@ import {
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   HANDOFF_WRITING_MAX,
   SLACK_INTERACTION_ACTIONS,
+  THREAD_POST_REQUEST_TOOL,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { slackHomePermissionView } from "./slack-home-view.ts";
@@ -118,6 +119,26 @@ describe("the window a permission request is answered in", () => {
           }),
           { locale, guard },
         );
+        const copy = SLACK_PROMPT_MESSAGES[locale];
+        expect(answersOf(blocks)).toEqual([permissionDeny]);
+        expect(JSON.stringify(blocks)).toContain(copy.answerOnWeb);
+        expect(JSON.stringify(blocks)).toContain(`<${LINK}|${copy.link}>`);
+      }
+    },
+  );
+
+  test.each([
+    ["short", "The sales are up."],
+    ["cut short here", "x".repeat(26_000)],
+  ])(
+    "takes no allow of a post to a thread, and opens the web: %s",
+    (_, text) => {
+      const post: Permission = {
+        ...asked(THREAD_POST_REQUEST_TOOL, { text }),
+        rememberOffer: [{ toolName: THREAD_POST_REQUEST_TOOL }],
+      };
+      for (const locale of ["ko", "en", "ja"] satisfies UserLocale[]) {
+        const blocks = windowOf(post, { locale });
         const copy = SLACK_PROMPT_MESSAGES[locale];
         expect(answersOf(blocks)).toEqual([permissionDeny]);
         expect(JSON.stringify(blocks)).toContain(copy.answerOnWeb);

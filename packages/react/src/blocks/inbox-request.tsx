@@ -1,4 +1,4 @@
-import { type PendingRequest, writesToAgent } from "@werft-ai/contracts";
+import type { PendingRequest } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
@@ -15,6 +15,7 @@ import {
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
+import { readWhole } from "../components/session/input-text.ts";
 import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
@@ -154,8 +155,7 @@ export function InboxRequest({
                 change: t("session.input.change"),
                 reason: t("session.input.reason"),
               }}
-              // What an allow sends another agent is read whole, not folded.
-              {...(writesToAgent(request.tool)
+              {...(readWhole(request.tool)
                 ? {}
                 : { rawLabel: t("session.input.raw") })}
             />

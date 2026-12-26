@@ -76,6 +76,7 @@ import {
 import { closeSlackApp } from "./slack-app-close.ts";
 import { slackFeatureSettings } from "./slack-app-features.ts";
 import { introductionOf, questionsOf } from "./slack-app-questions.ts";
+import { endBotToken } from "./slack-card-token.ts";
 
 type Row = typeof slackApps.$inferSelect;
 
@@ -448,12 +449,13 @@ async function appAgentLive(
 /**
  * Destroys the secrets of the agent's own Slack apps in the caller's
  * transaction. The app rows stay, so the app can still be removed from Slack.
- * One deleted already keeps the bot token its cleanup has yet to revoke.
+ * One deleted already keeps the bot token its cleanup has yet to revoke, and
+ * `endBotToken` may keep one for the cards of `endedRoutineIds`.
  */
 export async function destroyAgentSlackAppSecrets(
   tx: Database,
-  workspaceId: string,
-  agentId: string,
+  { workspaceId, agentId }: { workspaceId: string; agentId: string },
+  endedRoutineIds: readonly string[],
 ): Promise<void> {
   const rows = await tx
     .select()
@@ -469,8 +471,18 @@ export async function destroyAgentSlackAppSecrets(
     .for("update");
   for (const row of rows) {
     for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
+      if (purpose === "slack_bot_token") continue;
       await deleteSecretInTx(tx, secretSlot(row, purpose));
     }
+    await endBotToken(
+      tx,
+      {
+        workspaceId,
+        slackAppId: row.id,
+        hasBotToken: row.botTokenRef !== null,
+      },
+      endedRoutineIds,
+    );
   }
   if (rows.length === 0) return;
   await tx

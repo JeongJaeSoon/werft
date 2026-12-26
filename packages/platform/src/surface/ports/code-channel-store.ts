@@ -246,6 +246,7 @@ export const CODE_CHANNEL_OUTBOX_PLACES = {
   progress: "held",
   reaction: "held",
   handoff_line: "held",
+  thread_post: "held",
   conversation_reply: "elsewhere",
   notice: "elsewhere",
   welcome: "elsewhere",

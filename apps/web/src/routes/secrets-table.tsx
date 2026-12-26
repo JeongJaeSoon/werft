@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
+  names,
   neverUsed,
   type Secret,
   secretAddress,
@@ -41,6 +42,9 @@ export interface SecretRow {
   readonly notes?: readonly ReactNode[] | undefined;
   readonly actions?: ReactNode;
 }
+
+/** How many agents a note names; the rest are a number. */
+const NAMED = 3;
 
 const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
   state?.label ??
@@ -109,6 +113,20 @@ export function SecretsTable({
                 t("secrets.unused", {
                   address: unused.map(secretAddress).join(", "),
                 }),
+              ...secret.hosts.map(
+                ({ unused_for: agents = [], ...host }) =>
+                  agents.length > 0 &&
+                  t("secrets.unusedFor", {
+                    address: secretAddress(host),
+                    agents:
+                      agents.length > NAMED
+                        ? t("secrets.agentsMore", {
+                            agents: names(agents.slice(0, NAMED)),
+                            count: agents.length - NAMED,
+                          })
+                        : names(agents),
+                  }),
+              ),
               missing &&
                 t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
               ...(row.notes ?? []),

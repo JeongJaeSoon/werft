@@ -52,14 +52,15 @@ export const isIn = (row: SQL, at: StoppedPlace) => sql`(
 
 /**
  * Whether the session `session` works in the channel: a thread of it is or was
- * the session's, or it is its parent conversation's. A stop of the channel
- * holds just these sessions.
+ * the session's, or has it attached for its requester alone, or it is its
+ * parent conversation's. A stop of the channel holds just these sessions.
  */
 export const sessionWorksIn = (session: SQL, at: StoppedPlace) => sql`(EXISTS (
     SELECT 1 FROM session_links wl
-    WHERE wl.session_id = ${session} AND wl.agent_id = ${at.agentId}
-      AND wl.channel_id = ${at.channelId}
-      AND ${at.installed(sql`wl.installation_id`)})
+    WHERE wl.session_id = ${session} AND ${isIn(sql.raw("wl"), at)})
+  OR EXISTS (
+    SELECT 1 FROM thread_personal_sessions wp
+    WHERE wp.session_id = ${session} AND ${isIn(sql.raw("wp"), at)})
   OR EXISTS (
     SELECT 1 ${fromSessions("s")}
     JOIN conversations wc ON wc.id = s.parent_conversation_id

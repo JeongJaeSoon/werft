@@ -12,6 +12,8 @@ export const SECRET_PURPOSE_VALUES = [
   "slack_signing_secret",
   "slack_client_secret",
   "slack_bot_token",
+  // A deleted agent's bot token, kept minutes for its routine cards alone.
+  "slack_card_token",
   "github_app_private_key",
   "github_oauth_client_secret",
   "github_app_webhook_secret",

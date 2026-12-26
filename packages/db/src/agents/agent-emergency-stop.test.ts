@@ -31,6 +31,7 @@ import { createPostgresAgentIdentityStore } from "../access-control/agent-identi
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
+  createPostgresAgentStore,
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -74,7 +75,6 @@ import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
 import { armedWait, WAIT_SESSION_BUDGET } from "../testing/waits.ts";
 import { getWait } from "../waits/wait-store.ts";
 import { createPostgresAgentEmergencyStopStore } from "./agent-emergency-stop.ts";
-import { createPostgresAgentStore } from "./agents.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
 
 // An emergency stop of a whole agent by one of its admins: every open session

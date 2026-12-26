@@ -19,6 +19,7 @@ import {
   stopWorkspaceConversationTurns,
   withdrawStoppedLookArounds,
 } from "../conversations/index.ts";
+import { dropAccountNeedsOf } from "../extensions/index.ts";
 import {
   stopAgentHandoffs,
   stopChannelHandoffs,
@@ -52,6 +53,7 @@ import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { markUnpostedTold } from "./silent-attached-turns.ts";
 import { forgetEndedFinishTells } from "./slack-finish-tells.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
@@ -158,8 +160,9 @@ export async function lockStopScope(
  * holds the channel's binding). The one place a stop of a channel's work is
  * made, so a single stop function can take its place.
  *
- * - Each open task session of the channel (linked from one of its threads,
- *   or whose parent conversation is the channel's) is stopped: its running
+ * - Each open task session of the channel (linked from one of its threads or
+ *   attached to one for its requester alone, or whose parent conversation is
+ *   the channel's) is stopped: its running
  *   turn fails as cut off, its queued input is cancelled and its worker is
  *   fenced out, so nothing it does after this is taken. One with a restore
  *   point is paused for `emergency_stopped`, one already paused is marked
@@ -210,6 +213,11 @@ export async function stopChannelWork(
               AND l.agent_id = ${place.agentId}::uuid
               AND l.session_id IS NULL
               AND ${made.made})
+          OR ${open.id} IN (
+            SELECT p.session_id FROM thread_personal_sessions p
+            WHERE p.installation_id IN (${installsOf(place.installationIds)})
+              AND p.channel_id = ${place.channelId}
+              AND p.agent_id = ${place.agentId}::uuid)
           OR ${open.parentConversation} IN (${inChannel})
         )
       ${open.order}`),
@@ -464,7 +472,8 @@ type PostsOf =
  * Cancels every post `of` names that its stop ends (`endsUnder`), and marks
  * each such send under way. What no pass has written yet is told already, so
  * it is not written once the stop is over: an answer or a failure, the word
- * that work is done, a code channel's lines.
+ * that work is done, a code channel's lines, what a person alone is told or
+ * asked of their own account's work.
  */
 async function cancelStoppedPosts(
   tx: Database,
@@ -509,11 +518,13 @@ async function cancelStoppedPosts(
 /** `works` is the condition on a row, by its alias, that names a session. */
 async function markUntoldTold(
   tx: Database,
-  works: (alias: "l" | "cc") => SQL,
+  works: (alias: "l" | "cc" | "p" | "a") => SQL,
   asked: SQL,
 ): Promise<void> {
   await markEndedTurnsTold(tx, works("l"));
   await markAfterTurnAnswersTold(tx, works("l"));
+  await markUnpostedTold(tx, works("p"));
+  await dropAccountNeedsOf(tx, works("a"));
   await forgetEndedFinishTells(tx, asked);
   await markCodeChannelsTold(tx, works("cc"));
 }

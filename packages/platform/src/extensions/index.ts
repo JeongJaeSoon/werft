@@ -3,6 +3,7 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  THREAD_POST_REQUEST_TOOL,
   toolInputSchema,
   WERFT_MCP_METHODS,
   type WerftMcpCall,
