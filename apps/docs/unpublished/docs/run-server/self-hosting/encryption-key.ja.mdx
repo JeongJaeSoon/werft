@@ -1,0 +1,198 @@
+---
+title: "暗号化キーの置き場所"
+description: "保存したシークレットを封じるキーの置き方を選び、別のキーへ移します"
+pageId: "P46"
+docType: "作業"
+audience: "設置の運用担当者"
+outcome: "保存したシークレットを封じるキーの置き方を選び、別のキーへ移します"
+---
+
+<a id="무엇을-하게-되나" />
+## 作業内容
+
+Werft は、コンソールに登録したモデルキー、MCP サーバーの認証値、Slack と GitHub アプリのシークレットを封じて DB に保存します。このページでは、設置の運用担当者がそれを開くキーの置き場所を選び、保存済みの値を新しいキーへ移します。
+
+キーを決める設定は `PLATFORM_SECRET_KEY` だけです。ファイルで渡すときは `PLATFORM_SECRET_KEY_FILE` を使います。ここに 64 文字 hex のキーか、AWS KMS キーのアドレスのどちらかを入れます。今 64 文字 hex で動いている設置では、変えるものはありません。
+
+<a id="방식-고르기" />
+## 置き方を選ぶ
+
+| | 環境変数かファイル | Secrets Manager に置いたキー | AWS KMS キー |
+| --- | --- | --- | --- |
+| 設定に入れる値 | 64 文字 hex | 64 文字 hex（External Secrets が取得） | `arn:aws:kms:<region>:<account>:key/<key id>` |
+| 使える設置 | Compose、Kubernetes | Kubernetes | Compose、Kubernetes |
+| キーのある場所 | 設置の env ファイルか Secret | AWS Secrets Manager とクラスターの Secret | AWS KMS。キーは KMS の外に出ません |
+| 必要な AWS 権限 | なし | External Secrets の読み取り権限 | API と Slack の `kms:Encrypt`、`kms:Decrypt` |
+| 値を開いた記録 | なし | キーを取得した記録 | CloudTrail に残る KMS の呼び出し |
+| キーサービスが応答しないとき | 影響なし | 取得済みのキーで動き続けます | [下記](#kms가-답하지-않을-때)のとおり一部が止まります |
+| バックアップを開くのに必要なもの | その時点の 64 文字 hex | その時点の 64 文字 hex | その時点の KMS キーと、それを使う権限 |
+
+Secrets Manager と KMS は一緒に使えます。その場合、External Secrets は `PLATFORM_SECRET_KEY` に KMS キーのアドレスを取得し、DB の接続先などほかの値もこれまでどおり取得します。
+
+KMS キーを使うと、保存する値ごとに新しいデータキーを作って封じ、KMS はそのデータキーだけを包みます。シークレット自体は KMS に送りません。
+
+<a id="준비물" />
+## 準備
+
+- 最近の[バックアップ](/run-server/self-hosting/backup-and-restore)と、今使っているキーの写し
+- api と slack を止められる時間
+- KMS を使う場合は、対称暗号化キー（`SYMMETRIC_DEFAULT`）を 1 つ。エイリアス（alias）は受け付けないので、キーの ARN を控えておきます。設置と別のリージョンのキーも使えます。リージョンは ARN から読み取ります
+
+<a id="단계" />
+## 手順
+
+<a id="1-aws-권한-주기" />
+### 1. AWS の権限を与える
+
+API と Slack が使う IAM ロールに、そのキー 1 つへの `kms:Encrypt` と `kms:Decrypt` だけを与えます。
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["kms:Encrypt", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:<region>:<account>:key/<key id>"
+    }
+  ]
+}
+```
+
+AWS へのサインインは S3 と同じ方法です。コンテナに固定の AWS key があれば、それを先に使います。それがこの設置の S3 用の key なら、その key にも同じ KMS 権限が必要です。S3 の代わりに別の object store を使い、AWS のものではない key を入れた設置では KMS を使えません。
+
+**Kubernetes** では、ServiceAccount 2 つにロールを書きます。使うのは API とその定期ジョブ、Slack だけで、セッションの Pod は使いません。`secrets.objectStoreKeys: true` の設置では、API は Secret の AWS key で KMS を呼びます。Slack はその key を受け取らないので、常にロールが必要です。
+
+```yaml
+serviceAccounts:
+  api:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<api-role>
+  slack:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<slack-role>
+```
+
+**Docker Compose** では、サーバー（EC2）のインスタンスロールに権限を与えます。コンテナがロールを受け取るには、インスタンスメタデータの hop limit が 2 以上である必要があります。セッションのコンテナのネットワークは外から切り離されていて、外へ出るリクエストでもメタデータのアドレスは開きません。
+
+<a id="2-새로-설치할-때" />
+### 2. 新しく設置するとき
+
+`PLATFORM_SECRET_KEY` に KMS キーの ARN を入れて設置します。初回の起動時に、API が作業キーを 1 つ KMS で包んで DB に残します。複数のサーバーが同時に起動しても、残るのは 1 つだけです。
+
+<a id="3-이미-도는-설치를-옮길-때" />
+### 3. すでに動いている設置を移すとき
+
+移すコマンドは[マスターキーの変更](/run-server/self-hosting/recover#3-마스터-키-바꾸기)と同じ `master-key-rewrap.ts` です。古いキーと新しいキーのどちらにも 64 文字 hex と KMS キーのアドレスを使えるので、hex から KMS、KMS から hex、KMS キーから別の KMS キーへ移せます。
+
+1. バックアップを取り、[同じ節の手順 1](/run-server/self-hosting/recover#3-마스터-키-바꾸기) のように api と slack を止めます。
+2. ファイルを 2 つ作ります。`old-master-key` には今の `PLATFORM_SECRET_KEY` の値を、`new-master-key` には移す先のキーを入れます。KMS なら ARN 1 行です。
+3. コマンドを実行します。Compose では[同じ節の手順 3](/run-server/self-hosting/recover#3-마스터-키-바꾸기) をそのまま行います。
+
+Kubernetes では reconciler に KMS の権限がないため、API の ServiceAccount で動く Job を 1 回実行します。`<control-host image>` には、今 API が使っているイメージを入れます。
+
+```bash
+kubectl -n werft create secret generic werft-key-move \
+  --from-file=old=old-master-key --from-file=new=new-master-key
+kubectl apply -f werft-key-move.yaml
+kubectl -n werft logs -f job/werft-key-move
+```
+
+```yaml
+# werft-key-move.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: werft-key-move
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: werft-api
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: move
+          image: <control-host image>
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/master-key-rewrap.ts
+            - --old-key-file=/keys/old
+            - --new-key-file=/keys/new
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: werft, key: APP_DATABASE_URL}
+          volumeMounts:
+            - {name: keys, mountPath: /keys, readOnly: true}
+      volumes:
+        - name: keys
+          secret: {secretName: werft-key-move, defaultMode: 0440}
+```
+
+4. 出力の `done` が `true` で、終了コードが 0 であることを確認します。このコマンドは最後に、すべての値を新しいキーで一度ずつ開きます。
+5. `PLATFORM_SECRET_KEY` を新しいキーに変え、api と slack をもう一度起動します。Kubernetes では Job と Secret `werft-key-move` を削除します。
+
+途中で切れた場合は、同じコマンドをもう一度実行して続けます。やめる場合は、2 つのファイルを入れ替えて実行し、最初の状態に戻します。移している途中や、設定のキーと DB が使うキーが違うときは、api と slack は起動せず、するべきことをログに書きます。
+
+キーを移すと、[同じ節](/run-server/self-hosting/recover#3-마스터-키-바꾸기)に書いたとおり、途中だったログインとアカウント連携はやり直しになります。
+
+<a id="kms가-답하지-않을-때" />
+## KMS が応答しないとき
+
+一度開いた値は、5 分間メモリに置いて使います。KMS が応答しない間は、開いたときから 1 時間まで使い続けます。設定画面で管理者に理由が表示されます。
+
+| 状況 | 動作 |
+| --- | --- |
+| 応答なし（1 時間まで） | 開いた値で動き続けます。初めて開く値と新しく保存する値はエラーになります |
+| 応答なし（1 時間後） | Slack の返信、GitHub、MCP サーバー、SSO ログイン、新しいセッションが止まります。パスワードログインとコンソールの閲覧はできます |
+| キーが無効、または権限なし | 次の確認でメモリの値を捨て、同じものが止まります |
+
+KMS がまた応答すれば、自動で元に戻ります。登録し直す値はありません。起動時に KMS が応答しないと、api は準備完了にならないまま問い合わせ続けます。キーが無効か権限がない場合は、理由をログに書いて終了します。
+
+<a id="백업과-옛-키" />
+## バックアップと古いキー
+
+- **バックアップは、それを取った時点のキーでしか開けません。** キーを移した後も、古いバックアップを保管する間は古いキーを消しません。古いバックアップから復元した設置には、古いキーを設定します。
+- **KMS キーは削除せず、無効にします。** 削除した KMS キーで封じた値は、だれも二度と開けません。無効にしたキーは、また有効にできます。
+- 別の AWS アカウントやリージョンで復元するには、そこからも同じ KMS キーを使う権限が必要です。
+
+<a id="앞선-판으로-되돌리기" />
+## 前の版に戻す
+
+**KMS に移した設置は、前の版に戻す前に、同じコマンドでキーを先に 64 文字 hex へ移します。** KMS を知らない版は、KMS キーで封じた値を開けません。
+
+1. api と slack を止めます。
+2. `old-master-key` に KMS キーのアドレスを、`new-master-key` に `openssl rand -hex 32` で作ったキーを入れ、[手順 3](#3-이미-도는-설치를-옮길-때) のコマンドを実行します。
+3. `PLATFORM_SECRET_KEY` を新しい 64 文字 hex に変えます。
+4. 前の版に戻します。
+
+キーを移さずにすでに戻した場合は、新しい版へもう一度上げてから、この順番を最初から行います。
+
+<a id="확인" />
+## 確認
+
+- 移した後、`master-key-rewrap.ts` の JSON 行で `done` が `true`、`stopped` が `null` であることを確認します。
+- コンソールでモデル接続を 1 つ試し、Slack でエージェントを呼んで返信が来るか確認します。
+
+<a id="자주-막히는-곳" />
+## よくある問題
+
+| 症状 | 原因と対処 |
+| --- | --- |
+| `must be the address of one key` と出て起動しない | エイリアスか、途中で切れた ARN を入れています。`arn:aws:kms:…:key/…` 全体を入れます |
+| `holds another key than the one stored values are under` | 設定だけを変え、値を移していません。設定を戻すか、[手順 3](#3-이미-도는-설치를-옮길-때) で移します |
+| `stored values are being moved to another key` | 移すコマンドが終わっていません。api と slack を止めたまま、同じコマンドをもう一度実行します |
+| Compose で AWS のサインインが見つからない | インスタンスロールと、メタデータの hop limit（2 以上）を確認します |
+
+<a id="다음에-읽을-곳" />
+## 次に読むもの
+
+- [障害からの復旧](/run-server/self-hosting/recover)
+- [バックアップと復元訓練](/run-server/self-hosting/backup-and-restore)

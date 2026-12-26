@@ -1,0 +1,198 @@
+---
+title: "Where the encryption key is kept"
+description: "Choose where the key that seals stored secrets is kept, and move to another key"
+pageId: "P46"
+docType: "Task"
+audience: "Installation operators"
+outcome: "Choose where the key that seals stored secrets is kept, and move to another key"
+---
+
+<a id="무엇을-하게-되나" />
+## What you will do
+
+Werft seals the model keys, MCP server credentials, and Slack and GitHub app secrets registered in the console before it stores them in the database. Here an installation operator chooses where the key that opens them is kept, and moves the values already stored to a new key.
+
+One setting names the key: `PLATFORM_SECRET_KEY`, or `PLATFORM_SECRET_KEY_FILE` to give it as a file. It takes either a 64-character hex key or the address of an AWS KMS key. An installation that runs on a hex key now has nothing to change.
+
+<a id="방식-고르기" />
+## Choose a method
+
+| | Environment variable or file | Key in Secrets Manager | AWS KMS key |
+| --- | --- | --- | --- |
+| Value in the setting | 64-character hex | 64-character hex (External Secrets fetches it) | `arn:aws:kms:<region>:<account>:key/<key id>` |
+| Installations | Compose, Kubernetes | Kubernetes | Compose, Kubernetes |
+| Where the key is | The installation's env file or Secret | AWS Secrets Manager and the cluster's Secret | AWS KMS; the key never leaves it |
+| AWS permissions needed | None | Read access for External Secrets | `kms:Encrypt` and `kms:Decrypt` for the API and Slack |
+| Record of values being opened | None | When the key was fetched | KMS calls in CloudTrail |
+| When the key service does not answer | No effect | Runs on with the key already fetched | Parts stop, as described [below](#kms가-답하지-않을-때) |
+| Needed to open a backup | The hex key of that time | The hex key of that time | The KMS key of that time and permission to use it |
+
+Secrets Manager and KMS work together. External Secrets then fetches the KMS key's address for `PLATFORM_SECRET_KEY`, and goes on fetching the other values, such as the database URL.
+
+With a KMS key, each stored value is sealed with a new data key of its own, and KMS wraps only that data key. The secret itself is never sent to KMS.
+
+<a id="준비물" />
+## Before you begin
+
+- A recent [backup](/run-server/self-hosting/backup-and-restore) and a copy of the current key
+- Time during which api and slack can be stopped
+- For KMS, one symmetric encryption key (`SYMMETRIC_DEFAULT`). Aliases are not accepted, so note the key's ARN. The key may be in another region than the installation; the region is read from the ARN
+
+<a id="단계" />
+## Steps
+
+<a id="1-aws-권한-주기" />
+### 1. Give the AWS permissions
+
+Give the IAM role that the API and Slack will use `kms:Encrypt` and `kms:Decrypt` on that one key, and nothing else.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["kms:Encrypt", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:<region>:<account>:key/<key id>"
+    }
+  ]
+}
+```
+
+Signing in to AWS works as it does for S3. If the container has a static AWS key, that key is used first; if it is this installation's S3 key, it needs the same KMS permissions. An installation whose key is for another object store, not for AWS, cannot use KMS.
+
+On **Kubernetes**, name the roles on two ServiceAccounts. Only the API with its scheduled jobs and Slack use them; session Pods do not. With `secrets.objectStoreKeys: true`, the API calls KMS with the AWS key in the Secret. Slack is not given that key, so it always needs the role.
+
+```yaml
+serviceAccounts:
+  api:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<api-role>
+  slack:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<slack-role>
+```
+
+On **Docker Compose**, give the permissions to the instance role of the server (EC2). For containers to receive the role, the hop limit of the instance metadata must be 2 or more. Session containers are on networks cut off from the outside, and the metadata address stays closed to the requests they send out.
+
+<a id="2-새로-설치할-때" />
+### 2. On a new installation
+
+Put the KMS key's ARN in `PLATFORM_SECRET_KEY` and install. On the first start the API has KMS wrap one work key and keeps it in the database. When several servers start together, only one is kept.
+
+<a id="3-이미-도는-설치를-옮길-때" />
+### 3. Move an installation that already runs
+
+The command is `master-key-rewrap.ts`, the same as in [Changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기). Either side takes a 64-character hex key or a KMS key's address, so it moves from hex to KMS, from KMS to hex, and from one KMS key to another.
+
+1. Take a backup, then stop api and slack as in [step 1 of that section](/run-server/self-hosting/recover#3-마스터-키-바꾸기).
+2. Make two files. `old-master-key` holds the current value of `PLATFORM_SECRET_KEY`, and `new-master-key` the key to move to. For KMS that is the ARN on one line.
+3. Run the command. On Compose, follow [step 3 of the same section](/run-server/self-hosting/recover#3-마스터-키-바꾸기) as it is.
+
+On Kubernetes the reconciler has no KMS permission, so run a Job once with the API's ServiceAccount. For `<control-host image>`, use the image the API runs now.
+
+```bash
+kubectl -n werft create secret generic werft-key-move \
+  --from-file=old=old-master-key --from-file=new=new-master-key
+kubectl apply -f werft-key-move.yaml
+kubectl -n werft logs -f job/werft-key-move
+```
+
+```yaml
+# werft-key-move.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: werft-key-move
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: werft-api
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: move
+          image: <control-host image>
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/master-key-rewrap.ts
+            - --old-key-file=/keys/old
+            - --new-key-file=/keys/new
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: werft, key: APP_DATABASE_URL}
+          volumeMounts:
+            - {name: keys, mountPath: /keys, readOnly: true}
+      volumes:
+        - name: keys
+          secret: {secretName: werft-key-move, defaultMode: 0440}
+```
+
+4. Check that `done` in the output is `true` and the exit code is 0. The command ends by opening every value once with the new key.
+5. Set `PLATFORM_SECRET_KEY` to the new key and start api and slack again. On Kubernetes, delete the Job and the Secret `werft-key-move`.
+
+If the move was cut off, run the same command again to go on. To give it up, swap the two files and run it to go back to the start. While a move is under way, or when the configured key is not the one the database uses, api and slack do not start and log what to do.
+
+As [that section](/run-server/self-hosting/recover#3-마스터-키-바꾸기) says, sign-ins and account links under way have to be started again after the key moves.
+
+<a id="kms가-답하지-않을-때" />
+## When KMS does not answer
+
+A value that has been opened is kept in memory for 5 minutes. While KMS does not answer, it is used for up to 1 hour from when it was opened. Settings shows admins the reason.
+
+| Situation | What happens |
+| --- | --- |
+| No answer (up to 1 hour) | Work goes on with values already opened. Opening a value for the first time and storing a new one fail with an error |
+| No answer (after 1 hour) | Slack replies, GitHub, MCP servers, SSO sign-in, and new sessions stop. Password sign-in and viewing the console work |
+| Key disabled, or no permission | At the next check the values in memory are dropped and the same things stop |
+
+It recovers by itself once KMS answers again; nothing has to be registered again. If KMS does not answer at startup, the api keeps asking without becoming ready. If the key is disabled or permission is missing, it logs the reason and exits.
+
+<a id="백업과-옛-키" />
+## Backups and old keys
+
+- **A backup opens only with the key in use when it was taken.** After a move, keep the old key for as long as you keep old backups. Configure the old key on an installation restored from an old backup.
+- **Disable a KMS key instead of deleting it.** Nobody can open values sealed with a deleted KMS key again. A disabled key can be enabled again.
+- To restore in another AWS account or region, you need permission to use the same KMS key from there.
+
+<a id="앞선-판으로-되돌리기" />
+## Go back to an earlier release
+
+**Before going back to an earlier release, an installation that moved to KMS first moves the key to 64-character hex with the same command.** A release that does not know KMS cannot open values sealed with a KMS key.
+
+1. Stop api and slack.
+2. Put the KMS key's address in `old-master-key` and a key made with `openssl rand -hex 32` in `new-master-key`, then run the command in [step 3](#3-이미-도는-설치를-옮길-때).
+3. Set `PLATFORM_SECRET_KEY` to the new hex key.
+4. Go back to the earlier release.
+
+If you already went back without moving the key, upgrade to the newer release again and follow this order from the start.
+
+<a id="확인" />
+## Verify
+
+- After a move, check that `done` is `true` and `stopped` is `null` in the JSON line from `master-key-rewrap.ts`.
+- Test one model connection in the console, and call an agent in Slack and check that it answers.
+
+<a id="자주-막히는-곳" />
+## Troubleshooting
+
+| Symptom | Cause and action |
+| --- | --- |
+| Does not start, with `must be the address of one key` | An alias or a cut-off ARN was given. Use the whole `arn:aws:kms:…:key/…` |
+| `holds another key than the one stored values are under` | The setting was changed but the values were not moved. Put the setting back, or move them with [step 3](#3-이미-도는-설치를-옮길-때) |
+| `stored values are being moved to another key` | The move has not finished. Keep api and slack stopped and run the same command again |
+| No AWS sign-in found on Compose | Check the instance role and that the metadata hop limit is 2 or more |
+
+<a id="다음에-읽을-곳" />
+## Read next
+
+- [Recover from failures](/run-server/self-hosting/recover)
+- [Back up and rehearse restoration](/run-server/self-hosting/backup-and-restore)

@@ -1,0 +1,185 @@
+---
+title: "암호화 키를 두는 곳"
+description: "저장한 비밀 값을 봉하는 키를 두는 방식을 고르고, 다른 키로 옮긴다"
+pageId: "P46"
+docType: "작업"
+audience: "설치 운영자"
+outcome: "저장한 비밀 값을 봉하는 키를 두는 방식을 고르고, 다른 키로 옮긴다"
+---
+
+## 무엇을 하게 되나
+
+Werft는 콘솔에 등록한 모델 키, MCP 서버의 인증 값, Slack과 GitHub 앱의 비밀을 DB에 봉해서 저장한다. 설치 운영자가 이 값을 여는 키를 어디에 둘지 고르고, 이미 저장한 값을 새 키로 옮긴다.
+
+키를 정하는 설정은 `PLATFORM_SECRET_KEY` 하나다. 파일로 줄 때는 `PLATFORM_SECRET_KEY_FILE`을 쓴다. 이 자리에 64자 hex 키나 AWS KMS 키의 주소 가운데 하나를 넣는다. 지금 64자 hex로 도는 설치는 바꿀 것이 없다.
+
+## 방식 고르기
+
+| | 환경 변수나 파일 | Secrets Manager에 둔 키 | AWS KMS 키 |
+| --- | --- | --- | --- |
+| 설정에 넣는 값 | 64자 hex | 64자 hex(External Secrets가 가져온다) | `arn:aws:kms:<region>:<account>:key/<key id>` |
+| 쓸 수 있는 설치 | Compose, Kubernetes | Kubernetes | Compose, Kubernetes |
+| 키가 있는 곳 | 설치의 env 파일이나 Secret | AWS Secrets Manager와 클러스터의 Secret | AWS KMS. 키는 KMS 밖으로 나오지 않는다 |
+| 필요한 AWS 권한 | 없음 | External Secrets의 읽기 권한 | API와 Slack의 `kms:Encrypt`, `kms:Decrypt` |
+| 값을 여는 기록 | 없음 | 키를 가져간 기록 | CloudTrail에 남는 KMS 호출 |
+| 키 서비스가 답하지 않을 때 | 영향 없음 | 이미 가져온 키로 계속 돈다 | [아래](#kms가-답하지-않을-때)처럼 일부가 멈춘다 |
+| 백업을 열 때 필요한 것 | 그때의 64자 hex | 그때의 64자 hex | 그때의 KMS 키와 그 키를 쓸 권한 |
+
+Secrets Manager와 KMS는 함께 쓸 수 있다. 그때는 External Secrets가 `PLATFORM_SECRET_KEY` 자리에 KMS 키의 주소를 가져오고, DB 접속 주소 같은 나머지 값도 전처럼 가져온다.
+
+KMS 키를 쓰면 저장하는 값마다 새 데이터 키를 만들어 봉하고, KMS는 그 데이터 키만 다시 싼다. 비밀 값 자체는 KMS로 보내지 않는다.
+
+## 준비물
+
+- 최근 [백업](/run-server/self-hosting/backup-and-restore)과, 지금 쓰는 키의 사본
+- api와 slack을 멈출 수 있는 시간
+- KMS를 쓰려면 대칭 암호화 키(`SYMMETRIC_DEFAULT`) 하나. 별칭(alias)은 받지 않으므로 키의 ARN을 적어 둔다. 설치와 다른 리전의 키도 쓸 수 있고, 리전은 ARN에서 읽는다
+
+## 단계
+
+### 1. AWS 권한 주기
+
+API와 Slack이 쓸 IAM 역할에 그 키 하나의 `kms:Encrypt`와 `kms:Decrypt`만 준다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["kms:Encrypt", "kms:Decrypt"],
+      "Resource": "arn:aws:kms:<region>:<account>:key/<key id>"
+    }
+  ]
+}
+```
+
+AWS에 로그인하는 방법은 S3 저장소와 같다. 컨테이너에 고정 AWS key가 있으면 그 key를 먼저 쓴다. 그 key가 이 설치의 S3용이면 그 key에도 같은 KMS 권한이 있어야 한다. S3 대신 다른 object store를 쓰느라 AWS의 것이 아닌 key를 넣은 설치는 KMS를 쓸 수 없다.
+
+**Kubernetes**에서는 ServiceAccount 둘에 역할을 적는다. 이 둘은 API와 그 정기 작업, Slack만 쓰고 세션 Pod는 쓰지 않는다. `secrets.objectStoreKeys: true`인 설치의 API는 Secret의 AWS key로 KMS를 부른다. Slack은 그 key를 받지 않으므로 늘 역할이 있어야 한다.
+
+```yaml
+serviceAccounts:
+  api:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<api-role>
+  slack:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<slack-role>
+```
+
+**Docker Compose**에서는 서버(EC2)의 인스턴스 역할에 권한을 준다. 컨테이너가 역할을 받으려면 인스턴스 메타데이터의 hop limit이 2 이상이어야 한다. 세션 컨테이너의 네트워크는 바깥과 떨어져 있고, 바깥으로 나가는 요청에서도 메타데이터 주소는 열리지 않는다.
+
+### 2. 새로 설치할 때
+
+`PLATFORM_SECRET_KEY`에 KMS 키의 ARN을 넣고 설치한다. 첫 시작 때 API가 KMS에서 작업 키 하나를 싸서 DB에 남긴다. 여러 서버가 동시에 떠도 하나만 남는다.
+
+### 3. 이미 도는 설치를 옮길 때
+
+옮기는 명령은 [마스터 키 바꾸기](/run-server/self-hosting/recover#3-마스터-키-바꾸기)와 같은 `master-key-rewrap.ts`다. 옛 키와 새 키 자리에 64자 hex와 KMS 키의 주소를 모두 쓸 수 있어 hex에서 KMS로, KMS에서 hex로, KMS 키에서 다른 KMS 키로 옮긴다.
+
+1. 백업을 받고 [같은 절의 1단계](/run-server/self-hosting/recover#3-마스터-키-바꾸기)처럼 api와 slack을 멈춘다.
+2. 파일 둘을 만든다. `old-master-key`에는 지금 `PLATFORM_SECRET_KEY`의 값을, `new-master-key`에는 옮길 키를 넣는다. KMS라면 ARN 한 줄이다.
+3. 명령을 돌린다. Compose에서는 [같은 절의 3단계](/run-server/self-hosting/recover#3-마스터-키-바꾸기)를 그대로 따른다.
+
+Kubernetes에서는 reconciler에 KMS 권한이 없으므로 API의 ServiceAccount로 도는 Job을 한 번 돌린다. `<control-host image>`에는 지금 API가 쓰는 이미지를 넣는다.
+
+```bash
+kubectl -n werft create secret generic werft-key-move \
+  --from-file=old=old-master-key --from-file=new=new-master-key
+kubectl apply -f werft-key-move.yaml
+kubectl -n werft logs -f job/werft-key-move
+```
+
+```yaml
+# werft-key-move.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: werft-key-move
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: werft-api
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
+      containers:
+        - name: move
+          image: <control-host image>
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/master-key-rewrap.ts
+            - --old-key-file=/keys/old
+            - --new-key-file=/keys/new
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: werft, key: APP_DATABASE_URL}
+          volumeMounts:
+            - {name: keys, mountPath: /keys, readOnly: true}
+      volumes:
+        - name: keys
+          secret: {secretName: werft-key-move, defaultMode: 0440}
+```
+
+4. 출력의 `done`이 `true`이고 종료 코드가 0인지 본다. 이 명령은 끝에서 모든 값을 새 키로 한 번씩 열어 본다.
+5. `PLATFORM_SECRET_KEY`를 새 키로 바꾸고 api와 slack을 다시 띄운다. Kubernetes에서는 Job과 Secret `werft-key-move`를 지운다.
+
+옮기는 도중에 끊겼으면 같은 명령을 다시 돌려 이어 간다. 그만두려면 두 파일을 바꿔 넣고 돌려 처음으로 되돌린다. 옮기는 중이거나 설정의 키와 DB가 쓰는 키가 다르면 api와 slack은 시작하지 않고 할 일을 로그에 적는다.
+
+키를 옮기면 [같은 절](/run-server/self-hosting/recover#3-마스터-키-바꾸기)에 적은 대로 진행 중이던 로그인과 계정 연결은 다시 해야 한다.
+
+## KMS가 답하지 않을 때
+
+한 번 연 값은 메모리에 5분 동안 두고 쓴다. KMS가 답하지 않는 동안에는 연 때부터 1시간까지 계속 쓴다. 설정에서 어드민에게 까닭이 보인다.
+
+| 상황 | 하던 일 |
+| --- | --- |
+| 답이 없음(1시간까지) | 이미 연 값으로 계속 돈다. 처음 여는 값과 새로 저장하는 값은 오류가 난다 |
+| 답이 없음(1시간 뒤) | Slack 답장, GitHub, MCP 서버, SSO 로그인, 새 세션이 멈춘다. 비밀번호 로그인과 콘솔 보기는 된다 |
+| 키가 꺼졌거나 권한이 없음 | 다음 확인 때 메모리의 값을 버리고 위와 같이 멈춘다 |
+
+KMS가 다시 답하면 스스로 돌아온다. 다시 등록할 값은 없다. 시작할 때 KMS가 답하지 않으면 api는 준비되지 않은 채로 다시 묻고, 키가 꺼졌거나 권한이 없으면 까닭을 로그에 적고 끝난다.
+
+## 백업과 옛 키
+
+- **백업은 그 백업을 받을 때의 키로만 열린다.** 키를 옮긴 뒤에도 옛 백업을 보관하는 동안에는 옛 키를 지우지 않는다. 옛 백업을 복원한 설치에는 옛 키를 설정한다.
+- **KMS 키는 삭제하지 말고 끈다.** 삭제한 KMS 키로 봉한 값은 누구도 다시 열 수 없다. 꺼 둔 키는 다시 켜면 된다.
+- 다른 AWS 계정이나 리전에서 복원하려면 그곳에서도 같은 KMS 키를 쓸 권한이 있어야 한다.
+
+## 앞선 판으로 되돌리기
+
+**KMS로 옮긴 설치는 앞선 판으로 되돌리기 전에 같은 명령으로 키를 먼저 64자 hex로 옮긴다.** KMS를 모르는 판은 KMS 키로 봉한 값을 열지 못한다.
+
+1. api와 slack을 멈춘다.
+2. `old-master-key`에 KMS 키의 주소를, `new-master-key`에 `openssl rand -hex 32`로 만든 키를 넣고 [3단계](#3-이미-도는-설치를-옮길-때)의 명령을 돌린다.
+3. `PLATFORM_SECRET_KEY`를 새 64자 hex로 바꾼다.
+4. 앞선 판으로 되돌린다.
+
+키를 옮기지 않고 이미 되돌렸으면 새 판을 다시 올린 뒤 위 순서를 처음부터 따른다.
+
+## 확인
+
+- 옮긴 뒤 `master-key-rewrap.ts`의 JSON 줄에서 `done`이 `true`, `stopped`가 `null`인지 본다.
+- 콘솔에서 모델 연결 하나를 시험하고, Slack에서 에이전트를 불러 답이 오는지 본다.
+
+## 자주 막히는 곳
+
+| 증상 | 원인과 조치 |
+| --- | --- |
+| `must be the address of one key`로 시작하지 않는다 | 별칭이나 잘린 ARN을 넣었다. `arn:aws:kms:…:key/…` 전체를 넣는다 |
+| `holds another key than the one stored values are under` | 설정만 바꾸고 값을 옮기지 않았다. 설정을 되돌리거나 [3단계](#3-이미-도는-설치를-옮길-때)로 옮긴다 |
+| `stored values are being moved to another key` | 옮기는 명령이 끝나지 않았다. api와 slack을 멈춘 채 같은 명령을 다시 돌린다 |
+| Compose에서 AWS 로그인을 찾지 못한다 | 인스턴스 역할과 메타데이터의 hop limit(2 이상)을 확인한다 |
+
+## 다음에 읽을 곳
+
+- [장애 복구](/run-server/self-hosting/recover)
+- [백업과 복원 훈련](/run-server/self-hosting/backup-and-restore)
