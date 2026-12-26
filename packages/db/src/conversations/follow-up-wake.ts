@@ -41,7 +41,7 @@ import { lockedDeletedSource } from "./deleted-sources.ts";
 import { followUpChain } from "./follow-up-chain.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import { threadWorkOver, threadWorkSession } from "./session-work.ts";
-import { followUpClosedToAsker } from "./turn-asker.ts";
+import { askerReaches, followUpClosedToAsker } from "./turn-asker.ts";
 import { wokenTurns } from "./turn-asks.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
@@ -554,6 +554,19 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     // Nor for a guest once guests are let in no more.
     if (await followUpClosedToAsker(tx, input.workspaceId, seen)) {
       return drop("channel_unreachable");
+    }
+    // One with no Werft user has no right of their own to lose.
+    if (
+      seen.asked_by_kind === "user" &&
+      !(await askerReaches(tx, {
+        workspaceId: input.workspaceId,
+        agentId: seen.agent_id,
+        channelId: seen.channel_id ?? "",
+        userId: seen.asked_by_id,
+        repositoryId: null,
+      }))
+    ) {
+      return drop("asker_gone");
     }
     if (place.rollout !== "on") return drop("conversation_off");
     if (input.block === "budget_refused") return drop("budget_refused");

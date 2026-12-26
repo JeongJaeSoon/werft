@@ -670,11 +670,16 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
                   state: "dropped",
                   end_reason: "provider_refused",
                 }),
+                followUp({
+                  ...ended,
+                  state: "dropped",
+                  end_reason: "asker_gone",
+                }),
               ],
               0,
-              4,
+              5,
             )
-          : page([], 0, 4),
+          : page([], 0, 5),
       ),
     );
     const reads = () =>
@@ -684,11 +689,14 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(await screen.findByText("지켜보는 일이 없습니다")).toBeDefined();
     expect(reads()).toEqual(["open"]);
     const user = await setupUser();
-    const fold = screen.getByRole("button", { name: "끝난 것 4" });
+    const fold = screen.getByRole("button", { name: "끝난 것 5" });
     await user.click(fold);
     const list = await screen.findByRole("table", { name: "끝난 것" });
     expect(reads()).toEqual(["open", "ended"]);
-    const rows = await bodyRows(list, 4);
+    const rows = await bodyRows(list, 5);
+    expect(rows[4]?.textContent).toContain(
+      "12월 14일 · 요청한 사람의 권한이 없어졌습니다",
+    );
     expect(rows[3]?.textContent).toContain(
       "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
     );

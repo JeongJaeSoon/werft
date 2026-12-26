@@ -27,6 +27,7 @@ import {
 import { sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import {
+  askerReaches,
   type BoundRow,
   bindingInChannel,
   boundOf,
@@ -48,7 +49,6 @@ import {
   threadCalledSinceStop,
   waitHeldByStop,
 } from "./stop-holds.ts";
-import { askerReaches } from "./topic-arm.ts";
 import {
   dropOpenEvent,
   isTopicWait,

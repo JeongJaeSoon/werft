@@ -533,6 +533,7 @@ describe("waking a due follow-up", () => {
 
   test("one a guest set, or asked for first, is dropped, its row kept; a member's in the same channel wakes, and with guest use open so does a guest's", async () => {
     await allowGuests(db, world.workspaceId, true);
+    await makeFixtureRelease(db, world);
     let threads = 0;
     const askedBy = async (
       kind: "guest" | "member",
@@ -583,6 +584,109 @@ describe("waking a due follow-up", () => {
       );
     }
   }, 60_000);
+
+  describe("[보안] for a person of the workspace", () => {
+    let userId: string;
+    let threads = 0;
+
+    /** One the person asked for, in a public channel of a published agent. */
+    const asked = async () => {
+      threads += 1;
+      const followUp = await due({
+        topic: await followUpThread(db, world, `1700000002.00000${threads}`),
+      });
+      await client.query(
+        `UPDATE conversation_follow_ups
+         SET asked_by_kind = 'user', asked_by_id = $2 WHERE id = $1`,
+        [followUp.id, userId],
+      );
+      return followUp;
+    };
+    const setDisabled = (disabled: boolean) =>
+      client.query(
+        `UPDATE memberships SET disabled_at = CASE WHEN $2 THEN now() END
+         WHERE user_id = $1`,
+        [userId, disabled],
+      );
+    const usedBy = (scope: "private" | "workspace") =>
+      client.query(
+        `INSERT INTO agent_usage (agent_id, workspace_id, scope)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (agent_id) DO UPDATE SET scope = excluded.scope`,
+        [world.agentId, world.workspaceId, scope],
+      );
+
+    beforeEach(async () => {
+      threads = 0;
+      await makeFixtureRelease(db, world);
+      userId = idOf(await person(db, world.workspaceId, "member"));
+    });
+
+    test("it wakes while they may use the agent", async () => {
+      expect((await wake(await asked())).outcome).toBe("issued");
+    });
+
+    test.each([
+      [
+        "who was deactivated",
+        () => setDisabled(true),
+        () => setDisabled(false),
+      ],
+      [
+        "who may not use the agent now",
+        () => usedBy("private"),
+        () => usedBy("workspace"),
+      ],
+    ])(
+      "one %s: it ends with that reason and no line, and never wakes again",
+      async (_who, lose, regain) => {
+        const followUp = await asked();
+        await lose();
+        expect(await wake(followUp)).toEqual(dropped("asker_gone"));
+        expect(await rowOf(followUp.id)).toEqual(droppedRow("asker_gone"));
+        const posts = await client.query("SELECT 1 FROM slack_outbox");
+        expect(posts.rows).toEqual([]);
+        await regain();
+        expect(await wake(followUp)).toEqual({ outcome: "gone" });
+        expect(await ownTurns()).toEqual([]);
+        expect((await wake(await asked())).outcome).toBe("issued");
+      },
+    );
+
+    test("one removed from the workspace: it ends with that reason", async () => {
+      const followUp = await asked();
+      await client.query("DELETE FROM memberships WHERE user_id = $1", [
+        userId,
+      ]);
+      expect(await wake(followUp)).toEqual(dropped("asker_gone"));
+    });
+
+    test("a read of their right that fails ends nothing: the next one wakes it", async () => {
+      const followUp = await asked();
+      await client.query("ALTER TABLE agent_usage RENAME TO agent_usage_away");
+      await expect(wake(followUp)).rejects.toThrow();
+      await client.query("ALTER TABLE agent_usage_away RENAME TO agent_usage");
+      expect((await rowOf(followUp.id))?.state).toBe("pending");
+      expect((await wake(followUp)).outcome).toBe("issued");
+    });
+
+    test.each(["guest", "external"] as const)(
+      "one Slack now says is %s is held to the guest setting, and one it says nothing of is as they were",
+      async (kind) => {
+        await allowGuests(db, world.workspaceId, true);
+        const untold = await asked();
+        const followUp = await asked();
+        await linkSlackAccount(db, { ...world, userId, kind: "untold" });
+        expect((await wake(untold)).outcome).toBe("issued");
+        await linkSlackAccount(db, { ...world, userId, kind });
+        const letIn = await asked();
+        expect((await wake(followUp)).outcome).toBe("dropped");
+        expect((await withGuestUseOpen(() => wake(letIn))).outcome).toBe(
+          "issued",
+        );
+      },
+    );
+  });
 
   test.each(["shadow", "off"])(
     "a conversation rollout of %s drops it: conversation_off",

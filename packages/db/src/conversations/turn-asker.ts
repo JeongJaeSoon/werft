@@ -1,9 +1,36 @@
 import type { SlackUserKind } from "@werft-ai/contracts";
+import type { ConversationWaitStore } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { guestTurnClosed, heldRequesterKind } from "../access-control/index.ts";
+import {
+  callerReachesRepository,
+  guestTurnClosed,
+  heldRequesterKind,
+  turnSubmitter,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { usageOf } from "../usage/index.ts";
 import { wokenTurns } from "./turn-asks.ts";
+
+/**
+ * `ConversationWaitStore.askerReaches`, asked again as what a person asked
+ * for in a thread wakes. A read that fails throws: it says nothing of them.
+ */
+export async function askerReaches(
+  db: Database,
+  asked: Parameters<ConversationWaitStore["askerReaches"]>[0],
+): Promise<boolean> {
+  const { workspaceId, agentId, userId } = asked;
+  const who = await turnSubmitter(db, workspaceId, userId, null, null);
+  if (who === null) return false;
+  const usage = await usageOf(db, { workspaceId, agentId, who, lock: false });
+  if (!usage.allowed) return false;
+  const { repositoryId } = asked;
+  return (
+    repositoryId === null ||
+    callerReachesRepository(db, { ...asked, repositoryId })
+  );
+}
 
 /** Whom a follow-up is for: the turn that set it and who asked first. */
 type FollowUpAsker = {

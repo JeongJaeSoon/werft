@@ -66,6 +66,7 @@ const REASON_LABEL = {
   agent_stopped: "agent.followUps.reason.agent_stopped",
   no_admin: "agent.followUps.reason.no_admin",
   channel_unreachable: "agent.followUps.reason.channel_unreachable",
+  asker_gone: "agent.followUps.reason.asker_gone",
   channel_shared: "agent.followUps.reason.channel_shared",
   sharing_unconfirmed: "agent.followUps.reason.sharing_unconfirmed",
   conversation_off: "agent.followUps.reason.conversation_off",
