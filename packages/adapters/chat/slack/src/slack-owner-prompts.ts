@@ -51,6 +51,7 @@ export function enqueueSlackOwnerPrompts(deps: {
     const message =
       slackThreadPostCard(prompt, {
         locale,
+        threadTs: due.threadTs,
         hold: due.hold,
         ...linkUrl,
         guard,

@@ -4,6 +4,7 @@ import {
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
+  SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
 import type {
   LinkedSubject,
@@ -36,6 +37,7 @@ describe("the card a turn's requester alone sees", () => {
     askId,
     requesterSlackUserId: "U0ASKED",
     serverName: "Linear",
+    threadTs: "1700.0001",
     kind: "open" as McpAskCardKind,
     connectUrl: "https://app.example/settings/linked-accounts",
   };
@@ -62,6 +64,39 @@ describe("the card a turn's requester alone sees", () => {
       { a: askId, c: "decline" },
     ]);
   });
+
+  test.each([
+    [
+      "ko",
+      "이 채널에서 <@U0ASKED> 님의 Linear 계정을 쓸까요?",
+      "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
+    ],
+    [
+      "en",
+      "Use your Linear account in this channel?",
+      "Connect it on the web, then ask again in this channel.",
+    ],
+    [
+      "ja",
+      "このチャンネルで<@U0ASKED>さんのLinearアカウントを使いますか？",
+      "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
+    ],
+  ] as const)(
+    "calls a code channel a channel (%s)",
+    (locale, head, needsHow) => {
+      const there = { ...base, locale, threadTs: SLACK_CHANNEL_THREAD_TS };
+      const linesOf = (kind: McpAskCardKind) =>
+        slackMcpAskCard({ ...there, kind }).text.split("\n");
+      expect(linesOf("open")).toEqual([
+        head,
+        said("open", locale).lines[1] ?? "",
+      ]);
+      expect(linesOf("connect")).toEqual([
+        said("connect", locale).lines[0] ?? "",
+        needsHow,
+      ]);
+    },
+  );
 
   test.each(["guest", "unknown", "admin"] as const)(
     "does not offer [allow] where every answer is shown first (%s), and says why",

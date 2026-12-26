@@ -4,6 +4,7 @@ import {
   parseSessionId,
   parseUserId,
   parseWorkspaceId,
+  SLACK_CHANNEL_THREAD_TS,
   SLACK_INTERACTION_ACTIONS,
   type SlackEphemeralBlockActionsPayload,
   slackOwnAccountText,
@@ -52,7 +53,7 @@ beforeEach(() => {
   results = [];
 });
 
-async function press(actionId: string, threadTs: string | undefined = THREAD) {
+async function press(actionId: string, threadTs: string | null = THREAD) {
   let work: Promise<void> | undefined;
   const helpers = {
     ok: (result: string) => ({ kind: "ok", result }),
@@ -120,7 +121,7 @@ async function press(actionId: string, threadTs: string | undefined = THREAD) {
       type: "message",
       is_ephemeral: true,
       message_ts: "1700000000.000200",
-      ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+      ...(threadTs === null ? {} : { thread_ts: threadTs }),
     },
     response_url: "https://hooks.slack.com/actions/1",
     actions: [{ action_id: actionId, value: JSON.stringify(VALUE) }],
@@ -158,6 +159,19 @@ describe("a press by the person whose card it is", () => {
     standing = state;
     expect(await press(threadPostAllow)).toBe("already");
     expect(cards).toEqual([card]);
+  });
+
+  test("not to post, in a code channel, speaks of the channel", async () => {
+    attached = {
+      agentId: AGENT,
+      channelId: CHANNEL,
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+    };
+    // Slack names no thread for what is posted in the channel itself.
+    expect(await press(threadPostDeny, null)).toBe("answered");
+    expect(cards).toEqual([
+      `채널에 올리지 않았어요. 답은 <${WEB}|웹에서 볼 수 있어요>.`,
+    ]);
   });
 
   test.each(["refused:FORBIDDEN", new Error("no database")])(

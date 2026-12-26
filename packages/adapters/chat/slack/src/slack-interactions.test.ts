@@ -3406,33 +3406,44 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     },
   );
 
-  test("declined in a code channel, the line says another channel is where to ask again", async () => {
-    await sendAlone(
-      alone(
-        SLACK_INTERACTION_ACTIONS.mcpAskDecline,
-        { a: askId, c: "decline" },
-        LINKED,
-        // Slack names no thread for what is posted in the channel itself.
-        { thread_ts: undefined },
-      ),
-      {
-        mcpAsks,
-        answerPress,
-        codeChannels: { isOpen: async () => true } as unknown as NonNullable<
-          SlackInteractionDeps["codeChannels"]
-        >,
-      },
-    );
-    expect(after[0]).toMatchObject([
-      expect.any(String),
-      {
-        text: slackOwnAccountText("en", "declinedInChannel", {
-          name: `<@${LINKED}>`,
-          server: "Linear",
-        }),
-      },
-    ]);
-  });
+  test.each([
+    [
+      SLACK_INTERACTION_ACTIONS.mcpAskAllow,
+      "allow",
+      "I'll use your Linear account. I won't ask about it again in this channel.",
+    ],
+    [
+      SLACK_INTERACTION_ACTIONS.mcpAskReview,
+      "review",
+      "I'll use your Linear account and show you each answer before posting it. I won't ask about the account again in this channel.",
+    ],
+    [
+      SLACK_INTERACTION_ACTIONS.mcpAskDecline,
+      "decline",
+      "I won't use your Linear account in this channel. If you change your mind, ask in a new message in another channel.",
+    ],
+  ] as const)(
+    "after %s in a code channel, the line speaks of the channel",
+    async (actionId, choice, text) => {
+      await sendAlone(
+        alone(
+          actionId,
+          { a: askId, c: choice },
+          LINKED,
+          // Slack names no thread for what is posted in the channel itself.
+          { thread_ts: undefined },
+        ),
+        {
+          mcpAsks,
+          answerPress,
+          codeChannels: { isOpen: async () => true } as unknown as NonNullable<
+            SlackInteractionDeps["codeChannels"]
+          >,
+        },
+      );
+      expect(after[0]).toMatchObject([expect.any(String), { text }]);
+    },
+  );
 
   test("a card Slack will not change is told beside, and the choice is still done", async () => {
     await sendAlone(

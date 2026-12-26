@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/platform";
 import { holdsUnseen, REDACTED } from "@werft-ai/system";
 import { slackShowsNothing } from "./outbox-delivery.ts";
+import { ownAccountWordAt } from "./slack-account-ask.ts";
 import {
   type SlackTextGuard,
   slackAnswerBlocks,
@@ -77,6 +78,8 @@ export function slackThreadPostCard(
   prompt: SlackPrompt,
   options: {
     locale: UserLocale;
+    /** Where an allow posts it. */
+    threadTs: string;
     hold: ThreadPostHold;
     linkUrl?: string;
     guard: SlackTextGuard;
@@ -85,7 +88,10 @@ export function slackThreadPostCard(
   if (prompt.kind !== "permission") return null;
   if (prompt.tool !== THREAD_POST_REQUEST_TOOL) return null;
   const say = (word: SlackOwnAccountWord) =>
-    slackOwnAccountText(options.locale, word);
+    slackOwnAccountText(
+      options.locale,
+      ownAccountWordAt(options.threadTs, word),
+    );
   const link = linkOf(options.linkUrl ?? null);
   const value = slackPromptValue(prompt);
   const answer = answerBlocks(prompt.input, options.guard);

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  SurfaceOutboxClaim,
-  SurfaceOutboxEntry,
-  SurfaceOutboxStore,
-  SurfaceOwnerPrompt,
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
+import {
+  type SurfaceOutboxClaim,
+  type SurfaceOutboxEntry,
+  type SurfaceOutboxStore,
+  type SurfaceOwnerPrompt,
+  THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -42,11 +44,11 @@ const owned: SurfaceOwnerPrompt = {
   },
 };
 
-async function ownerRows() {
+async function ownerRows(due = owned) {
   const rows: SurfaceOutboxEntry[] = [];
   const count = await enqueueSlackOwnerPrompts({
     outbox: {
-      unpromptedOwnerRequests: async () => [owned],
+      unpromptedOwnerRequests: async () => [due],
       enqueue: async (entry) => {
         rows.push(entry);
         return "enqueued";
@@ -104,6 +106,24 @@ describe("an attached session's card", () => {
     expect(rows[0]?.body.blocks).toEqual(linked[0]?.body.blocks);
     expect(rows[0]?.body.text).toBe(linked[0]?.body.text);
     expect(JSON.stringify(rows[0]?.body.blocks)).toContain(RAW);
+  });
+
+  test("of a post names the place it would go to", async () => {
+    const prompt = {
+      ...owned.prompt,
+      tool: THREAD_POST_REQUEST_TOOL,
+      input: { text: "The summary." },
+    } as SurfaceOwnerPrompt["prompt"];
+    const { rows } = await ownerRows({ ...owned, prompt });
+    expect(rows[0]?.body.text).toStartWith("Post this answer to the thread?");
+    const there = await ownerRows({
+      ...owned,
+      prompt,
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+    });
+    expect(there.rows[0]?.body.text).toStartWith(
+      "Post this answer to the channel?",
+    );
   });
 });
 

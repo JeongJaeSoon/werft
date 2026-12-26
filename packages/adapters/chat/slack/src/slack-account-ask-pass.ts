@@ -1,8 +1,4 @@
-import {
-  DEFAULT_USER_LOCALE,
-  isChannelThread,
-  slackOwnAccountText,
-} from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE, slackOwnAccountText } from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskPassStore,
@@ -16,6 +12,7 @@ import type {
 import {
   type McpAskCardKind,
   mcpAskOffered,
+  ownAccountWordAt,
   slackMcpAskCard,
 } from "./slack-account-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -103,11 +100,14 @@ export function createSlackAccountAskPass(deps: {
         ? SLACK_OUTBOX_MESSAGES[locale].uncertain
         : slackOwnAccountText(
             locale,
-            turn.post === undefined
-              ? "silent"
-              : turn.post.end === "guest"
-                ? "changed"
-                : "dropped",
+            ownAccountWordAt(
+              turn.threadTs,
+              turn.post === undefined
+                ? "silent"
+                : turn.post.end === "guest"
+                  ? "changed"
+                  : "dropped",
+            ),
             web === undefined ? {} : { web },
           ),
     );
@@ -136,7 +136,7 @@ export function createSlackAccountAskPass(deps: {
     }
     const locale = due.locale ?? DEFAULT_USER_LOCALE;
     if (now.chosen === "decline") {
-      const still = isChannelThread(due.threadTs) ? "stillInChannel" : "still";
+      const still = ownAccountWordAt(due.threadTs, "still");
       const text = slackOwnAccountText(locale, still, {
         name: mention(due.requesterSlackUserId),
         server: escapeMrkdwn(due.serverName),
@@ -158,6 +158,7 @@ export function createSlackAccountAskPass(deps: {
       askId: due.id,
       requesterSlackUserId: due.requesterSlackUserId,
       serverName: due.serverName,
+      threadTs: due.threadTs,
       kind,
       ...(deps.connectUrl === "" ? {} : { connectUrl: deps.connectUrl }),
     });
