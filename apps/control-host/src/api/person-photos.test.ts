@@ -492,6 +492,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
           }),
           {} as never,
           {} as never,
+          {} as never,
         );
         registerMemberRoutes(
           router,
