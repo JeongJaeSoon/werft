@@ -11,6 +11,7 @@ import type { EgressAuthorizerDeps, ProviderLineAsker } from "./deps.ts";
 import {
   countOf,
   EGRESS_ASK_AGAIN_HEADER,
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_LINE_CALLER_WAITS,
   EGRESS_LINE_CALLER_WAITS_HEADER,
@@ -23,6 +24,8 @@ import { undecided } from "./http.ts";
 
 /** The refusal of a call larger than all its provider gives in a minute. */
 export const PROVIDER_REQUEST_TOO_LARGE = "provider_request_too_large";
+/** Why a turn's call waits: other calls hold the budget it needs. */
+export const BUDGET_HELD = "budget_held";
 
 type ProviderDeps = Pick<
   EgressAuthorizerDeps,
@@ -104,8 +107,15 @@ export async function authorizeProvider(
     ),
     registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
     registeredUpstreamRoutes: proxyKeepsTo(request, REGISTERED_UPSTREAM_ROUTES),
+    waitsForBudget: request.headers.get(EGRESS_BUDGET_WAIT_HEADER) !== null,
   });
   if (called !== null && "outcome" in called) {
+    if (called.outcome === "budget_held") {
+      return undecided(
+        "Other calls hold what this one needs of the budget; the call waits for them",
+        BUDGET_HELD,
+      );
+    }
     const refusal = meteredCallRefusal(called);
     deps.logger[refusal.level](
       "Conversation turn call refused",
