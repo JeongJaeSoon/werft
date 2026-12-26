@@ -12,6 +12,7 @@ const NOTHING: LookAroundReadEvidence = {
   requests: [],
   readRefusedHere: false,
   tools: [],
+  toolRecords: "in",
   channels: [],
 };
 const place = (kind: "code" | "issues" | "ci") => ({
@@ -72,7 +73,20 @@ describe("lookAroundPlaceUnread", () => {
       "refused",
     ],
     ["searched", [["/search/issues?q=*", 200]], undefined],
-  ] as [string, Parameters<typeof read>[1][], LookAroundUnread | null][])(
+    ["by its number", [["/repositories/7/issues?page=*", 200]], undefined],
+    ["across an owner", [["/orgs/acme/issues", 200]], undefined],
+    ["another owner's", [["/repos/other/app/issues", 200]], "not_read"],
+    ["code searched", [["/search/code?q=*", 200]], "not_read"],
+    ["a search refused", [["/search/issues?q=*", 403]], "untraced"],
+    [
+      "refused, a later one not over yet",
+      [
+        ["/repos/acme/app/issues", 403],
+        ["/repos/acme/app/issues", null],
+      ],
+      undefined,
+    ],
+  ] as [string, Parameters<typeof read>[1][], ReturnType<typeof read>][])(
     "issues: %s",
     (_, asked, expected) => {
       expect(read("issues", ...asked)).toBe(expected);
@@ -105,13 +119,19 @@ describe("lookAroundPlaceUnread", () => {
       undefined,
     );
     expect(read("code")).toBe("not_read");
+    for (const path of ["/search/code?q=*", "/search/commits?q=*"]) {
+      expect([read("code", [path, 200]), read("ci", [path, 200])]).toEqual([
+        undefined,
+        "not_read",
+      ]);
+    }
   });
 
-  test("a read of GitHub that Werft itself refused is no place left alone", () => {
+  test("a read of GitHub that Werft itself refused may have been of any place not read", () => {
     const refusedHere = { ...NOTHING, readRefusedHere: true };
     const named = { repo, server: null };
     expect(lookAroundPlaceUnread(place("issues"), named, refusedHere)).toBe(
-      "failed",
+      "untraced",
     );
     expect(
       lookAroundPlaceUnread(place("issues"), named, {
@@ -140,6 +160,30 @@ describe("lookAroundPlaceUnread", () => {
     expect(called(["mcp__tracker2__list", "ok"])).toBe("not_read");
   });
 
+  test("a workspace server is not said to be unread before every call is on record", () => {
+    const source = { id: "s1", kind: "connector", serverId: "m1" } as const;
+    for (const toolRecords of ["coming", "late"] as const) {
+      const said = (...outcomes: string[]) =>
+        lookAroundPlaceUnread(
+          source,
+          { repo: null, server: "tracker" },
+          {
+            ...NOTHING,
+            toolRecords,
+            tools: outcomes.map((outcome) => ({
+              name: "mcp__tracker__list",
+              outcome,
+            })),
+          },
+        );
+      expect([said(), said("failed"), said("failed", "ok")]).toEqual([
+        undefined,
+        undefined,
+        null,
+      ]);
+    }
+  });
+
   test("past tasks cannot be read yet, and a channel is as it was read", () => {
     const named = { repo: null, server: null };
     expect(
@@ -160,7 +204,7 @@ describe("nextPlaceRead", () => {
   const PLACE = { sourceId: "s1", kind: "issues", name: "acme/app" } as const;
   /** What each run in turn tells the channel; `card`: what the draft said. */
   const told = (
-    runs: (LookAroundUnread | null | undefined)[],
+    runs: Parameters<typeof nextPlaceRead>[1][],
     card: LookAroundUnread | null = null,
   ) => {
     let last: Pick<LookAroundPlaceRead, "unreadRuns" | "notReadRuns" | "told"> =
@@ -205,16 +249,42 @@ describe("nextPlaceRead", () => {
       "unread - - -",
     ],
     [
+      "requests that may have been for it are told on the second run in a row, once",
+      ["untraced", "untraced", "untraced"],
+      "- unread -",
+    ],
+    [
+      "they count with a run that asked for nothing",
+      ["not_read", "untraced"],
+      "- unread",
+    ],
+    [
+      "a run whose records did not come is not counted",
+      ["not_read", undefined, undefined, "not_read"],
+      "- - - unread",
+    ],
+    [
       "a run nothing tells of changes nothing",
       ["refused", undefined, "refused", "refused", undefined, null],
       "unread - - - - readable",
     ],
-  ] as [string, (LookAroundUnread | null)[], string][])(
+  ] as [string, Parameters<typeof nextPlaceRead>[1][], string][])(
     "%s",
     (_, runs, expected) => {
       expect(told(runs).join(" ")).toBe(expected);
     },
   );
+
+  test("a place that requests may have been for is on record with no reason", () => {
+    const before = { unreadRuns: 0, notReadRuns: 1, told: null };
+    expect(nextPlaceRead(PLACE, "untraced", before)).toEqual({
+      ...PLACE,
+      unreadRuns: 1,
+      notReadRuns: 2,
+      told: "not_read",
+      news: "unread",
+    });
+  });
 
   test("what the card said is not said again, and another reason is", () => {
     expect(told(["refused", "not_read", "not_read"], "refused")).toEqual([

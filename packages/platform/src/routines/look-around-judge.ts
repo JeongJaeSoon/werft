@@ -12,7 +12,8 @@ import type {
 /**
  * Judges which of its places each look-around run that is over read, and
  * keeps that with the run, with what its channel is to be told. A run that
- * could not be judged now is left for the next pass, and is over all the same.
+ * cannot be judged now, or not yet, is left for the next pass, and is over all
+ * the same.
  */
 export function lookAroundJudge(deps: {
   store: LookAroundReadStore;
@@ -40,6 +41,30 @@ export function lookAroundJudge(deps: {
       const watched = await deps.watched(routine);
       if ("unreadable" in watched) off = watched.unreadable;
     }
+    const judged = sources.map((source) => {
+      const repo = repoOf(source);
+      const server =
+        source.kind === "connector"
+          ? (servers.find(
+              ({ serverId }) =>
+                serverId.toLowerCase() === source.serverId.toLowerCase(),
+            )?.name ?? null)
+          : null;
+      const unread = skipped
+        ? off.includes(source.id)
+          ? ("turned_off" as const)
+          : undefined
+        : lookAroundPlaceUnread(source, { repo, server }, evidence);
+      return { source, repo, server, unread };
+    });
+    // Kept once, so not before what a server's tools answered can be known.
+    if (
+      !skipped &&
+      evidence.toolRecords === "coming" &&
+      judged.some(({ server, unread }) => server !== null && unread !== null)
+    ) {
+      return;
+    }
     const before = await store.before(runId);
     const card =
       before === null
@@ -47,21 +72,8 @@ export function lookAroundJudge(deps: {
         : new Map<string, LookAroundUnread>();
     await store.keep(
       runId,
-      sources.map((source) => {
-        const repo = repoOf(source);
-        const server =
-          source.kind === "connector"
-            ? (servers.find(
-                ({ serverId }) =>
-                  serverId.toLowerCase() === source.serverId.toLowerCase(),
-              )?.name ?? null)
-            : null;
-        const unread = skipped
-          ? off.includes(source.id)
-            ? "turned_off"
-            : undefined
-          : lookAroundPlaceUnread(source, { repo, server }, evidence);
-        return nextPlaceRead(
+      judged.map(({ source, repo, server, unread }) =>
+        nextPlaceRead(
           {
             sourceId: source.id,
             kind: source.kind,
@@ -73,8 +85,8 @@ export function lookAroundJudge(deps: {
             notReadRuns: 0,
             told: card.get(source.id) ?? null,
           },
-        );
-      }),
+        ),
+      ),
     );
   };
 
@@ -97,7 +109,7 @@ function nameOf(
   source: LookAroundSource,
   repo: RepoRef | null,
   server: string | null,
-  unread: LookAroundUnread | null | undefined,
+  unread: ReturnType<typeof lookAroundPlaceUnread>,
   channels: readonly { sourceId: string; name: string | null }[],
 ): string {
   switch (source.kind) {

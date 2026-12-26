@@ -11,6 +11,11 @@ import { rowsOf } from "../statement-rows.ts";
 
 /** How long after a run its last requests and tool calls may still come in. */
 const RECORDS_SETTLE_SEC = 30;
+/**
+ * How long a run waits for its tool calls to be counted. A run's proposals
+ * wait for it no longer than `JUDGED_WITHIN_SEC` of look-around-posts.ts.
+ */
+const TOOL_RECORDS_WAIT_SEC = 100;
 /** Past this, what a run could not read is no news any more. */
 const JUDGED_WITHIN = "1 hour";
 
@@ -89,6 +94,23 @@ export function createPostgresLookAroundReads(
             AND c.created_at <= rr.ended_at
           WHERE rr.id = ${runId}::uuid AND starts_with(c.name, 'mcp__')`),
       );
+      // `projectToolCalls` fills tool_calls later, and has read every event up
+      // to `applied_through`.
+      const [records] = rowsOf<{
+        state: LookAroundReadEvidence["toolRecords"];
+      }>(
+        await db.execute(sql`
+          SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM events e
+              WHERE e.session_id = rr.session_id
+                AND e.type IN ('tool_use', 'tool_result')
+                AND e.created_at <= rr.ended_at
+                AND e.id > coalesce((SELECT applied_through
+                  FROM tool_call_progress WHERE id = 1), 0)) THEN 'in'
+            WHEN rr.ended_at > now()
+              - ${TOOL_RECORDS_WAIT_SEC} * interval '1 second' THEN 'coming'
+            ELSE 'late' END AS state
+          FROM routine_runs rr WHERE rr.id = ${runId}::uuid`),
+      );
       const repositories = rowsOf<{ id: string }>(
         await db.execute(sql`
           SELECT s.repository_id AS id
@@ -127,6 +149,7 @@ export function createPostgresLookAroundReads(
           endReason: end_reason,
         })),
         tools,
+        toolRecords: records?.state ?? "late",
         channels: channels.map((channel) => ({
           sourceId: channel.source_id,
           name: channel.channel_name,

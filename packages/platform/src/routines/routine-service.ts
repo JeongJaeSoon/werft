@@ -11,6 +11,7 @@ import type {
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
+  RoutineRun,
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
@@ -43,6 +44,7 @@ import type {
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels } from "./look-around-channels.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
@@ -253,11 +255,34 @@ export function createRoutineService(deps: {
     const viewer = await conversationViewerFor(authorization, caller, [
       agentId,
     ]);
-    const guest = viewer.guest !== undefined;
+    // A key's own reading of sessions says whether its maker is a guest.
+    const person = caller.subject.principal?.kind === "user";
+    const guest =
+      viewer.guest !== undefined ||
+      (!person &&
+        (await viewerFor(authorization, caller)).viewer.guest !== undefined);
     return Object.assign(
       (routine: RoutineRecord) => routineView(routine, { readable, guest }),
       {
         guest,
+        /**
+         * What the caller is told of a place a run did not read: why, unless
+         * they are a guest or cannot be told not to be one, who hear only of
+         * a place whose name is theirs to see.
+         */
+        unread: ({
+          sourceId,
+          kind,
+          unread,
+        }: LookAroundPlaceRead): NonNullable<RoutineRun["unread_places"]> => {
+          if (!unread) return [];
+          if (!guest && !(person && viewer.userId === null)) {
+            return [{ source_id: sourceId, reason: unread }];
+          }
+          return kind === "channel" || kind === "connector"
+            ? []
+            : [{ source_id: sourceId }];
+        },
         // Whoever is told less than the whole routine is not told whose it is.
         maker: async (routine: RoutineRecord) =>
           readable && !guest ? store.makerOf(routine) : [],
@@ -811,11 +836,7 @@ export function createRoutineService(deps: {
           ...(run.placeReads === null
             ? {}
             : {
-                unread_places: run.placeReads.flatMap((place) =>
-                  place.unread && !(view.guest && place.kind === "channel")
-                    ? [{ source_id: place.sourceId, reason: place.unread }]
-                    : [],
-                ),
+                unread_places: run.placeReads.flatMap(view.unread),
               }),
           github_write_blocked_at: null,
         })),

@@ -48,8 +48,8 @@ function unreadNotice(
   reads: readonly LookAroundPlaceRead[] | null,
   routine?: string,
 ) {
-  const unread = (reads ?? []).flatMap(({ kind, name, news, unread }) =>
-    news === "unread" && unread ? [{ kind, name, reason: unread }] : [],
+  const unread = (reads ?? []).flatMap(({ kind, name, news, told }) =>
+    news === "unread" && told ? [{ kind, name, reason: told }] : [],
   );
   const readable = (reads ?? []).filter(({ news }) => news === "readable");
   return unread.length + readable.length === 0

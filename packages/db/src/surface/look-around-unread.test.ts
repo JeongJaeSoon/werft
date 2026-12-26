@@ -13,6 +13,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresLookAroundReads } from "../routines/look-around-reads.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import { projectToolCalls } from "../sessions/tool-calls.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -316,7 +317,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     ).toEqual([["not_read"], ["not_read"], ["not_read"]]);
   });
 
-  test("a repository the session worked in or attached is code read, and a GitHub read Werft refused is told at once", async () => {
+  test("a repository the session worked in or attached is code read, and a GitHub read Werft refused, of a place not known, is told on the second run in a row", async () => {
     const code: LookAroundSource = {
       id: randomUUID(),
       kind: "code",
@@ -340,8 +341,99 @@ describe("which places a look-around run read, and what its channel is told", ()
     const runId = await run(id);
     await judge();
     await post();
-    expect(await readsOf(runId)).toEqual([null, "failed"]);
-    expect(await said()).toHaveLength(1);
+    expect(await readsOf(runId)).toEqual([null, undefined]);
+    expect(await said()).toEqual([]);
+    const second = await run(id);
+    await judge();
+    await post();
+    expect(await readsOf(second)).toEqual([null, undefined]);
+    expect((await said()).map(({ body }) => body.for_members)).toEqual([
+      "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (it could not be read, or was not read, this time)",
+    ]);
+  });
+
+  /** The engine's events of one call of the server's tool that answered. */
+  const answered = async () => {
+    const at = new Date(Date.now() - 120_000);
+    const of = (type: string, payload: object) => ({
+      sessionId: world.sessionId,
+      attemptId: null,
+      sourceSequence: null,
+      occurredAt: at,
+      createdAt: at,
+      type,
+      payload: { type, ...payload },
+    });
+    await db.insert(schema.events).values([
+      of("tool_use", {
+        tool_call: { id: "t1", name: "mcp__tracker__list", input: {} },
+      }),
+      of("tool_result", {
+        tool_result: { tool_call_id: "t1", is_error: false, text: "x" },
+      }),
+    ] as never);
+  };
+  const project = async () => {
+    await client.query(
+      "UPDATE neutral_field_progress SET filled_through = 9223372036854775807 WHERE id = 1",
+    );
+    await projectToolCalls(db, { batchSize: 1000, budgetMs: 5000 });
+  };
+
+  test("a run waits to be judged until its tool calls are on record", async () => {
+    const { id } = await lookAround([TRACKER]);
+    await answered();
+    const runId = await run(id);
+    await judge();
+    expect(await readsOf(runId)).toBeUndefined();
+    await project();
+    await judge();
+    expect(await readsOf(runId)).toEqual([null]);
+  });
+
+  test("a run whose tool calls are not on record in time tells nothing of the server, and is not counted", async () => {
+    const { id } = await lookAround([TRACKER, ISSUES]);
+    await asked("/repos/acme/app/issues", 200);
+    const earlier = await run(id);
+    await judge();
+    await answered();
+    const late = await run(id, { endedAgo: "110 seconds" });
+    await judge();
+    await post();
+    expect(await readsOf(earlier)).toEqual(["not_read", null]);
+    expect(await readsOf(late)).toEqual([undefined, null]);
+    expect(await said()).toEqual([]);
+  });
+
+  test("[보안] a run that watched another channel tells it in the home channel, to members alone", async () => {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         listen, ceiling_actions, ceiling_disclosure, status)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C0HOME',
+         'public_channel', 'on', true, 'mention', '{}', 'full', 'ready')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    const other: LookAroundSource = {
+      id: randomUUID(),
+      kind: "channel",
+      channelId: "C2",
+    };
+    const { id } = await lookAround([ISSUES, other]);
+    await asked("/repos/acme/app/issues", 403);
+    const runId = await run(id);
+    await client.query(
+      `INSERT INTO look_around_channels (run_id, source_id, channel_id, state,
+         reason) VALUES ($1, $2, 'C2', 'skipped', 'private_channel')`,
+      [runId, other.id],
+    );
+    await judge();
+    await post();
+    const { rows } = await client.query(
+      "SELECT channel_id, body -> 'members_only' AS members_only FROM slack_outbox WHERE dedupe_key = $1",
+      [`look_around_unread:${runId}`],
+    );
+    expect(rows).toEqual([{ channel_id: "C0HOME", members_only: true }]);
   });
 
   test("a run that did not open names the place taken from the agent alone, and past tasks are told of once", async () => {

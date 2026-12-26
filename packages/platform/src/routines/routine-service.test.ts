@@ -20,6 +20,7 @@ import {
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
@@ -1889,6 +1890,70 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1", "C2", "C3"] },
     });
     expect(await said()).toEqual([undefined, undefined]);
+  });
+
+  test("[보안] why a run did not read a place is for members; a guest, or someone not confirmed, hears only of a place they may name", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    const place = (kind: LookAroundPlaceRead["kind"]): LookAroundPlaceRead => ({
+      sourceId: crypto.randomUUID(),
+      kind,
+      name: "",
+      unread: "refused",
+      unreadRuns: 1,
+      notReadRuns: 0,
+      told: null,
+    });
+    const issues = place("issues");
+    const others = [place("connector"), place("channel")];
+    runs.push(run({ placeReads: [issues, ...others] }));
+    const said = async (caller = person(READER)) =>
+      (await service.get(caller, watching.id, { limit: 20 })).runs[0]
+        ?.unread_places;
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+    });
+    expect(await said()).toEqual(
+      [issues, ...others].map(({ sourceId }) => ({
+        source_id: sourceId,
+        reason: "refused",
+      })),
+    );
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: null,
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    // A key is told what its maker is.
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: READER,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await said(key)).toHaveLength(3);
+    authorization.privateChannelsOf = async () => ({
+      conversationIds: [],
+      pending: false,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said(key)).toEqual([{ source_id: issues.sourceId }]);
   });
 
   test("[보안] a run does not name a channel that is private", async () => {

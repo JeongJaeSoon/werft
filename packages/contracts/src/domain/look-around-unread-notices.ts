@@ -45,7 +45,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     reason: {
       refused: "GitHub이 읽기를 거절했어요",
       failed: "읽다가 실패했어요",
-      not_read: "두 회차 이어서 읽지 않았어요",
+      not_read: "이번에는 읽지 못했거나 읽지 않았어요",
       turned_off: "에이전트 설정에서 꺼졌거나 빠졌어요",
       not_yet: "아직 볼 수 없어요",
       private_channel: "비공개 채널이거나 에이전트에게 보이지 않아요",
@@ -76,7 +76,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     reason: {
       refused: "GitHub refused the read",
       failed: "reading it failed",
-      not_read: "not read two runs in a row",
+      not_read: "it could not be read, or was not read, this time",
       turned_off: "turned off or removed in the agent's settings",
       not_yet: "it cannot be read yet",
       private_channel: "it is private, or the agent cannot see it",
@@ -109,7 +109,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     reason: {
       refused: "GitHub が読み取りを拒否しました",
       failed: "読み取りに失敗しました",
-      not_read: "2回続けて読みませんでした",
+      not_read: "今回は読めなかったか、読みませんでした",
       turned_off: "エージェントの設定でオフになったか、外されています",
       not_yet: "まだ確認できません",
       private_channel:

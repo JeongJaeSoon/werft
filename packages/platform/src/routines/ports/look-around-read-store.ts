@@ -23,7 +23,7 @@ export type LookAroundPlaceRead = {
   notReadRuns: number;
   /** The reason the channel, or the card it was started from, was last told. */
   told: LookAroundUnread | null;
-  /** What this run has to tell the channel of it. */
+  /** What this run has to tell the channel of it, `told` its reason. */
   news?: "unread" | "readable";
 };
 
@@ -36,6 +36,11 @@ export type LookAroundReadEvidence = {
   /** Werft let a read of GitHub's API out of it no further; of what is not kept. */
   readRefusedHere: boolean;
   tools: { name: string; outcome: string }[];
+  /**
+   * Whether `tools` has every call the run made: `coming` while they may still
+   * be waited for, `late` once the run is to be judged without them.
+   */
+  toolRecords: "in" | "coming" | "late";
   /** The channels read for it; `unread` as `LookAroundPlaceRead` has it. */
   channels: {
     sourceId: string;

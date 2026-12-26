@@ -810,7 +810,13 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
               {" "}
               ·{" "}
               {t("agent.routines.proposals.lookedAt", {
-                channels: lookedAt.map(watchedName).join(", "),
+                channels: lookedAt
+                  .map((channel) =>
+                    channel.name === null
+                      ? t("agent.routines.run.channel.unnamed")
+                      : watchedName(channel),
+                  )
+                  .join(", "),
               })}
             </>
           ) : null}
@@ -1177,20 +1183,27 @@ function RunTable({
                       ) : null;
                     })}
                     {run.unread_places?.map(({ source_id, reason }) => {
-                      const why = labelOf(UNREAD_REASON, reason);
+                      const why =
+                        reason === undefined
+                          ? null
+                          : labelOf(UNREAD_REASON, reason);
                       const place = sources.find(({ id }) => id === source_id);
-                      return why && place && place.kind !== "channel" ? (
+                      if (!place || place.kind === "channel") return null;
+                      // A reason a later release added is not said.
+                      if (reason !== undefined && !why) return null;
+                      return (
                         <Text
                           key={source_id}
                           variant="meta"
                           className="whitespace-normal wrap-anywhere"
                         >
-                          {t("agent.routines.run.unreadPlace", {
-                            place: line(place),
-                          })}{" "}
-                          {t(why)}
+                          {why
+                            ? `${t("agent.routines.run.unreadPlace", { place: line(place) })} ${t(why)}`
+                            : t("agent.routines.run.unreadPlace.only", {
+                                place: line(place),
+                              })}
                         </Text>
-                      ) : null;
+                      );
                     })}
                     {run.paused_for_input === true ? (
                       <Text variant="meta" className="whitespace-normal">

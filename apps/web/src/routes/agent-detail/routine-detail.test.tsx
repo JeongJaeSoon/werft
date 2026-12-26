@@ -1341,6 +1341,7 @@ describe("둘러보기가 보는 채널", () => {
             { source_id: past, reason: "not_yet" },
             { source_id: issues, reason: "from_a_later_release" },
             { source_id: crypto.randomUUID(), reason: "failed" },
+            { source_id: past },
           ],
         }),
       ]),
@@ -1356,6 +1357,7 @@ describe("둘러보기가 보는 채널", () => {
     ).toEqual([
       "보지 못함 · werft의 이슈와 PR: GitHub이 읽기를 거절함",
       "보지 못함 · 이 에이전트의 지난 작업: 아직 볼 수 없음",
+      "보지 못함 · 이 에이전트의 지난 작업",
     ]);
   });
 });
@@ -1461,7 +1463,7 @@ describe("둘러보기의 열린 제안", () => {
     });
     expect(
       (await rowOf("패키지 둘에 보안 경고가 떴습니다")).textContent,
-    ).toContain("본 곳: #support, C0GONE (지난 하루)");
+    ).toContain("본 곳: #support, Slack 채널 하나 (지난 하루)");
   });
 
   for (const [reason, why, homeLink] of [
