@@ -289,9 +289,17 @@ export function decodeEgressDenialSummaryCursor(
   );
 }
 
-// Reached addresses page on (last_at, key), newest first. The key is the
-// least id among the rows a line folds, as text.
-export type EgressAccessSummaryCursor = { last_at: string; key: string };
+// Reached addresses page on the UTC day last reached, newest first, then on
+// what names the line; "" for what it has none of.
+export type EgressAccessSummaryCursor = {
+  last_on: string;
+  host: string;
+  port: number;
+  route: string;
+  route_ref: string;
+  network: string;
+  agent: string;
+};
 
 export function encodeEgressAccessSummaryCursor(
   cursor: EgressAccessSummaryCursor,
@@ -302,11 +310,22 @@ export function encodeEgressAccessSummaryCursor(
 export function decodeEgressAccessSummaryCursor(
   value: string,
 ): EgressAccessSummaryCursor {
+  // PostgreSQL holds no NUL in text.
+  const text = (one: unknown) => typeof one === "string" && !one.includes("\0");
   return decodeJsonCursor(value, (parsed) =>
-    typeof parsed.last_at === "string" &&
-    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
-    typeof parsed.key === "string"
-      ? { last_at: parsed.last_at, key: parsed.key }
+    typeof parsed.last_on === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(parsed.last_on) &&
+    Number.isInteger(parsed.port) &&
+    (parsed.port as number) >= 1 &&
+    (parsed.port as number) <= 65535 &&
+    [
+      parsed.host,
+      parsed.route,
+      parsed.route_ref,
+      parsed.network,
+      parsed.agent,
+    ].every(text)
+      ? (parsed as EgressAccessSummaryCursor)
       : undefined,
   );
 }

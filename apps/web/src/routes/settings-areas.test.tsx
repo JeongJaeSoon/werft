@@ -41,7 +41,7 @@ const SETTINGS = "/settings/workspace";
 const MENU = {
   ko: [
     ["조직 설정", "일반", "로그인", "역할과 권한", "조직 API 키"],
-    ["연결·도구", "앱 연동", "MCP 서버", "스킬 라이브러리"],
+    ["연결·도구", "앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"],
     [
       "시스템 설정",
       "AI 모델",
@@ -59,7 +59,13 @@ const MENU = {
       "Roles and permissions",
       "Organization API keys",
     ],
-    ["Connections & tools", "App integrations", "MCP servers", "Skill library"],
+    [
+      "Connections & tools",
+      "App integrations",
+      "MCP servers",
+      "Secrets",
+      "Skill library",
+    ],
     [
       "System",
       "AI models",
@@ -71,7 +77,13 @@ const MENU = {
   ],
   ja: [
     ["組織設定", "一般", "ログイン", "ロールと権限", "組織 API キー"],
-    ["連携・ツール", "アプリ連携", "MCP サーバー", "スキルライブラリ"],
+    [
+      "連携・ツール",
+      "アプリ連携",
+      "MCP サーバー",
+      "シークレット",
+      "スキルライブラリ",
+    ],
     [
       "システム設定",
       "AI モデル",
@@ -84,7 +96,7 @@ const MENU = {
 } as const;
 const PATHS = [
   ["", "/login", "/permissions", "/api-keys"],
-  ["/integrations/slack", "/mcp-servers", "/skills"],
+  ["/integrations/slack", "/mcp-servers", "/secrets", "/skills"],
   [
     "/model-connections",
     "/limits",

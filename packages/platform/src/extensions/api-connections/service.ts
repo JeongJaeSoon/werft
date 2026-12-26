@@ -13,6 +13,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   OUTRANKED,
+  readsPresentTeamOnly,
   requirePermitted,
   SECRET_STORE_OFF,
   SessionServiceError,
@@ -40,7 +41,14 @@ export interface ApiConnectionStore {
     request: CreateApiConnectionRequest,
     rules: EgressEntryRules,
   ): Promise<
-    Result<{ id: string }, "name_taken" | "env_name_taken" | "env_name_refused">
+    Result<
+      { id: string },
+      | "name_taken"
+      | "env_name_taken"
+      | "env_name_refused"
+      /** Werft's own credentials go there, so the key never would. */
+      | "credential_route_host"
+    >
   >;
   putKey(
     caller: Caller,
@@ -56,10 +64,12 @@ export interface ApiConnectionStore {
     connectionId: string,
   ): Promise<Result<{ id: string }>>;
   list(workspaceId: string): Promise<ListApiConnectionsResponse>;
-  listForAgent(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<ListAgentApiConnectionsResponse | null>;
+  /** `presentTeamOnly` tells no use of before its managing team came to it. */
+  listForAgent(agent: {
+    workspaceId: string;
+    agentId: string;
+    presentTeamOnly: boolean;
+  }): Promise<ListAgentApiConnectionsResponse | null>;
 }
 
 function invalid(reason: string, message: string) {
@@ -142,6 +152,12 @@ export function createApiConnectionService(deps: {
           );
         }
       }
+      const keyed = request.fields.filter(({ value }) => value !== undefined);
+      if (keyed.length > 0 && keyed.length < request.fields.length)
+        throw invalid(
+          "fields_mismatch",
+          "A key has a value for every field of the connection",
+        );
       const hosts = new Set(
         request.hosts.map(({ host, port }) => `${host}:${port ?? 443}`),
       );
@@ -190,7 +206,15 @@ export function createApiConnectionService(deps: {
 
     async listForAgent(caller: Caller, agentId: string) {
       await requireManager(caller, agentId);
-      const listed = await store.listForAgent(caller.ownerId, agentId);
+      const listed = await store.listForAgent({
+        workspaceId: caller.ownerId,
+        agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_access.read",
+        ),
+      });
       if (listed === null) throw NOT_FOUND();
       return listed;
     },
