@@ -326,7 +326,7 @@ describe("worker startup totals", () => {
         fields: {
           session_id: worker.scope.session_id,
           attempt_id: worker.scope.attempt_id,
-          reason: "database went away",
+          error: new Error("database went away"),
         },
       },
     ]);
