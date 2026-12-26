@@ -49,6 +49,7 @@ const PASSING = new Set([
 ]);
 
 const OPEN_TRIES = 6;
+const NAME_TRIES = 3;
 const OPEN_AGAIN_MS = 5_000;
 const END_LOOK_MS = 3_000;
 const END_AGAIN_MS = 30_000;
@@ -197,6 +198,8 @@ export function createSlackCodeChannelPass(deps: {
         await slack
           .renameCodeChannel(token, { channelId, name: nameOf(row) })
           .catch((error: unknown) => {
+            // Tried again with the row, but not for long: the work waits.
+            if (passes(error) && row.attempts < NAME_TRIES) throw error;
             deps.logger.warn(
               "Slack code channel left untitled",
               logged(row, error),
@@ -457,7 +460,7 @@ const CONSOLE: Record<UserLocale, string> = {
 const UNTITLED: Record<UserLocale, string> = {
   ko: "맡긴 일",
   ja: "依頼した作業",
-  en: "Work",
+  en: "Requested work",
 };
 
 /** The channel's name: what the work is called, on one line. */

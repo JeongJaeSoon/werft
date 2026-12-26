@@ -83,6 +83,8 @@ type World = {
   alone?: boolean | null;
   /** What the request asks for; a store that cannot say for null. */
   asks?: PendingRequestKind | null;
+  /** The code channel each public channel's work was moved to. */
+  moved?: string;
 };
 
 // What sessionVisibleTo does with the viewer; session-door.test.ts holds the
@@ -159,6 +161,19 @@ function world(options: World = {}) {
         PUBLICS.filter(
           (at) => session === null || parentOf.get(session) === at,
         ).map(placeOf),
+      codeChannels: async (_owner, session) => {
+        const at = parentOf.get(session);
+        return options.moved === undefined || at === undefined
+          ? []
+          : [
+              {
+                conversationId: id(),
+                agentId: AGENT,
+                channelId: options.moved,
+                openedFromChannelId: CHANNELS[at] as string,
+              },
+            ];
+      },
       requestPlace: async (_owner, session) => requestAt(session),
       ...(options.alone === null
         ? {}
@@ -758,6 +773,90 @@ describe("an approval, by whose work the session is", () => {
         session,
       ),
     ).toBe("ok");
+  });
+});
+
+describe("an answer to a public channel's work in a code channel", () => {
+  const card = { pending_request_id: REQUEST };
+  const answer = async (
+    options: World,
+    from = JOINED,
+    as?: AuthorizationSubject,
+  ) => {
+    const answers = [];
+    for (const asks of ["permission", "question"] as const) {
+      answers.push(
+        await world({ enabled: true, mine: true, ...options, asks }).reason(
+          "session.approve",
+          "session",
+          sessionOf.get(from) as string,
+          card,
+          as,
+        ),
+      );
+    }
+    // A permission and a question are judged alike here.
+    expect(new Set(answers).size).toBe(1);
+    return answers[0];
+  };
+  const [IN, OUT, UNTOLD] = ["C0PRIVATE", "C0ELSEWHERE", "C0UNKNOWN"];
+
+  test("is a member's to give from anywhere", async () => {
+    for (const role of ["member", "admin"] as const) {
+      for (const moved of [IN, OUT, UNTOLD]) {
+        for (const from of PUBLICS) {
+          expect(await answer({ kind: "member", role, moved }, from)).toBe(
+            "ok",
+          );
+        }
+      }
+    }
+  });
+
+  const others = [
+    { kind: "guest" },
+    { kind: "external", external: true },
+    { kind: "unconfirmed" },
+    { kind: "unreadable" },
+  ] as const;
+
+  test("is anyone else's only while known to be in both channels", async () => {
+    for (const told of others) {
+      for (const role of ["member", "admin"] as const) {
+        const by = { ...told, role };
+        expect(await answer({ ...by, moved: IN })).toBe("ok");
+        for (const moved of [OUT, UNTOLD]) {
+          expect(await answer({ ...by, moved })).toBe("code_channel_only");
+        }
+        for (const from of [ELSEWHERE, UNKNOWN]) {
+          expect(await answer({ ...by, moved: IN }, from)).not.toBe("ok");
+        }
+      }
+    }
+  });
+
+  test("is judged so where a guest presses on Slack", async () => {
+    const press = (moved: string) =>
+      answer({ moved }, JOINED, slack("guest", "C0JOINED"));
+    expect(await press(IN)).toBe("ok");
+    expect(await press(OUT)).toBe("code_channel_only");
+    expect(await press(UNTOLD)).toBe("code_channel_only");
+  });
+
+  test("is counted for them one at a time, by the same decision", async () => {
+    for (const told of others) {
+      const { policy, subject } = world({
+        ...told,
+        role: "admin",
+        enabled: true,
+        moved: OUT,
+      });
+      expect(
+        await policy.answerableAmong?.(subject(), WORKSPACE, [
+          requestAt(sessionOf.get(JOINED) as string),
+        ]),
+      ).toBeNull();
+    }
   });
 });
 

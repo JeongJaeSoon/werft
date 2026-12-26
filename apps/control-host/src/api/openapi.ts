@@ -6808,7 +6808,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "With `reason_code: code_channel_only` where the work went from a private channel to a Slack code channel: it is answered by those who are in both now, and the caller is not known to be in the code channel.",
+        "With `reason_code: code_channel_only` where the work went from a private channel to a Slack code channel: it is answered by those who are in both now, and the caller is not known to be in the code channel. Work from a public channel asks this of guests and people from another organization alone.",
       SOURCE_DELETED:
         "A Slack message among the sources of one of the session's turns was deleted and its last turn has ended: the answer is not kept. While the turn still runs, its own question takes the answer.",
       RECOVERY_REQUIRED:

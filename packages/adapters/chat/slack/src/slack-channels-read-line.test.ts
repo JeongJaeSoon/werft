@@ -51,9 +51,12 @@ describe("the line of the channels an answer was made from", () => {
       in_conversation: true as const,
     };
     for (const [locale, words] of [
-      ["ko", "검색한 대화에서 만듦: <#C2>, <#C3> ("],
-      ["en", "Made in a conversation that used search: <#C2>, <#C3> ("],
-      ["ja", "検索した会話で作成: <#C2>、<#C3> ("],
+      ["ko", "검색한 대화에서 만듦, 찾은 곳: <#C2>, <#C3> ("],
+      [
+        "en",
+        "Made in a conversation where search found posts in: <#C2>, <#C3> (",
+      ],
+      ["ja", "検索した会話で作成、見つけた場所: <#C2>、<#C3> ("],
     ] as const) {
       const line = slackChannelsReadLine(earlier, locale);
       expect(line).toStartWith(words);

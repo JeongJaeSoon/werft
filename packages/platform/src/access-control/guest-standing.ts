@@ -59,6 +59,8 @@ export type OutsiderStanding = {
   guest?: GuestStanding;
   /** The user of another organization's person who is no guest. */
   externalUserId?: string;
+  /** What they are cannot be told now, an admin the setting lets by too. */
+  untold?: true;
 };
 
 /**
@@ -110,6 +112,9 @@ export function createOutsiderStanding(deps: {
           }),
       ...(linked?.external === true && told !== "guest"
         ? { externalUserId: userId }
+        : {}),
+      ...(told === "unconfirmed" || told === "unreadable"
+        ? { untold: true as const }
         : {}),
     };
   };

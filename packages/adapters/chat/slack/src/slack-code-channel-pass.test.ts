@@ -205,7 +205,9 @@ describe("opening what was asked for", () => {
     places = { C0ORIGIN: PRIVATE, C0CODE: PRIVATE };
     toOpen = [opening()];
     await run();
-    expect(said("create")).toMatchObject([{ name: "Work", isPrivate: true }]);
+    expect(said("create")).toMatchObject([
+      { name: "Requested work", isPrivate: true },
+    ]);
     expect(said("rename")).toEqual([
       { channelId: "C0CODE", name: "Retry the webhook" },
     ]);
@@ -214,6 +216,20 @@ describe("opening what was asked for", () => {
     fails.rename = refused("agents.sessions.rename", "missing_scope");
     await run();
     expect(steps()).toContain("move");
+    // Slack's own trouble is waited out twice, in the channel already made.
+    fails.rename = refused("agents.sessions.rename", "internal_error");
+    for (const [attempts, last] of [
+      [1, "retry"],
+      [2, "retry"],
+      [3, "move"],
+    ] as const) {
+      did = [];
+      toOpen = [opening({ attempts, channelId: "C0CODE" })];
+      await run();
+      expect(steps().at(-1)).toBe(last);
+      expect(steps()).not.toContain("create");
+      expect(steps()).not.toContain("archive");
+    }
     // Work with no title has none to be named after.
     did = [];
     toOpen = [opening({ title: " " })];

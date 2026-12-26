@@ -77,9 +77,9 @@ const MADE_FROM: Readonly<Record<UserLocale, string>> = {
 };
 /** Of what was made in a later turn of a conversation that had searched. */
 const MADE_IN: Readonly<Record<UserLocale, string>> = {
-  ko: "검색한 대화에서 만듦: ",
-  en: "Made in a conversation that used search: ",
-  ja: "検索した会話で作成: ",
+  ko: "검색한 대화에서 만듦, 찾은 곳: ",
+  en: "Made in a conversation where search found posts in: ",
+  ja: "検索した会話で作成、見つけた場所: ",
 };
 
 /** Where a search found the posts a routine was written from, as mrkdwn. */

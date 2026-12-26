@@ -213,6 +213,15 @@ export interface SessionShareStore {
     ownerId: string,
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The code channels the session's work went to and was not brought back
+   * from, whatever channel it came from. Asked for an answer by someone who is
+   * no member, or not known to be one.
+   */
+  codeChannels(
+    ownerId: string,
+    sessionId: string,
+  ): Promise<PrivateChannelPlace[]>;
   /** The request as the approver table reads it; null when not the session's. */
   requestPlace(
     ownerId: string,

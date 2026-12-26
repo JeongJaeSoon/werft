@@ -883,6 +883,10 @@ export function createPostgresSessionShareStore(
     },
     publicChannels: (ownerId, sessionId) =>
       sessionChannels(db, ownerId, sessionId, "public"),
+    codeChannels: async (ownerId, sessionId) =>
+      UUID.test(sessionId)
+        ? codeChannelPlaces(db, ownerId, sessionId, "any")
+        : [],
 
     guestsAlone: (ownerId, sessionId) => guestsAlone(db, ownerId, sessionId),
 

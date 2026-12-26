@@ -112,9 +112,9 @@ describe("루틴 한 줄의 쪽", () => {
   );
 
   test.each([
-    ["ko", "검색한 대화에서 만듦: #product ("],
-    ["en", "Made in a conversation that used search: #product ("],
-    ["ja", "検索した会話で作成: #product ("],
+    ["ko", "검색한 대화에서 만듦, 찾은 곳: #product ("],
+    ["en", "Made in a conversation where search found posts in: #product ("],
+    ["ja", "検索した会話で作成、見つけた場所: #product ("],
   ] as const)(
     "a task made later in a conversation that searched says so (%s)",
     async (locale, words) => {

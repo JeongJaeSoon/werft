@@ -1038,6 +1038,34 @@ describe("who may read it", () => {
       ).toEqual([true, false, false, false]);
     }
   });
+
+  test("the code channels of a session are told whatever channel its work came from, until it is brought back", async () => {
+    const shares = createPostgresSessionShareStore(db);
+    const told = async (session = work.session) =>
+      (await shares.codeChannels(WORKSPACE, session)).map(
+        ({ channelId, openedFromChannelId }) => [
+          channelId,
+          openedFromChannelId,
+        ],
+      );
+    expect(await told()).toEqual([]);
+    const id = await moved();
+    for (const kind of ["public_channel", "private_channel"] as const) {
+      await originIs(kind);
+      for (const state of ["open", "ended", "archived"]) {
+        await run("UPDATE code_channels SET state = $2 WHERE id = $1", [
+          id,
+          state,
+        ]);
+        expect(await told()).toEqual([[CODE, ORIGIN]]);
+      }
+    }
+    await run("UPDATE code_channels SET state = 'returned' WHERE id = $1", [
+      id,
+    ]);
+    expect(await told()).toEqual([]);
+    expect(await told("no-session-id")).toEqual([]);
+  });
 });
 
 describe("what an event's channel is", () => {

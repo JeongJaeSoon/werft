@@ -91,7 +91,7 @@ export const auditLogKo = {
   "auditLog.refusal.self_approval": "세션을 시작한 키로 승인하려 함",
   "auditLog.refusal.member_approval_only": "구성원만 할 수 있는 승인",
   "auditLog.refusal.code_channel_only":
-    "코드 채널에 들어가 있어야 할 수 있는 승인",
+    "코드 채널에 있는 사람만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
   "auditLog.refusal.cleaned_up": "정리된 세션",

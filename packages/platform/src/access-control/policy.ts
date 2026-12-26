@@ -510,8 +510,14 @@ export function createAuthorizationPolicy(
         return "role";
       }
     }
+    // A member answers for work a public channel moved to a code channel from
+    // anywhere; one who is none, or not known to be one, from inside both.
+    const moved =
+      guest !== undefined || externalUserId !== undefined || outsider.untold
+        ? ((await sessions.codeChannels?.(workspaceId, sessionId)) ?? [])
+        : [];
     return approval(
-      at,
+      { ...at, channels: [...at.channels, ...moved] },
       {
         userId: principal.id,
         role: principal.role,
@@ -1254,7 +1260,9 @@ export function createAuthorizationPolicy(
         const outsider = await outsiderOf(reading, subject.surface);
         if (outsider.guest?.admitted === false) return none;
         // Whose work each is in decides as well: one at a time.
-        if (outsider.guest || outsider.externalUserId) return null;
+        if (outsider.guest || outsider.externalUserId || outsider.untold) {
+          return null;
+        }
         return await approvesEach(
           places,
           {

@@ -23,10 +23,11 @@ export const codeChannelPrivateNow = (cc: SQL) => sql<boolean>`EXISTS (
     AND cb.revoked_at IS NULL AND cb.surface_kind = 'private_channel')`;
 
 // A session's code channel, past the ask and not left again by a person who
-// archived it, whose work came from a private channel. An archived one still
-// holds what was said in it.
-const ofPrivateOrigin = () => sql`cc.conversation_id IS NOT NULL
-  AND cc.state <> 'returned' AND ${originPrivateNow(sql.raw("cc"))}`;
+// archived it. An archived one still holds what was said in it.
+const movedTo = () => sql`cc.conversation_id IS NOT NULL
+  AND cc.state <> 'returned'`;
+const ofPrivateOrigin = () =>
+  sql`${movedTo()} AND ${originPrivateNow(sql.raw("cc"))}`;
 
 /**
  * Beside the door of where `session`, a session's id, was asked for: work a
@@ -40,11 +41,15 @@ export const codeChannelOpenTo = (
     WHERE cc.session_id = ${session} AND ${ofPrivateOrigin()}
       AND NOT ${uuidIn(sql`cc.conversation_id`, presentIn)})`;
 
-/** The code channels `codeChannelOpenTo` asks about, of one session or all. */
+/**
+ * The code channels `codeChannelOpenTo` asks about, of one session or all;
+ * with `any`, those of a public channel's work too.
+ */
 export const codeChannelPlaces = async (
   db: Database,
   workspaceId: string,
   sessionId: string | null,
+  origin: "private" | "any" = "private",
 ) =>
   rowsOf<{
     sessionId: string;
@@ -62,6 +67,6 @@ export const codeChannelPlaces = async (
       FROM code_channels cc
       WHERE cc.workspace_id::text = ${workspaceId}
         AND ${sessionId === null ? sql`true` : sql`cc.session_id = ${sessionId}::uuid`}
-        AND ${ofPrivateOrigin()}
+        AND ${origin === "any" ? movedTo() : ofPrivateOrigin()}
       ORDER BY cc.id`),
   );
