@@ -19,7 +19,7 @@
 
 `LOG_FORMAT`이 `json`이면 한 줄에 JSON 하나, `text`면 사람이 읽는 모양입니다. 정하지 않으면 터미널에서는 `text`, 그 밖에서는 `json`입니다. 담긴 것은 두 모양이 같습니다.
 
-프로그램이 잡지 못한 오류와 실패한 명령도 stderr에 같은 모양의 한 줄로 남습니다. 새 프로그램은 시작할 때 `startProcess`를 부르고, 실패는 `reportFailure`로 남깁니다. 사람이 읽으라고 찍는 명령의 안내는 `printError`를 씁니다. 셋 모두 로그와 같은 가리기를 거칩니다. [`tests/error-output.test.ts`](../../tests/error-output.test.ts)가 시작점과 stderr에 직접 쓰는 파일의 목록을 갖고 있어, 새로 생기면 실패합니다.
+프로그램이 잡지 못한 오류와 실패한 명령도 stderr에 같은 모양의 한 줄로 남습니다. 던져진 오류는 프로그램을 끝내고(`process.uncaught`), 아무도 기다리지 않은 promise의 실패는 줄만 남기고 계속 돕니다(`process.unhandled_rejection`). 새 프로그램은 본일을 맨 위에서 기다려, 본일이 실패하면 끝나게 합니다. 새 프로그램은 시작할 때 `startProcess`를 부르고, 실패는 `reportFailure`로 남깁니다. 사람이 읽으라고 찍는 명령의 안내는 `printError`를 씁니다. 셋 모두 로그와 같은 가리기를 거칩니다. [`tests/error-output.test.ts`](../../tests/error-output.test.ts)가 시작점과 stderr에 직접 쓰는 파일의 목록을 갖고 있어, 새로 생기면 실패합니다.
 
 ## 오류
 

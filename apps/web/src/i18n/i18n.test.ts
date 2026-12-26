@@ -506,6 +506,7 @@ describe("i18n", () => {
     "session.blocked.catalogMismatch",
     "session.settings.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
+    "session.event.modelFailed.refused",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",

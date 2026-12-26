@@ -504,7 +504,7 @@ export const sessionsKo = {
   "session.event.modelFailed.error": "모델에서 오류가 나 답하지 못했습니다",
   "session.event.modelFailed.interrupted": "모델의 답이 도중에 끊겼습니다",
   "session.event.modelFailed.refused":
-    "모델이 요청을 받아 주지 않아 답하지 못했습니다. 관리자가 모델 연결의 key, 권한, 결제를 확인해야 합니다",
+    "모델 연결이 거절되어 답하지 못했습니다. 어드민에게 연결의 키, 권한, 결제를 확인해 달라고 요청하세요",
   "session.event.modelFailed.unreached":
     "모델에 연결하지 못해 답하지 못했습니다",
   "session.event.result.success": "턴 완료",
@@ -997,7 +997,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.modelFailed.interrupted":
     "The model's answer was cut off partway",
   "session.event.modelFailed.refused":
-    "The model did not accept the request, so there is no answer. An admin has to check the model connection's key, permissions and billing",
+    "The model connection was refused, so there is no answer. Ask an administrator to check its key, permissions and billing",
   "session.event.modelFailed.unreached":
     "The model could not be reached, so there is no answer",
   "session.event.result.success": "Turn complete",
@@ -1474,10 +1474,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.modelFailed.busy":
     "モデルが混み合っていて回答できませんでした",
   "session.event.modelFailed.error":
-    "モデルでエラーが起き、回答できませんでした",
-  "session.event.modelFailed.interrupted": "モデルの回答が途中で切れました",
+    "モデルでエラーが発生し、回答できませんでした",
+  "session.event.modelFailed.interrupted": "モデルの回答が途中で途切れました",
   "session.event.modelFailed.refused":
-    "モデルがリクエストを受け付けず、回答できませんでした。管理者がモデル接続の key、権限、支払いを確認する必要があります",
+    "モデル接続が拒否され、回答できませんでした。管理者に接続のキー、権限、支払いの確認を依頼してください",
   "session.event.modelFailed.unreached":
     "モデルに接続できず、回答できませんでした",
   "session.event.result.success": "ターン完了",
