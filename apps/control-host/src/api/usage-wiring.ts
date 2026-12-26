@@ -9,15 +9,12 @@ import {
   type AuthorizationPolicy,
   createModelCallService,
   createUsageService,
+  type InstallationLimits,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
-
-type Limits = Awaited<
-  ReturnType<Parameters<typeof createUsageService>[0]["limits"]>
->;
 
 export function wireUsageRoutes(
   router: ApiRouter,
@@ -28,7 +25,7 @@ export function wireUsageRoutes(
     catalog: { readonly connections: Readonly<Record<string, unknown>> };
     /** Days added up were not to be trusted, and the calls were read instead. */
     counters: { modelCallDaysUnlike: { add: () => void } };
-    executionSeats: () => Promise<Limits["executionSeats"]>;
+    executionSeats: () => Promise<InstallationLimits["executionSeats"]>;
     installationConfig: Pick<
       InstallationConfigSource,
       "sessionLimits" | "workerLimits"
