@@ -190,7 +190,7 @@ export const endingNoticeItemSchema = z.object({
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
   asked_as: z.enum(ENDING_ASKED_AS_VALUES),
-  // `wait_expired`: the session is still open; a request in it expired.
+  // Only `closed` ended the session (ENDING_CAUSE_VALUES).
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,
   // For an admin who cannot see the session; else empty.

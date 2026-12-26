@@ -14,11 +14,13 @@ const POSTS_TOLD = 10;
  * person's review or was held back, and not what went to the thread the work
  * left for a code channel: people are there who may not be in the channel.
  * Null when none. The session did not write them, so nothing else tells it. A
- * redelivery reads the same.
+ * redelivery reads the same. Only a turn `held` names counts as before this
+ * one: what a turn cut off after the save was told went with it.
  */
 export async function threadPostsLine(
   tx: Database,
   turn: { sessionId: string; sequence: number },
+  held: { attemptId: string; through: number },
 ): Promise<string | null> {
   const posted = rowsOf<{ text: string }>(
     await tx.execute(sql`
@@ -26,6 +28,7 @@ export async function threadPostsLine(
         SELECT coalesce(max(delivery_started_at), '-infinity') AS at
         FROM turns
         WHERE session_id = ${turn.sessionId} AND sequence < ${turn.sequence}
+          AND (sequence <= ${held.through} OR attempt_id = ${held.attemptId})
       ), until AS (
         SELECT coalesce(max(delivery_started_at), 'infinity') AS at
         FROM turns

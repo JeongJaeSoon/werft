@@ -41,6 +41,28 @@ export function describePullRequestReadableContract(make: MakeForgeSubject) {
       expect(await api.findPullRequestForBranch(branch)).toBeNull();
     });
 
+    test("says when each pull request of a branch was opened, closed ones too, and none for a branch with none", async () => {
+      const { api, newBranch, openPullRequest, settleOnForge } = await make();
+      const branch = await newBranch();
+      expect(await api.pullRequestsOpenedFrom(branch)).toEqual([]);
+      const number = await openPullRequest(branch);
+      const opened = await api.pullRequestsOpenedFrom(branch);
+      expect(opened).toEqual([expect.any(Date)]);
+      settleOnForge(number, "closed");
+      expect(await api.pullRequestsOpenedFrom(branch)).toEqual(opened);
+    });
+
+    test("a failed read of when they were opened throws GitHubCallError, never an empty answer", async () => {
+      const { api, newBranch, failNext } = await make();
+      const branch = await newBranch();
+      failNext(404);
+      expect(
+        await api
+          .pullRequestsOpenedFrom(branch)
+          .catch((error: unknown) => error),
+      ).toBeInstanceOf(GitHubCallError);
+    });
+
     test("reads one pull request by number, with the rate limit the answer named", async () => {
       const { api, newBranch, openPullRequest, settleOnForge } = await make();
       const branch = await newBranch();

@@ -19,6 +19,7 @@ import {
   turns,
   workerLaunches,
 } from "../schema.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 export type ControlStageMeasure = <T>(
   stage: string,
@@ -28,7 +29,8 @@ export type ControlStageMeasure = <T>(
 /**
  * The turn a control receipt reports as unconfirmed: the earliest one whose
  * outcome is unknown, from this exit or from one the session was already
- * recovering from. Null when every turn has a known outcome.
+ * recovering from. Null when every turn has a known outcome, or the session
+ * went on without it.
  */
 export async function earliestUnknownTurn(
   tx: Database,
@@ -38,7 +40,11 @@ export async function earliestUnknownTurn(
     .select({ sequence: min(turns.sequence) })
     .from(turns)
     .where(
-      and(eq(turns.sessionId, sessionId), eq(turns.status, "outcome_unknown")),
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.status, "outcome_unknown"),
+        sql`NOT ${leftUnknown('"turns"')}`,
+      ),
     );
   return row?.sequence === null || row?.sequence === undefined
     ? null

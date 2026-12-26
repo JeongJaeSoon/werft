@@ -248,6 +248,145 @@ describe("a session that stopped before its first answer", () => {
   });
 });
 
+describe("a session cut off after its last save", () => {
+  const url = "https://github.com/hanbit/payments/tree/fix/webhook-retry";
+  const PUSH = {
+    kind: "push",
+    repository: "hanbit/payments",
+    branch: "fix/webhook-retry",
+    url,
+  } as const;
+  const cut = (
+    from: NonNullable<SessionDetail["continues_from_save"]>,
+    over: Partial<SessionDetail> = {},
+  ) =>
+    session({
+      admission_state: from.waits ? "recovery_required" : "active",
+      status: "idle",
+      attention: null,
+      stopped_before_answer: null,
+      start_fresh_available: false,
+      available_actions: ["message", "restart", "terminate"],
+      continues_from_save: from,
+      ...over,
+    });
+  const lost = {
+    [`GET /v1/sessions/${ID}/turns`]: () =>
+      json(200, {
+        items: [
+          {
+            turn_id: "1",
+            session_id: ID,
+            status: "failed",
+            message: ASKED,
+            channel: "web",
+            created_by: null,
+            slack_permalink: null,
+            terminal_reason: "worker_gone",
+            checkpoint_revision: null,
+            created_at: AT,
+            started_at: AT,
+            ended_at: AT,
+          },
+        ],
+        next_cursor: null,
+      }),
+  };
+  const note = () =>
+    waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-slot=session-from-save]",
+      );
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+
+  test("says over the field where it goes on from, and nothing else of the cut", async () => {
+    show(cut({ saved_at: AT, waits: false, unconfirmed_work: [PUSH] }), lost);
+    const said = await note();
+    expect(said.textContent).toMatch(
+      /^마지막으로 저장한 .+부터 이어 갑니다\. 그 뒤에 바꾼 파일은 남아 있지 않습니다\. 이미 GitHub에 올린 것은 그대로 있습니다\.$/,
+    );
+    await waitFor(() => expect(document.body.textContent).toContain(ASKED));
+    const head = await screen.findByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("쉬는 중");
+    // Only the list of turns names the one cut off, as its record.
+    expect(document.body.textContent?.match(/끊겼습니다/g)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("남아 있을 수 있습니다");
+    expect(screen.queryByRole("button", { name: "이어서 하기" })).toBeNull();
+    expect(field()?.disabled).toBe(false);
+  });
+
+  test("while it waits, names what nobody could confirm, and the next message goes to it", async () => {
+    const user = await setupUser();
+    const { api } = show(
+      cut({ saved_at: AT, waits: true, unconfirmed_work: [PUSH] }),
+      {
+        ...lost,
+        [`POST /v1/sessions/${ID}/messages`]: () =>
+          json(202, {
+            turn_id: "2",
+            receipt_id: crypto.randomUUID(),
+            receipt_status: "accepted",
+          }),
+      },
+    );
+    const said = await note();
+    expect(said.textContent).toContain(
+      "fix/webhook-retry 브랜치를 GitHub에 올리던 중에 끊겼고, 올라갔는지 확인하지 못했습니다.",
+    );
+    expect(said.textContent).toContain("말을 보내면 마지막으로 저장한");
+    expect(
+      within(said)
+        .getByRole("link", { name: "GitHub에서 확인" })
+        .getAttribute("href"),
+    ).toBe(url);
+    const head = await screen.findByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("쉬는 중");
+    expect(document.body.textContent).not.toContain("복구 필요");
+    expect(
+      screen.queryByRole("button", { name: "그 일은 두고 이어 가기" }),
+    ).toBeNull();
+    await user.type(field() as HTMLTextAreaElement, "이어서 해 줘");
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    await waitFor(() =>
+      expect(written(api)).toMatchObject([
+        {
+          path: `/v1/sessions/${ID}/messages`,
+          body: { message: "이어서 해 줘" },
+        },
+      ]),
+    );
+  });
+
+  test("whoever may only read it is told whose message it waits for, with no field", async () => {
+    show(cut({ saved_at: AT, waits: true, unconfirmed_work: [] }), {
+      ...lost,
+      "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+    });
+    await waitFor(async () =>
+      expect((await note()).textContent).toContain(
+        "대화할 수 있는 사람이 말을 보내면",
+      ),
+    );
+    expect(field() === null || field()?.disabled === true).toBe(true);
+  });
+
+  test("one an older version stopped reads as at rest too", async () => {
+    show(
+      cut(
+        { saved_at: AT, waits: true, unconfirmed_work: [] },
+        { status: "failed" },
+      ),
+      lost,
+    );
+    await note();
+    const head = await screen.findByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("쉬는 중");
+    expect(document.body.textContent).not.toContain("복구 필요");
+  });
+});
+
 describe("the controls a session is shown", () => {
   test("only what the server lists is drawn", async () => {
     show(

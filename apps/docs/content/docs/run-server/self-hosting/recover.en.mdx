@@ -46,7 +46,7 @@ If a worker exits before reporting ready or requesting input, the scheduler retr
 | `incompatible_checkpoint` | Current runtime/config cannot restore the checkpoint (stops after 1 failure) | Restore compatible runtime and `retry_restore`, or choose `start_fresh` / `close` |
 | `runtime_retired` | The only compatible worker image was retired ([Configuration reference](/run-server/self-hosting/reference/configuration)) | Register a patched image and `retry_restore`, or choose `start_fresh` / `close` |
 | `STARTUP_FAILED` | Repository URL/branch/credentials or proxy configuration error | Fix root cause, then send `start_fresh` or `close` |
-| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | A turn with no trace of reaching outside runs again by itself after 30 s, then 60 s, up to 3 runs in all (session `queued`). With a trace, or once the third run is cut off too, the session returns to `idle`. Verify external effects, then resume or send a new message |
+| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | A turn with no trace of reaching outside runs again by itself after 30 s, then 60 s, up to 3 runs in all (session `queued`). With a trace, or once the third run is cut off too, the session returns to `idle` and goes on from its last checkpoint. When what it did outside, such as a push, could not be confirmed, it waits for a person's next message (`continues_from_save.waits`). Verify external effects, then resume or send a new message |
 
 Non-transient 404/`NoSuchKey`, 401/403, or checksum mismatches map to `CHECKPOINT_UNAVAILABLE` and log `worker.checkpoint.restore_refused`. After fixing the cause, `retry_restore` resets the failure count to 0 and re-signals queued input (sessions not at the limit return `409 REQUEST_STALE`).
 
@@ -68,7 +68,7 @@ A waiting launch holds its execution slot for up to 15 minutes before deleting t
 
 #### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
 
-An interrupt settles as `interrupted` only with both an engine terminal response (5s grace) and a committed checkpoint (30000ms capture budget). Missing either leaves the turn `outcome_unknown` (`interrupt_checkpoint_unavailable` or `interrupt_unanswered`) and stops the session in `recovery_required`.
+An interrupt settles as `interrupted` only with both an engine terminal response (5s grace) and a committed checkpoint (30000ms capture budget). Missing either leaves the turn `outcome_unknown` (`interrupt_checkpoint_unavailable` or `interrupt_unanswered`). With a checkpoint it can trust, the session [goes on from there, or waits for a person's next message when what the turn did outside could not be confirmed](/sessions/lifecycle#turn-states) (`continues_from_save` in the session detail), and needs none of the decisions below. Any other session stops in `recovery_required`.
 
 1. Wait until the scheduler confirms the previous worker is gone (`abandon` and `confirm_completed` return `409 RECOVERY_REQUIRED` before that; `close` is accepted immediately).
 2. Inspect any file writes, pushes, or external tool calls made by that turn (they are not rolled back).

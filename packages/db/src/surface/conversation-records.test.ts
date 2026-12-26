@@ -467,6 +467,7 @@ describe("a delete of a conversation's records", () => {
     );
     const store = createPostgresHandoffStore(db, {
       goesOn: () => sql<boolean>`false`,
+      endWaits: async () => {},
       placeOf: slackSessionPlaceParticipation.place,
       conversationTurnRuns: async () => true,
       onError: (_, error) => {

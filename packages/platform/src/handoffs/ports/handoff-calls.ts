@@ -5,6 +5,7 @@ import type {
   HandoffState,
   SessionId,
 } from "@werft-ai/contracts";
+import type { EndingWork } from "../../sessions/ports/session-endings.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
 import type { HandingTurn } from "../handoff-rules.ts";
 import type { HandoffAsker, HandoffGiver } from "./handoff-store.ts";
@@ -42,6 +43,8 @@ export type GivenHandoff = {
   receiverAgentName: string | null;
   state: HandoffState;
   endReason: HandoffEndReason | null;
+  /** As `HandoffBack.cutOff`. */
+  cutOff: readonly EndingWork[] | null;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */

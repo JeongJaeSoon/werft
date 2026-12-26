@@ -1,5 +1,6 @@
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import type { ChatItem } from "./session-chat.tsx";
+import type { SaveGoneOnFrom } from "./session-from-save.tsx";
 import { asks, type ChatLine } from "./session-handoff-lines.ts";
 
 type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
@@ -26,16 +27,28 @@ export function groupTools<T extends ChatLine>(
 
 /**
  * The lines with each restart after the turns it left behind, whose last
- * words may come after it: a turn it stopped ends a moment later.
+ * words may come after it: a turn it stopped ends a moment later. Over the
+ * first message after turns the session went on without from its last save,
+ * where that was; until there is one, the note over the composer says it.
  */
 export function withRestarts(
   lines: ReturnType<typeof groupTools<ChatLine>>,
   restarts: readonly SessionRestartItem[],
+  saves: readonly SaveGoneOnFrom[],
 ) {
   const out: (
     | (typeof lines)[number]
     | { kind: "restart"; id: string; restart: SessionRestartItem }
+    | { kind: "wentOn"; id: string; savedAt: string }
   )[] = [];
+  const goneOn = [...saves];
+  const placeSave = (isBefore: (save: SaveGoneOnFrom) => boolean) => {
+    let last: SaveGoneOnFrom | undefined;
+    while (goneOn[0] && isBefore(goneOn[0])) last = goneOn.shift();
+    if (last === undefined) return;
+    const { after, savedAt } = last;
+    out.push({ kind: "wentOn", id: `went_on:${after}`, savedAt });
+  };
   const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
   const place = (isBefore: (restart: SessionRestartItem) => boolean) => {
     while (left[0] && isBefore(left[0])) {
@@ -46,9 +59,11 @@ export function withRestarts(
   for (const line of lines) {
     if (line.kind === "user") {
       const turnId = Number(line.turn.turn_id);
+      placeSave(({ after }) => after < turnId);
       place((restart) => Number(restart.through_turn_id ?? 0) < turnId);
     } else if (line.kind === "exchanged" && asks(line.message)) {
       // It stands for the turn it started, which has no line of its own.
+      placeSave(({ at }) => Date.parse(at) < Date.parse(line.at));
       place((restart) => Date.parse(restart.at) < Date.parse(line.at));
     }
     out.push(line);

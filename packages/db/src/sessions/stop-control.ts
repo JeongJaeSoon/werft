@@ -31,6 +31,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { messageGoesOnFromSave } from "./cut-turn-wait.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
@@ -43,6 +44,7 @@ import {
   closeSessionRow,
   resumableFromStopped,
 } from "./recovery-control.ts";
+import { goOnFromSave } from "./saved-point.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -237,16 +239,29 @@ export function createPostgresSessionStops(
           return { outcome: "closed" };
         }
         // A restart is a person's call on a session that takes work. One an
-        // operator has to decide on is left to that decision (start_fresh).
+        // operator has to decide on is left to that decision (start_fresh); one
+        // that waits at its last save needs only a person.
+        const fromSave = input.restart
+          ? await messageGoesOnFromSave(tx, sessionId)
+          : null;
         if (
           input.restart &&
-          (session.admissionState === "recovery_required" ||
+          ((session.admissionState === "recovery_required" &&
+            fromSave === null) ||
             (session.admissionState === "stopped" &&
               !(await resumableFromStopped(tx, session))))
         ) {
           return { outcome: "recovery_required" };
         }
         const now = await dbNow(tx);
+        if (fromSave !== null) {
+          await goOnFromSave(tx, fromSave.session, fromSave.point, {
+            waited: fromSave.waited,
+            work: fromSave.work,
+            now,
+            startsOver: true,
+          });
+        }
         const ownInputOf = writer.turnOnly();
         const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {

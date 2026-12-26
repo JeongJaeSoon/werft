@@ -4,8 +4,8 @@ import { sessionAgentsMd } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { checkpoints, turns } from "../schema.ts";
 import { parentRevisionOf } from "./checkpoint-changes.ts";
-import { turnRan } from "./context-gap.ts";
 import type { SessionRow } from "./fence.ts";
+import { turnRan } from "./status-sets.ts";
 
 type RestoredSession = Parameters<typeof parentRevisionOf>[0];
 

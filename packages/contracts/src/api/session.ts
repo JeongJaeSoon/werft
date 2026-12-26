@@ -974,6 +974,19 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       description:
         "Set on a session that stopped before its first answer with nothing saved; null on any other. A person's next message starts a new context, and the request of `turn_id` is not run again. `reason` says how that turn ended (`not_started`: no worker took it). `outside_unknown`: it may have done something outside that nobody could confirm. Absent from a server older than the field.",
     }),
+  continues_from_save: z
+    .object({
+      saved_at: timestampSchema,
+      waits: z.boolean(),
+      unconfirmed_work: z.array(unconfirmedWorkSchema),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set on a session that was cut off and goes on from its last save, made at `saved_at`: its next turn has the conversation and the files of that time, and no turn since is run again. With `waits` true it starts no turn until a person sends a message, because it could not be confirmed how the work in `unconfirmed_work` ended (`other`: a request to an allowed address); what is already in line runs after that message. Null once a turn started from there, and on any other session. Absent from a server older than the field.",
+    }),
   ending: z.boolean().optional().meta({
     description:
       "True on a session that was ended while its worker is not yet seen gone: what its last turn came to is not known until this turns false. Absent from a server older than the field.",

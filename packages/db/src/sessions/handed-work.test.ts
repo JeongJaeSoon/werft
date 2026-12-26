@@ -81,6 +81,7 @@ test("no session is forked from it", async () => {
 test("purging either side's session empties what the two wrote, and no other's", async () => {
   const store = createPostgresHandoffStore(db, {
     goesOn: () => sql<boolean>`false`,
+    endWaits: async () => {},
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns: async () => false,
     onError: (_, error) => {

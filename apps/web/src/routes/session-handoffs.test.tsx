@@ -570,6 +570,58 @@ describe("the session that was handed work", () => {
     ).toBe(`/sessions/${GIVER_ID}`);
   });
 
+  test("cut off, names what nobody could confirm and does not say that a message takes it on", async () => {
+    const cut = { ...byAgent[0], status: "failed" } as TurnSummary;
+    open(
+      { received },
+      {
+        turns: [{ ...cut, terminal_reason: "worker_gone" }],
+        session: {
+          admission_state: "recovery_required",
+          status: "idle",
+          continues_from_save: {
+            saved_at: at(1),
+            waits: true,
+            unconfirmed_work: [
+              { kind: "tool", server: "tracker", tool: "create_issue" },
+            ],
+          },
+        },
+      },
+    );
+    const note = await waitFor(() => {
+      const found = document.querySelector("[data-slot=session-from-save]");
+      if (!found) throw new Error("nothing says it was cut off");
+      return found;
+    });
+    await waitFor(() =>
+      expect(note.textContent).toBe(
+        "tracker의 create_issue 도구를 쓰던 중에 끊겼고, 그 일이 됐는지 확인하지 못했습니다.",
+      ),
+    );
+  });
+
+  test("cut off and gone back to its save, says no more than that it was cut off", async () => {
+    const cut = { ...byAgent[0], status: "failed" } as TurnSummary;
+    open(
+      { received },
+      {
+        turns: [{ ...cut, terminal_reason: "worker_gone" }],
+        session: {
+          status: "idle",
+          continues_from_save: {
+            saved_at: at(1),
+            waits: false,
+            unconfirmed_work: [],
+          },
+        },
+      },
+    );
+    await screen.findByText("PR 1234를 리뷰해 주세요.");
+    await waitFor(() => expect(document.body.textContent).toContain("끊겼"));
+    expect(document.querySelector("[data-slot=session-from-save]")).toBeNull();
+  });
+
   test("before the handoff is read, names no person as its writer", async () => {
     open(null, { turns: byAgent });
     await waitFor(() =>

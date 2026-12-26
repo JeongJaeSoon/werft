@@ -417,7 +417,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-턴이 도중에 끊겨 바깥에 무슨 일을 했는지 알 수 없으면, 세션은 `admission_state: recovery_required`가 되고 그 턴은 `outcome_unknown`이 된다. 사람이 확인한 뒤 어떻게 이어 갈지 정해 준다.
+턴이 도중에 끊겨 바깥에 무슨 일을 했는지 알 수 없으면, 세션은 `admission_state: recovery_required`가 된다. 세션 상세에 `continues_from_save`가 있으면 사람이 보낸 다음 메시지(웹, Slack, 개인 키)로 마지막 checkpoint에서 이어 간다([끊긴 뒤 이어 가기](/sessions/lifecycle#turn-states)). 에이전트 키를 쓰거나 이 값이 `null`이면, 사람이 확인한 뒤 어떻게 이어 갈지 정해 준다.
 
 | `decision` | 쓰는 때 |
 | --- | --- |

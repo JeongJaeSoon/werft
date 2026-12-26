@@ -729,7 +729,7 @@ integration("close on PostgreSQL", () => {
       );
   }
 
-  test("a transcript past the limits refuses the close as checkpoint_unavailable, with its worker bound or gone, and leaves the session active", async () => {
+  test("a transcript past the limits refuses the close as checkpoint_unavailable, with its worker bound or released, and closes on the save once the worker is seen gone", async () => {
     for (const reason of [
       "transcript_too_large",
       "transcript_part_too_large",
@@ -763,14 +763,17 @@ integration("close on PostgreSQL", () => {
         outcome: "checkpoint_unavailable",
       });
       expect(await closeReceipts(gone.session)).toEqual([]);
-      // Once it is, the uncovered turn hands the session to recovery.
+      // Once it is, the session goes on from the save, which the close can
+      // end it on.
       await confirmExecutionGone(db, gone.worker.executionId);
-      const idle = await sessionRow(gone.session.sessionId);
-      expect(idle.admissionState).toBe("recovery_required");
-      expect(await close(gone.session, idle.revision)).toEqual({
-        outcome: "recovery_required",
+      expect(await sessionRow(gone.session.sessionId)).toMatchObject({
+        admissionState: "active",
+        unsavedTurnSequence: 2,
       });
-      expect(await closeReceipts(gone.session)).toEqual([]);
+      expect((await accepted(gone.session)).receipt_status).toBe("succeeded");
+      expect((await sessionRow(gone.session.sessionId)).admissionState).toBe(
+        "closed",
+      );
     }
   });
 
