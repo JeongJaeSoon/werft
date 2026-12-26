@@ -380,6 +380,54 @@ describe("open task proposals, as the list shows them", () => {
       expect(await names(ONE)).toEqual([null, null, null]);
     });
 
+    test.each([
+      ["agent's app", "agent"],
+      ["workspace", "workspace"],
+    ])(
+      "a channel's answer does not serve the same channel of another %s",
+      async (_, differs) => {
+        const { authorization } = policy();
+        const asked: { workspaceId: string; agentId: string }[] = [];
+        let agentId = AGENT;
+        const service = createTaskProposalListService({
+          authorization,
+          proposals: {
+            ...store([]).proposals,
+            openPage: async () => ({
+              items: [
+                {
+                  ...row(SEEN),
+                  agentId,
+                  lookedAt: [{ id: "C01", name: "general" }],
+                },
+              ],
+              nextCursor: null,
+            }),
+          },
+          channels: {
+            // Public to the first that asks alone.
+            publicChannel: async (channel) =>
+              asked.push(channel) === 1 ? {} : null,
+          },
+        });
+        const nameTo = async (caller: Caller) =>
+          (await service.list(caller, { ...ONE, limit: 10 })).items[0]
+            ?.looked_at?.[0]?.name;
+        const first = person(MEMBER);
+        expect(await nameTo(first)).toBe("general");
+        expect(await nameTo(first)).toBe("general");
+        if (differs === "agent") agentId = crypto.randomUUID();
+        expect(
+          await nameTo(
+            differs === "workspace"
+              ? { ...first, ownerId: crypto.randomUUID() }
+              : first,
+          ),
+        ).toBeNull();
+        expect(asked).toHaveLength(2);
+      },
+    );
+
     test("a refusal is not asked past until the minute is over", async () => {
       let limited = true;
       const { asked, clock, names } = lists(async () => {
