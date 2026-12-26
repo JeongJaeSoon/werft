@@ -334,6 +334,24 @@ describe("the activity tab's record", () => {
     },
   );
 
+  test("a turn read with no reason names the account alone, with no way to sign in", () => {
+    const { view, rows } = record({
+      locale: "ko",
+      turns: [
+        turn("1", "2026-12-19T01:01:00.000Z", {
+          own_accounts_unused: [
+            { server: "docs", used: "agent" },
+            { server: "mail", used: "workspace" },
+          ],
+        }),
+      ],
+    });
+    const said = rows.map((row) => row.what);
+    expect(said).toContain("docs: 에이전트 계정으로 했습니다");
+    expect(said).toContain("mail: 워크스페이스 계정으로 했습니다");
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
+  });
+
   test.each([
     ["ko", "mail에 다시 로그인해야 합니다 · 내 계정 열기"],
     ["en", "You need to sign in again to mail · Open my account"],
@@ -397,6 +415,31 @@ describe("the activity tab's record", () => {
       expect(view.container.querySelectorAll("a")).toHaveLength(1);
     },
   );
+
+  test("a server the reader is asked to sign in to again is not said to be cut off as well, another refusal of it is", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:01:00.000Z", {
+          own_accounts_unused: [
+            { server: "mail", reason: "sign_in_again", used: "workspace" },
+            { server: "docs", reason: "not_connected", used: "agent" },
+          ],
+          mcp_refusals: [
+            { server: "mail", reason: "reconnect", account: "own" },
+            { server: "mail", reason: "reconnect", account: "workspace" },
+            { server: "docs", reason: "not_connected" },
+          ],
+        }),
+      ],
+    });
+    const of = (server: string) =>
+      rows.map((row) => row.what ?? "").filter((what) => what.includes(server));
+    expect(of("mail")).toHaveLength(2);
+    expect(of("mail").join()).toContain("워크스페이스 계정으로 했습니다");
+    expect(of("mail").join()).toContain("워크스페이스 어드민에게");
+    // One call went out on the agent's account, another had none to go out on.
+    expect(of("docs")).toHaveLength(2);
+  });
 
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (

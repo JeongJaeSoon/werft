@@ -191,6 +191,14 @@ describe("whose connection a workspace MCP call goes out on", () => {
     expect(await at.goesOutOn()).toBe("agent");
   });
 
+  test("a switch turned off refuses the very next call where only the agent is connected", async () => {
+    const at = world({ connection: { state: "none", generation: 0 } });
+    expect(await at.goesOutOn()).toBe("agent");
+    at.now.audience = inChannels(channel({ agentAccount: "off" }));
+    expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
+    expect(at.calls).toHaveLength(1);
+  });
+
   test("a session answering in several channels uses the agent's own only when each is on", async () => {
     const both = (agentAccount: "on" | "off") =>
       inChannels(channel(), channel({ channelId: "C0TWO", agentAccount }));
@@ -376,7 +384,10 @@ describe("whose connection a workspace MCP call goes out on", () => {
         toolBlocks: {},
       },
     });
-    expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
+    expect(await at.decide(fenced, search)).toMatchObject({
+      code: "CREDENTIAL_UNBOUND",
+      reasonCode: "agent_account_needs_reauth",
+    });
     expect(at.subjects).toEqual([]);
     expect(at.refusals[0]).toMatchObject({
       message: expect.stringContaining("by an admin of the agent"),
@@ -387,6 +398,32 @@ describe("whose connection a workspace MCP call goes out on", () => {
         connection_generation: 9,
       },
     });
+  });
+
+  test("the person's own gone in the middle of a turn, with no other to use, is refused without a word of whose it was", async () => {
+    const at = world({
+      audience: { kind: "personal", insideAgent: false },
+      personConnection: {
+        userId: parseUserId(crypto.randomUUID()),
+        generation: 5,
+        authKind: "oauth",
+        tools: state.tools,
+        toolBlocks: {},
+      },
+      agentConnection: null,
+      connection: { state: "none", generation: 0 },
+    });
+    expect(await at.goesOutOn()).toBe("user");
+
+    at.now.personConnection = null;
+    const refused = await at.decide(fenced, search);
+
+    expect(refused).toMatchObject({
+      kind: "refused",
+      reasonCode: "credential_unavailable",
+    });
+    expect(JSON.stringify(refused)).not.toMatch(/person|user|own/i);
+    expect(at.calls).toHaveLength(1);
   });
 
   test("work refused for who asked or for its place reaches no server on either account", async () => {

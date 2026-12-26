@@ -10,7 +10,9 @@ import {
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
-import { type turns, users, workerLaunches } from "../schema.ts";
+import { sql } from "drizzle-orm";
+import { sessionStarter } from "../access-control/index.ts";
+import { turns, users, workerLaunches } from "../schema.ts";
 import {
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
@@ -29,6 +31,7 @@ export type TurnRead = {
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
   ownAccountsUnused: readonly OwnAccountUnused[] | null;
   mcpRefusals: readonly McpRefusal[] | null;
+  askedByUserId: string | null;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -38,6 +41,11 @@ export const turnBeside = () => ({
   toolsSkipped: workspaceToolsSkippedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   mcpRefusals: mcpRefusalsOfTurn,
+  // The agent goes on by itself for whoever started the session: on nobody
+  // else's words does it leave an own account unused.
+  askedByUserId: sql<string | null>`CASE ${turns.requesterKind}
+    WHEN 'user' THEN ${turns.requesterId}
+    WHEN 'agent' THEN (${sessionStarter})::text END`,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -87,11 +95,13 @@ export function summarizeTurn(
     toolsSkipped,
     ownAccountsUnused,
     mcpRefusals,
+    askedByUserId,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
 ): TurnRecord {
   return {
+    askedByUserId,
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
       agentId && row.requesterKind === "slack_bot" && row.requesterId

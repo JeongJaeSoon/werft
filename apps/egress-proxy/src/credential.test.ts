@@ -8709,6 +8709,52 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
+    test("a refusal for want of an account tells the agent whose has to be connected again, but of a person's only that none could be used", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = crypto.randomUUID();
+      const again =
+        "do not call the server again in this turn, and say so in your answer";
+      for (const [reason, told] of [
+        [
+          "credential_unavailable",
+          "this session has no account it can use on this MCP server now; do not call the server again in this turn, and say in your answer that it could not be used, without guessing why",
+        ],
+        [
+          "workspace_account_needs_reauth",
+          `the workspace's account on this MCP server has to be connected again by a workspace admin; ${again}`,
+        ],
+        [
+          "agent_account_needs_reauth",
+          `the agent's account on this MCP server has to be connected again by an admin of the agent; ${again}`,
+        ],
+        [
+          "workspace_server_unavailable",
+          "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
+        ],
+      ] as const) {
+        const auth = authorizer(() =>
+          Response.json(
+            {
+              code: "CREDENTIAL_UNBOUND",
+              message: "x",
+              details: { reason_code: reason, receipt_id: receipt },
+              receipt_id: receipt,
+            },
+            { status: 403 },
+          ),
+        );
+        const refused = await call(proxy(auth.url, up.port).port, TOOLS_CALL);
+        const said = await refused.text();
+        expect([refused.status, said]).toEqual([
+          403,
+          `egress denied: credential_unbound (receipt ${receipt}): ${told}\n`,
+        ]);
+        // A person's account cut mid-turn comes as the first of them.
+        expect(said).not.toMatch(/person|their|own account|disconnect|sign/i);
+      }
+      expect(up.seen).toEqual([]);
+    });
+
     test("a refusal's receipt reads the same in either shape", async () => {
       const up = upstream(() => new Response("ok"));
       const receipt = "0a1b2c3d-0000-5000-8000-000000000001";

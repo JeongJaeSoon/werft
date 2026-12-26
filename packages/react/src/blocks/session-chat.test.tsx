@@ -1392,6 +1392,133 @@ describe("chatItems for a turn a budget refused", () => {
   });
 });
 
+describe("under an answer, the accounts used in place of the person's own", () => {
+  const says = (id: string, turnId: string, minute: string) =>
+    frame(id, turnId, minute, {
+      event: "assistant",
+      data: { type: "assistant", text: `Answer ${id}` },
+    });
+  const lines = (
+    own_accounts_unused: TurnSummary["own_accounts_unused"],
+    locale: "ko" | "en" | "ja" = "ko",
+    over: Partial<TurnSummary> = {},
+  ) => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale={locale}
+          renderLink={({ to, id, children }) => (
+            <a href={`/${to}/${id}`}>{children}</a>
+          )}
+        >
+          <SessionChat
+            events={[
+              says("1", "1", "1"),
+              says("2", "1", "2"),
+              says("3", "2", "3"),
+            ]}
+            state="open"
+            turns={[
+              {
+                ...turn("1", "first", null),
+                ended_at: "2026-11-23T01:02:30.000Z",
+                ...(own_accounts_unused && { own_accounts_unused }),
+                ...over,
+              },
+              {
+                ...turn("2", "second", null),
+                ended_at: "2026-11-23T01:04:00.000Z",
+              },
+            ]}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    return [
+      ...container.querySelectorAll('[data-slot="session-own-account"]'),
+    ].map((line) => ({
+      under: line
+        .closest('[data-slot="chat-message"]')
+        ?.querySelector('[data-slot="chat-bubble"]')
+        ?.textContent?.trim(),
+      text: line.textContent,
+      links: [...line.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+    }));
+  };
+  const HERE = ["/account/linked-accounts"];
+
+  test("nothing when the turn used the account it always does", () => {
+    expect(lines(undefined)).toEqual([]);
+    expect(lines([])).toEqual([]);
+  });
+
+  test("servers with the same words share a line under the turn's last answer, and the last that asks to sign in links there", () => {
+    expect(
+      lines([
+        { server: "docs", reason: "sign_in_again", used: "agent" },
+        { server: "jira", reason: "not_connected", used: "agent" },
+        { server: "mail", reason: "sign_in_again", used: "none" },
+        { server: "wiki", reason: "not_connected", used: "agent" },
+        { server: "chat", reason: "sign_in_again", used: "agent" },
+      ]),
+    ).toEqual([
+      {
+        under: "Answer 2",
+        text: "docs, chat: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했습니다",
+        links: [],
+      },
+      {
+        under: "Answer 2",
+        text: "jira, wiki: 에이전트 계정으로 했습니다",
+        links: [],
+      },
+      {
+        under: "Answer 2",
+        text: "mail에 다시 로그인해야 합니다 · 내 계정 열기",
+        links: HERE,
+      },
+    ]);
+  });
+
+  test.each([
+    [
+      "ko",
+      "mail: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했습니다 · 내 계정 열기",
+      "mail: 워크스페이스 계정으로 했습니다",
+    ],
+    [
+      "en",
+      "mail: your own account needs signing in to again, so this was done on the workspace's account · Open my account",
+      "mail: done on the workspace's account",
+    ],
+    [
+      "ja",
+      "mail: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました · アカウントを開く",
+      "mail: ワークスペースのアカウントで行いました",
+    ],
+  ] as const)(
+    "%s: the person is told why with the way to sign in, anyone else the account alone",
+    (locale, own, others) => {
+      expect(
+        lines(
+          [{ server: "mail", reason: "sign_in_again", used: "workspace" }],
+          locale,
+        ),
+      ).toEqual([{ under: "Answer 2", text: own, links: HERE }]);
+      expect(lines([{ server: "mail", used: "workspace" }], locale)).toEqual([
+        { under: "Answer 2", text: others, links: [] },
+      ]);
+    },
+  );
+
+  test("none while the turn runs, nor once its message was deleted", () => {
+    const unused = [{ server: "mail", used: "agent" as const }];
+    expect(lines(unused, "ko", { ended_at: null })).toEqual([]);
+    expect(lines(unused, "ko", { source_deleted_at: DELETED_AT })).toEqual([]);
+  });
+});
+
 const draw = render;
 describe("SessionChat's sides for an instruction, by who asked", async () => {
   const { QueryClient, QueryClientProvider } = await import(

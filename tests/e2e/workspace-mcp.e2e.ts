@@ -59,7 +59,7 @@ const WHOAMI: Step = { tool: `mcp__${TRACKER}__whoami`, input: {} };
 // call_mcp receipt lines (callReceipts). The first connection is
 // generation 1; the disconnect makes it 2, which the refusal names.
 const ACCEPTED = `accepted ${TRACKER} whoami 1 -`;
-const REFUSED_AFTER_CUT = `failed ${TRACKER} - 2 credential_unavailable`;
+const REFUSED_AFTER_CUT = `failed ${TRACKER} whoami 2 credential_unavailable`;
 
 const card = {
   role: "workspace MCP probe",

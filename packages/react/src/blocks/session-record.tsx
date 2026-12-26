@@ -16,6 +16,7 @@ import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
+import { ownAccountKey } from "./own-account-lines.tsx";
 import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
 import { groupTools } from "./session-chat-lines.ts";
 import { isByAgent } from "./session-handoff-lines.ts";
@@ -64,16 +65,6 @@ const TOOLS_SKIPPED = {
   agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
-  string
->;
-
-/** By the account used in place of the one to be signed in to again. */
-const SIGN_IN_AGAIN = {
-  agent: "session.record.ownAccount.signInAgent",
-  workspace: "session.record.ownAccount.signInWorkspace",
-  none: "session.record.ownAccount.signIn",
-} as const satisfies Record<
-  NonNullable<TurnSummary["own_accounts_unused"]>[number]["used"],
   string
 >;
 
@@ -146,22 +137,30 @@ export function SessionRecord({
       }),
     }));
     for (const turn of turns ?? []) {
-      for (const { server, reason, used } of turn.own_accounts_unused ?? []) {
+      for (const unused of turn.own_accounts_unused ?? []) {
+        const { server, used } = unused;
         notices.push({
           kind: "notice",
           id: `own-account:${turn.turn_id}:${server}:${used}`,
           at: turn.ended_at ?? turn.created_at,
-          text: t(
-            reason === "not_connected"
-              ? "session.record.ownAccount.none"
-              : SIGN_IN_AGAIN[used],
-            { server },
-          ),
+          text: t(ownAccountKey(unused), { server }),
           ...(used === "none" ? { signIn: true as const } : {}),
         });
       }
       for (const refusal of turn.mcp_refusals ?? []) {
         const { server, reason } = refusal;
+        const toConnect =
+          reason === "not_connected" ||
+          (refusal.reason === "reconnect" && refusal.account === "own");
+        // The line above already asks to sign in there again.
+        if (
+          toConnect &&
+          turn.own_accounts_unused?.some(
+            (own) => own.server === server && own.reason === "sign_in_again",
+          )
+        ) {
+          continue;
+        }
         notices.push({
           kind: "notice",
           id: `mcp-refusal:${turn.turn_id}:${server}:${reason}`,
@@ -172,10 +171,7 @@ export function SessionRecord({
               : `session.record.mcpRefusal.${refusal.reason}`,
             { server },
           ),
-          ...(reason === "not_connected" ||
-          (refusal.reason === "reconnect" && refusal.account === "own")
-            ? { signIn: true as const }
-            : {}),
+          ...(toConnect ? { signIn: true as const } : {}),
         });
       }
       if (turn.workspace_tools_skipped === undefined) continue;

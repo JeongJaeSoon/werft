@@ -35,6 +35,8 @@ export const sessionRecordKo = {
   "session.record.ownAccount.signInWorkspace":
     "{server}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했습니다",
   "session.record.ownAccount.none": "{server}: 에이전트 계정으로 했습니다",
+  "session.record.ownAccount.workspace":
+    "{server}: 워크스페이스 계정으로 했습니다",
   "session.record.ownAccount.signIn": "{server}에 다시 로그인해야 합니다",
   "session.record.ownAccount.open": "내 계정 열기",
   "session.record.mcpRefusal.reconnect.own":
@@ -95,6 +97,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.ownAccount.signInWorkspace":
     "{server}: your own account needs signing in to again, so this was done on the workspace's account",
   "session.record.ownAccount.none": "{server}: done on the agent's account",
+  "session.record.ownAccount.workspace":
+    "{server}: done on the workspace's account",
   "session.record.ownAccount.signIn": "You need to sign in again to {server}",
   "session.record.ownAccount.open": "Open my account",
   "session.record.mcpRefusal.reconnect.own":
@@ -157,6 +161,8 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "{server}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました",
   "session.record.ownAccount.none":
     "{server}: エージェントのアカウントで行いました",
+  "session.record.ownAccount.workspace":
+    "{server}: ワークスペースのアカウントで行いました",
   "session.record.ownAccount.signIn": "{server}に再ログインが必要です",
   "session.record.ownAccount.open": "アカウントを開く",
   "session.record.mcpRefusal.reconnect.own":

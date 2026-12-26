@@ -12,6 +12,7 @@ import {
   refusedCallActor,
 } from "../attempt-requesters.ts";
 import type {
+  WorkspaceMcpConnectionOwner,
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
@@ -83,6 +84,31 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
 /** `oauth_needs_reauth` where the agent's own connection is the call's. */
 const AGENT_NEEDS_REAUTH =
   "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
+
+/**
+ * The code of a refusal the agent is told in words, by the egress proxy
+ * (`CREDENTIAL_REFUSAL_REASONS`); undefined for one told by its receipt alone.
+ * What it reads may go into an answer others see, so nothing here says that a
+ * person's own account is what ended.
+ */
+function toldCode(
+  why: WorkspaceMcpRefusalReason,
+  owner: WorkspaceMcpConnectionOwner | undefined,
+): string | undefined {
+  switch (why) {
+    case "attempt_outside_requester":
+    case "session_outside_requester":
+    case "workspace_server_unavailable":
+    case "credential_unavailable":
+      return why;
+    case "oauth_needs_reauth":
+      return owner === "agent" || owner === "workspace"
+        ? `${owner}_account_needs_reauth`
+        : "credential_unavailable";
+    default:
+      return undefined;
+  }
+}
 
 export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
   store: WorkspaceMcpEgressStore;
@@ -195,11 +221,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         },
         deps,
       );
-      // The two the agent is told of: it can go on later.
-      return refused.kind === "refused" &&
-        (why === "attempt_outside_requester" ||
-          why === "session_outside_requester")
-        ? { ...refused, reasonCode: why }
+      const reasonCode = toldCode(why, used?.owner);
+      return refused.kind === "refused" && reasonCode !== undefined
+        ? { ...refused, reasonCode }
         : refused;
     };
 
