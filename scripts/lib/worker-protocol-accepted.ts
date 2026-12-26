@@ -23,9 +23,9 @@ export const ACCEPTED: readonly {
     why: "the lines under it",
     proof: TURNS,
   },
-  {
-    problem: `  ${TURN}.handoff_tools: the receiver refuses this key (additionalProperties: false)`,
+  ...["handoff_tools", "scheduled_work_tools"].map((field) => ({
+    problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
     why: "handed only to a runtime that names it in takes",
     proof: TURNS,
-  },
+  })),
 ];

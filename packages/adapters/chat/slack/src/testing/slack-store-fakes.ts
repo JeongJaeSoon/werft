@@ -583,6 +583,7 @@ export function createMemorySlackAppStore(input: {
         name: agent.name,
         slug: agent.slug,
         role: agent.role,
+        questions: agent.questions ?? null,
       };
     },
     async findForAgent(workspaceId, agentId) {

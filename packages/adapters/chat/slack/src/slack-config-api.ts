@@ -622,6 +622,11 @@ export interface SlackBotApi {
     botToken: string,
     input: { triggerId: string; view: Record<string, unknown> },
   ): Promise<{ viewId: string }>;
+  /** `views.push`: a modal over the one the press was made in. */
+  pushView?(
+    token: string,
+    input: { triggerId: string; view: Record<string, unknown> },
+  ): Promise<{ viewId: string }>;
   /** `views.publish`: the app's Home tab as one person sees it. */
   publishView?(
     botToken: string,
@@ -937,7 +942,9 @@ const threadRepliesAnswer = z.object({
 export function createSlackBotApi(
   options?: SlackApiOptions,
 ): SlackBotApi &
-  Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
+  Required<
+    Pick<SlackBotApi, "updateMessage" | "openView" | "pushView" | "updateView">
+  > &
   SlackBotSender &
   SlackBotDirectory &
   SlackPeopleDirectoryApi &
@@ -1335,6 +1342,18 @@ export function createSlackBotApi(
         "views.open",
         {
           token: botToken,
+          body: { trigger_id: input.triggerId, view: input.view },
+        },
+        z.object({ view: z.object({ id: z.string().min(1) }) }),
+      );
+      return { viewId: view.id };
+    },
+
+    async pushView(token, input) {
+      const { view } = await call(
+        "views.push",
+        {
+          token,
           body: { trigger_id: input.triggerId, view: input.view },
         },
         z.object({ view: z.object({ id: z.string().min(1) }) }),

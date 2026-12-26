@@ -233,6 +233,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "channel_introductions",
     "judgment_buffer_overflows",
     "judgment_channel_tallies",
+    "slack_app_questions",
     "slack_apps",
     "slack_channel_kind_checks",
     "slack_channel_lifecycle",

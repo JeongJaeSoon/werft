@@ -2,6 +2,8 @@
 // from follow-ups.ts so a schema that names them does not carry that file's
 // tool arguments and time rules into every bundle of the core's schemas.
 
+export { FOLLOW_UP_WAKING } from "../worker-protocol/follow-up-waking.ts";
+
 /**
  * Where a follow-up is. `pending` and `held` are open, one per thread: a
  * held one waits for a person with its note kept, and wakes no turn. It

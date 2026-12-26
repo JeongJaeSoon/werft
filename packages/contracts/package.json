@@ -17,6 +17,7 @@
     "./execution-queue": "./src/api/execution-queue.ts",
     "./egress-presets": "./src/api/egress-presets.ts",
     "./github-rules": "./src/github/github-rules.ts",
+    "./follow-up-states": "./src/conversations/follow-up-states.ts",
     "./follow-ups": "./src/conversations/follow-ups.ts",
     "./follow-ups-api": "./src/conversations/follow-ups-api.ts",
     "./repository-reads": "./src/conversations/repository-reads.ts",

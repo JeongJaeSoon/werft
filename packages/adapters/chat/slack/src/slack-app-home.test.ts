@@ -2,14 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { SLACK_FEATURES, type UserLocale } from "@werft-ai/contracts";
 import type {
+  LinkedSubject,
   SurfaceBindingRecord,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
+import { createSlackAppHomeHandler } from "./slack-app-home.ts";
 import {
-  createSlackAppHomeHandler,
+  type HomeAccounts,
+  type HomeViewer,
+  type HomeWork,
   slackAppHomeView,
-} from "./slack-app-home.ts";
+} from "./slack-home-view.ts";
 
 askForHeldSlackFeatures("quick_asks");
 
@@ -18,173 +22,39 @@ const AGENT = randomUUID();
 const INSTALLATION = randomUUID();
 const OTHER_INSTALLATION = randomUUID();
 const SETTINGS = "https://console.example.test/agents/a?tab=slack";
+const CONNECT = "https://console.example.test/settings/linked-accounts";
+const NOW = new Date("2026-12-26T00:00:00Z");
+const OPENED = { type: "app_home_opened", user: "U0OPENER", tab: "home" };
 
-describe("the Home tab view", () => {
-  test("the whole view: name, what it does, how to call it, the channels and the console link", () => {
-    expect(
-      slackAppHomeView({
-        locale: "ko",
-        agentName: "릴리스 노트",
-        role: "릴리스 노트를 씁니다",
-        botUserId: "U0BOT",
-        channelIds: ["C0ONE", "C0TWO"],
-        settingsUrl: SETTINGS,
-        emoji: false,
-      }),
-    ).toEqual({
-      type: "home",
-      blocks: [
-        {
-          type: "header",
-          text: { type: "plain_text", text: "릴리스 노트", emoji: false },
-        },
-        { type: "section", text: { type: "mrkdwn", text: "*하는 일*" } },
-        {
-          type: "section",
-          text: {
-            type: "plain_text",
-            text: "릴리스 노트를 씁니다",
-            emoji: false,
-          },
-        },
-        { type: "section", text: { type: "mrkdwn", text: "*부르는 법*" } },
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text: "채널 글에 <@U0BOT> 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.",
-          },
-        },
-        { type: "section", text: { type: "mrkdwn", text: "*연결된 채널*" } },
-        {
-          type: "section",
-          text: { type: "mrkdwn", text: "<#C0ONE>  ·  <#C0TWO>" },
-        },
-        {
-          type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: `<${SETTINGS}|채널에 추가> · 웹 콘솔에서 이 에이전트에 채널을 연결해요.`,
-            },
-          ],
-        },
-      ],
-    });
-  });
+const WORK: HomeWork = {
+  waiting: [],
+  running: [
+    {
+      sessionId: randomUUID(),
+      title: "Release notes for January",
+      place: { kind: "web" },
+      since: NOW,
+      permalink: null,
+      webUrl: null,
+      stopLinkId: null,
+    },
+  ],
+  scheduled: [],
+  unread: false,
+};
+const ACCOUNTS: HomeAccounts = {
+  slack: { id: randomUUID(), name: "jin", tenant: null },
+  github: null,
+  githubLinkable: true,
+};
 
-  const texts: [UserLocale, string[]][] = [
-    [
-      "en",
-      [
-        "*What it does*",
-        "*How to call it*",
-        "Mention <@U0BOT> in a channel post and it answers. You can also write to it in the Messages tab above.",
-        "*Connected channels*",
-        "No public channels connected yet.",
-        `<${SETTINGS}|Add to a channel> · Connect channels to this agent in the web console.`,
-      ],
-    ],
-    [
-      "ja",
-      [
-        "*できること*",
-        "*呼び方*",
-        "チャンネルの投稿で<@U0BOT>をメンションすると答えます。上のメッセージタブから直接話しかけることもできます。",
-        "*接続済みのチャンネル*",
-        "接続済みの公開チャンネルはまだありません。",
-        `<${SETTINGS}|チャンネルに追加> · Webコンソールでこのエージェントにチャンネルを接続します。`,
-      ],
-    ],
-  ];
-  test.each(texts)("in %s, with no channel", (locale, expected) => {
-    const view = slackAppHomeView({
-      locale,
-      agentName: "a",
-      role: "r",
-      botUserId: "U0BOT",
-      channelIds: [],
-      settingsUrl: SETTINGS,
-      emoji: false,
-    });
-    const lines = (view.blocks as { text?: { text: string } }[])
-      .slice(1)
-      .flatMap((block) =>
-        block.text === undefined
-          ? (block as unknown as { elements: { text: string }[] }).elements.map(
-              (e) => e.text,
-            )
-          : [block.text.text],
-      )
-      .filter((line) => line !== "r");
-    expect(lines).toEqual(expected);
-  });
-
-  test("no role leaves out what it does; no console leaves out the link", () => {
-    const view = slackAppHomeView({
-      locale: "ko",
-      agentName: "a",
-      role: "  ",
-      botUserId: "U0BOT",
-      channelIds: ["C0ONE"],
-      settingsUrl: null,
-      emoji: false,
-    });
-    expect(view.blocks).toEqual([
-      { type: "header", text: { type: "plain_text", text: "a", emoji: false } },
-      { type: "section", text: { type: "mrkdwn", text: "*부르는 법*" } },
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: "채널 글에 <@U0BOT> 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.",
-        },
-      },
-      { type: "section", text: { type: "mrkdwn", text: "*연결된 채널*" } },
-      { type: "section", text: { type: "mrkdwn", text: "<#C0ONE>" } },
-    ]);
-  });
-
-  test("past twenty channels the rest is counted, and an id that is no Slack id is not linked", () => {
-    const ids = Array.from({ length: 25 }, (_, i) => `C0${i + 10}`);
-    const view = slackAppHomeView({
-      locale: "ko",
-      agentName: "a",
-      role: "",
-      botUserId: "U0BOT",
-      channelIds: [...ids, "<!channel>"],
-      settingsUrl: null,
-      emoji: false,
-    });
-    const last = (view.blocks as { text: { text: string } }[]).at(-1);
-    expect(last?.text.text).toBe(
-      `${ids
-        .slice(0, 20)
-        .map((id) => `<#${id}>`)
-        .join("  ·  ")}  ·  외 5개`,
-    );
-  });
-
-  test("the name and role go as plain text, clipped to Slack's sizes", () => {
-    const view = slackAppHomeView({
-      locale: "ko",
-      agentName: "가".repeat(200),
-      role: `<!channel> ${"r".repeat(4000)}`,
-      botUserId: "U0BOT",
-      channelIds: [],
-      settingsUrl: null,
-      emoji: false,
-    });
-    const [header, , role] = view.blocks as {
-      text: { type: string; text: string };
-    }[];
-    expect(header?.text.type).toBe("plain_text");
-    expect([...(header?.text.text ?? "")].length).toBe(150);
-    expect(role?.text.type).toBe("plain_text");
-    expect(role?.text.text.startsWith("<!channel> rrr")).toBe(true);
-    expect(role?.text.text.length).toBe(3000);
-  });
-});
+const linked: LinkedSubject = {
+  status: "linked",
+  linkedAccount: { id: randomUUID(), revision: 1 },
+  userId: randomUUID(),
+  workspaceId: WORKSPACE,
+  role: "member",
+};
 
 function binding(over: Partial<SurfaceBindingRecord>): SurfaceBindingRecord {
   return {
@@ -226,13 +96,17 @@ function harness(
   options: {
     locale?: UserLocale | null;
     dropped?: boolean;
-    token?: string | null;
+    credential?: string | null;
     botScopes?: string[];
+    user?: Record<string, unknown>;
+    link?: LinkedSubject;
+    refused?: boolean;
   } = {},
 ) {
   const published: { userId: string; view: Record<string, unknown> }[] = [];
   const passed: string[] = [];
   const asked: unknown[] = [];
+  const read: unknown[] = [];
   const handle = createSlackAppHomeHandler({
     agents: {
       resolveSlackEvent: async () =>
@@ -267,6 +141,7 @@ function harness(
         binding({ channelId: "C0OPEN" }),
       ],
     },
+    links: { resolveLinkedSubject: async () => options.link ?? linked },
     readers: {
       readerLocale: async (reader) => {
         asked.push(reader);
@@ -274,48 +149,51 @@ function harness(
       },
     },
     slack: {
-      publishView: async (_token, input) => {
+      userInfo: async (_credential, id) => ({
+        id,
+        team_id: "T0TEAM",
+        ...options.user,
+      }),
+      publishView: async (_credential, input) => {
+        if (options.refused) throw new Error("ratelimited");
         published.push(input);
       },
     },
     botToken: async () =>
-      options.token === undefined ? "bot-credential" : options.token,
+      options.credential === undefined ? "bot-credential" : options.credential,
+    home: {
+      work: async (person, at) => {
+        read.push([person, at]);
+        return WORK;
+      },
+      accounts: async (person, at) => {
+        read.push([person, at]);
+        return ACCOUNTS;
+      },
+    },
     settingsUrl: () => SETTINGS,
+    connectUrl: CONNECT,
+    logger: { warn() {} },
+    now: () => NOW,
     next: async (claim) => {
       passed.push(claim.eventType);
     },
   });
-  return { handle, published, passed, asked };
+  return { handle, published, passed, asked, read };
 }
 
-describe("the emoji an agent is called by", () => {
-  const LOCALES: UserLocale[] = ["ko", "ja", "en"];
-  const words = (locale: UserLocale, emoji: boolean) =>
-    JSON.stringify(
-      slackAppHomeView({
-        locale,
-        agentName: "a",
-        role: "r",
-        botUserId: "U0BOT",
-        channelIds: [],
-        settingsUrl: null,
-        emoji,
-      }),
-    );
-  test.each(LOCALES)(
-    "are all listed in %s where its app hears them",
-    (locale) => {
-      const listed = words(locale, true);
-      for (const sign of [
-        ...["🤖", "🔍", "📝", "🛑", "🔔", "⋯"],
-        ...["👀", "🙋", "✅", "⚠️"],
-      ]) {
-        expect(listed).toContain(sign);
-        expect(words(locale, false)).not.toContain(sign);
-      }
-    },
-  );
-});
+const drawnFor = (viewer: HomeViewer, locale: UserLocale = "ja") =>
+  slackAppHomeView({
+    locale,
+    role: "Writes the release notes",
+    botUserId: "U0BOT",
+    channelIds: ["C0HOME", "C0OPEN"],
+    settingsUrl: SETTINGS,
+    connectUrl: CONNECT,
+    emoji: false,
+    viewer,
+    now: NOW,
+  });
 
 describe("opening the Home tab", () => {
   test("tells of emoji once the app may read them", async () => {
@@ -323,70 +201,82 @@ describe("opening the Home tab", () => {
       [["chat:write"], false],
       [["chat:write", ...SLACK_FEATURES.quick_asks.scopes], true],
     ] as const) {
-      const h = harness({ botScopes: [...botScopes] });
-      await h.handle(
-        claimOf({ type: "app_home_opened", user: "U0OPENER", tab: "home" }),
-      );
+      const h = harness({
+        botScopes: [...botScopes],
+        link: { status: "unlinked" },
+      });
+      await h.handle(claimOf(OPENED));
       expect(JSON.stringify(h.published).includes("🔍")).toBe(told);
     }
   });
 
-  test("draws the tab for the opener in their language, naming only the ready public channels of this install", async () => {
+  test.each([
+    ["unlinked", { link: { status: "unlinked" } }],
+    ["stale", { link: { ...linked, status: "stale" } }],
+    ["unconfirmed", { user: { is_restricted: true } }],
+    ["unconfirmed", { link: { ...linked, status: "disabled" } }],
+  ] as ["unlinked" | "stale" | "unconfirmed", Parameters<typeof harness>[0]][])(
+    "draws what one %s may see, in their language, naming only the ready public channels of this install",
+    async (kind, options) => {
+      const h = harness(options);
+      await h.handle(claimOf(OPENED));
+      expect(h.asked).toEqual([
+        {
+          workspaceId: WORKSPACE,
+          teamId: "T0TEAM",
+          surfaceUserId: "U0OPENER",
+          agentId: AGENT,
+        },
+      ]);
+      expect(h.published).toEqual([
+        { userId: "U0OPENER", view: drawnFor({ kind }) },
+      ]);
+      expect(h.read).toEqual([]);
+      expect(h.passed).toEqual([]);
+    },
+  );
+
+  test("draws a confirmed person's own work and accounts, read as them", async () => {
     const h = harness();
-    await h.handle(
-      claimOf({ type: "app_home_opened", user: "U0OPENER", tab: "home" }),
-    );
-    expect(h.asked).toEqual([
-      {
-        workspaceId: WORKSPACE,
-        teamId: "T0TEAM",
-        surfaceUserId: "U0OPENER",
-        agentId: AGENT,
-      },
+    const claim = claimOf(OPENED);
+    await h.handle(claim);
+    const person = {
+      kind: "confirmed",
+      userId: (linked as { userId: string }).userId,
+      role: "member",
+    };
+    const at = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      slackAppId: claim.slackAppId,
+      appId: "A0APP",
+      teamId: "T0TEAM",
+      slackUserId: "U0OPENER",
+    };
+    expect(h.read).toEqual([
+      [person, at],
+      [person, at],
     ]);
     expect(h.published).toEqual([
       {
         userId: "U0OPENER",
-        view: slackAppHomeView({
-          locale: "ja",
-          agentName: "Release notes",
-          role: "Writes the release notes",
-          botUserId: "U0BOT",
-          channelIds: ["C0HOME", "C0OPEN"],
-          settingsUrl: SETTINGS,
-          emoji: false,
-        }),
+        view: drawnFor({ kind: "confirmed", work: WORK, accounts: ACCOUNTS }),
       },
     ]);
-    const channels = (
-      h.published[0]?.view.blocks as { text?: { text: string } }[]
-    ).at(-2);
-    expect(channels?.text?.text).toBe("<#C0HOME>  ·  <#C0OPEN>");
-    expect(h.passed).toEqual([]);
+    expect(JSON.stringify(h.published)).toContain("Release notes for January");
   });
 
   test("an opener with no Werft language reads the deployment's", async () => {
-    const h = harness({ locale: null });
-    await h.handle(
-      claimOf({ type: "app_home_opened", user: "U0OPENER", tab: "home" }),
-    );
-    const does = (
-      h.published[0]?.view.blocks as { text?: { text: string } }[]
-    )[1];
-    expect(does?.text?.text).toBe("*What it does*");
+    const h = harness({ locale: null, link: { status: "unlinked" } });
+    await h.handle(claimOf(OPENED));
+    expect(h.published[0]?.view).toEqual(drawnFor({ kind: "unlinked" }, "en"));
   });
 
   test("the Messages tab, an unknown agent, no bot token or no opener draw nothing and pass nothing on", async () => {
     for (const [options, event] of [
-      [{}, { type: "app_home_opened", user: "U0OPENER", tab: "messages" }],
-      [
-        { dropped: true },
-        { type: "app_home_opened", user: "U0OPENER", tab: "home" },
-      ],
-      [
-        { token: null },
-        { type: "app_home_opened", user: "U0OPENER", tab: "home" },
-      ],
+      [{}, { ...OPENED, tab: "messages" }],
+      [{ dropped: true }, OPENED],
+      [{ credential: null }, OPENED],
       [{}, { type: "app_home_opened", tab: "home" }],
     ] as const) {
       const h = harness(options);
@@ -404,41 +294,8 @@ describe("opening the Home tab", () => {
   });
 
   test("a refused publish is thrown, so the event is tried again", async () => {
-    const handle = createSlackAppHomeHandler({
-      agents: {
-        resolveSlackEvent: async () =>
-          ({
-            status: "resolved",
-            workspaceId: WORKSPACE,
-            agentId: AGENT,
-            installationId: INSTALLATION,
-            botUserId: "U0BOT",
-          }) as never,
-      },
-      apps: {
-        manifestAgent: async () => ({
-          id: AGENT,
-          name: "a",
-          slug: "a",
-          role: "",
-        }),
-        findForAgent: async () => null,
-      },
-      bindings: { list: async () => [] },
-      readers: { readerLocale: async () => null },
-      slack: {
-        publishView: async () => {
-          throw new Error("ratelimited");
-        },
-      },
-      botToken: async () => "bot-credential",
-      settingsUrl: () => null,
-      next: async () => {},
-    });
     await expect(
-      handle(
-        claimOf({ type: "app_home_opened", user: "U0OPENER", tab: "home" }),
-      ),
+      harness({ refused: true }).handle(claimOf(OPENED)),
     ).rejects.toThrow("ratelimited");
   });
 });

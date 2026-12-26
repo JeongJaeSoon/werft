@@ -84,6 +84,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 3,
+    // What a person asked for in the thread itself, or pressed there.
+    [`${db}/scheduled-work.ts`]: 1,
     // The one line that says the thread's part has ended.
     [`${db}/detached-threads.ts`]: 1,
     // Of work handed on: who may see its sessions is judged as it is sent.
@@ -131,13 +133,15 @@ test("each writer of outbox rows past the store is one of these", () => {
 test("each call that writes in Slack is one of these", () => {
   expect(
     uses(
-      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
+      /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|pushView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g,
     ),
   ).toEqual({
     // Alone to the person who wrote or pressed.
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
+    // Windows over the Home tab, to a presser confirmed at the press.
+    [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,

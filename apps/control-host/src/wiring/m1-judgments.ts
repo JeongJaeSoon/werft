@@ -196,15 +196,16 @@ export function createTeamBots(deps: {
  * A summary a batch's line takes past its cap is folded on the same release's
  * judgment model.
  */
-export function wireM1JudgmentRunner(deps: Deps) {
-  const store = createPostgresM1JudgmentStore(deps.db);
-  const executor = wireConversationCallExecutor(deps);
-  const gate = (subject: Parameters<typeof store.gateOpen>[0]) =>
-    store.gateOpen(subject);
-  async function release(subject: {
+/** The active release of an agent as it is now, as M1 calls it. */
+export const activeM1Release =
+  (deps: {
+    agents: Pick<AgentStore, "get">;
+    catalog: Pick<SessionCatalog, "connections">;
+  }) =>
+  async (subject: {
     workspaceId: string;
     agentId: string;
-  }): Promise<M1Release> {
+  }): Promise<M1Release> => {
     const agent = await deps.agents.get(subject.workspaceId, subject.agentId);
     if (!agent?.active_settings) return { outcome: "no_active_release" };
     return m1ReleaseOf(
@@ -213,7 +214,14 @@ export function wireM1JudgmentRunner(deps: Deps) {
       agent.versions,
       installedRuntimeKinds,
     );
-  }
+  };
+
+export function wireM1JudgmentRunner(deps: Deps) {
+  const store = createPostgresM1JudgmentStore(deps.db);
+  const executor = wireConversationCallExecutor(deps);
+  const gate = (subject: Parameters<typeof store.gateOpen>[0]) =>
+    store.gateOpen(subject);
+  const release = activeM1Release(deps);
   const apps = createPostgresSlackAppStore(deps.db, deps.secretKey);
   const judge = createM1Judge({
     gate,

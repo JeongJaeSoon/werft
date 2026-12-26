@@ -5,6 +5,7 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresConversationWaitStore,
+  createPostgresLinkedAccountStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
   type Database,
@@ -27,6 +28,7 @@ import {
 import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
 import { wireConversationHandoffs } from "./handoffs.ts";
+import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
 import { waitReaderOf } from "./waits.ts";
 
@@ -35,6 +37,7 @@ type RepositoryReadDeps = Parameters<
 >[0];
 type ReadToolDeps = Parameters<typeof createConversationReadTools>[0];
 type HandoffDeps = Parameters<typeof wireConversationHandoffs>[0];
+type ScheduledWorkDeps = Parameters<typeof wireScheduledWorkTool>[0];
 
 /**
  * An agent's repository reads for its own conversation turns: answered by
@@ -113,7 +116,17 @@ export function wireConversationReads(
     > &
     Omit<Parameters<typeof slackTimeZoneOf>[0], "logger"> &
     Pick<HandoffDeps, "agents"> &
-    HandoffDeps["slack"] & {
+    HandoffDeps["slack"] &
+    // Who may stop what the agent does at set times.
+    Pick<
+      ScheduledWorkDeps,
+      | "authorization"
+      | "bindings"
+      | "botApi"
+      | "channelMembers"
+      | "startChannels"
+    > & {
+      identities: ScheduledWorkDeps["agents"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
         Pick<ChannelReadAudience, "outsidersIn"> &
@@ -125,7 +138,8 @@ export function wireConversationReads(
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       > &
-        Parameters<typeof slackTimeZoneOf>[0]["logger"];
+        Parameters<typeof slackTimeZoneOf>[0]["logger"] &
+        ScheduledWorkDeps["logger"];
       /** `FOLLOW_UP_WAKING`; a test sets its own. */
       waking?: typeof FOLLOW_UP_WAKING;
     },
@@ -155,6 +169,13 @@ export function wireConversationReads(
       budgets,
       repositories: deps.gate,
       reader: waitReaderOf(deps.db, deps.gate),
+    }),
+    scheduledWorkTool: wireScheduledWorkTool({
+      ...deps,
+      agents: deps.identities,
+      links: createPostgresLinkedAccountStore(deps.db),
+      sharingOf,
+      outsidersIn: deps.channels?.outsidersIn,
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,

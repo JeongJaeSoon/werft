@@ -88,16 +88,20 @@ function issueIn(
   input: ConversationCallIssueInput,
 ): Promise<ConversationCallIssue> {
   return db.transaction(async (tx): Promise<ConversationCallIssue> => {
-    // Two issues of one key and attempt take it in turn, so the later one
-    // reads the earlier one's row below whatever its account holds.
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_key'), hashtext(${`${input.agentId}:${input.callKey}:${input.attempt}`}))`,
-    );
+    if (input.conversationId !== null) {
+      // Two issues of one key and attempt take it in turn, so the later one
+      // reads the earlier one's row below whatever its account holds.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_key'), hashtext(${`${input.agentId}:${input.callKey}:${input.attempt}`}))`,
+      );
+    }
     await lockBudgetCall(tx, input.callId);
-    // Before the conversation's checks: a replay is one even once the
-    // buffer has dropped the topic its call named.
-    const [taken] = await conversationCallOfKeyIn(tx, input);
-    if (taken) return { outcome: "already_issued" };
+    if (input.conversationId !== null) {
+      // Before the conversation's checks: a replay is one even once the
+      // buffer has dropped the topic its call named.
+      const [taken] = await conversationCallOfKeyIn(tx, input);
+      if (taken) return { outcome: "already_issued" };
+    }
     const [agent] = await tx
       .select({ id: agents.id })
       .from(agents)
@@ -110,43 +114,46 @@ function issueIn(
       )
       .limit(1);
     if (!agent) return { outcome: "unknown_agent" };
-    const [conversation] = await tx
-      .select({ kind: conversations.kind })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.id, input.conversationId),
-          eq(conversations.agentId, input.agentId),
-          eq(conversations.workspaceId, input.workspaceId),
-        ),
-      );
-    if (!conversation) return { outcome: "unknown_conversation" };
-    if (input.topicId !== null) {
-      const [topic] = await tx
-        .select({ id: conversationTopics.id })
-        .from(conversationTopics)
+    const requesterUserId = requesterUserOf(input.root);
+    // One of no conversation is under no limit of a channel or a topic.
+    if (input.conversationId !== null) {
+      const [conversation] = await tx
+        .select({ kind: conversations.kind })
+        .from(conversations)
         .where(
           and(
-            eq(conversationTopics.id, input.topicId),
-            eq(conversationTopics.conversationId, input.conversationId),
+            eq(conversations.id, input.conversationId),
+            eq(conversations.agentId, input.agentId),
+            eq(conversations.workspaceId, input.workspaceId),
           ),
-        )
-        .for("key share");
-      if (!topic) return { outcome: "unknown_conversation" };
+        );
+      if (!conversation) return { outcome: "unknown_conversation" };
+      if (input.topicId !== null) {
+        const [topic] = await tx
+          .select({ id: conversationTopics.id })
+          .from(conversationTopics)
+          .where(
+            and(
+              eq(conversationTopics.id, input.topicId),
+              eq(conversationTopics.conversationId, input.conversationId),
+            ),
+          )
+          .for("key share");
+        if (!topic) return { outcome: "unknown_conversation" };
+      }
+      const limited = await holdConversationCallLimitsIn(
+        tx,
+        {
+          agentId: input.agentId,
+          conversationId: input.conversationId,
+          conversationKind: conversation.kind,
+          topicId: input.topicId,
+          callClass: input.callClass,
+        },
+        CALL_LIMITS,
+      );
+      if (limited) return limited;
     }
-    const requesterUserId = requesterUserOf(input.root);
-    const limited = await holdConversationCallLimitsIn(
-      tx,
-      {
-        agentId: input.agentId,
-        conversationId: input.conversationId,
-        conversationKind: conversation.kind,
-        topicId: input.topicId,
-        callClass: input.callClass,
-      },
-      CALL_LIMITS,
-    );
-    if (limited) return limited;
     const choice = chooseBudgetAccount(input.root, agent.id);
     const judge = unknownPriceJudgeIn(tx, {
       agentId: input.agentId,

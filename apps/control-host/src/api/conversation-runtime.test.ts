@@ -340,6 +340,12 @@ describe("a mention's conversation turn", () => {
       wait,
       wait,
     ]);
+    const work = ["scheduled_work"];
+    expect(queuedTurns.map((turn) => turn.scheduled_work_tools)).toEqual([
+      work,
+      work,
+      work,
+    ]);
     // Refused there too where it may not, with why.
     const handing = givingToolDefinitions().map(({ name }) => name);
     expect(handing.length).toBeGreaterThan(0);

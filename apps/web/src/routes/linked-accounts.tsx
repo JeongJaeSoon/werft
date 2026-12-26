@@ -8,6 +8,7 @@ import type {
   StartGitHubLinkResponse,
   StartSlackLinkResponse,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_WAKING } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
@@ -30,7 +31,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
-import { refusalText, useRole } from "../auth/guard.tsx";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import {
   GitHubTileMark,
@@ -90,11 +91,12 @@ function linkRefusal(
 
 /** The caller's accounts on other services, MCP servers among them. */
 export function LinkedAccounts() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const { leave } = useAppServices();
   const role = useRole();
+  const user = useMe()?.user;
   const accounts = useQuery(linkedAccountsQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState<LinkedAccount | null>(null);
@@ -230,6 +232,15 @@ export function LinkedAccounts() {
       title={t("linked.title")}
       description={t("linked.intro")}
     >
+      {/* The page a link in Slack opens: whose accounts these become. */}
+      {user ? (
+        <Text variant="meta" className="[overflow-wrap:anywhere]">
+          {t("linked.signedInAs", {
+            name: user.display_name,
+            email: user.email,
+          })}
+        </Text>
+      ) : null}
       <OutcomeLine outcome={outcome} live />
       <RowList ref={listRef} variant="joined">
         <GitHubService
@@ -330,11 +341,11 @@ export function LinkedAccounts() {
             ? "linked.github.unlinkTitle"
             : "linked.unlinkTitle",
         )}
-        consequence={t(
+        consequence={
           confirming?.provider === "github"
-            ? "linked.github.unlinkHint"
-            : "linked.unlinkHint",
-        )}
+            ? t("linked.github.unlinkHint")
+            : slackUnlinkHint(t, locale)
+        }
         target={confirming ? accountName(confirming, t) : undefined}
         confirmLabel={t("linked.unlink")}
         cancelLabel={t("common.cancel")}
@@ -347,6 +358,19 @@ export function LinkedAccounts() {
       />
     </SettingsSection>
   );
+}
+
+/** What stops with a Slack link; the look back is named while one wakes. */
+export function slackUnlinkHint(
+  t: Translate,
+  locale: string,
+  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
+): string {
+  return [
+    t("linked.unlinkHint"),
+    ...(waking === "on" ? [t("linked.unlinkLooksBack")] : []),
+    t("linked.unlinkAgain"),
+  ].join(locale === "ja" ? "" : " ");
 }
 
 function LinkState({ linked }: { readonly linked: boolean }) {

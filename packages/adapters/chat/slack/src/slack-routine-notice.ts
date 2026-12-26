@@ -1,8 +1,10 @@
 import {
+  type LookBackStopResult,
   type RoutinePauseResult,
   type RoutineResumeResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  SLACK_SCHEDULED_LINE,
   type SlackNoticeMessage,
   type SlackRoutineValue,
   type UserLocale,
@@ -18,39 +20,46 @@ export type RoutinePress = {
   teamId: string;
   slackUserId: string;
   channelId: string;
+  /** The thread the line pressed on is in, or itself at the top. */
+  threadTs: string;
   messageTs: string;
+  /** A look back's own for its [Stop]. */
   routineId: string;
 };
 
 /**
- * Judges the presser and pauses the routine, or turns a paused one back on,
- * or says why not. The press is only read before it; the judgment and the
+ * Judges the presser and pauses the routine, turns a paused one back on or
+ * ends a look back, or says why not. The press is only read before it; the judgment and the
  * move are behind it.
  */
 export type RoutinePauser = {
   pause(input: RoutinePress): Promise<RoutinePauseResult>;
   resume(input: RoutinePress): Promise<RoutineResumeResult>;
+  stopLookBack(input: RoutinePress): Promise<LookBackStopResult>;
 };
+
+/** What each button of a routine's or a look back's line asks for. */
+export const ROUTINE_PRESSES: ReadonlyMap<string, keyof RoutinePauser> =
+  new Map([
+    [SLACK_INTERACTION_ACTIONS.routinePause, "pause"],
+    [SLACK_INTERACTION_ACTIONS.routineResume, "resume"],
+    [SLACK_INTERACTION_ACTIONS.followUpStop, "stopLookBack"],
+  ]);
 
 // What the presser of a paused routine's [Turn back on] alone is told.
-export const ROUTINE_RESUME_NOTICES: Record<
-  RoutineResumeResult,
-  SlackNoticeMessage
-> = {
-  resumed: "routineResumed",
-  already_on: "routineAlreadyOn",
-  deleted: "routineDeleted",
-  unlinked: "routineResumeUnlinked",
-  inactive: "routineResumeInactive",
-  refused: "routineResumeNoRight",
-  unavailable: "routineResumeUnavailable",
-};
+const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
+  {
+    resumed: "routineResumed",
+    already_on: "routineAlreadyOn",
+    deleted: "routineDeleted",
+    unlinked: "routineResumeUnlinked",
+    inactive: "routineResumeInactive",
+    refused: "routineResumeNoRight",
+    unavailable: "routineResumeUnavailable",
+  };
 
 // What the presser of a routine's [Pause] alone is told.
-export const ROUTINE_PAUSE_NOTICES: Record<
-  RoutinePauseResult,
-  SlackNoticeMessage
-> = {
+const ROUTINE_PAUSE_NOTICES: Record<RoutinePauseResult, SlackNoticeMessage> = {
   run_over: "routinePauseRunOver",
   paused: "routinePaused",
   already_paused: "routineAlreadyPaused",
@@ -59,34 +68,46 @@ export const ROUTINE_PAUSE_NOTICES: Record<
   unavailable: "routinePauseUnavailable",
 };
 
+/** What the presser alone is told, by the button and what came of it. */
+export const ROUTINE_PRESS_NOTICES = {
+  pause: ROUTINE_PAUSE_NOTICES,
+  resume: ROUTINE_RESUME_NOTICES,
+  stopLookBack: {
+    stopped: "followUpStopped",
+    refused: "followUpStopRefused",
+    unlinked: "followUpStopUnlinked",
+    unavailable: "followUpStopUnavailable",
+  } satisfies Record<LookBackStopResult, SlackNoticeMessage>,
+};
+
 /**
- * A routine run's first line, or the line of a look-around routine that
- * paused itself for ignored runs: the blocks that say it (Werft's grey line,
- * or sections when it is too long for one) and the [Pause] or [Turn back on]
+ * A routine run's first line, the line of a routine that is paused, or that of
+ * a look back (`stop`): the blocks that say it (Werft's grey line, or sections
+ * when it is too long for one) and the [Pause], [Turn back on] or [Stop]
  * whoever presses asks for.
  */
 export function slackRoutineRunBlocks(input: {
   locale: UserLocale;
-  routineId: string;
+  /** The routine's or the look back's. */
+  id: string;
   said: unknown[];
-  action?: "pause" | "resume";
+  action: "pause" | "resume" | "stop";
 }): unknown[] {
-  const value: SlackRoutineValue = { t: input.routineId };
+  const value: SlackRoutineValue = { t: input.id };
   const messages = SLACK_NOTICE_MESSAGES[input.locale];
-  const resume = input.action === "resume";
+  const [label, action] = {
+    pause: [messages.routinePause, SLACK_INTERACTION_ACTIONS.routinePause],
+    resume: [messages.routineResume, SLACK_INTERACTION_ACTIONS.routineResume],
+    stop: [
+      SLACK_SCHEDULED_LINE[input.locale].stopLookBack,
+      SLACK_INTERACTION_ACTIONS.followUpStop,
+    ],
+  }[input.action] as [string, string];
   return [
     ...input.said,
     {
       type: "actions",
-      elements: [
-        button(
-          resume ? messages.routineResume : messages.routinePause,
-          resume
-            ? SLACK_INTERACTION_ACTIONS.routineResume
-            : SLACK_INTERACTION_ACTIONS.routinePause,
-          JSON.stringify(value),
-        ),
-      ],
+      elements: [button(label, action, JSON.stringify(value))],
     },
   ];
 }

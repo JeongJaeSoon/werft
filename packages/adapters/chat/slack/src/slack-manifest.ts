@@ -8,6 +8,7 @@ import {
   slackPermissionsOf,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { StarterQuestion } from "@werft-ai/platform";
 import { z } from "zod";
 import { slackAskMenuItems } from "./slack-ask-menu.ts";
 import { slackNameWithin } from "./slack-sender-name.ts";
@@ -30,6 +31,8 @@ export type AgentAppManifestInput = {
   botName: string;
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
+  /** What a new direct message offers to ask; Slack shows four at most. */
+  questions?: readonly StarterQuestion[] | null | undefined;
   redirectUrl: string;
   /** What the app's menu items are named in: Slack takes one name for each. */
   language?: UserLocale | null | undefined;
@@ -92,6 +95,14 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           input.description.trim() || AGENT_DESCRIPTION_FALLBACK,
           AGENT_DESCRIPTION_MAX,
         ),
+        ...(input.questions?.length
+          ? {
+              suggested_prompts: input.questions.map(({ title, message }) => ({
+                title,
+                message,
+              })),
+            }
+          : {}),
       },
       ...(shortcuts === undefined ? {} : { shortcuts }),
     },
@@ -191,6 +202,22 @@ export function agentManifestDrift(
       ? "current"
       : "scopes",
   };
+}
+
+/**
+ * What an exported manifest already asks and listens to, to send it back with
+ * other words and nothing for a person to approve. Null for one no manifest
+ * of this build replaces unasked: unreadable, with no events yet, or with
+ * user scopes.
+ */
+export function slackPermissionsHeld(
+  exported: unknown,
+): SlackAppPermissions | null {
+  const { data } = exportedManifestSchema.safeParse(exported);
+  const scopes = data?.oauth_config?.scopes;
+  const botEvents = data?.settings?.event_subscriptions?.bot_events;
+  if (scopes?.bot === undefined || botEvents === undefined) return null;
+  return scopes.user?.length ? null : { botScopes: scopes.bot, botEvents };
 }
 
 const tasksTabSchema = z.object({

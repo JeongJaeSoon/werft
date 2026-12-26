@@ -23,6 +23,7 @@ import {
   slackEphemeralBlockActionsPayloadSchema,
   slackEventCallbackSchema,
   slackEventEnvelopeSchema,
+  slackHomeActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackMessageActionPayloadSchema,
   slackUrlVerificationSchema,
@@ -742,6 +743,7 @@ function objectsAt(schema: Zod, value: unknown, path: Path): Zod[] {
 const SLACK_PAYLOADS: readonly unknown[] = [
   slackBlockActionsPayloadSchema,
   slackEphemeralBlockActionsPayloadSchema,
+  slackHomeActionsPayloadSchema,
   slackViewSubmissionPayloadSchema,
   slackMessageActionPayloadSchema,
   slackInteractionPayloadSchema,

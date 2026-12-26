@@ -300,7 +300,7 @@ describe("settings in the app sidebar", () => {
     const user = await setupUser();
     for (const [item, href] of [
       ["내 계정", "/account"],
-      ["연동 계정", "/account#linked-accounts"],
+      ["내 계정 연결", "/account#linked-accounts"],
       ["개인 API 키", "/account#api-keys"],
     ] as const) {
       const region = await screen.findByRole("region", { name: "사용자 메뉴" });
@@ -328,7 +328,7 @@ describe("settings in the app sidebar", () => {
       expect(listed.map(([name]) => name)).toEqual([
         "언어·테마",
         "계정",
-        "연동 계정",
+        "내 계정 연결",
         "로그인 수단",
         "로그인한 기기",
         "개인 API 키",

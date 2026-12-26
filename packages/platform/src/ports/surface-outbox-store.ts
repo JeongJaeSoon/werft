@@ -103,7 +103,9 @@ export type SurfacePromptCard = {
  * run's first line names the routine (`body.routine_id`) and carries its
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
- * replies in that thread and never at the top.
+ * replies in that thread and never at the top. Where a person asked in words
+ * to stop or turn back on a routine or a look back, its line and button go in
+ * that thread.
  * `routine_proposal`: the draft of a routine a person asked for, the effect
  * of their turn's "propose_routine" decision, with no session: its turn
  * (`conversationTurnId`) names it, keyed once per turn. It goes in the
@@ -466,9 +468,12 @@ export type SurfaceOutboxBody = {
   channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
-   * for runs ignored in a row: the routine its [Turn back on] names.
+   * for runs ignored in a row, or of one a person asked about in words: the
+   * routine its [Turn back on] names.
    */
   resume_routine_id?: string;
+  /** On the `routine_notice` line of a look back: the one its [Stop] names. */
+  stop_follow_up_id?: string;
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.

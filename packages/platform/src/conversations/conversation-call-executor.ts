@@ -1,11 +1,7 @@
 import type {
   BudgetAccountId,
   BudgetRootKind,
-  ConversationCallClass,
   ConversationCallId,
-  ConversationCallKey,
-  ConversationId,
-  ConversationTopicId,
 } from "@werft-ai/contracts";
 import {
   type SmallCallAnswerSchema,
@@ -24,7 +20,10 @@ import type {
   ConversationCalls,
   ConversationCallUnavailable,
 } from "./conversation-calls.ts";
-import type { ConversationCallRefusedBy } from "./ports/conversation-call-store.ts";
+import type {
+  ConversationCallFor,
+  ConversationCallRefusedBy,
+} from "./ports/conversation-call-store.ts";
 
 // Shorter than the proxy's 30s regrant interval, so a call is answered on its
 // first grant and never waits on a regrant.
@@ -40,17 +39,9 @@ export type ConversationCallMessage = {
   content: string;
 };
 
-export type ConversationCallRequest<T> = {
+export type ConversationCallRequest<T> = ConversationCallFor & {
   workspaceId: string;
   agentId: string;
-  conversationId: ConversationId;
-  topicId: ConversationTopicId | null;
-  callClass: ConversationCallClass;
-  /** The agent's active release (an agent_releases id). */
-  releaseId: string | null;
-  /** Unique in the agent with `attempt`; a retry takes the next attempt. */
-  callKey: ConversationCallKey;
-  attempt: number;
   root: BudgetRoot;
   connectionId: string;
   model: string;
@@ -168,19 +159,9 @@ export function createConversationCallExecutor(deps: {
       };
       let issued: Awaited<ReturnType<ConversationCalls["issue"]>>;
       try {
+        const { system: _s, messages: _m, parse: _p, ...call } = plain;
         issued = await deps.calls.issue({
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-          conversationId: input.conversationId,
-          topicId: input.topicId,
-          callClass: input.callClass,
-          releaseId: input.releaseId,
-          callKey: input.callKey,
-          attempt: input.attempt,
-          root: input.root,
-          connectionId: input.connectionId,
-          model: input.model,
-          maxTokens: input.maxTokens,
+          ...call,
           // The body as sent, so the reservation holds exactly this request.
           maxRequestBytes: Buffer.byteLength(body),
         });

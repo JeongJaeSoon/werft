@@ -691,6 +691,7 @@ describe("a conversation turn of an input tried before", () => {
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
         waitTool: async () => ({ outcome: "none_set" }),
+        scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
         handoffTool: async () => ({ outcome: "turn_not_held" }),
       }),
     });
@@ -1179,6 +1180,23 @@ describe("a conversation turn's repository read tools", () => {
     const tools = [...READS, "wait_for", ...OWN];
     expect(toolsOf(seen)).toEqual(tools);
     expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
+  });
+
+  test("a turn given the scheduled work tool has it beside the wait tool, and one given neither has neither", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const work = { scheduled_work_tools: ["scheduled_work", "a_later_tool"] };
+    await runner.run({ ...own(), ...work }, live());
+    expect(toolsOf(seen)).toEqual([...READS, "scheduled_work", ...OWN]);
+    await runner.run({ ...own(), ...work, wait_tools: ["wait_for"] }, live());
+    expect(toolsOf(seen)).toEqual([
+      ...READS,
+      "wait_for",
+      "scheduled_work",
+      ...OWN,
+    ]);
     await runner.run({ ...own(), topic_session: "keep" }, live());
     expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });

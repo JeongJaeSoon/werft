@@ -426,7 +426,7 @@ describe("a summary fold", () => {
   test("a 529 is waited as a 429 that asks for no wait, under the same key, and the answer after it is folded", async () => {
     const run = folderOf({
       answer: (request) =>
-        request.attempt <= 2
+        (request.attempt ?? 0) <= 2
           ? {
               outcome: "provider_error",
               callId: conversationCallIdSchema.parse(randomUUID()),
@@ -449,7 +449,7 @@ describe("a summary fold", () => {
   test("a busy 503 is waited as a 529 is, under the same key, and the answer after it is folded", async () => {
     const run = folderOf({
       answer: (request) =>
-        request.attempt <= 2
+        (request.attempt ?? 0) <= 2
           ? {
               outcome: "provider_error",
               callId: conversationCallIdSchema.parse(randomUUID()),

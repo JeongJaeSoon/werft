@@ -7,6 +7,7 @@ export {
   DOCKER_ON_NOT_YET,
 } from "@werft-ai/contracts/docker-not-yet";
 export { EGRESS_PRESETS } from "@werft-ai/contracts/egress-presets";
+export { FOLLOW_UP_WAKING } from "@werft-ai/contracts/follow-up-states";
 export {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
   AGENT_GITHUB_REF_MAX_LENGTH,

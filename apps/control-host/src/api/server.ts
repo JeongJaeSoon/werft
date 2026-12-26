@@ -32,7 +32,6 @@ import {
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
@@ -123,7 +122,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createLinkedAccountService,
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
@@ -207,7 +205,9 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
+import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
@@ -836,10 +836,7 @@ const slackInstructionsHead = createInstructionsHeadService({
   agents: agentStore,
   heads: wireBranchHeads({ catalog, gate: () => github, logger }),
 });
-const linkedAccounts = createLinkedAccountService({
-  authorization,
-  store: createPostgresLinkedAccountStore(db),
-});
+const linkedAccounts = wireLinkedAccounts({ authorization, db, logger });
 const slackIssuer = slackIssuerFrom(process.env);
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   ...outbound.slack,
@@ -1574,6 +1571,7 @@ const proposalStarts = {
   authorization,
   agents: slackIdentityStore,
   bindings: surfaceBindingStore,
+  channelMembers: slackChannelMembers,
   sessions,
   outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
@@ -1584,20 +1582,19 @@ const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
   ? startConversationTurnNotifier(databaseUrl, db, logger)
   : undefined;
+const judging = { db, agents: agentStore, catalog, logger };
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
     ? undefined
     : wireM1JudgmentRunner({
-        db,
+        ...judging,
         secretKey,
-        agents: agentStore,
-        catalog,
         egressUrl: judgeEgressUrl,
-        logger,
         proposals: proposalStarts,
         wakeup: conversationTurnNotifier,
       }).start();
+startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
@@ -1728,17 +1725,19 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
   threads: slackLookups.threads,
+  startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
-  consoleOrigin,
   agents,
+  identities: slackIdentityStore,
 });
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
@@ -2054,6 +2053,7 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
+  githubOAuth,
   startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),

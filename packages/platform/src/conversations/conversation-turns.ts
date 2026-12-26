@@ -1212,35 +1212,17 @@ export function createConversationRuntimeTurns(deps: {
     leased: ConversationRuntimeTurn,
     input: Asked,
   ): Promise<ConversationRuntimeTurn> => {
-    const takesReadsFirst =
-      input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
-      true;
-    const takesRepositoryReadTools =
-      input.takes?.includes(
-        "repository_read_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesFollowUpTools =
-      input.takes?.includes(
-        "follow_up_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesWaitTools =
-      input.takes?.includes("wait_tools" satisfies ConversationTurnTake) ===
-      true;
-    const takesHandoffTools =
-      input.takes?.includes("handoff_tools" satisfies ConversationTurnTake) ===
-      true;
-    const takesChannelReadTools =
-      input.takes?.includes(
-        "channel_read_tools" satisfies ConversationTurnTake,
-      ) === true;
-    const takesInstructionsNotice =
-      input.takes?.includes(
-        "instructions_notice" satisfies ConversationTurnTake,
-      ) === true;
-    const takesInstructionsBytes =
-      input.takes?.includes(
-        "instructions_bytes" satisfies ConversationTurnTake,
-      ) === true;
+    const takes = (what: ConversationTurnTake) =>
+      input.takes?.includes(what) === true;
+    const takesReadsFirst = takes("reads_first");
+    const takesRepositoryReadTools = takes("repository_read_tools");
+    const takesFollowUpTools = takes("follow_up_tools");
+    const takesWaitTools = takes("wait_tools");
+    const takesScheduledWorkTools = takes("scheduled_work_tools");
+    const takesHandoffTools = takes("handoff_tools");
+    const takesChannelReadTools = takes("channel_read_tools");
+    const takesInstructionsNotice = takes("instructions_notice");
+    const takesInstructionsBytes = takes("instructions_bytes");
     // A folder that cannot be read is left out: the turn is leased
     // already, and runs without it rather than not at all. Read first:
     // the topic's session is checked against what the turn carries.
@@ -1257,13 +1239,14 @@ export function createConversationRuntimeTurns(deps: {
             },
           }),
     };
-    // Checked with the repository read, follow-up, wait, handoff and channel
-    // read tools the turn was queued with; a runtime that did not say it
-    // takes them is handed none.
+    // Checked with the repository read, follow-up, wait, scheduled work, handoff
+    // and channel read tools the turn was queued with; a runtime that did not
+    // say it takes them is handed none.
     const {
       repository_read_tools: repositoryReadTools,
       follow_up_tools: followUpTools,
       wait_tools: waitTools,
+      scheduled_work_tools: scheduledWorkTools,
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
       ...checked
@@ -1285,6 +1268,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesWaitTools && waitTools !== undefined
         ? { wait_tools: waitTools }
+        : {}),
+      ...(takesScheduledWorkTools && scheduledWorkTools !== undefined
+        ? { scheduled_work_tools: scheduledWorkTools }
         : {}),
       ...(takesHandoffTools && handoffTools !== undefined
         ? { handoff_tools: handoffTools }
