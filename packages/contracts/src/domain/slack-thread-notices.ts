@@ -337,9 +337,9 @@ export const SLACK_THREAD_NOTICES = {
     hideAlreadyAsked:
       "You already asked. Until an admin hides it you can go on here as before, and you can cancel the request in the console.",
     hideAskedNoPage:
-      "Your request was sent to the admins. Until one hides it you can go on here as before. To cancel the request, tell an admin.",
+      "Your request was sent to the admins. Until one hides it you can go on here as before. To cancel, tell an admin.",
     hideAlreadyAskedNoPage:
-      "You already asked. Until an admin hides it you can go on here as before. To cancel the request, tell an admin.",
+      "You already asked. Until an admin hides it you can go on here as before. To cancel, tell an admin.",
     hideNotYours:
       "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an admin the link to this thread.",
     hideNothing:
