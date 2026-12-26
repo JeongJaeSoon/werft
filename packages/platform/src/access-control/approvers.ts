@@ -119,25 +119,40 @@ function named(at: RequestPlace, person: ApproverCandidate): boolean {
   );
 }
 
+const inCodeChannel = (at: RequestPlace) =>
+  at.channels.some((channel) => channel.openedFromChannelId !== undefined);
+
+/**
+ * The channels whoever answers has to be in: those of the session and, of a
+ * code channel, the one its work came from. `asked` leaves the code channels
+ * out.
+ */
+function channelsAt(at: RequestPlace, which: "all" | "asked") {
+  const channels = new Map<string, string>();
+  for (const { agentId, channelId, openedFromChannelId } of at.channels) {
+    if (openedFromChannelId !== undefined) {
+      channels.set(openedFromChannelId, agentId.toLowerCase());
+      if (which === "asked") continue;
+    }
+    channels.set(channelId, agentId.toLowerCase());
+  }
+  return [...channels].map(([channelId, agentId]) => ({ channelId, agentId }));
+}
+
 async function membershipIn(
   at: RequestPlace,
   userId: string,
   channelMembers: AnswerMembershipCheck | undefined,
+  which: "all" | "asked" = "all",
 ): Promise<AnswerMembership> {
   // No channel to be in, or no way to ask: nobody passes, now or later.
   if (at.workspaceId === null || at.channels.length === 0) return "not_member";
   if (channelMembers === undefined) return "unknowable";
   const workspaceId = at.workspaceId;
   const answers = await Promise.all(
-    at.channels.map((channel) => {
-      const question = {
-        workspaceId,
-        agentId: channel.agentId.toLowerCase(),
-        channelId: channel.channelId,
-        userId,
-      };
-      return channelMembers.answerMembership(question);
-    }),
+    channelsAt(at, which).map((channel) =>
+      channelMembers.answerMembership({ workspaceId, ...channel, userId }),
+    ),
   );
   if (answers.includes("not_member")) return "not_member";
   if (answers.includes("unknowable")) return "unknowable";
@@ -154,7 +169,8 @@ async function mayAnswer(
   channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<"yes" | "no" | "unknown"> {
   if (!named(at, person)) return "no";
-  if (!APPROVERS[at.place].inChannel) return "yes";
+  // Work in a code channel is answered by those in it, wherever it was asked.
+  if (!APPROVERS[at.place].inChannel && !inCodeChannel(at)) return "yes";
   switch (await membershipIn(at, person.userId, channelMembers)) {
     case "member":
       return "yes";
@@ -165,30 +181,38 @@ async function mayAnswer(
   }
 }
 
+type Answerer = {
+  userId: string;
+  role: WorkspaceRole;
+  isAgentAdmin: () => Promise<boolean>;
+};
+
 /**
- * Whether this person may answer the request now. Only a yes: a membership
+ * Whether this person may answer the request now. Only an `ok`: a membership
  * that cannot be confirmed refuses, since the answer opens a tool.
+ * `code_channel_only`: the rest holds, and they are not known to be in the
+ * code channel of the work.
  */
-export async function approves(
+export async function approval(
   at: RequestPlace,
-  person: {
-    userId: string;
-    role: WorkspaceRole;
-    isAgentAdmin: () => Promise<boolean>;
-  },
+  person: Answerer,
   channelMembers: AnswerMembershipCheck | undefined,
-): Promise<boolean> {
-  const rule = APPROVERS[at.place];
+): Promise<"ok" | "role" | "code_channel_only"> {
   const agentAdmin =
-    rule.agentAdmins && at.agentId !== null && (await person.isAgentAdmin());
-  return (
-    (await mayAnswer(
-      at,
-      { userId: person.userId, role: person.role, agentAdmin },
-      channelMembers,
-    )) === "yes"
-  );
+    APPROVERS[at.place].agentAdmins &&
+    at.agentId !== null &&
+    (await person.isAgentAdmin());
+  const who = { userId: person.userId, role: person.role, agentAdmin };
+  if ((await mayAnswer(at, who, channelMembers)) === "yes") return "ok";
+  return named(at, who) &&
+    inCodeChannel(at) &&
+    (await membershipIn(at, who.userId, channelMembers, "asked")) === "member"
+    ? "code_channel_only"
+    : "role";
 }
+
+export const approves = async (...asked: Parameters<typeof approval>) =>
+  (await approval(...asked)) === "ok";
 
 /**
  * `approves` for each of `places`, for one person: each agent's admins and

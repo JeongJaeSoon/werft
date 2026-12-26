@@ -47,8 +47,8 @@ export function createSlackAppHomeHandler(deps: {
   /** The web page where a person links their accounts; empty with no console. */
   connectUrl: string;
   logger: SlackPersonDeps["logger"];
-  /** What a confirmed person's own part of the tab is read from. */
-  home: Pick<SlackHome, "work" | "accounts">;
+  /** `work` and `accounts` are a confirmed person's own part of the tab. */
+  home: Pick<SlackHome, "work" | "accounts" | "codeChannels">;
   now?: () => Date;
   next: SlackInboundHandler;
 }): SlackInboundHandler {
@@ -75,7 +75,7 @@ export function createSlackAppHomeHandler(deps: {
       agentId,
       SLACK_BINDING_LIST_LIMIT,
     );
-    const channelIds = bindings.flatMap((binding) =>
+    const connected = bindings.flatMap((binding) =>
       binding.installationId === resolved.installationId &&
       binding.status === "ready" &&
       binding.mode !== "off" &&
@@ -84,6 +84,8 @@ export function createSlackAppHomeHandler(deps: {
         ? [binding.channelId]
         : [],
     );
+    const codeChannels = await deps.home.codeChannels(workspaceId, connected);
+    const channelIds = connected.filter((id) => !codeChannels.has(id));
     const app = await deps.apps.findForAgent(workspaceId, agentId);
     const locale =
       (await deps.readers.readerLocale({

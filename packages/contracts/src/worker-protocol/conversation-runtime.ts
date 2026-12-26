@@ -565,6 +565,12 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
+     * A task reads the files attached to the messages it is given: the agent's
+     * Slack app holds the permission. Absent, nothing can open them. Only in a
+     * turn handed to a runtime that said it takes the field (`takes`).
+     */
+    tasks_read_files: z.literal(true).optional(),
+    /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
      * session, whose `fresh_input` holds the instructions. Only in a turn
@@ -618,6 +624,7 @@ export const CONVERSATION_TURN_TAKES = [
   "scheduled_work_tools",
   "handoff_tools",
   "channel_read_tools",
+  "tasks_read_files",
   "instructions_notice",
   "instructions_bytes",
   "hide_ask",

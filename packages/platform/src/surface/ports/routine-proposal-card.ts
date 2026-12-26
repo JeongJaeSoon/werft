@@ -1,4 +1,4 @@
-import type { RoutineSchedule } from "@werft-ai/contracts";
+import type { AnswerChannelsRead, RoutineSchedule } from "@werft-ai/contracts";
 
 /**
  * The GitHub App lacks these permissions, by GitHub's own names, or the
@@ -40,4 +40,6 @@ export type SurfaceRoutineProposalCard = {
         | { kind: "past_tasks" }
       )[]
     | undefined;
+  /** The channels a search found what the draft was written from in. */
+  found_by_search?: AnswerChannelsRead;
 };

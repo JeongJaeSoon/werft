@@ -342,6 +342,8 @@ import {
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
   myLoginMethodParamsSchema,
+  newAgentPackagesRequestSchema,
+  newAgentPackagesResponseSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
   PHOTO_CONTENT_TYPE_VALUES,
@@ -822,6 +824,8 @@ const requestComponents = {
   WebSearchRequest: webSearchRequestSchema,
   PublicWebReadRequest: publicWebReadRequestSchema,
   PublicWebReadResponse: publicWebReadResponseSchema,
+  NewAgentPackagesRequest: newAgentPackagesRequestSchema,
+  NewAgentPackagesResponse: newAgentPackagesResponseSchema,
   AgentPublicWebRead: agentPublicWebReadSchema,
   ChannelReadingRequest: channelReadingRequestSchema,
   ChannelReadingResponse: channelReadingResponseSchema,
@@ -3272,6 +3276,30 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         public_web_read: true,
         receipt_id: "019a0000-0000-7000-8000-0000000000c2",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/new-agent-packages",
+    operationId: "setNewAgentPackages",
+    tag: "Workspace settings",
+    summary:
+      "Turn the public package registries on or off for new agents (admin)",
+    description:
+      "Whether an agent made from now on starts with `packages_enabled` on: its sessions then download from the public npm, RubyGems, Go and PyPI registries, and no other address opens. No agent that exists already changes; each is switched with `packages_enabled` (PATCH /v1/agents/{id}). On in an installation first set up with this version or later, off in one upgraded from an earlier version until an admin turns it on. Writes a `set_new_agent_packages` receipt with the values before and after. The current value is `workspace.settings.new_agent_packages` in GET /v1/auth/me.",
+    auth: "session",
+    body: "NewAgentPackagesRequest",
+    requestExample: { new_agent_packages: true },
+    success: {
+      status: 200,
+      schema: "NewAgentPackagesResponse",
+      description: "Saved; the value as stored and the receipt's id.",
+      example: {
+        new_agent_packages: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c6",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -7177,6 +7205,8 @@ export const API_ROUTE_DECLARATIONS = [
       ],
     },
     errorNotes: {
+      FORBIDDEN:
+        "With `reason_code: code_channel_only` where the work went from a private channel to a Slack code channel: it is answered by those who are in both now, and the caller is not known to be in the code channel. Work from a public channel asks this of guests and people from another organization alone.",
       SOURCE_DELETED:
         "A Slack message among the sources of one of the session's turns was deleted and its last turn has ended: the answer is not kept. While the turn still runs, its own question takes the answer.",
       RECOVERY_REQUIRED:
@@ -11592,7 +11622,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Read whether the agent may search public Slack channels",
     description:
-      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once the Slack apps Werft makes ask for the bot scope `search:read.public` and its own app holds it. They do not ask for it yet, so no agent searches, whatever the two switches say. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once its Slack app holds the bot scope `search:read.public`. An app is asked for that scope only while both switches let the agent search, so turning one on later may leave its app waiting for one more approval in Slack. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
     auth: "session",
     success: {
       status: 200,

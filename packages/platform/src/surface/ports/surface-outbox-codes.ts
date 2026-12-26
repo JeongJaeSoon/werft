@@ -19,6 +19,8 @@ export const LOOK_AROUND_SHARING_UNCONFIRMED_CODE = "sharing_unconfirmed";
  */
 export const OUTSIDERS_PRESENT_CODE = "outsiders_present";
 export const OUTSIDERS_UNCONFIRMED_CODE = "outsiders_unconfirmed";
+/** Why a session's words did not go where someone could not read them. */
+export const CODE_CHANNEL_AUDIENCE_CODE = "code_channel_audience";
 /**
  * A send the channel turned away for its rate limit. Its row waits the time
  * asked, and so does every row of the install that limit covers; the call

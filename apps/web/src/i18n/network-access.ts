@@ -24,10 +24,12 @@ export const networkAccessKo = {
   "networkAccess.preset.npm": "npm 패키지 내려받기(읽기만).",
   "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기만).",
   "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기만).",
-  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기만).",
-  "networkAccess.preset.maven": "Maven Central 내려받기(읽기만).",
+  "networkAccess.preset.crates":
+    "Cargo 색인과 crate 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
+  "networkAccess.preset.maven":
+    "Maven Central 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
   "networkAccess.preset.github_content":
-    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기만).",
+    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
   "networkAccess.pending.title": "저장 전 줄",
   "networkAccess.pending.body":
     "아직 아무것도 열리지 않았습니다. [저장]을 누르면 남은 줄이 보통 허용 주소로 저장되고, 저장할 수 없는 줄은 까닭과 함께 남습니다. 이 화면을 떠나면 저장 전 줄은 사라집니다.",
@@ -49,7 +51,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "에이전트가 직접 여는 주소입니다. 검색은 따로 정합니다:",
+    "에이전트가 직접 여는 주소입니다. 여기서 받는 패키지에는 새 버전을 기다리는 기간이 적용되지 않을 수 있습니다. 검색은 따로 정합니다:",
   "networkAccess.table.for": "누구에게",
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
@@ -114,6 +116,15 @@ export const networkAccessKo = {
   "publicWebRead.confirm.packageAge":
     "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
   "publicWebRead.confirm.submit": "켜기",
+  "newAgentPackages.description":
+    "공개 npm·RubyGems·Go·PyPI 레지스트리는 허용 주소 표와 따로, 에이전트마다 켜고 끕니다.",
+  "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
+  "newAgentPackages.note":
+    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 설정에서 바꿉니다.",
+  "newAgentPackages.savedOn":
+    "앞으로 만드는 에이전트는 공개 레지스트리에서 패키지를 받습니다. 있던 에이전트는 그대로입니다.",
+  "newAgentPackages.savedOff":
+    "앞으로 만드는 에이전트는 공개 레지스트리가 꺼진 채 시작합니다. 있던 에이전트는 그대로입니다.",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
     "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
@@ -405,10 +416,12 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "pip package index and file downloads (read only).",
   "networkAccess.preset.go":
     "Go module proxy and checksum database (read only).",
-  "networkAccess.preset.crates": "Cargo index and crate downloads (read only).",
-  "networkAccess.preset.maven": "Maven Central downloads (read only).",
+  "networkAccess.preset.crates":
+    "Cargo index and crate downloads (read only). The wait for new versions does not apply.",
+  "networkAccess.preset.maven":
+    "Maven Central downloads (read only). The wait for new versions does not apply.",
   "networkAccess.preset.github_content":
-    "GitHub source archives, raw files and release assets (read only).",
+    "GitHub source archives, raw files and release assets (read only). The wait for new versions does not apply.",
   "networkAccess.pending.title": "Unsaved rows",
   "networkAccess.pending.body":
     "Nothing is open yet. Save stores the remaining rows as ordinary allowed addresses; a row that cannot be saved stays with its reason. Leaving this page drops the unsaved rows.",
@@ -431,7 +444,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "Addresses agents open themselves. Search is set separately:",
+    "Addresses agents open themselves. The wait for new versions may not apply to packages downloaded from them. Search is set separately:",
   "networkAccess.table.for": "For",
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
@@ -497,6 +510,15 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
   "publicWebRead.confirm.submit": "Turn on",
+  "newAgentPackages.description":
+    "The public npm, RubyGems, Go and PyPI registries are turned on and off per agent, apart from the table of allowed addresses.",
+  "newAgentPackages.label": "New agents fetch from public registries",
+  "newAgentPackages.note":
+    "The default for agents made from now on. Existing agents stay as they are; change them in each agent's settings.",
+  "newAgentPackages.savedOn":
+    "Agents made from now on fetch packages from the public registries. Existing agents stay as they are.",
+  "newAgentPackages.savedOff":
+    "Agents made from now on start with the public registries off. Existing agents stay as they are.",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
     "Allowed {address}. New connections open within 5 seconds.",
@@ -791,11 +813,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.preset.go":
     "Go モジュールプロキシとチェックサムデータベースです（読み取りのみ）。",
   "networkAccess.preset.crates":
-    "Cargo のインデックスと crate のダウンロードです（読み取りのみ）。",
+    "Cargo のインデックスと crate のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
   "networkAccess.preset.maven":
-    "Maven Central のダウンロードです（読み取りのみ）。",
+    "Maven Central のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
   "networkAccess.preset.github_content":
-    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取りのみ）。",
+    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
   "networkAccess.pending.title": "未保存の行",
   "networkAccess.pending.body":
     "まだ何も開いていません。［保存］を押すと残りの行が通常の許可アドレスとして保存され、保存できない行は理由とともに残ります。この画面を離れると未保存の行は消えます。",
@@ -818,7 +840,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "エージェントが直接開くアドレスです。検索は別に設定します:",
+    "エージェントが直接開くアドレスです。ここから取得するパッケージには、新しい版を待つ期間が適用されないことがあります。検索は別に設定します:",
   "networkAccess.table.for": "対象",
   "networkAccess.table.allows": "許可するリクエスト",
   "networkAccess.table.addedBy": "追加者・日付",
@@ -886,6 +908,15 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
   "publicWebRead.confirm.submit": "オンにする",
+  "newAgentPackages.description":
+    "公開の npm・RubyGems・Go・PyPI レジストリは、許可アドレスの表とは別に、エージェントごとにオン・オフします。",
+  "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
+  "newAgentPackages.note":
+    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの設定で変更します。",
+  "newAgentPackages.savedOn":
+    "これから作るエージェントは公開レジストリからパッケージを取得します。既存のエージェントは変わりません。",
+  "newAgentPackages.savedOff":
+    "これから作るエージェントは公開レジストリがオフの状態で始まります。既存のエージェントは変わりません。",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
     "{address} を許可しました。長くても5秒後の新しい接続から開きます。",

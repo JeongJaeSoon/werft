@@ -113,6 +113,8 @@ export type HidingTold = {
   mayAsk: boolean;
   /** Their request that waits. */
   request: { id: string; requestedAt: Date } | null;
+  /** They ask by a message of a code channel its work was moved to. */
+  inCodeChannel: boolean;
   /** Null as well for one they could not have seen. */
   hidden: {
     hiddenAt: Date;

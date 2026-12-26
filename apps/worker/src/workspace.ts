@@ -760,7 +760,7 @@ export class GitWorkspace implements WorkspacePreparer {
         throw new Error(`Workspace ${this.root} refused: ${staging} is a link`);
       }
       for (const entry of await readdir(staging)) {
-        await rm(join(staging, entry), { force: true, recursive: true });
+        await removeTree(join(staging, entry));
       }
       const cloneOf = (wanted: string[]) =>
         git(
@@ -989,7 +989,7 @@ export async function sweepWorkerScratch(root: string): Promise<void> {
   }
   for (const entry of await readdir(gitDirectory)) {
     if (WORKER_SCRATCH_NAME.test(entry)) {
-      await rm(join(gitDirectory, entry), { force: true, recursive: true });
+      await removeTree(join(gitDirectory, entry));
     }
   }
 }

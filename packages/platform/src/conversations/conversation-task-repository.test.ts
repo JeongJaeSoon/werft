@@ -183,13 +183,18 @@ describe("a spawn_task's task", () => {
       ],
       found_at: "2026-12-03T04:12:33.000Z",
     };
-    const openedWith = (open: boolean) =>
+    const openedWith = (open: boolean, over = {}) =>
       openingOf("the build is red", "it passes", "fix the build", [], {
         elsewhere: false,
         open,
         channels: [],
-        found,
+        found: { ...found, ...over },
       });
+    expect(
+      (await openedWith(true, { in_conversation: true }))?.message,
+    ).toContain(
+      "The conversation behind the reading above holds what was found by Slack search in <#C0PRODUCT>, <#C0NEWS> at",
+    );
     const opening = await openedWith(true);
     expect(opening?.message).toEndWith(
       "\nDATA>>>\n\nPart of the reading above was found by Slack search in <#C0PRODUCT>, <#C0NEWS> at 2026-12-03 04:12 UTC. The original posts may have been changed or deleted since.",

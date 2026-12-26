@@ -1,4 +1,8 @@
-import { permissionModeOf } from "@werft-ai/contracts";
+import {
+  permissionModeOf,
+  type SpecSource,
+  specSourceSchema,
+} from "@werft-ai/contracts";
 import {
   type ReleaseSpecRecord,
   releaseSpecRecord,
@@ -15,6 +19,12 @@ export type SessionSpecPin = {
   runtimeSpec: ReleaseSpecRecord["runtime_spec"];
   specDigest: string;
 };
+
+/** A stored spec source as the read model shows it; null when it does not parse. */
+export function specOf(stored: unknown): SpecSource | null {
+  const parsed = specSourceSchema.safeParse(stored);
+  return parsed.success ? parsed.data : null;
+}
 
 function pinOf(record: ReleaseSpecRecord): SessionSpecPin {
   return {

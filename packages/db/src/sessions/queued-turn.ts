@@ -26,9 +26,12 @@ export async function insertQueuedTurn(
     given: TurnGiven;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
+    /** The turn whose handed-on work came back, which this one tells of. */
+    toldFor?: number | null;
     handedOn: boolean;
   },
 ) {
+  const goesOnWith = input.continues ?? input.toldFor ?? null;
   // now() is the transaction start, which can precede a competing append
   // that won the session lock first; clock_timestamp() keeps created_at
   // ordered like sequence.
@@ -58,6 +61,12 @@ export async function insertQueuedTurn(
             prependedTurn: input.continues,
             prependSkipReason: "continuation" as const,
           }),
+      askedSequence:
+        goesOnWith === null
+          ? null
+          : sql`(SELECT coalesce(w.asked_sequence, w.sequence) FROM turns w
+              WHERE w.session_id = ${input.sessionId}::uuid
+                AND w.sequence = ${goesOnWith}::int)`,
       sources: input.given.sources,
       textAuthors: input.given.textAuthors,
       ...turnPersonFlags(input),

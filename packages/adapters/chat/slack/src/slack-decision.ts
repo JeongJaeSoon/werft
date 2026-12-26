@@ -129,10 +129,15 @@ export function reasonCodeOf(details: unknown): string | undefined {
 /** What to say of an answer to a card its presser may not give. */
 export function approvalRefusedFor(
   error: SessionServiceError,
-): "memberApprovalOnly" | "noApproveRight" {
-  return reasonCodeOf(error.details) === "member_approval_only"
-    ? "memberApprovalOnly"
-    : "noApproveRight";
+): "memberApprovalOnly" | "codeChannelOnly" | "noApproveRight" {
+  switch (reasonCodeOf(error.details)) {
+    case "member_approval_only":
+      return "memberApprovalOnly";
+    case "code_channel_only":
+      return "codeChannelOnly";
+    default:
+      return "noApproveRight";
+  }
 }
 
 /**
