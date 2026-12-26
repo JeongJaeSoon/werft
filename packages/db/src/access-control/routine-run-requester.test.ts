@@ -391,6 +391,7 @@ describe("a turn a routine's run writes", () => {
         shareScope: "workspace",
         conversationKind: "channel",
         behind: false,
+        handed: false,
         channel: "slack",
         creatorApiKeyId: null,
         turnKind: turn?.requesterKind ?? null,

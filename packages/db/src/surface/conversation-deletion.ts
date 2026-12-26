@@ -18,6 +18,7 @@ import {
   deletionRecordNotWritten,
   recordDeletion,
 } from "../deletion-records.ts";
+import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import { deletionsReplayed, forgetUntakenOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -128,6 +129,10 @@ async function deleteContents(
   await tx.execute(sql`
     UPDATE slack_outbox SET held_for_input_id = NULL, body = '{"text": ""}'::jsonb
     WHERE held_for_input_id IN ${inputs}`);
+  await forgetHandoffsOfTurns(
+    tx,
+    sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})`,
+  );
   await deleteTopicContents(tx, topics, sessionIds);
   await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);

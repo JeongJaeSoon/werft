@@ -11,7 +11,7 @@ describe("Steps", () => {
       <Steps
         completedLabel="done"
         items={[
-          { id: "account", title: "연동 계정 연결", done: true },
+          { id: "account", title: "내 계정 연결", done: true },
           {
             id: "session",
             title: "첫 세션 시작",

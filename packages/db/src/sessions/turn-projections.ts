@@ -26,8 +26,16 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
-import type { Expression, SessionAlias } from "./session-fragments.ts";
-import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
+import {
+  type Expression,
+  type SessionAlias,
+  sessionAlias,
+} from "./session-fragments.ts";
+import {
+  columnAsJoined,
+  privateSession,
+  type SessionRowName,
+} from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -292,10 +300,7 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     UNION ALL
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
-    WHERE EXISTS (
-      SELECT 1 FROM session_shares sis
-      WHERE sis.session_id = ${turns.sessionId} AND sis.scope = 'private'
-    )
+    WHERE ${privateSession(sessionAlias("sessions"))}
   ) u
 )`;
 

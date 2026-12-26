@@ -3,8 +3,6 @@ import {
   type PendingQuestion,
   pushRequestIdSchema,
   type QuestionAnswer,
-  type RoutinePauseResult,
-  type RoutineResumeResult,
   requestIdSchema,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
@@ -20,6 +18,7 @@ import {
   sessionLinkIdSchema,
   slackBlockActionsPayloadSchema,
   slackEphemeralBlockActionsPayloadSchema,
+  slackHomeActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
   slackMessageActionPayloadSchema,
@@ -80,10 +79,17 @@ import {
   verifySlackRequest,
 } from "./slack-events-service.ts";
 import {
+  createHandoffPress,
+  type HandoffViewer,
+} from "./slack-handoff-line.ts";
+import {
   createHidePress,
   createHideWithdrawPress,
   type HideAskDeps,
 } from "./slack-hide-ask.ts";
+import { homeAtOf, type SlackHome } from "./slack-home.ts";
+import { createHomePress, type PressedCard } from "./slack-home-press.ts";
+import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
@@ -109,8 +115,8 @@ import {
 import { slackOptionAnswer } from "./slack-question-card.ts";
 import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
-  ROUTINE_PAUSE_NOTICES,
-  ROUTINE_RESUME_NOTICES,
+  ROUTINE_PRESS_NOTICES,
+  ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
@@ -157,16 +163,25 @@ export type SlackInteractionDeps = WorkPressDeps & {
   waits?: WaitTurner;
   /** Arms again what a restart ended for whoever pressed [Wait again]. */
   rearm?: WaitRearmer;
+  /** What agents wrote each other, to whoever pressed and may read it. */
+  handoffs?: HandoffViewer;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
   emoji?: SlackEmojiPicker;
+  /** The Home tab's reads and moves; its buttons do nothing without. */
+  home?: SlackHome;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   /** Takes the request of whoever pressed [Ask to hide]. */
   hides?: HideAskDeps["hides"];
   slack: Pick<SlackBotApi, "userInfo"> &
-    Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
+    Required<
+      Pick<
+        SlackBotApi,
+        "updateMessage" | "openView" | "pushView" | "updateView"
+      >
+    > &
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
@@ -256,6 +271,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     linkUrl?: string,
     blocks?: unknown[],
   ) {
+    if (pressed.say !== undefined) return pressed.say(text, linkUrl);
     try {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
@@ -308,6 +324,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
     [SLACK_INTERACTION_ACTIONS.waitRearm, createRearmPress(pressHost, deps)],
     [
+      SLACK_INTERACTION_ACTIONS.handoffView,
+      createHandoffPress(pressHost, { ...deps, channelLeftFor }),
+    ],
+    [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
@@ -317,6 +337,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const pressHideWithdraw = createHideWithdrawPress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
+  const { pressHome, submitUnlink } = createHomePress(
+    {
+      ...pressHost,
+      fillView,
+      actOn,
+      admitOnCard: (pressed, ts, value) =>
+        admitOnCard(pressed, ts, value, promptKey(value.r), "session.approve", {
+          pendingRequestId: value.r,
+        }),
+    },
+    deps,
+  );
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -730,11 +762,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         ROUTINE_PROPOSAL_NOTICES,
       );
     }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
-      return pressRoutine(agentId, app, payload, action.value, "pause");
-    }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
-      return pressRoutine(agentId, app, payload, action.value, "resume");
+    const routineMove = ROUTINE_PRESSES.get(action?.action_id ?? "");
+    if (routineMove !== undefined) {
+      return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);
@@ -803,7 +833,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   const cardOf =
-    (pressed: Pressed, payload: SlackBlockActionsPayload) =>
+    (pressed: Pressed, payload: PressedCard) =>
     (value: SlackInteractionValue): SettleCard =>
     () =>
       settle(pressed, payload.message.ts, value);
@@ -811,7 +841,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function fillView(
     pressed: Pressed,
     viewId: string,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
@@ -821,6 +851,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       c: pressed.channelId,
       m: payload.message.ts,
       t: pressed.threadTs,
+      ...(pressed.say === undefined ? {} : { h: true as const }),
     };
     const show = (text: string) =>
       deps.slack
@@ -955,7 +986,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
-    move: "pause" | "resume",
+    move: keyof RoutinePauser,
   ): Promise<SlackInteractionOutcome> {
     let routineId: string;
     try {
@@ -982,10 +1013,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         teamId: input.teamId,
         slackUserId: input.userId,
         channelId: input.channelId,
+        threadTs: input.threadTs,
         messageTs: payload.message.ts,
         routineId,
       };
-      let result: RoutinePauseResult | RoutineResumeResult;
+      let result: string;
       try {
         result =
           deps.routines === undefined
@@ -995,16 +1027,16 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const notice =
-        move === "pause"
-          ? ROUTINE_PAUSE_NOTICES[result as RoutinePauseResult]
-          : ROUTINE_RESUME_NOTICES[result as RoutineResumeResult];
+      const notices: Partial<Record<string, SlackNoticeMessage>> =
+        ROUTINE_PRESS_NOTICES[move];
       // Only a routine that is still there has a page; one not linked yet
       // is shown where to link.
       const origin = new URL(deps.connectUrl).origin;
       await tell(
         pressed,
-        SLACK_NOTICE_MESSAGES[pressed.locale][notice],
+        SLACK_NOTICE_MESSAGES[pressed.locale][
+          notices[result] ?? "routineResumeUnavailable"
+        ],
         ["paused", "already_paused", "resumed", "already_on"].includes(result)
           ? routineUrl(origin, agentId, routineId)
           : result === "unlinked"
@@ -1018,7 +1050,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
 
   async function actOn(
     pressed: Pressed,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     actionId: string,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
@@ -1225,6 +1257,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK) {
       return ok("note_retired", CLEAR);
     }
+    if (payload.view.callback_id === SLACK_HOME_UNLINK_CALLBACK) {
+      return ok(await submitUnlink(agentId, app, payload), CLEAR);
+    }
     if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
       return ok("ignored", CLEAR);
     }
@@ -1320,6 +1355,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
             settle(pressed, metadata.m, value),
           );
           handled(agentId, ok(result));
+          if (metadata.h) await deps.home?.redraw(homeAtOf(pressed));
         } catch (error) {
           failedQuietly(pressed, error, value);
           await notice(pressed, "failed");
@@ -1394,6 +1430,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
                 ? pressEmojiPick
                 : pressMcpAsk;
         return press(agentId, target, alone.data);
+      }
+      const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
+      if (home.success) {
+        return home.data.api_app_id === app.appId
+          ? pressHome(agentId, target, home.data)
+          : ok("app_mismatch");
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {

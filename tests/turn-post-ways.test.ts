@@ -102,11 +102,12 @@ test("each place that gives a turn what other turns read says who wrote it, by a
 
 test("each place that names a post read beside a turn's own keeps who wrote it", () => {
   // The read tools name what they read; the second call names posts read
-  // before, whose writers are kept.
+  // before, whose writers are kept, as does what other agents wrote back.
   expect(calls("addDirectSources")).toEqual({
     [`${db}/conversations/conversation-read-tools.ts`]: 1,
     [`${platform}/channel-reads.ts`]: 1,
     [`${platform}/conversation-read-tools.ts`]: 2,
+    [`${platform}/handoff-tool.ts`]: 1,
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
@@ -139,10 +140,14 @@ test("all three judgments read the writers from the one list", () => {
       .map(({ path }) => path)
       .sort(),
   ).toEqual([
+    // The list kept with what agents write each other, given whole to the turn
+    // that hears it. They judge nothing.
+    `${db}/handoffs/handed-session.ts`,
+    `${db}/handoffs/handoff-rows.ts`,
     file,
-    // The insert, and the turns that carry another's list on.
+    // The turns that carry another's list on, and the insert.
     `${db}/sessions/post-authors-since.ts`,
-    `${db}/sessions/postgres-unit-of-work.ts`,
+    `${db}/sessions/queued-turn.ts`,
     // Who to ask Slack about again, written back over `unknown` alone. It
     // judges nothing.
     `${db}/sessions/unconfirmed-authors.ts`,

@@ -108,6 +108,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 읽은 Slack 글의 글쓴이(`slack_post_authors`, id만) | PostgreSQL | 그 글을 출처로 쓰는 기록이 있는 동안(하루에 한 번 확인) | reconciler·출처 삭제·앱 삭제 | 없음 |
 | 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | 대화 삭제 | 없음 |
+| 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 글만 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
@@ -143,12 +144,12 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 
 ## 대화 숨기기와 삭제
 
-개인정보나 비밀값이 들어간 대화는 어드민이 콘솔의 **세션 > 숨긴 대화**에서 숨긴다. 단위는 Slack 스레드 하나나 DM 주제 하나이고, 거기서 연 세션과 그 세션에서 갈라서 시작한 세션을 함께 숨긴다. 누가 무엇을 할 수 있는지는 [역할과 권한](/roles-and-permissions)을 본다.
+개인정보나 비밀값이 들어간 대화는 어드민이 콘솔의 **세션 > 숨긴 대화**에서 숨긴다. 단위는 Slack 스레드 하나나 DM 주제 하나이고, 거기서 연 세션과 그 세션에서 갈라서 시작한 세션, [다른 에이전트가 맡은](/sessions/waiting-and-resume#handoffs) 세션을 함께 숨긴다. 누가 무엇을 할 수 있는지는 [역할과 권한](/roles-and-permissions)을 본다.
 
 ### 숨기면
 
 - **데이터는 서버에 그대로 남는다.** 화면, 검색, API, 에이전트의 맥락과 채널 요약에 나오지 않을 뿐이다. 프라이머리 오너만 사유를 적고 [감사 보기](/run-server/self-hosting/users-and-keys#audit-view)로 읽는다.
-- 도는 일은 멈추고 기다리던 승인과 질문은 취소한다. 되살려도 저절로 다시 시작하지 않으며, 누가 글을 쓰면 이어진다.
+- 도는 일은 멈추고 기다리던 승인과 질문은 취소한다. 되살려도 저절로 다시 시작하지 않으며, 누가 글을 쓰면 이어진다. 다른 에이전트에게 맡긴 일은 끝나고, 되살려도 이어지지 않는다.
 - 그 스레드에 새 글이 오면 에이전트는 새 스레드에서 말해 달라고 한 번만 답한다. 루틴은 다음 차례에 새 세션을 연다.
 - 안 쓰는 세션 정리는 숨긴 대화를 건드리지 않는다.
 - Slack에 올라간 글과 에이전트의 기억 파일은 남는다. Slack의 글은 Slack에서 직접 삭제하고, 기억은 [기억 화면](/agents/memory)에서 확인한다.

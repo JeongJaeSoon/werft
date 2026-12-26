@@ -15,12 +15,12 @@ export type WerftMcpToolResult = {
 
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
- * progress notes and waits write to Werft. Every tool answers
+ * progress notes, waits and handoffs write to Werft. Every tool answers
  * with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
  */
-export type WerftMcpTool = {
+export type WerftMcpTool<Call = WerftMcpCall> = {
   name: string;
   /** When to use it, what it returns and what it never returns, with example questions. */
   description: string;
@@ -33,8 +33,8 @@ export type WerftMcpTool = {
    * call: a session it is not available to finds no such tool. Every
    * session sees a tool without it.
    */
-  availableTo?(call: WerftMcpCall): Promise<boolean>;
-  call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
+  availableTo?(call: Call): Promise<boolean>;
+  call(args: unknown, call: Call): Promise<WerftMcpToolResult>;
 };
 
 export type WerftMcpResource = {
@@ -106,20 +106,23 @@ export type WerftMcpPartContext = {
   version: string;
 };
 
+/** The JSON Schema a model is given of a tool's arguments. */
+export const toolInputSchema = (input: z.ZodType): Record<string, unknown> => ({
+  type: "object",
+  ...z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+});
+
 /** A tool whose arguments are parsed with `input` before `call` sees them. */
-export function werftTool<Input extends z.ZodType>(tool: {
+export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
   name: string;
   description: string;
   input: Input;
-  call(args: z.infer<Input>, call: WerftMcpCall): Promise<WerftMcpToolResult>;
-}): WerftMcpTool {
+  call(args: z.infer<Input>, call: Call): Promise<WerftMcpToolResult>;
+}): WerftMcpTool<Call> {
   return {
     name: tool.name,
     description: tool.description,
-    inputSchema: {
-      type: "object",
-      ...z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" }),
-    },
+    inputSchema: toolInputSchema(tool.input),
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {

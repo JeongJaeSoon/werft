@@ -225,6 +225,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### エージェントが別のエージェントに仕事を任せるリリース [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
+
+`v0.6.20` の次の版から、エージェントが別のエージェントに仕事を任せます。前の版に戻すと、任せた仕事から戻った答えは、任せたセッションを見られる人全員に見えます。戻す前にすることは、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)を参照してください。
+
 ### この版の migration [#이-판의-migration]
 
 `v0.6.19` より後の版の migrate Job は 40 個の migration を実行します。大きい表では時間がかかることがあるので、上げる前に[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration)で対象の表と削除するものを確認します。

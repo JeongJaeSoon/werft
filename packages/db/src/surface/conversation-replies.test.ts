@@ -383,6 +383,45 @@ describe("a conversation turn's reply decision", () => {
         [person, nextTs(), turnId],
       );
 
+    /** What came back of work the person's turn handed another agent. */
+    const cameBack =
+      (state: "ended" | "asking") => async (turnId: string, person: string) => {
+        const handoff = crypto.randomUUID();
+        const message = crypto.randomUUID();
+        await client.query(
+          `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+             receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+             conversation_id, send_key, state, asked_by_user_id,
+             person_wrote_at, receiver_session_id, opened_at, ended_at,
+             end_reason)
+           SELECT $1, workspace_id, agent_id, gen_random_uuid(), topic_id,
+             gen_random_uuid(), $2, conversation_id, $6, $3, $4, now(),
+             gen_random_uuid(), now(),
+             CASE WHEN $3 = 'ended' THEN now() END,
+             CASE WHEN $3 = 'ended' THEN 'done' END
+           FROM conversation_turns WHERE id = $5`,
+          [handoff, nextTs(), state, person, turnId, handoff],
+        );
+        await client.query(
+          `INSERT INTO handoff_messages (id, handoff_id, sequence, kind,
+             written_key, body, delivered_at)
+           VALUES ($1, $2, 1, $3, 'one', 'Which table?', now())`,
+          [message, handoff, state === "ended" ? "result" : "question"],
+        );
+        await client.query(
+          `INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt,
+             told)
+           VALUES ($1, $2, gen_random_uuid(), 1, $3)`,
+          [
+            turnId,
+            handoff,
+            JSON.stringify([
+              { id: handoff, state, messageId: message, emptied: false },
+            ]),
+          ],
+        );
+      };
+
     /** The agent spoke to a post of the person, in a thread another opened. */
     const overheard = async (turnId: string, person: string) => {
       const other = crypto.randomUUID();
@@ -423,6 +462,8 @@ describe("a conversation turn's reply decision", () => {
       ["whoever asked for the pull request it waited for", waited("pr_merged")],
       ["whoever asked for the reply it waited for", waited("slack_reply")],
       ["whoever asked for the reminder", reminded],
+      ["whoever asked for the work that came back", cameBack("ended")],
+      ["whoever is to answer what that work asks", cameBack("asking")],
       ["whoever wrote the post it answers", overheard],
     ])(
       "reads the language of %s, after the agent card's and before the answer's",

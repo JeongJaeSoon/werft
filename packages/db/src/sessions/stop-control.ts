@@ -30,6 +30,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
@@ -130,7 +131,8 @@ export type ContextRestartParticipation = {
 export function createPostgresSessionStops(
   db: Database,
   participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
-    ContextRestartParticipation & {
+    ContextRestartParticipation &
+    HandingSessionParticipation & {
       /** Takes the session's open waits back for a person; how many. */
       waitsTakenBack(
         tx: Database,
@@ -142,6 +144,7 @@ export function createPostgresSessionStops(
   if (
     typeof participation?.queuedInputCancelled !== "function" ||
     typeof participation.contextRestarted !== "function" ||
+    typeof participation.handingSessionStopped !== "function" ||
     typeof participation.waitsTakenBack !== "function"
   ) {
     throw new Error("a stop of a session needs its surface's part");
@@ -279,6 +282,10 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
+        const handedOnStopped = await participation.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+        });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         if (input.restart) {
           restarted = {
@@ -324,9 +331,10 @@ export function createPostgresSessionStops(
           at: now,
         });
         const waits =
-          ownInputOf === null
+          Number(handedOnStopped) +
+          (ownInputOf === null
             ? given + (await participation.waitsTakenBack(tx, sessionId, now))
-            : 0;
+            : 0);
         const result = {
           cancelled: cancelled.length,
           waits,

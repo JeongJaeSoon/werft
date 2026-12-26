@@ -1,4 +1,4 @@
-import { dataBlock } from "./data-block.ts";
+import { dataBlock } from "../data-block.ts";
 import {
   SOURCE_SET_LIMIT,
   type SourceSet,

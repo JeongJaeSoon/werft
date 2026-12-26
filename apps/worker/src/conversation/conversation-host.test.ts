@@ -137,6 +137,12 @@ function harness(options: {
     async waitTool() {
       return { outcome: "turn_not_held" };
     },
+    async scheduledWorkTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async handoffTool() {
+      return { outcome: "turn_not_held" };
+    },
     async beat(leases, signal) {
       const named = leases.map(({ turn_id, lease_id }) => ({
         turn_id,
@@ -787,6 +793,12 @@ describe("ConversationHost", () => {
           return { outcome: "turn_not_held" };
         },
         async waitTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async scheduledWorkTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async handoffTool() {
           return { outcome: "turn_not_held" };
         },
         async beat() {

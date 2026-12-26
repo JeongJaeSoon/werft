@@ -368,11 +368,11 @@ jobs:
           packages/db/src/migrations-on-release-data.integration.test.ts
           packages/db/src/schema-drift.integration.test.ts
 
-  # tests/ and the unit tests outside it that read the docs pages, in one job
-  # (unit-part.ts docs). A pull request of code and docs pages together runs
-  # only the tests that read the pages (--pages): its domains hold the rest of
-  # tests/. The three parts it was took 3.3, 5.0 and 6.0 minutes on run
-  # 51064197882, so the whole list needs more than their 12.
+  # tests/ and the unit tests outside it that read the docs pages, one job per
+  # slice (unit-part.ts docs --slice). A pull request of code and docs pages
+  # together runs only the tests that read the pages (--pages), in one job: its
+  # domains hold the rest of tests/. The unit parts are not reused here: their
+  # tests-slow holds module-load, ci- and test-ops together, over 10 minutes.
   docs-checks:
     needs: changes
     if: >-
@@ -380,6 +380,10 @@ jobs:
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ${{ fromJSON(needs.changes.outputs.docs_only == 'true' && '["rest","module-load","slow"]' || '["rest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
@@ -392,9 +396,10 @@ jobs:
       - name: Repository policy and documentation tests
         env:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          SLICE: ${{ matrix.slice }}
         run: |
-          args=()
-          [ "$DOCS_ONLY" = true ] || args+=(--pages)
+          args=(--slice "$SLICE")
+          [ "$DOCS_ONLY" = true ] || args=(--pages)
           files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
