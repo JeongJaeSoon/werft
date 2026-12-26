@@ -613,6 +613,7 @@ describe("a request to hide", () => {
       requestId: refused.requestId,
     });
     expect(await refused.takeBack(world.member)).toBe("refused");
+    expect(await refused.takeBack(world.admin)).toBeNull();
 
     const hidden = await asked();
     await store.hide({
