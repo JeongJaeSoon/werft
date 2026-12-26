@@ -39,8 +39,8 @@ import {
   modelCallUsual,
 } from "../../packages/db/src/usage/model-call-reads.ts";
 import {
+  createPostgresModelCallStore,
   modelCallChunk,
-  modelCallsNear,
 } from "../../packages/db/src/usage/model-call-store.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
 
@@ -548,7 +548,7 @@ try {
       );
     }
     await compare("같은 자리의 앞뒤 호출", "모든 때", who, (side) =>
-      modelCallsNear(side.db, reader, sample, 5),
+      createPostgresModelCallStore(side.db).near(reader, sample, 5),
     );
 
     // Writes: the product's own, against a call the money's rows hold.

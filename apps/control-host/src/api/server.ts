@@ -465,7 +465,7 @@ import {
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
-import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
+import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -771,17 +771,6 @@ const sessions = createSessionService({
 const sessionOutputs = createSessionOutputService({
   sessions,
   source: checkpoints.outputs,
-});
-// The same limits admission and dispatch run under, so what this reports is
-// what the gates enforce; the worker limits are what the next launch takes.
-const usage = wireUsage(db, {
-  archive,
-  authorization,
-  limits: async () => ({
-    executionSeats: await executionSeats(),
-    ...(await installationConfig.sessionLimits()),
-    ...(await installationConfig.workerLimits()),
-  }),
 });
 const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
 const members = createMemberService({
@@ -2162,12 +2151,13 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    wireUsageRoutes(router, usage, {
-      db,
+    wireUsageRoutes(router, db, {
       archive,
       authorization,
       catalog,
       counters,
+      executionSeats,
+      installationConfig,
     });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
