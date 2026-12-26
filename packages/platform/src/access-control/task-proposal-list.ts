@@ -16,9 +16,13 @@ import {
 import { wouldAllow } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
+/** How long a list waits to be told which channels are public. */
+const PUBLIC_WAIT_MS = 3_000;
+
 function itemOf(
   row: OpenTaskProposal,
   routineShown: boolean,
+  isPublic: (channelId: string) => boolean,
 ): OpenTaskProposalItem {
   return {
     id: row.proposalId,
@@ -46,7 +50,10 @@ function itemOf(
       thread_ts: row.thread.threadTs,
       url: slackMessageUrl(row.thread.channelId, row.thread.threadTs),
     },
-    looked_at: row.lookedAt.map(({ id, name }) => ({ channel_id: id, name })),
+    looked_at: row.lookedAt.map(({ id, name }) => ({
+      channel_id: id,
+      name: isPublic(id) ? name : null,
+    })),
     ...(row.unpostedReason && { unposted_reason: row.unpostedReason }),
     // Stays for a console older than this server.
     withheld: false,
@@ -59,12 +66,44 @@ function itemOf(
  * team. A proposal is made of its thread, or posted in its routine's channel,
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a
- * line, so no decision is kept; a press of [Start] judges again.
+ * line, so no decision is kept; a press of [Start] judges again. A channel
+ * its run read is named only where Slack says, now, that it is public.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
   proposals: Pick<TaskProposalStore, "openAgentIds" | "openPage" | "skip">;
+  /** Null for a channel not seen to be public; without it none is named. */
+  channels?: {
+    publicChannel(channel: {
+      workspaceId: string;
+      agentId: string;
+      channelId: string;
+    }): Promise<object | null>;
+  };
 }) {
+  /** Which channels the page's runs read are public, each asked once. */
+  async function publicOf(workspaceId: string, rows: OpenTaskProposal[]) {
+    const open = new Set<string>();
+    const asked = new Map(
+      rows.flatMap(({ agentId, lookedAt }) =>
+        lookedAt.map(({ id }) => [id, agentId] as const),
+      ),
+    );
+    if (asked.size === 0) return open;
+    await Promise.race([
+      Promise.all(
+        [...asked].map(async ([channelId, agentId]) => {
+          const found = await deps.channels
+            ?.publicChannel({ workspaceId, agentId, channelId })
+            .catch(() => null);
+          if (found) open.add(channelId);
+        }),
+      ),
+      Bun.sleep(PUBLIC_WAIT_MS),
+    ]);
+    return new Set(open);
+  }
+
   /** The person and what they may see, among the agents of their list. */
   async function reader(caller: Caller, agentId?: string, unposted = false) {
     const person = {
@@ -111,9 +150,10 @@ export function createTaskProposalListService(deps: {
           );
         }
       }
+      const open = await publicOf(caller.ownerId, page.items);
       return {
         items: page.items.map((row) =>
-          itemOf(row, read.get(row.agentId) === true),
+          itemOf(row, read.get(row.agentId) === true, (id) => open.has(id)),
         ),
         next_cursor: page.nextCursor,
       };

@@ -264,26 +264,48 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("those that never went up are asked for apart, each with why and the channels its run read", async () => {
+  test("those that never went up are asked for apart, each with why and the channels its run read, only those seen to be public by name", async () => {
     const { authorization } = policy();
     const { proposals, asked } = store([
       {
         ...row(SEEN),
-        lookedAt: [{ id: "C0SUPPORT", name: "support" }],
+        lookedAt: [
+          { id: "C0SUPPORT", name: "support" },
+          { id: "C0SECRET", name: "secret" },
+          { id: "C0UNTOLD", name: "untold" },
+        ],
         unpostedReason: "home_outsiders",
       },
     ]);
-    const page = await createTaskProposalListService({
-      authorization,
-      proposals,
-    }).list(person(MEMBER), { unposted: "true", limit: 10 });
+    const list = (
+      channels?: Parameters<
+        typeof createTaskProposalListService
+      >[0]["channels"],
+    ) =>
+      createTaskProposalListService({
+        authorization,
+        proposals,
+        ...(channels && { channels }),
+      }).list(person(MEMBER), { unposted: "true", limit: 10 });
+    const page = await list({
+      publicChannel: async ({ channelId }) => {
+        if (channelId === "C0UNTOLD") throw new Error("down");
+        return channelId === "C0SUPPORT" ? { sharing: "internal" } : null;
+      },
+    });
     expect(asked).toMatchObject([{ unposted: true }]);
     expect(page.items).toMatchObject([
       {
-        looked_at: [{ channel_id: "C0SUPPORT", name: "support" }],
+        looked_at: [
+          { channel_id: "C0SUPPORT", name: "support" },
+          { channel_id: "C0SECRET", name: null },
+          { channel_id: "C0UNTOLD", name: null },
+        ],
         unposted_reason: "home_outsiders",
       },
     ]);
+    // With no one to ask, none is known to be public.
+    expect(JSON.stringify(await list())).not.toContain("support");
   });
 
   test("a key is refused before anything is read, whoever made it", async () => {

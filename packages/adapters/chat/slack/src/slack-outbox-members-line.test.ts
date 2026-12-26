@@ -49,6 +49,7 @@ async function drain(
       | "readByMembersOnly"
       | "readersUntold"
       | "membersWaitMs"
+      | "slack"
     >
   > = {},
 ) {
@@ -275,3 +276,23 @@ test.each([
     ]).toEqual([told, told]);
   },
 );
+
+test("a look-around's card names only the channels seen to be public as it is sent", async () => {
+  const card = {
+    ...row("card", {
+      ...PLAIN,
+      looked_at: ["C0OPEN", "C0SECRET", "C0DOWN"],
+    }),
+    kind: "look_around_proposal" as const,
+  };
+  const channelPlace: Deps["slack"]["channelPlace"] = async (_token, id) => {
+    if (id === "C0DOWN") throw new Error("no answer");
+    const kind = id === "C0OPEN" ? "public_channel" : "private_channel";
+    return { kind, sharing: "internal" };
+  };
+  const looked = async (slack: object) =>
+    (await drain([[card]], { slack: slack as Deps["slack"] })).posted[0]
+      ?.looked_at;
+  expect(await looked({ channelPlace })).toEqual(["C0OPEN", "", ""]);
+  expect(await looked({})).toEqual(["", "", ""]);
+});

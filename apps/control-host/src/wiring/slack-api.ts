@@ -38,6 +38,7 @@ import {
   type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
+  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
   createSessionStop,
@@ -800,6 +801,7 @@ export function wireSlackPresses(
   deps: Omit<SlackInteractionsStageDeps, "answerPress" | "stops" | "tasks"> &
     Parameters<typeof slackApiOptions>[0] & {
       interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
+      channelReads: Pick<ChannelReadAudience, "publicChannel">;
     },
 ) {
   const proposalStart = consoleTaskProposalStart({
@@ -810,6 +812,7 @@ export function wireSlackPresses(
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
+    channels: deps.channelReads,
   });
   return {
     interactions: wireSlackInteractions({

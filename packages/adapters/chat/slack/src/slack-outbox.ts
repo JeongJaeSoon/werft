@@ -30,6 +30,7 @@ import {
   surfaceOutboxLook,
   surfaceToldKey,
 } from "@werft-ai/platform";
+import { publicChannelsOf } from "./channel-read-audience.ts";
 import {
   type RowDelivery,
   type RowDeliveryInput,
@@ -195,7 +196,7 @@ export async function drainSlackOutbox(deps: {
     SurfaceOutboxDue &
     SurfaceOutboxWriter &
     Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
+  slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
     SlackBotSender &
     SlackDirectMessageApi;
   /** Null without a master key: rows wait, unsent. */
@@ -643,6 +644,22 @@ export async function drainSlackOutbox(deps: {
     if (!(await deps.readByMembersOnly?.(row))) return row;
     return { ...row, body: bodyForMembers(row.body) };
   };
+  // A look-around's card names the channels that are public as it is sent.
+  const namingPublic = async (
+    input: RowDeliveryInput,
+  ): Promise<RowDeliveryInput> => {
+    const { row } = input;
+    if (row.body.looked_at === undefined) return input;
+    const token = await deps
+      .botToken?.(row.workspaceId, row.appId)
+      .catch(() => null);
+    const looked_at = await publicChannelsOf(
+      deps.slack,
+      token ?? null,
+      row.body.looked_at,
+    );
+    return { ...input, row: { ...row, body: { ...row.body, looked_at } } };
+  };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
@@ -668,7 +685,7 @@ export async function drainSlackOutbox(deps: {
           return (
             (await notInternal(input)) ??
             (await outsidersHeld(input)) ??
-            deps.delivery.direct(input)
+            deps.delivery.direct(await namingPublic(input))
           );
         }
         return (
@@ -850,12 +867,12 @@ export async function drainSlackOutbox(deps: {
       }
     }
     const cards = deps.outbox.cards;
-    const updateMessage = deps.slack.updateMessage;
+    const { updateMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage },
+        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
         botToken: botTokenOf,
         logger: deps.logger,
         mayTell,

@@ -7,6 +7,7 @@ import type {
   SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import type { SlackBotApi } from "./slack-config-api.ts";
 
 // A task proposal's post is a card the settle pass redraws: once its
 // proposal expired, or once its task's session opened, its words stay and
@@ -42,6 +43,7 @@ async function settle(
   options: {
     claim?: Partial<SurfaceCardClaim>;
     consoleOrigin?: string | null;
+    channelPlace?: SlackBotApi["channelPlace"];
   } = {},
 ) {
   const calls: unknown[] = [];
@@ -79,6 +81,7 @@ async function settle(
       updateMessage: async (token: string, input: unknown) => {
         calls.push(["updateMessage", token, input]);
       },
+      channelPlace: options.channelPlace,
     } as never,
     botToken: async () => "test-credential",
     logger: { info: () => {}, warn: () => {} },
@@ -255,18 +258,27 @@ describe("a task proposal's post in the card settle pass", () => {
     expect(notice.calls).not.toContainEqual(["finish", "started"]);
   });
 
-  test("an edited look-around card names the channels it was posted with", async () => {
+  test("an edited look-around card names only the channels seen to be public", async () => {
     for (const state of ["started", "expired"] as const) {
       const { calls } = await settle(started({ state }), {
         claim: {
           dedupeKey: "look_around_proposal:proposal-1",
-          body: { text: WORDS, locale: "ko", looked_at: ["C0A"] },
+          body: { text: WORDS, locale: "ko", looked_at: ["C0A", "C0B"] },
         },
+        channelPlace: async (_token, id) =>
+          id === "C0A"
+            ? { kind: "public_channel", sharing: "internal" }
+            : { kind: "private_channel", sharing: "internal" },
       });
       const [, , input] = calls[0] as [string, string, { blocks: unknown[] }];
       expect(input.blocks[1]).toEqual({
         type: "context",
-        elements: [{ type: "mrkdwn", text: "본 곳: <#C0A>(지난 하루)" }],
+        elements: [
+          {
+            type: "mrkdwn",
+            text: "본 곳: <#C0A>(지난 하루), Slack 채널 하나(지난 하루)",
+          },
+        ],
       });
     }
   });

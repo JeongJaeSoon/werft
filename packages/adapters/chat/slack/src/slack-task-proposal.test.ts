@@ -33,13 +33,13 @@ const contextLine = (message: { blocks: unknown[] }) => {
 
 describe("the channels a look-around's proposal rests on", () => {
   test.each([
-    ["ko", "본 곳: <#C0A>(지난 하루), <#C0B>(지난 하루)"],
-    ["en", "Looked at: <#C0A> (last day), <#C0B> (last day)"],
-    ["ja", "確認した場所: <#C0A>(過去1日)、<#C0B>(過去1日)"],
+    ["ko", "본 곳: <#C0A>(지난 하루), Slack 채널 하나(지난 하루)"],
+    ["en", "Looked at: <#C0A> (last day), a Slack channel (last day)"],
+    ["ja", "確認した場所: <#C0A>(過去1日)、Slack チャンネル1件(過去1日)"],
   ] as const)(
-    "are named under its words as posted, expired and started: %s",
+    "are told of under its words as posted, expired and started, one with no id by no name: %s",
     (locale, text) => {
-      const card = { locale, text: "Fix it.", lookedAt: ["C0A", "C0B"] };
+      const card = { locale, text: "Fix it.", lookedAt: ["C0A", ""] };
       for (const message of [
         slackTaskProposalMessage({ ...card, proposalId: "p-1" }),
         slackExpiredTaskProposalMessage(card),
