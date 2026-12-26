@@ -138,7 +138,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
-**From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** There are two reasons. Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Servers of `v0.6.18` or earlier do not hide the `werft_` API keys this release issues when they write a log. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
+**From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Before you return to `v0.6.18` or earlier, revoke the new API keys. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
 
 <a id="v0619-다음-판의-migration" />
 #### The migrations of this release
@@ -190,8 +190,8 @@ Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.1
 
 A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
 
-- `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
-- To return to `v0.6.18` or earlier by restoring the DB from the backup taken before the upgrade, revoke the new keys first.
+- From `v0.6.18` or earlier, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
+- Before you return to `v0.6.18` or earlier, revoke the new keys.
 - If a log filter or a secret scanner looks for `csp_`, add `werft_`.
 
 <a id="브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스" />
