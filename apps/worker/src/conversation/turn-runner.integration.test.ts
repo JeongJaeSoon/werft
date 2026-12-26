@@ -198,6 +198,7 @@ describe("a post a search found, on the real engine", () => {
       }),
       decisionTool: async () => ({ outcome: "accepted" }),
       waitTool: async () => ({ outcome: "none_set" }),
+      handoffTool: async () => ({ outcome: "turn_not_held" }),
       beat: async () => [],
     };
     const host = new ConversationHost({

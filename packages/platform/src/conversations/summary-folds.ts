@@ -5,6 +5,7 @@ import {
   conversationCallKeySchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import { dataBlock } from "../data-block.ts";
 import type { SummaryFoldContexts } from "./context-assembler.ts";
 import {
   CONVERSATION_CALL_TIMEOUT_MS,
@@ -13,7 +14,6 @@ import {
   providerLimited,
   worthAskingAgain,
 } from "./conversation-call-executor.ts";
-import { dataBlock } from "./data-block.ts";
 import { answerObject, readJsonAnswer } from "./json-answers.ts";
 import { askAgainAfter, M1_ATTEMPTS, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";

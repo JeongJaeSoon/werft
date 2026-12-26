@@ -5,6 +5,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { hastenLinesOfSession } from "../handoffs/index.ts";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -108,6 +109,8 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
     await wakeSlack(tx, "outbox");
     return true;
   },
+
+  deleted: hastenLinesOfSession,
 
   outcome(noticeId) {
     return sql`(SELECT CASE

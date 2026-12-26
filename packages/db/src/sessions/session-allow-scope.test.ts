@@ -310,6 +310,7 @@ describe("a session started over", () => {
       notices: {} as never,
       queuedInputCancelled: async () => {},
       contextRestarted: async () => {},
+      handingSessionStopped: async () => false,
       waitsTakenBack: async () => 0,
     });
     expect(

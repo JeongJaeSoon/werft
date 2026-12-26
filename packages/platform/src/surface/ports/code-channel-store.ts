@@ -242,6 +242,7 @@ export const CODE_CHANNEL_OUTBOX_PLACES = {
   model_notice: "held",
   progress: "held",
   reaction: "held",
+  handoff_line: "held",
   conversation_reply: "elsewhere",
   notice: "elsewhere",
   welcome: "elsewhere",

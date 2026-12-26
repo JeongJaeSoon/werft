@@ -158,6 +158,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
@@ -382,6 +383,7 @@ function apiApp() {
       registerModelCallRoutes(router, {} as ModelCallService);
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
+      registerSessionHandoffRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);

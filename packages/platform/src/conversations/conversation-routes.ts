@@ -10,6 +10,7 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -19,7 +20,6 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";

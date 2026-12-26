@@ -23,9 +23,11 @@ import {
   type SurfaceBindingLookup,
   type SurfaceInboundClaim,
   type SurfaceOutboxCards,
+  type SurfaceOutboxEntry,
   type ThreadCommand,
   type ThreadConversationMutable,
   type ThreadConversationReadable,
+  type ThreadHandoffsStoppable,
   threadCommandOf,
 } from "@werft-ai/platform";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
@@ -94,12 +96,14 @@ export type ThreadCommandDeps = HideAskDeps & {
     SurfaceBindingLookup,
     "ensureDmBinding" | "findLiveSlackChannel"
   >;
-  notices: Pick<SlackNoticeSink, "record" | "recordInThread">;
+  notices: SlackNoticeSink;
   sessions: Pick<SessionService, "getSession">;
   sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
   stops: Pick<SessionStop, "restart">;
   restarts: Pick<SessionRestartStore, "list">;
-  threadConversations: ThreadConversationReadable & ThreadConversationMutable;
+  threadConversations: ThreadConversationReadable &
+    ThreadConversationMutable &
+    ThreadHandoffsStoppable;
   logger: SlackInboxLogger;
 };
 
@@ -352,28 +356,36 @@ const threadOf = (post: ThreadPost) => ({
   dm: post.dm,
 });
 
-/** The thread hears what a command did there, once per post. */
-async function sayInThread(
-  deps: Pick<ThreadCommandDeps, "notices">,
+type SaidInThread = Pick<
+  SlackThreadNoticeRecord,
+  "notice" | "more" | "restarted"
+>;
+
+/** The line of the thread that says what a command did there, once per post. */
+const threadLineOf = (
   post: ThreadPost,
-  said: Pick<SlackThreadNoticeRecord, "notice" | "more" | "restarted">,
-): Promise<void> {
+  said: SaidInThread,
+): SlackThreadNoticeRecord => ({
   // No link: a muted link's row would not go, this line included.
-  await deps.notices.recordInThread({
-    workspaceId: post.workspaceId,
-    agentId: post.agentId,
-    installationId: post.installationId,
-    slackAppId: post.slackAppId,
-    teamId: post.teamId,
-    channelId: post.channelId,
-    threadTs: post.threadTs,
-    sessionId: null,
-    sessionLinkId: null,
-    readerSlackUserId: post.event.user,
-    ...said,
-    onceKey: `${post.installationId}:${slackCommandKey(post)}`,
-  });
-}
+  workspaceId: post.workspaceId,
+  agentId: post.agentId,
+  installationId: post.installationId,
+  slackAppId: post.slackAppId,
+  teamId: post.teamId,
+  channelId: post.channelId,
+  threadTs: post.threadTs,
+  sessionId: null,
+  sessionLinkId: null,
+  readerSlackUserId: post.event.user,
+  ...said,
+  onceKey: `${post.installationId}:${slackCommandKey(post)}`,
+});
+
+const sayInThread = (
+  deps: { notices: Pick<SlackNoticeSink, "recordInThread"> },
+  post: ThreadPost,
+  said: SaidInThread,
+): Promise<void> => deps.notices.recordInThread(threadLineOf(post, said));
 
 /**
  * `!mute` / `!unmute`: the agent stops or goes on posting in the thread; its
@@ -437,14 +449,26 @@ async function hideOf(
  * `!restart`: the thread's work starts over, by whoever may stop it, and the
  * thread hears so with what that ended. What the writer alone is told: that
  * there is nothing to start over, or why not. `failed`: the last try of this
- * post ended with it, its writer told so.
+ * post ended with it, its writer told so. The work the thread's conversation
+ * had others do for the writer stops with it, and alone where there is no
+ * other work.
  */
 async function restartOf(
   deps: ThreadCommandDeps,
   post: CommandPost,
 ): Promise<{ lines: SlackNotice[]; failed?: unknown }> {
   const { work } = post;
-  if (work === null) return { lines: [{ message: "restartNothing" }] };
+  const stopHandedOn = (line: SurfaceOutboxEntry | null) =>
+    deps.threadConversations.stopHandedOn(
+      threadOf(post),
+      post.event.user,
+      line,
+    );
+  if (work === null) {
+    const line = threadLineOf(post, { notice: { message: "sessionStopped" } });
+    const stopped = await stopHandedOn(await deps.notices.threadEntry(line));
+    return { lines: stopped ? [] : [{ message: "restartNothing" }] };
+  }
   const decided = await decideOnWork(
     deps,
     post,
@@ -480,6 +504,7 @@ async function restartOf(
     case "recovery_required":
       return { lines: [{ message: "needsPersonRecovery" }] };
   }
+  await stopHandedOn(null);
   const [last] = await deps.restarts.list(
     post.workspaceId as WorkspaceId,
     work.sessionId as SessionId,

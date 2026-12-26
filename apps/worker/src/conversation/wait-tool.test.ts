@@ -42,6 +42,7 @@ function waiting(answer: () => Answer = () => ({ outcome: "none_set" })) {
       calls.push({ of, args });
       return answer();
     },
+    handoffTool: async () => ({ outcome: "turn_not_held" }),
   });
   const server = t.server(
     "key-1",

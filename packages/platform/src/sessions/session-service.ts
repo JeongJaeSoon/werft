@@ -30,6 +30,7 @@ import { payloadHash } from "../payload-hash.ts";
 import type { RecoveryDecisionResult } from "./ports/session-control.ts";
 import type {
   AppendMessageResult,
+  HandedReturn,
   SessionInputOrigin,
   WokenBy,
 } from "./ports/session-unit-of-work.ts";
@@ -113,6 +114,13 @@ export function createSessionService(deps: SessionServiceDeps) {
         foundBySearch?: AnswerChannelsRead;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
+        /** What the agent that handed the session its work answers it. */
+        handoffAnswer?: { messageId: string; readBefore: unknown };
+        /** What came back of the work the session handed other agents. */
+        handoffReturns?: {
+          back: readonly HandedReturn[];
+          readBefore: unknown;
+        };
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -129,7 +137,8 @@ export function createSessionService(deps: SessionServiceDeps) {
           throw error;
         },
       );
-      if (agentPrivate === null) {
+      const { handoffAnswer, handoffReturns } = input;
+      if (agentPrivate === null && handoffAnswer === undefined) {
         await observePlace({ sessionId }, input.placeObserved);
       }
       const result = await inputs.appendInputAtomic({
@@ -140,7 +149,18 @@ export function createSessionService(deps: SessionServiceDeps) {
         message: input.body.message,
         limits: await inputLimits(),
         callerSubject: actor.subject,
-        channel: actor.subject.surface.kind,
+        ...(handoffAnswer !== undefined && {
+          handoffMessageId: handoffAnswer.messageId,
+          readBefore: handoffAnswer.readBefore,
+        }),
+        ...(handoffReturns !== undefined && {
+          handoffReturns: handoffReturns.back,
+          readBefore: handoffReturns.readBefore,
+        }),
+        ...(handoffAnswer === undefined &&
+          handoffReturns === undefined && {
+            channel: actor.subject.surface.kind,
+          }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.traceContext === undefined
           ? {}
