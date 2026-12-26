@@ -210,7 +210,7 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 
 Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. The console has no screen for reached addresses, so read them through the API.
 
-`first_on` of a grouped line is the date a session first went out to the address, and `last_on` the date of the last connection. Both are dates counted in UTC. Lines with the same last date are in order of their address.
+`first_on` of a grouped line is the date a session first connected to the address, and `last_on` the date one last connected. Both are dates counted in UTC. Lines with the same last date are in order of their address.
 
 All three accept `route` to read one route, and page by 50 rows (up to 100 with `limit`) through `next_cursor`. The readers are the same as for [refused addresses](#check-refused-addresses), and API keys are refused. `egress_accesses_readable` in a session's detail says whether the caller can read that session's rows. Cleaning up a session does not delete these records.
 

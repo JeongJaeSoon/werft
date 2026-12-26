@@ -260,7 +260,7 @@ describe("[보안] an agent's secrets", () => {
     for (const row of await rows()) {
       expect(row.textContent).toContain("안 씀");
       expect(row.textContent).toContain(
-        "ghe.example.com로 가는 요청에는 Werft가 따로 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+        "ghe.example.com 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
       );
       for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
