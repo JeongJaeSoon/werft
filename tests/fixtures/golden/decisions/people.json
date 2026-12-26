@@ -1,0 +1,1112 @@
+{
+  "workspace: workspace.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: workspace.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: workspace.emergency_stop": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: audit_retention.manage": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: audit_log.read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: team.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: api_key.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: api_key.manage_own": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: account.link": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.create": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.ownerless.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.budget_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: agent.budget.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: api_connection.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: binding.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: binding.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: routine.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: session.admin_list": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: audit_slack_text.manage": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: session.cleanup_restore": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: conversation.hide": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: conversation.hide_request": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: conversation.delete": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: session.execution_revoke": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: usage.installation_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: usage.people_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: conversation_turn.read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: egress_denial.read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: egress_access.read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: launch_record.read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: installation.settings.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: login_method.manage": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: session_cleanup.manage": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: primary_owner.transfer": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: achievement_rule.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: memory.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "workspace: memory.write": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: api_key.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.settings_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.emergency_stop": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.admin.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.usage.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.budget_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: agent.budget.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: binding.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: binding.approve": {
+    "role": "primary_owner owner holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member"
+  },
+  "assigned agent: routine.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: routine.resume": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: usage.agent_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: usage.people_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: judgment.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: conversation_turn.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: egress_denial.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: egress_access.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: launch_record.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: egress_destination.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: egress_request.create": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: achievement.review": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: memory.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent: memory.write": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a person: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.share": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.rename": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a person: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a person: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a person: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a person: session.submit to GitHub": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.share": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a key: session.rename": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a key: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's session by a key: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a key: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's session by a key: session.submit to GitHub": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's request in private_session: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's request in public_channel: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's request in private_channel: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's request in private_channel, not in it: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's request in dm: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's request in console: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's request in api: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's request in scheduled: session.approve": {
+    "role": "primary_owner owner agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "assigned agent's channel: binding.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's channel: binding.approve": {
+    "role": "primary_owner owner holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member"
+  },
+  "assigned agent's channel: binding.reenable": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's channel: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member agent_key managing_team_manager_key managing_team_member_key",
+    "agent_private": "holding_team_manager holding_team_member outsider"
+  },
+  "assigned agent's channel: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's channel changed: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "agent_private": "holding_team_manager holding_team_member outsider",
+    "role": "agent_member"
+  },
+  "assigned agent's public channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel, not in it: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's public channel: conversation.view": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "agent_private": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel: conversation.view": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "not_found": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel, not in it: conversation.view": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's public channel: conversation.post": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "agent_private": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel: conversation.post": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "not_found": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel, not in it: conversation.post": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's public channel: task.spawn": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "agent_private": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel: task.spawn": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member",
+    "not_found": "holding_team_manager holding_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "assigned agent's private channel, not in it: task.spawn": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: api_key.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.settings_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.emergency_stop": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.admin.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.usage.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.budget_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: agent.budget.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: binding.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: binding.approve": {
+    "role": "primary_owner owner holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member"
+  },
+  "unpublished agent: routine.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: routine.resume": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: usage.agent_read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: usage.people_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: judgment.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: conversation_turn.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: egress_denial.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: egress_access.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: launch_record.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: egress_destination.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: egress_request.create": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: achievement.review": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: memory.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent: memory.write": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a person: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.share": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.rename": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a person: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a person: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a person: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a person: session.submit to GitHub": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.share": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a key: session.rename": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a key: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's session by a key: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a key: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's session by a key: session.submit to GitHub": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's request in private_session: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's request in public_channel: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's request in private_channel: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's request in private_channel, not in it: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's request in dm: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's request in console: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's request in api: session.approve": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's request in scheduled: session.approve": {
+    "role": "primary_owner owner agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's channel: binding.manage": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's channel: binding.approve": {
+    "role": "primary_owner owner holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member"
+  },
+  "unpublished agent's channel: binding.reenable": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's channel: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "agent_private": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's channel: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's channel changed: session.submit": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
+    "agent_private": "holding_team_manager holding_team_member agent_member outsider"
+  },
+  "unpublished agent's public channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel, not in it: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's public channel: conversation.view": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "agent_private": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel: conversation.view": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel, not in it: conversation.view": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's public channel: conversation.post": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "agent_private": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel: conversation.post": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel, not in it: conversation.post": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's public channel: task.spawn": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "agent_private": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel: task.spawn": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
+    "not_found": "holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "unpublished agent's private channel, not in it: task.spawn": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: api_key.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.read": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member",
+    "not_found": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.settings_read": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member",
+    "not_found": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.emergency_stop": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.admin.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.usage.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.budget_read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: agent.budget.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: binding.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: binding.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "holding_team_manager"
+  },
+  "held agent: routine.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: routine.resume": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: usage.agent_read": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: usage.people_read": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: judgment.read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: conversation_turn.read": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: egress_denial.read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: egress_access.read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: launch_record.read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: egress_destination.read": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: egress_request.create": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: achievement.review": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: memory.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent: memory.write": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.submit": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.approve": {
+    "ok": "primary_owner owner holding_team_manager agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.share": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.rename": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a person: session.submit to GitHub": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: member.manage": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.read": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.submit": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.approve": {
+    "ok": "primary_owner owner holding_team_manager agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.control": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.recover": {
+    "ok": "primary_owner owner agent_key",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.share": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.rename": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.admin_close_pull_requests": {
+    "ok": "primary_owner owner",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: artifact.read": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's session by a key: session.submit to GitHub": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in private_session: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in public_channel: session.approve": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in private_channel: session.approve": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in private_channel, not in it: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in dm: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in console: session.approve": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in api: session.approve": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's request in scheduled: session.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "holding_team_manager"
+  },
+  "held agent's channel: binding.manage": {
+    "ok": "primary_owner owner holding_team_manager",
+    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's channel: binding.approve": {
+    "role": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key",
+    "ok": "holding_team_manager"
+  },
+  "held agent's channel: binding.reenable": {
+    "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's channel: session.submit": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's channel: delivery.send": {
+    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's channel changed: session.submit": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_key",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key",
+    "role": "agent_member"
+  },
+  "held agent's public channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel, not in it: session.audit_read": {
+    "ok": "primary_owner",
+    "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's public channel: conversation.view": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel: conversation.view": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "not_found": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel, not in it: conversation.view": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's public channel: conversation.post": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel: conversation.post": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "not_found": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel, not in it: conversation.post": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's public channel: task.spawn": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel: task.spawn": {
+    "ok": "primary_owner owner holding_team_manager holding_team_member agent_member",
+    "not_found": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  },
+  "held agent's private channel, not in it: task.spawn": {
+    "not_found": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider",
+    "role": "agent_key managing_team_manager_key managing_team_member_key"
+  }
+}
