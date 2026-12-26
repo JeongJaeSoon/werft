@@ -8,13 +8,18 @@ import {
 
 const KINDS = Object.keys(RELATIONS) as RelationKind[];
 
+/** Of any kind: here the needed one comes from the kind's own list. */
+const holds = relationHolds as (
+  kind: RelationKind,
+  held: Parameters<typeof relationHolds>[1],
+  needed: string,
+) => boolean;
+
 const heldBy = (kind: RelationKind) =>
   Object.fromEntries(
     RELATION_VALUES[kind].map((held) => [
       held,
-      RELATION_VALUES[kind].filter((needed) =>
-        relationHolds(kind, held, needed),
-      ),
+      RELATION_VALUES[kind].filter((needed) => holds(kind, held, needed)),
     ]),
   );
 
@@ -53,10 +58,7 @@ describe("relationHolds", () => {
     for (const kind of KINDS) {
       for (const needed of RELATION_VALUES[kind]) {
         for (const held of unknown) {
-          expect([held, relationHolds(kind, held, needed)]).toEqual([
-            held,
-            false,
-          ]);
+          expect([held, holds(kind, held, needed)]).toEqual([held, false]);
         }
       }
     }
