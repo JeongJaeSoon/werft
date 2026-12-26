@@ -9,7 +9,9 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 ## Principle [#principle]
 
-By default, all outbound traffic from agents is blocked. Only what an administrator registers is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+By default, outbound traffic from agents is blocked. Only what an administrator registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+
+Public package downloads are the one exception. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/network-access#package-registries) from the start, and only download. An agent admin or a workspace admin turns this off for an agent, and a workspace admin turns off the default for new agents.
 
 The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an administrator adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
 
@@ -89,10 +91,10 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Path | The packages path on egress proxy `3129` (`GET`, `HEAD`) | The packages path on egress proxy `3129` | Direct from the node. It does not pass the egress proxy. |
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
-| On or off by default | Off for each agent | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
+| On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent admin or an admin turns it off | Turn off "Package registries" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
-New versions from public registries are served after `7` days by default. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+New versions from public registries are served after `7` days by default. The period still applies when a public registry's address is among the allowed addresses. It does not apply to downloads from anywhere else, such as crates.io, Maven Central or GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 
