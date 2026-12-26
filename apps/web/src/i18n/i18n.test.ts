@@ -515,6 +515,7 @@ describe("i18n", () => {
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
     "decisionModel.add",
+    "error.CATALOG_MISMATCH",
     "error.RELEASE_SPEC_UNAVAILABLE",
     "permission.agent.ownerless.manage",
     "ownerlessAgents.empty",

@@ -9,6 +9,7 @@ import {
   slackInstallations,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { forgetMemberCheckFailure } from "./slack-member-checks.ts";
 
 /**
  * How long a void is kept, and so how long a read from Slack may take and
@@ -169,12 +170,16 @@ export function createPostgresChannelMemberStore(
   };
 }
 
-/** Drops an install's member lists, inside the transaction that revokes it. */
+/**
+ * Drops an install's member lists, and why it could not read them, inside the
+ * transaction that revokes it.
+ */
 export async function forgetInstallationMembers(
   tx: Database,
   installationId: string,
 ): Promise<void> {
   await tx.delete(cache).where(eq(cache.installationId, installationId));
+  await forgetMemberCheckFailure(tx, installationId);
 }
 
 /**

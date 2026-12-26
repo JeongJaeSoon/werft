@@ -7,6 +7,7 @@ import {
   createPostgresDecisionLog,
   createPostgresLinkedSlackAccountStore,
   createPostgresManagingTeamStore,
+  createPostgresMemberCheckStore,
   createPostgresPermissionStore,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
@@ -75,6 +76,8 @@ export function wireAuthorization(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   logger: StructuredLogger;
+  /** The caller may end a read of Slack itself, which says nothing of the app. */
+  endsReads?: boolean;
 }) {
   const { db, logger } = deps;
   const members = createPostgresChannelMemberStore(db);
@@ -83,6 +86,7 @@ export function wireAuthorization(deps: {
     appStore: deps.appStore,
     secrets: deps.secrets,
     store: members,
+    ...(deps.endsReads ? {} : { checks: createPostgresMemberCheckStore(db) }),
     storageUnavailable: isStorageUnavailable,
     logger,
   });

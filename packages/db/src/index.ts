@@ -1107,6 +1107,7 @@ export * from "./surface/slack-finish-tells.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
+export { createPostgresMemberCheckStore } from "./surface/slack-member-checks.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";

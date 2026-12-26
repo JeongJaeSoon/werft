@@ -2049,6 +2049,7 @@ const auth = {
   releasedDeletions: conversationConsole.releasedDeletions,
   permissionReader: access.permissionReader,
   authorization,
+  slackMembers: slackChannelMembers,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,

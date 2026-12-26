@@ -68,6 +68,30 @@ export const shellKo = {
     "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   "shell.slackAccount.unreadable":
     "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
+  "shell.slackMembers.unreachable": "Slack에 연결하지 못했습니다.",
+  "shell.slackMembers.timeout": "Slack의 응답이 시간 안에 오지 않았습니다.",
+  "shell.slackMembers.rate_limited": "Slack이 요청이 많다며 잠시 거절했습니다.",
+  "shell.slackMembers.disconnected": "Slack 앱의 연결이 해제되어 있습니다.",
+  "shell.slackMembers.credentials":
+    "Slack이 앱의 인증을 받아들이지 않았습니다.",
+  "shell.slackMembers.missing_scope":
+    "Slack 앱에 채널 멤버를 읽을 권한이 없습니다.",
+  "shell.slackMembers.unreadable": "Slack의 응답을 읽지 못했습니다.",
+  "shell.slackMembers.unknown":
+    "채널 멤버를 확인하지 못했습니다. 원인은 아직 알 수 없습니다.",
+  "shell.slackMembers.meanwhile":
+    "그동안 비공개 채널의 대화는 보이지 않을 수 있습니다.",
+  "shell.slackMembers.next.wait": "1분쯤 뒤에 다시 확인합니다.",
+  "shell.slackMembers.next.at": "{time}에 다시 확인합니다.",
+  "shell.slackMembers.next.disconnected":
+    "관리자가 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.",
+  "shell.slackMembers.next.credentials":
+    "관리자에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청해 주세요.",
+  "shell.slackMembers.next.missing_scope":
+    "관리자에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청해 주세요.",
+  "shell.slackMembers.not_linked":
+    "비공개 채널의 대화는 Slack 계정을 연결하면 보입니다.",
+  "shell.slackMembers.not_linked.open": "연동 계정 보기",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.deletion":
     "삭제를 예약한 대화가 1개 있습니다. {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
@@ -181,6 +205,31 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "We couldn't check your account in Slack. Try again in a moment.",
   "shell.slackAccount.unreadable":
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
+  "shell.slackMembers.unreachable": "Werft couldn't connect to Slack.",
+  "shell.slackMembers.timeout": "Slack didn't respond in time.",
+  "shell.slackMembers.rate_limited":
+    "Slack temporarily refused the request because there were too many.",
+  "shell.slackMembers.disconnected": "The Slack app is disconnected.",
+  "shell.slackMembers.credentials":
+    "Slack didn't accept the app's credentials.",
+  "shell.slackMembers.missing_scope":
+    "The Slack app doesn't have permission to read channel members.",
+  "shell.slackMembers.unreadable": "Werft couldn't read Slack's response.",
+  "shell.slackMembers.unknown":
+    "Werft couldn't check channel members. The cause isn't known yet.",
+  "shell.slackMembers.meanwhile":
+    "For now, conversations in private channels may not appear.",
+  "shell.slackMembers.next.wait": "Werft will check again in about a minute.",
+  "shell.slackMembers.next.at": "Werft will check again at {time}.",
+  "shell.slackMembers.next.disconnected":
+    "Werft will check again after an admin reinstalls the app in the agent's Slack settings.",
+  "shell.slackMembers.next.credentials":
+    "Ask an admin to check the app's connection in the agent's Slack settings.",
+  "shell.slackMembers.next.missing_scope":
+    "Ask an admin to update the app's permissions in the agent's Slack settings.",
+  "shell.slackMembers.not_linked":
+    "Conversations in private channels appear once you link your Slack account.",
+  "shell.slackMembers.not_linked.open": "View linked accounts",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.deletion":
     "1 conversation is scheduled for deletion. Deletion begins on {when}, and you can cancel it until then.",
@@ -293,6 +342,31 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "Slackでアカウントを確認できませんでした。しばらくしてからもう一度お試しください。",
   "shell.slackAccount.unreadable":
     "Slackでアカウントを確認できませんでした。ワークスペースの管理者に、Slackの接続を確認するよう伝えてください。",
+  "shell.slackMembers.unreachable": "Slack に接続できませんでした。",
+  "shell.slackMembers.timeout": "時間内に Slack から応答がありませんでした。",
+  "shell.slackMembers.rate_limited":
+    "リクエストが多いため、Slack に一時的に拒否されました。",
+  "shell.slackMembers.disconnected": "Slack アプリの接続が解除されています。",
+  "shell.slackMembers.credentials":
+    "Slack がアプリの認証を受け付けませんでした。",
+  "shell.slackMembers.missing_scope":
+    "Slack アプリにチャンネルメンバーを読み取る権限がありません。",
+  "shell.slackMembers.unreadable": "Slack の応答を読み取れませんでした。",
+  "shell.slackMembers.unknown":
+    "チャンネルメンバーを確認できませんでした。原因はまだわかりません。",
+  "shell.slackMembers.meanwhile":
+    "その間、プライベートチャンネルの会話は表示されないことがあります。",
+  "shell.slackMembers.next.wait": "約1分後にもう一度確認します。",
+  "shell.slackMembers.next.at": "{time} にもう一度確認します。",
+  "shell.slackMembers.next.disconnected":
+    "管理者がエージェントの Slack 設定でアプリを再インストールすると、もう一度確認します。",
+  "shell.slackMembers.next.credentials":
+    "エージェントの Slack 設定でアプリの接続を確認するよう、管理者に依頼してください。",
+  "shell.slackMembers.next.missing_scope":
+    "エージェントの Slack 設定でアプリの権限を更新するよう、管理者に依頼してください。",
+  "shell.slackMembers.not_linked":
+    "プライベートチャンネルの会話は、Slack アカウントを連携すると表示されます。",
+  "shell.slackMembers.not_linked.open": "連携アカウントを見る",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.deletion":

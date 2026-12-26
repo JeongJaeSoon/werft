@@ -1,4 +1,4 @@
-import type { SlackUserKind } from "@werft-ai/contracts";
+import type { SlackMemberCheckCause, SlackUserKind } from "@werft-ai/contracts";
 
 /**
  * Whether a Werft user is, right now, a member of a channel the agent's Slack
@@ -94,6 +94,42 @@ export interface ChannelMemberStore {
   /** Voids the channel's list: someone joined or left it. */
   forget(installationId: string, channelId: string): Promise<void>;
 }
+
+/**
+ * What keeps an install's app from reading any channel's members, as its last
+ * read found, kept until Slack answers one. A failure of one channel alone is
+ * not kept here.
+ */
+export interface SurfaceMemberCheckStore {
+  failed(
+    ref: { installationId: string; channelId: string },
+    cause: SlackMemberCheckCause,
+    againInSeconds: number,
+  ): Promise<void>;
+  answered(installationId: string): Promise<void>;
+  /**
+   * What the workspace's people are told of its live installs: of several
+   * failing, one whose team the person has a linked account in goes first.
+   * It never depends on what is kept from them. Null with none failing.
+   */
+  failureFor(input: {
+    workspaceId: string;
+    userId: string;
+  }): Promise<SurfaceMemberCheckFailure | null>;
+}
+
+export type SurfaceMemberCheckFailure = {
+  installationId: string;
+  agentId: string;
+  /** The channel whose read failed, to read again; never told to anyone. */
+  channelId: string;
+  cause: SlackMemberCheckCause;
+  againAt: Date;
+  /** Whether `againAt` has come, by the database's clock. */
+  due: boolean;
+  /** Whether the person has an account linked in the install's team. */
+  linked: boolean;
+};
 
 /** What one person of an install's team is to it, as Slack last said. */
 export type SurfacePersonKind = { slackUserId: string; kind: SlackUserKind };

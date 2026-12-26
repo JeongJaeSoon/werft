@@ -1944,7 +1944,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `workspace_primary_owner` names the workspace's primary owner to its admins, null while there is none. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `workspace_primary_owner` names the workspace's primary owner to its admins, null while there is none. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace. `slack_channel_members` is there while a Slack app of the workspace cannot read who is in its channels, so conversations in private channels may be missing. Its `cause` is what Werft found, `unknown` when it could not tell, and is the same whether or not anything is kept from the caller; `check_again_at` comes with `rate_limited`. `not_linked` stands in for the cause when the person has no Slack account linked.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -18165,6 +18165,12 @@ export interface components {
             };
             /** @enum {string} */
             slack_account?: "unconfirmed" | "unreadable";
+            slack_channel_members?: {
+                /** @enum {string} */
+                cause: "unreachable" | "timeout" | "rate_limited" | "disconnected" | "credentials" | "missing_scope" | "unreadable" | "unknown" | "not_linked";
+                /** Format: date-time */
+                check_again_at?: string;
+            };
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */

@@ -69,6 +69,7 @@ import {
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
+import type { SlackChannelMembers } from "../../../wiring/chat-slack.ts";
 import {
   type ApiRouter,
   apiRoute,
@@ -138,6 +139,8 @@ export interface AuthRouteDeps {
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** Absent: no provider test can finish. */
   authorization?: AuthorizationPolicy;
+  /** Absent: nobody is told that a Slack app cannot read its channels. */
+  slackMembers?: Pick<SlackChannelMembers, "appFailure">;
   /** Absent: nobody renames themselves, and nobody has a photo. */
   profiles?: ProfileStore;
   /** Started after a Google sign-in, which does not wait for it. */
@@ -1413,6 +1416,14 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           });
           return null;
         });
+      const members = await deps.slackMembers
+        ?.appFailure({ workspaceId: workspace.id, userId: session.userId })
+        .catch((error: unknown) => {
+          deps.logger?.warn("Slack member check failure not read", {
+            error: messageOf(error),
+          });
+          return null;
+        });
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1449,6 +1460,16 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           share_scope: session.newSessionShareScope ?? "workspace",
         },
         ...(slackAccount && { slack_account: slackAccount }),
+        ...(members && {
+          slack_channel_members: members.linked
+            ? {
+                cause: members.cause,
+                ...(members.cause === "rate_limited" && {
+                  check_again_at: members.againAt.toISOString(),
+                }),
+              }
+            : { cause: "not_linked" as const },
+        }),
       });
     }
     const workspaceId =

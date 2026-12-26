@@ -19,6 +19,7 @@ import {
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import type { MessageKey } from "../i18n/ko.ts";
 import { FormError } from "./auth-page.tsx";
 
 // Another admin may close it, and a restart may add to it.
@@ -180,34 +181,107 @@ function LoginMethodChanges(props: {
   });
 }
 
-/**
- * How often `me` is read again: as long as the server waits before it asks
- * Slack again, and only while the account could not be checked.
- */
-export const slackAccountRefetchMs = (
-  account: AuthMeResponse["slack_account"],
-): number | false => (account === undefined ? false : 30_000);
+type SlackNotices = Pick<
+  AuthMeResponse,
+  "slack_account" | "slack_channel_members"
+>;
 
 /**
- * Why the person's Slack account could not be checked, asked again until it
- * is; then every screen is read again, since more of it is theirs to see.
+ * How often `me` is read again: each half minute while something of Slack
+ * could not be checked, so a check that passes is told soon; otherwise often
+ * enough for an open console to say that one began to fail.
  */
-function useSlackAccountNotice() {
+export const slackNoticesRefetchMs = (me: SlackNotices | undefined): number =>
+  me?.slack_account === undefined && me?.slack_channel_members === undefined
+    ? NOTICES_REFETCH_MS
+    : 30_000;
+
+/**
+ * What of Slack could not be checked, asked again until it is; then every
+ * screen is read again, since more of it is theirs to see.
+ */
+function useSlackNotices(): SlackNotices {
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const unknown = useQuery({
+  const me = useQuery({
     ...meQuery(client),
-    refetchInterval: (query) =>
-      slackAccountRefetchMs(query.state.data?.slack_account),
-  }).data?.slack_account;
-  const before = useRef(unknown);
+    refetchInterval: (query) => slackNoticesRefetchMs(query.state.data),
+  }).data;
+  const account = me?.slack_account !== undefined;
+  const members = me?.slack_channel_members !== undefined;
+  const before = useRef({ account, members });
   useEffect(() => {
-    if (before.current !== undefined && unknown === undefined) {
+    const was = before.current;
+    before.current = { account, members };
+    if ((was.account && !account) || (was.members && !members)) {
       void queryClient.invalidateQueries();
     }
-    before.current = unknown;
-  }, [unknown, queryClient]);
-  return unknown;
+  }, [account, members, queryClient]);
+  return me ?? {};
+}
+
+type ChannelMembers = NonNullable<AuthMeResponse["slack_channel_members"]>;
+
+/** What was found, and what comes next: Werft asks again, or someone acts. */
+const MEMBERS_SAID = {
+  unreachable: [
+    "shell.slackMembers.unreachable",
+    "shell.slackMembers.next.wait",
+  ],
+  timeout: ["shell.slackMembers.timeout", "shell.slackMembers.next.wait"],
+  rate_limited: [
+    "shell.slackMembers.rate_limited",
+    "shell.slackMembers.next.wait",
+  ],
+  unreadable: ["shell.slackMembers.unreadable", "shell.slackMembers.next.wait"],
+  unknown: ["shell.slackMembers.unknown", "shell.slackMembers.next.wait"],
+  disconnected: [
+    "shell.slackMembers.disconnected",
+    "shell.slackMembers.next.disconnected",
+  ],
+  credentials: [
+    "shell.slackMembers.credentials",
+    "shell.slackMembers.next.credentials",
+  ],
+  missing_scope: [
+    "shell.slackMembers.missing_scope",
+    "shell.slackMembers.next.missing_scope",
+  ],
+} as const satisfies Record<
+  Exclude<ChannelMembers["cause"], "not_linked">,
+  readonly [found: MessageKey, next: MessageKey]
+>;
+
+const MINUTE_MS = 60_000;
+
+function SlackChannelMembersNotice(props: { members: ChannelMembers }) {
+  const { t, locale } = useI18n();
+  const { cause, check_again_at: again } = props.members;
+  if (cause === "not_linked") {
+    return (
+      <>
+        {t("shell.slackMembers.not_linked")}{" "}
+        <Link asChild underline="always">
+          <RouterLink to="/account" hash="linked-accounts">
+            {t("shell.slackMembers.not_linked.open")}
+          </RouterLink>
+        </Link>
+      </>
+    );
+  }
+  // The minute after the wait ends: never one that has not come to its end.
+  const time =
+    again &&
+    new Intl.DateTimeFormat(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(Math.ceil(Date.parse(again) / MINUTE_MS) * MINUTE_MS);
+  const [found, next] = MEMBERS_SAID[cause];
+  return [
+    t(found),
+    t("shell.slackMembers.meanwhile"),
+    time ? t("shell.slackMembers.next.at", { time }) : t(next),
+  ].join(" ");
 }
 
 /**
@@ -294,7 +368,8 @@ export function InstallationNotices() {
       hour: "numeric",
       minute: "2-digit",
     }).format(new Date(at));
-  const slackAccount = useSlackAccountNotice();
+  const { slack_account: slackAccount, slack_channel_members: slackMembers } =
+    useSlackNotices();
   const shown =
     lost ||
     closeGiven !== undefined ||
@@ -303,7 +378,8 @@ export function InstallationNotices() {
     closeChanges !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
-    slackAccount !== undefined;
+    slackAccount !== undefined ||
+    slackMembers !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -405,6 +481,17 @@ export function InstallationNotices() {
             {slackAccount === "unreadable"
               ? t("shell.slackAccount.unreadable")
               : t("shell.slackAccount.unconfirmed")}
+          </Text>
+        </Alert>
+      ) : null}
+      {slackMembers ? (
+        <Alert
+          variant="amber"
+          data-slot="slack-channel-members"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <Text className="text-foreground wrap-anywhere">
+            <SlackChannelMembersNotice members={slackMembers} />
           </Text>
         </Alert>
       ) : null}

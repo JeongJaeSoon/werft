@@ -40,6 +40,7 @@ import {
 import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { Hono } from "hono";
 import { issueTestSetupToken as issueSetupToken } from "../testing/setup-link.ts";
+import type { SlackChannelMembers } from "../wiring/chat-slack.ts";
 import { BODY_IDLE_TIMEOUT_SECONDS } from "./app.ts";
 import {
   apiKeyPrincipal,
@@ -501,6 +502,7 @@ function harness(
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
+    slackMembers?: Pick<SlackChannelMembers, "appFailure">;
     bookedDeletions?: BookedDeletionsRead;
     releasedDeletions?: ReleasedDeletionsRead;
   } = {},
@@ -535,6 +537,7 @@ function harness(
     ...(options.releasedDeletions
       ? { releasedDeletions: options.releasedDeletions }
       : {}),
+    ...(options.slackMembers ? { slackMembers: options.slackMembers } : {}),
     authorization: {
       ...createAuthorizationPolicy({
         identity: {
@@ -1706,6 +1709,51 @@ describe("login, logout, me", () => {
       answer = async () => value;
       expect(await said()).toBe(value);
     }
+    answer = async () => {
+      throw new Error("not read");
+    };
+    expect(await said()).toBeUndefined();
+  });
+
+  test("me says why a Slack app cannot read who is in its channels, dated for a rate limit alone, and answers without it when that read fails", async () => {
+    type Failure = Awaited<ReturnType<SlackChannelMembers["appFailure"]>>;
+    let answer = async (): Promise<Failure> => null;
+    const asked: unknown[] = [];
+    const h = harness({
+      slackMembers: {
+        appFailure: (input) => {
+          asked.push(input);
+          return answer();
+        },
+      },
+    });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const said = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).slack_channel_members;
+    };
+    expect(await said()).toBeUndefined();
+    expect(asked).toEqual([
+      {
+        workspaceId: h.identity.workspaces[0]?.id,
+        userId: h.identity.workspaces[0]?.primaryOwnerUserId,
+      },
+    ]);
+
+    const againAt = new Date("2026-12-26T10:05:00.000Z");
+    answer = async () => ({ cause: "timeout", againAt, linked: true });
+    expect(await said()).toEqual({ cause: "timeout" });
+    answer = async () => ({ cause: "rate_limited", againAt, linked: true });
+    expect(await said()).toEqual({
+      cause: "rate_limited",
+      check_again_at: againAt.toISOString(),
+    });
+    answer = async () => ({ cause: "rate_limited", againAt, linked: false });
+    expect(await said()).toEqual({ cause: "not_linked" });
     answer = async () => {
       throw new Error("not read");
     };

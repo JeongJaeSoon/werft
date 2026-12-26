@@ -32,6 +32,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
+  createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -1251,6 +1252,7 @@ async function slackPass({
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
       store: createPostgresChannelMemberStore(db),
+      checks: createPostgresMemberCheckStore(db),
       logger,
     });
     const drainOutbox = (

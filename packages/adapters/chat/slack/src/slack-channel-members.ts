@@ -1,4 +1,7 @@
-import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
+import {
+  SLACK_MEMBER_CACHE_TTL_MS,
+  type SlackMemberCheckCause,
+} from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
   AnswerMembership,
@@ -8,6 +11,8 @@ import type {
   ChannelMemberStore,
   ChannelMembership,
   SurfaceCardSettleStore,
+  SurfaceMemberCheckFailure,
+  SurfaceMemberCheckStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
@@ -19,6 +24,7 @@ import {
 } from "./slack-config-api.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
+import { memberCheckCauseOf } from "./slack-member-check-cause.ts";
 
 /**
  * Every member of a channel, page after page. A cursor this read already
@@ -105,6 +111,18 @@ export type SlackChannelMembers = ChannelMemberCheckable & {
    * a failed read is still held. Settles once no such read is under way.
    */
   fill(ref: SlackChannelRef): Promise<void>;
+  /**
+   * Why a Slack app of the workspace cannot tell who is in its channels, for
+   * the person told; null while every one can. Once Slack may be asked again,
+   * the read that failed is made again in the background.
+   */
+  appFailure(input: {
+    workspaceId: string;
+    userId: string;
+  }): Promise<Pick<
+    SurfaceMemberCheckFailure,
+    "cause" | "againAt" | "linked"
+  > | null>;
   /** Settles once no background read is waiting or running. */
   idle(): Promise<void>;
 };
@@ -132,7 +150,12 @@ const FILLS_AT_ONCE = 8;
 const REFRESH_AHEAD_MS = 60_000;
 // A channel whose background read could not tell is answered unconfirmed
 // for this long rather than pending, so a list does not wait on it forever.
-const FILL_FAILED_HOLD_MS = 60_000;
+// A 429 holds it as long as Slack said instead.
+const FILL_FAILED_HOLD_SECONDS = 60;
+const holdSecondsOf = (error: unknown) =>
+  error instanceof SlackRateLimitedError
+    ? error.retryAfterSeconds
+    : FILL_FAILED_HOLD_SECONDS;
 // The most channels held at once; past it the oldest hold goes first, and
 // that channel is only read again sooner.
 const FILLS_FAILED_HELD_MAX = 1_024;
@@ -146,6 +169,11 @@ const FILLS_FAILED_HELD_MAX = 1_024;
  */
 export function createSlackChannelMembers(deps: {
   store: ChannelMemberStore;
+  /**
+   * Told how each read of Slack ended. Absent where a read may end for a
+   * reason of the caller's own, which says nothing of the app.
+   */
+  checks?: SurfaceMemberCheckStore;
   slack: SlackChannelMemberApi;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -192,11 +220,45 @@ export function createSlackChannelMembers(deps: {
     ) {
       return running.read;
     }
-    const read = readList(ref, cached.checkedAt).finally(() => {
+    const read = toldList(ref, cached.checkedAt).finally(() => {
       if (lists.get(key)?.read === read) lists.delete(key);
     });
     lists.set(key, { checkedAt: cached.checkedAt, read });
     return read;
+  }
+
+  async function toldList(
+    ref: SlackChannelRef,
+    checkedAt: Date,
+  ): Promise<ListRead> {
+    try {
+      const list = await readList(ref, checkedAt);
+      await tell(ref, list === "no_bot_token" ? "disconnected" : null);
+      return list;
+    } catch (error) {
+      await tell(ref, memberCheckCauseOf(error), holdSecondsOf(error));
+      throw error;
+    }
+  }
+
+  // Never throws: the read's own answer stands whether or not this was kept.
+  async function tell(
+    ref: SlackChannelRef,
+    cause: SlackMemberCheckCause | null,
+    againInSeconds = FILL_FAILED_HOLD_SECONDS,
+  ): Promise<void> {
+    try {
+      await (cause === null
+        ? deps.checks?.answered(ref.installationId)
+        : deps.checks?.failed(ref, cause, againInSeconds));
+    } catch (error) {
+      deps.logger.warn("How a Slack member read ended could not be kept", {
+        event: "slack.member_check.not_kept",
+        workspace_id: ref.workspaceId,
+        agent_id: ref.agentId,
+        error_name: error instanceof Error ? error.name : typeof error,
+      });
+    }
   }
 
   // The whole list from Slack, kept for a read that began at `checkedAt`;
@@ -349,7 +411,7 @@ export function createSlackChannelMembers(deps: {
     if (next === undefined) reading -= 1;
     else next();
   }
-  function hold(key: string): void {
+  function hold(key: string, seconds = FILL_FAILED_HOLD_SECONDS): void {
     const at = now();
     for (const [held, until] of failedUntil) {
       if (until <= at) failedUntil.delete(held);
@@ -359,7 +421,7 @@ export function createSlackChannelMembers(deps: {
       const oldest = failedUntil.keys().next();
       if (!oldest.done) failedUntil.delete(oldest.value);
     }
-    failedUntil.set(key, at + FILL_FAILED_HOLD_MS);
+    failedUntil.set(key, at + seconds * 1_000);
   }
   // Whether a failed read still holds the channel; a hold past is dropped.
   function holding(key: string): boolean {
@@ -387,7 +449,7 @@ export function createSlackChannelMembers(deps: {
         }
       } catch (error) {
         warnUnconfirmed(ref, unconfirmedOf(error), error);
-        hold(key);
+        hold(key, holdSecondsOf(error));
       } finally {
         free();
         fills.delete(key);
@@ -446,6 +508,16 @@ export function createSlackChannelMembers(deps: {
       const key = keyOf(ref);
       if (!holding(key)) fill(ref);
       await fills.get(key);
+    },
+    async appFailure({ workspaceId, userId }) {
+      const failure =
+        (await deps.checks?.failureFor({ workspaceId, userId })) ?? null;
+      if (failure === null) return null;
+      const { installationId, agentId, channelId, cause, againAt, linked } =
+        failure;
+      const ref = { workspaceId, agentId, installationId, channelId };
+      if (failure.due && !holding(keyOf(ref))) fill(ref);
+      return { cause, againAt, linked };
     },
     async idle() {
       while (fills.size > 0) await Promise.all([...fills.values()]);
