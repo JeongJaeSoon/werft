@@ -345,6 +345,7 @@ describe("who stops a routine", () => {
     expect(line?.body).toMatchObject({
       resume_routine_id: id,
       mention_user_ids: [people.maker.slackUserId],
+      under_stop: "goes",
     });
     expect(String(line?.body.text)).toContain(`<@${people.maker.slackUserId}>`);
   }, 30_000);
@@ -419,9 +420,10 @@ describe("a look back", () => {
         outcome: "asked",
       });
       expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
-      expect(await lines()).toMatchObject([
-        { body: { stop_follow_up_id: id } },
-      ]);
+      const asked = await lines();
+      expect(asked).toMatchObject([{ body: { stop_follow_up_id: id } }]);
+      // It asks: an emergency stop ends it as any line of a turn.
+      expect(asked[0]?.body).not.toHaveProperty("under_stop");
 
       for (const [other, answer] of [
         ["other", "refused"],

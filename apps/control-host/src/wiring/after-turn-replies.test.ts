@@ -231,6 +231,24 @@ describe("an answer is not posted", () => {
     expect(await passes()).toEqual(inThread(at, "later"));
   });
 
+  test("[보안] after a turn whose answer an emergency stop held back, once the stop is over", async () => {
+    const at = await work();
+    const stopped = (on: boolean) =>
+      query(
+        `UPDATE surface_bindings SET mode = $2,
+           emergency_stopped_at = CASE WHEN $3 THEN now() END,
+           emergency_stop_reason = CASE WHEN $3 THEN 'a drill' END
+         WHERE id = $1`,
+        [BINDINGS[at.place], on ? "off" : "on", on],
+      );
+    await stopped(true);
+    await turn(at, 1, "completed", "I will write once it is done.");
+    expect(await passes()).toEqual([]);
+    await stopped(false);
+    await sayAfter(at, 1, said("done"));
+    expect(await passes()).toEqual([]);
+  });
+
   test("of a session that was deleted", async () => {
     const at = await work();
     await turn(at, 1, "completed");

@@ -187,8 +187,10 @@ export function createPostgresScheduledWork(db: Database) {
             ...(stopped === undefined ? {} : { stopped }),
           }),
           locale,
-          under_stop: "goes",
-          ...(stopped === undefined ? {} : { mention_user_ids: [stopped.by] }),
+          // The answer to the person who stopped it; one that asks is a turn's.
+          ...(stopped === undefined
+            ? {}
+            : { mention_user_ids: [stopped.by], under_stop: "goes" }),
           ...(work.kind === "routine"
             ? { resume_routine_id: work.id }
             : stopped === undefined

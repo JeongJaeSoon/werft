@@ -1293,6 +1293,20 @@ test("a mention's try its writer never queued is told once, as its one line, to 
     },
   ]);
 
+  // Of the two, only the line that says the agent is stopped goes under a stop.
+  const paused = await unqueued();
+  expect(await retries.tell(paused, "agent_inactive")).toBe("enqueued");
+  const marks = await client.query(
+    `SELECT conversation_turn_id AS turn, body ->> 'under_stop' AS mark
+     FROM slack_outbox WHERE conversation_turn_id = ANY($1::uuid[])
+     ORDER BY mark NULLS LAST`,
+    [[lost, paused]],
+  );
+  expect(marks.rows).toEqual([
+    { turn: paused, mark: "only" },
+    { turn: lost, mark: null },
+  ]);
+
   await client.query(
     `UPDATE agents SET conversation_rollout = 'shadow' WHERE id = $1`,
     [AGENT],

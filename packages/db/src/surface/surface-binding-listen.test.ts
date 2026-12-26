@@ -290,6 +290,7 @@ describe("the mention-only button", () => {
       body: {
         mention_user_ids: [PRESSER, BOT],
         binding_id: bindingId,
+        under_stop: "goes",
       },
     });
     expect(line?.body.text).toContain(`<@${PRESSER}>`);
