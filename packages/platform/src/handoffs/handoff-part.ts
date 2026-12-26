@@ -21,6 +21,21 @@ import type { HandoffCallStore } from "./ports/handoff-calls.ts";
 import type { HandoffStore } from "./ports/handoff-store.ts";
 
 /**
+ * Whether a session may hand work on at all, asked before anything of a call
+ * is judged. Work handed on goes one step, and what a session attached to a
+ * thread works with stays between it and its person.
+ */
+export const mayHandWorkOn = async (
+  store: Pick<HandoffCallStore, "isHanded" | "isThreadAttached">,
+  sessionId: string,
+): Promise<boolean> =>
+  !(await store.isHanded(sessionId)) &&
+  !(await store.isThreadAttached(sessionId));
+
+const NOT_FROM_HERE =
+  "Work cannot be handed to another agent from this session. When the work needs another agent, say so here, and that the person can ask for it in the thread the request came from.";
+
+/**
  * The tools of a session: those its agent hands work to another agent with,
  * and those the other one writes back with.
  */
@@ -94,13 +109,16 @@ export function handoffPart(deps: {
   });
 
   const handed = ({ sessionId }: WerftMcpCall) => store.isHanded(sessionId);
-  const notHanded = async (call: WerftMcpCall) => !(await handed(call));
+  const gives = ({ sessionId }: WerftMcpCall) =>
+    mayHandWorkOn(store, sessionId);
   return {
+    instructions: async ({ sessionId }) =>
+      (await store.isThreadAttached(sessionId)) ? NOT_FROM_HERE : null,
     tools: [
-      { ...giving.listAgents, availableTo: notHanded },
-      { ...giving.handOff, writes: true, availableTo: notHanded },
-      { ...giving.readHandoffs, availableTo: notHanded },
-      { ...giving.answer, writes: true, availableTo: notHanded },
+      { ...giving.listAgents, availableTo: gives },
+      { ...giving.handOff, writes: true, availableTo: gives },
+      { ...giving.readHandoffs, availableTo: gives },
+      { ...giving.answer, writes: true, availableTo: gives },
       { ...askGiver, writes: true, availableTo: handed },
       { ...declineWork, writes: true, availableTo: handed },
     ],
