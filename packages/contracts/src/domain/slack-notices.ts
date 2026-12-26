@@ -515,7 +515,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenMentionOnly: "이 채널에서는 부를 때만 답",
   listenUndo: "되돌리기",
   listenChanged:
-    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}으로 부르면 그대로 답할게요.",
+    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}에게 말을 걸면 그대로 답할게요.",
   listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
   listenUndoneAgentOff:
     "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",

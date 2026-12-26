@@ -692,7 +692,7 @@
       "hideWithdrawn": "숨기기 부탁을 취소했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
       "hideWithdrawnBefore": "이 부탁은 이미 취소했어요. 필요하면 다시 부탁해 주세요.",
       "listenAlready": "이 채널에서는 이미 먼저 제안하지 않아요",
-      "listenChanged": "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}으로 부르면 그대로 답할게요.",
+      "listenChanged": "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}에게 말을 걸면 그대로 답할게요.",
       "listenMentionOnly": "이 채널에서는 부를 때만 답",
       "listenNoRight": "에이전트 관리자나 워크스페이스 어드민만 바꿀 수 있어요.",
       "listenUnavailable": "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
