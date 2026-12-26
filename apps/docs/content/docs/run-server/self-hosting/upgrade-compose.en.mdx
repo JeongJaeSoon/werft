@@ -138,16 +138,65 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`
 
-<a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
-#### Release where a session cut off before its save goes on
+**From `v0.6.19` or earlier, upgrade to `v0.6.20` first, and roll back from this release only to `v0.6.20`.** Before you roll back, read these sections in this order: [handed work](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스), [deleted agents](#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스) and [sessions that were cut off](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
-From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
+<a id="남은-codex-기록을-먼저-지우는-릴리스" />
+#### Release to delete leftover Codex records before
 
-- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
-- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
-- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
-- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
-- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
+From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate fails with `Codex rows are left` and how many there are.** The table and rows this release deletes are still there at that point. Other migrations of this release that ran first may stay applied, and you do not need to undo them. Delete the records and upgrade again, and the upgrade continues from where it stopped. Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
+
+```sql
+WITH codex AS (
+  SELECT id FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+)
+SELECT
+  (SELECT count(*) FROM codex) AS codex_releases,
+  (SELECT count(*) FROM agent_activation_events
+    WHERE release_id IN (SELECT id FROM codex)
+      OR previous_release_id IN (SELECT id FROM codex)) AS activation_events,
+  (SELECT count(*) FROM agents
+    WHERE active_release_id IN (SELECT id FROM codex)) AS active_agents,
+  (SELECT count(*) FROM sessions
+    WHERE agent_release_id IN (SELECT id FROM codex)) AS sessions,
+  (SELECT count(*) FROM session_links WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_turns WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_calls WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM conversation_judgments WHERE release_id IN (SELECT id FROM codex))
+    + (SELECT count(*) FROM judgment_batches WHERE release_id IN (SELECT id FROM codex))
+    AS other_rows;
+```
+
+- **If every number is 0**, upgrade as usual.
+- **If `codex_releases` is not 0, and `sessions` and `other_rows` are 0**, take a [backup](/run-server/self-hosting/backup-and-restore) first, then run the SQL below in one go on the earlier release. Only the backup brings the deleted records back. Afterwards, check with the SQL above that every number is 0, and upgrade.
+
+```sql
+BEGIN;
+SET LOCAL werft.codex_purge = 'on';
+UPDATE agents SET active_release_id = NULL, activation_revision = -1
+  WHERE active_release_id IN (
+    SELECT id FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server');
+DELETE FROM agent_activation_events e USING agent_releases r
+  WHERE r.id IN (e.release_id, e.previous_release_id)
+    AND r.runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+DELETE FROM agent_releases
+  WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server';
+COMMIT;
+```
+
+The agents counted in `active_agents` were on a Codex release, so they already do not run. After this SQL they have no published settings. To keep using one, pick a model connection in the console and publish it again. If another record points at a Codex release, the SQL stops with a foreign key error and deletes nothing.
+
+- **If `sessions` or `other_rows` is not 0**, the SQL above cannot delete the records. Only the api of `v0.6.4` through `v0.6.7` has the cleanup that also deletes such sessions. To run it again you would have to restore a backup from before `v0.6.4` and upgrade from there, and **everything written after that backup is lost.** You may also stay on `v0.6.20` and not upgrade.
+
+<a id="쓰지-않는-표와-행을-지우는-릴리스" />
+#### Release that deletes an unused table and unused rows
+
+- It drops `workspace_egress_destinations`, the old table of allowed addresses. Nothing has used it since `v0.6.17`, and the addresses open now stay as they are.
+- It deletes the records that tied secret value names directly to agents (rows of `credential_bindings` whose `target` is `agent`). Nothing has read them since `v0.6.17`. Names tied to an agent's Slack app stay.
+- "Reuse the disk left from before" is gone from Session rules. Also on an installation that had it off, a session that comes back after a rest keeps using its work volume when it matches the last checkpoint.
+
+You can roll back to `v0.6.20`. That release neither reads nor writes the dropped table or the deleted rows.
 
 <a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
 #### Release where an agent hands work to another agent
@@ -160,6 +209,52 @@ You can roll back to `v0.6.20`. Check the following first.
   - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
   - A private channel's session, and one no person started, such as one an agent key or a routine started, cannot be changed. If the answers handed work brought back to such a session must stay hidden, do not roll back.
 - **Work that must not go on.** While you are rolled back, handed work does not go on, and the session that took it is visible only to the person who first asked. It goes on when you upgrade again. To keep it from going on, stop the session that handed it over before you roll back.
+
+<a id="삭제한-에이전트의-bot-token을-잠시-남기는-릴리스" />
+#### Release that keeps a deleted agent's bot token for a short time
+
+From this release, when you delete an agent that has routines turned on in Slack, its bot token is kept for up to 10 minutes and then deleted. It is used only to mark the cards of those routines as ended ([Data handling and storage](/integrations/slack-data)). `v0.6.20` does not delete a token that is left.
+
+- **If you deleted an agent on this release, keep this release's servers running for 10 minutes before you roll back.** If you stop the servers and then wait, the token is not deleted.
+- If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a row of `secret_values`, look up the row by the id in the output.
+
+```sql
+SELECT purpose FROM secret_values WHERE id = '<row id>';
+```
+
+If it is `slack_card_token`, do the following in order.
+
+1. Put every row back under the old key as the master key section says, and start api and slack with the old key.
+2. Upgrade to this release again and keep the servers running for 10 minutes.
+3. Roll back to `v0.6.20` and change the key again from the start.
+
+<a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
+#### The release that puts development tools in the worker image
+
+The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.
+
+- **Check the disk before you upgrade.** The download grows from about 490 MB to about 750 MB, and the unpacked image from about 1.1 GB to about 1.9 GB. The earlier release's image stays alongside until you delete it. `conversation-runtime` uses the same image, so `upgrade` downloads it.
+- Once the image is downloaded, a session starts as fast as in the earlier release.
+- **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries). Only a new installation of Werft starts with it on.
+- In a Docker session, a program placed in `/tmp` still does not run. A package built from source can fail because of this ([Where fetched packages go, and `noexec` on `/tmp`](/run-server/self-hosting/build-images#package-directories)).
+- You can roll back to the earlier release. Before you do, read what to check in [the release where an agent hands work to another](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스). Sessions then lose these tools, and new agents are made with package downloads off again.
+- **If a session cannot start after a rollback, make the package folders left on its volume writable.** A worker that was killed, or that had too many folders to get through before it ended, can leave folders that nothing can be deleted from, and the earlier release's worker fails to start because it cannot remove them. Any other worker that ends normally makes them writable itself, so there is nothing to do. [Find the session's volume name](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기), run this once, and continue the stopped session with `start_fresh` in [recovery](/run-server/self-hosting/recover). The session's work files do not change, but the agent continues without the context of the earlier conversation.
+
+```sh
+docker run --rm --network none -v <volume>:/workspace alpine \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
+
+<a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
+#### Release where a session cut off before its save goes on
+
+From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
+
+- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
+- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
+- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
+- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
+- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`

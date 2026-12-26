@@ -68,29 +68,56 @@ export const waitingTurnColumns = (turn: WaitingTurnAlias) => {
 };
 
 /**
- * Whether a later turn of `turn`'s session, not stopped, is still to end or
- * ended. A later outcome_unknown does not count: recovery may yet cancel it.
+ * What tells apart the places a session's turns are answered in, of the Slack
+ * channel a turn was asked in and when.
  */
-export const laterTurnLeft = (turn: WaitingTurnAlias) => {
+export type TurnPlace = (askedIn: SQL, askedAt: SQL) => SQL;
+
+/**
+ * `place` of the turns row `turn`. One that goes on with an earlier turn's
+ * work, as it was cut off or what it handed on came back, was asked where
+ * and when that one was.
+ */
+export const turnPlace = (turn: SQL, place: TurnPlace) => {
+  const asked = (what: SQL) => sql`(SELECT ${what} FROM turns aq
+    WHERE aq.session_id = ${turn}.session_id
+      AND aq.sequence = coalesce(${turn}.asked_sequence, ${turn}.sequence))`;
+  return place(
+    asked(sql`aq.slack_message->>'channel_id'`),
+    asked(sql`aq.created_at`),
+  );
+};
+
+const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
+  sql`${turnPlace(later, place)} = ${turnPlace(turn, place)}`;
+
+/**
+ * Whether a later turn of `turn`'s session answered in the same place, not
+ * stopped, is still to end or ended. A later outcome_unknown does not count:
+ * recovery may yet cancel it.
+ */
+export const laterTurnLeft = (turn: WaitingTurnAlias, place: TurnPlace) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns wt
     WHERE wt.session_id = ${at}.session_id
       AND wt.sequence > ${at}.sequence
-      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown'))`;
+      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')
+      AND ${samePlace(place, sql`wt`, at)})`;
 };
 
 /**
- * Whether the work went on past `turn` for good: a later turn completed or
- * failed. Those stay ended, so this holds once true.
+ * Whether the work went on past `turn` for good: a later turn answered in the
+ * same place completed or failed. Those stay ended, so this holds once true.
  */
-export const laterTurnEnded = (turn: PassedTurnAlias) => {
+export const laterTurnEnded = (turn: PassedTurnAlias, place: TurnPlace) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns pt
     WHERE pt.session_id = ${at}.session_id
       AND pt.sequence > ${at}.sequence
-      AND pt.status IN ('completed', 'failed'))`;
+      AND pt.status IN ('completed', 'failed')
+      AND ${samePlace(place, sql`pt`, at)})`;
 };
 
 /** Whether the outer statement's `sessions` row is paused. */

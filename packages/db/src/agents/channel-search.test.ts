@@ -10,7 +10,10 @@ import * as schema from "../schema.ts";
 import { memberships, receipts, users, workspaces } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresAgentChannelSearchStore } from "./channel-search.ts";
+import {
+  agentsWithChannelSearch,
+  createPostgresAgentChannelSearchStore,
+} from "./channel-search.ts";
 
 let pool: PGlite;
 let db: Database;
@@ -106,6 +109,25 @@ test("follows a workspace that never chose, which has it on; a change is kept wi
     channel_search_off_before: true,
     channel_search_off_after: false,
   });
+});
+
+test("its Slack app is asked for the search only while the workspace and the agent both have it on", async () => {
+  const asked = async () =>
+    (await agentsWithChannelSearch(db, [agentId])).length;
+  for (const [workspace, off, count] of [
+    [true, false, 1],
+    [true, true, 0],
+    [false, true, 0],
+  ] as const) {
+    await workspaceHas(workspace);
+    await set(off);
+    expect(await asked()).toBe(count);
+  }
+  // The agent's own switch was left on when the workspace turned its off.
+  await workspaceHas(true);
+  await set(false);
+  await workspaceHas(false);
+  expect(await asked()).toBe(0);
 });
 
 test("[보안] while the workspace has it off, an agent is turned off and never on", async () => {

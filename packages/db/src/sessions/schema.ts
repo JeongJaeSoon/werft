@@ -626,6 +626,10 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // The turn whose work this one goes on with, by its sequence, at the first
+    // of them: what is said now goes where that one was asked. Null for a
+    // turn that began work of its own, and on turns from before the column.
+    askedSequence: integer("asked_sequence"),
     // When the control plane stored the turn's first answer text, on its own
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.

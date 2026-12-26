@@ -56,6 +56,7 @@ import {
   lockWritePermission,
   managingTeamAllowed,
   namedPeople,
+  newAgentPackages,
   ownerlessNow,
   revokeAgentIdentities,
   teamKeepsAdmin,
@@ -90,11 +91,12 @@ import {
   apiKeys,
   extensionAttachments,
   surfaceBindings,
+  workspaces,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
-import { stopForDeletion } from "./agent-deletion.ts";
+import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
   audienceLimited,
@@ -487,7 +489,11 @@ function visibleTo(db: Database, workspaceId: string, userId: string) {
   );
 }
 
-export function createPostgresAgentStore(db: Database): AgentStore {
+/** `later` is left out only where no agent is deleted. */
+export function createPostgresAgentStore(
+  db: Database,
+  later?: AgentLaterWork,
+): AgentStore {
   return {
     async list(workspaceId, query, reader) {
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
@@ -747,6 +753,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
           return { outcome: "team_empty" };
         }
+        const [workspace] = await tx
+          .select({ packages: newAgentPackages })
+          .from(workspaces)
+          .where(eq(workspaces.id, input.workspaceId));
+        const packagesEnabled = workspace?.packages ?? false;
         const agentId = randomUUID();
         const inserted = await tx
           .insert(agents)
@@ -757,6 +768,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             name: input.name,
             description: input.description ?? null,
             managingTeamId: input.managingTeam.id.toLowerCase(),
+            packagesEnabled,
             conversationShadowAwaitsInvite: true,
             createdBy: input.createdBy,
           })
@@ -808,6 +820,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           result: {
             managing_team_id: input.managingTeam.id.toLowerCase(),
             monthly_budget_usd: budgetUsd,
+            packages_enabled: packagesEnabled,
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },
@@ -1058,6 +1071,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
     },
 
     archive(input) {
+      if (later === undefined) {
+        throw new Error("agent store: a deletion needs the later work it ends");
+      }
       return transactionWithBindingRetry(db, async (tx, attempt) => {
         // Membership, then the agent's keys, its sessions, then the agent: the
         // order a session start takes them in (requester-locks.ts). The issue
@@ -1099,6 +1115,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           "agent.manage",
         );
         if ("outcome" in right) return right;
+        await later.lock(tx, input);
         const { agent, stopped, cancelledRequests } = await stopForDeletion(
           tx,
           input,
@@ -1114,6 +1131,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             updatedAt: DB_NOW,
           })
           .where(eq(agents.id, agent.id));
+        const ended = { workspaceId: input.workspaceId, agentId: agent.id };
+        const routineIds = await later.end(tx, ended);
         // Before the identities, which would revoke their installs' bindings
         // without naming them for the receipt.
         const bindings = await tx
@@ -1137,7 +1156,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           agent.id,
           input.deletedBy,
         );
-        await destroyAgentSlackAppSecrets(tx, input.workspaceId, agent.id);
+        await destroyAgentSlackAppSecrets(tx, ended, routineIds);
         await dropWorkspaceMcpConnectionsOf(tx, input.workspaceId, {
           kind: "agent",
           agentId: agent.id as AgentId,
@@ -1169,6 +1188,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             api_key_ids: keys.map((row) => row.id),
             stopped,
             cancelled_requests: cancelledRequests,
+            ...(routineIds.length === 0 ? {} : { routine_ids: routineIds }),
             ...(attachments.length === 0
               ? {}
               : { extension_attachment_ids: attachments.map((row) => row.id) }),

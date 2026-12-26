@@ -86,7 +86,7 @@ export const TASKS = [
   {
     id: "python",
     group: "development",
-    tools: ["python3", "python3.13"],
+    tools: ["python3", "python3.13", "pip"],
     words: ["python", "파이썬", "パイソン"],
   },
   {
@@ -104,7 +104,7 @@ export const TASKS = [
   {
     id: "javascript",
     group: "development",
-    tools: ["bun", "node"],
+    tools: ["node", "npm", "npx", "bun"],
     words: [
       "javascript",
       "typescript",
@@ -114,9 +114,21 @@ export const TASKS = [
     ],
   },
   {
+    id: "go",
+    group: "development",
+    tools: ["go"],
+    words: ["golang", "고랭", "ゴーラング"],
+  },
+  {
+    id: "build",
+    group: "development",
+    tools: ["make", "gcc", "g++"],
+    words: ["build", "compiler", "빌드", "컴파일러", "ビルド", "コンパイラ"],
+  },
+  {
     id: "shell",
     group: "development",
-    tools: ["bash", "sh", "grep", "find"],
+    tools: ["bash", "sh", "grep", "find", "curl", "jq"],
     words: ["shell", "셸", "シェル"],
   },
 ] as const satisfies readonly {

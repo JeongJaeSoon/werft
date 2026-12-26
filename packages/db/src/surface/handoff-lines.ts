@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   handoffLineTitle,
+  isChannelThread,
   type SessionId,
   TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  CODE_CHANNEL_AUDIENCE_CODE,
   type HandoffLine,
   type HandoffLineReader,
   type HandoffLineStore,
@@ -25,6 +27,7 @@ import {
 } from "../access-control/index.ts";
 import {
   channelConversationIds,
+  codeChannelHidingOf,
   threadHidingOf,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
@@ -52,6 +55,8 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { alsoIn, codeChannelAudienceOf } from "./code-channel-audience.ts";
+import { originThreadAskedIn } from "./code-channel-links.ts";
 import { stopCovers } from "./emergency-stop-hold.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { topicNoticeThread } from "./wait-notices.ts";
@@ -78,6 +83,9 @@ const nextLookMs = (quietMs: number) =>
 const nextJudgeMs = (quietMs: number) =>
   between(5 * MINUTE_MS, quietMs / 12, 24 * HOUR_MS);
 
+/** How long a code channel waits to be archived for a line's last edit. */
+const LAST_LOOK_MS = 5 * MINUTE_MS;
+
 const lineKey = (id: string, version: number) =>
   `handoff_line:${id}:${version}`;
 
@@ -94,6 +102,9 @@ type LinePlace = {
 };
 
 type LastLook = LinePlace & {
+  id: string;
+  /** Whether a code channel's rule says if the line may stand there. */
+  ruled: boolean;
   status: SurfaceOutboxStatus;
   errorCode: string | null;
   locale: UserLocale;
@@ -122,6 +133,8 @@ async function lastLook(
   const t = slackOutbox;
   const [row] = await tx
     .select({
+      id: t.id,
+      ruled: sql<boolean>`${codeChannelAudienceOf(sql.raw("slack_outbox"))} IS NOT NULL`,
       workspaceId: t.workspaceId,
       agentId: t.agentId,
       slackAppId: t.slackAppId,
@@ -141,11 +154,20 @@ async function lastLook(
   return { ...rest, locale: body.locale ?? DEFAULT_USER_LOCALE };
 }
 
-/** The thread the work was handed on in; undefined where none is to be told. */
+/**
+ * The thread the work was handed on in; undefined where none is to be told.
+ * For a turn asked in the thread its work moved from, that one.
+ */
 async function firstPlace(tx: Database, line: HandoffLineRow, of: LineContent) {
   const [work] = of.works;
   if (line.giverSessionId !== null) {
-    return sessionNoticeThread(tx, line.giverSessionId, "reporting");
+    const link = await sessionNoticeThread(tx, line.giverSessionId);
+    if (link === undefined || !isChannelThread(link.threadTs)) return link;
+    const askedIn = await originThreadAskedIn(tx, link.id, {
+      sessionId: line.giverSessionId,
+      sequence: line.giverTurnSequence as number,
+    });
+    return { ...link, ...askedIn };
   }
   if (work === undefined || work.handoff.giverTopicId === null) return;
   return topicNoticeThread(
@@ -311,11 +333,34 @@ async function seenByAll(
     .from(slackInstallations)
     .where(eq(slackInstallations.id, place.installationId));
   if (!install) return none;
-  const here = rowsOf<{ id: string }>(
-    await db.execute(
-      channelConversationIds(place, sql`${install.teamId}::text`),
-    ),
-  ).map(({ id }) => id);
+  // The people there are in each of these.
+  const channelIds = [place.channelId];
+  if (line.giverSessionId !== null) {
+    const { installationId, channelId } = place;
+    const others = rowsOf<{ channelId: string }>(
+      await db.execute(
+        alsoIn({
+          sessionId: line.giverSessionId,
+          installationId,
+          channelId,
+          bots: await werftBotUserIds(db, install.teamId),
+        }),
+      ),
+    );
+    channelIds.push(...others.map((other) => other.channelId));
+  }
+  const here: string[] = [];
+  for (const channelId of channelIds) {
+    const ids = rowsOf<{ id: string }>(
+      await db.execute(
+        channelConversationIds(
+          { ...place, channelId },
+          sql`${install.teamId}::text`,
+        ),
+      ),
+    );
+    here.push(...ids.map(({ id }) => id));
+  }
   const open = await db
     .select({ id: agents.id })
     .from(agents)
@@ -362,14 +407,50 @@ async function seenByAll(
   return new Set([...seen, ...byEach]);
 }
 
+/**
+ * What is kept as shown of a line in its place now: the sessions whose words
+ * stand there, and under a code channel's rule the giver's own, whose line may
+ * be taken from there though no words are in it.
+ */
+const standing = (
+  line: HandoffLineRow,
+  last: LastLook,
+  words: Iterable<SessionId>,
+): Set<SessionId> =>
+  new Set([
+    ...words,
+    ...(last.ruled && line.giverSessionId !== null
+      ? [line.giverSessionId]
+      : []),
+  ]);
+
+/** Whether a post may go to the place: no emergency stop, no admin's hiding. */
+async function takesPosts(
+  tx: Database,
+  place: LinePlace,
+): Promise<"yes" | "stopped" | "hidden"> {
+  if (await stoppedAt(tx, place)) return "stopped";
+  const hiding =
+    (await threadHidingOf(tx, place)) ?? (await codeChannelHidingOf(tx, place));
+  return hiding === null ? "yes" : "hidden";
+}
+
 async function queueLook(
   tx: Database,
   line: HandoffLineRow,
   content: LineContent,
-  place: LinePlace & { locale: UserLocale },
+  place: LinePlace & { locale: UserLocale | null },
 ): Promise<void> {
   const version = line.version + 1;
-  const { locale, ...at } = place;
+  const locale = place.locale ?? DEFAULT_USER_LOCALE;
+  const at: LinePlace = {
+    workspaceId: place.workspaceId,
+    agentId: place.agentId,
+    slackAppId: place.slackAppId,
+    installationId: place.installationId,
+    channelId: place.channelId,
+    threadTs: place.threadTs,
+  };
   await tx.insert(slackOutbox).values({
     id: randomUUID(),
     ...at,
@@ -427,23 +508,14 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               lookAt: fromDbNow(MINUTE_MS),
             });
           }
-          if (await stoppedAt(tx, place)) {
-            return same({ lookAt: fromDbNow(MINUTE_MS) });
+          const takes = await takesPosts(tx, place);
+          if (takes !== "yes") {
+            // One made visible again has its line put right by then.
+            return same({
+              lookAt: fromDbNow(takes === "stopped" ? MINUTE_MS : HOUR_MS),
+            });
           }
-          // No post goes to a thread an admin hid; one made visible again has
-          // its line put right by then.
-          if ((await threadHidingOf(tx, place)) !== null) {
-            return same({ lookAt: fromDbNow(HOUR_MS) });
-          }
-          await queueLook(tx, line, content, {
-            workspaceId: place.workspaceId,
-            agentId: place.agentId,
-            slackAppId: place.slackAppId,
-            installationId: place.installationId,
-            channelId: place.channelId,
-            threadTs: place.threadTs,
-            locale: place.locale ?? DEFAULT_USER_LOCALE,
-          });
+          await queueLook(tx, line, content, place);
           return { outcome: "queued" as const };
         };
         if (last === null && content.opening) {
@@ -459,6 +531,14 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
             return queue();
           case "failed":
           case "voided_by_delete":
+            // Never up: what is held does not go because it may later on.
+            if (last.errorCode === CODE_CHANNEL_AUDIENCE_CODE) {
+              return same({
+                live: !content.settled,
+                shown: [],
+                lookAt: fromDbNow(HOUR_MS),
+              });
+            }
             return last.errorCode === TURN_EMERGENCY_STOPPED_REASON ||
               last.errorCode === TURN_CONVERSATION_HIDDEN_REASON ||
               quietMs > HOUR_MS
@@ -481,21 +561,24 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
           const known =
             last.channelId.startsWith("D") ||
             readers !== undefined ||
-            (await readByMembersOnly(tx, last));
+            (!last.ruled && (await readByMembersOnly(tx, last)));
           if (!known) {
             const { workspaceId, agentId, installationId, channelId } = last;
             return {
               outcome: "ask_readers",
               channel: { workspaceId, agentId, installationId, channelId },
+              ruled: last.ruled ? last.id : null,
             };
           }
-          const seen = await seenByAll(
-            tx,
-            line,
-            last,
-            content,
-            readers ?? "members",
-          );
+          const by = readers ?? "members";
+          const seen =
+            by === "held"
+              ? new Set<SessionId>()
+              : standing(
+                  line,
+                  last,
+                  await seenByAll(tx, line, last, content, by),
+                );
           // Words are taken out at once. Those that may be read again go in
           // with the next edit, if one comes: until then the button has them.
           if (!line.shown.every((shown) => seen.has(shown))) return queue();
@@ -528,19 +611,72 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
         const told = last.channelId.startsWith("D") || readers === "members";
         await setLine(tx, id, {
           // What stands in Slack until this one does is still looked after.
-          shown: [...new Set([...line.shown, ...seen])],
+          shown: [...standing(line, last, [...line.shown, ...seen])],
           judgedAt: told ? DB_NOW : null,
         });
         return handoffLineKept(lineShown(content, seen));
       }),
 
-    async sent(row, line: HandoffLine) {
-      await setLine(db, lineOfKey(row.dedupeKey), {
-        shown: line.works.flatMap(({ sessionId }) =>
-          sessionId === null ? [] : [sessionId],
-        ),
-      });
+    async toHold(row) {
+      const id = lineOfKey(row.dedupeKey);
+      const line = await readLine(db, id);
+      if (line === null || line.giverSessionId === null) return null;
+      return (await postStands(db, id))
+        ? { sessionId: line.giverSessionId }
+        : null;
     },
+
+    sent: (row, shows: HandoffLine | null) =>
+      db.transaction(async (tx) => {
+        const id = lineOfKey(row.dedupeKey);
+        const line = await lockLine(tx, id, "wait");
+        const last = line === null ? null : await lastLook(tx, line);
+        if (line === null || last === null) return;
+        const words = (shows?.works ?? []).flatMap(({ sessionId }) =>
+          sessionId === null ? [] : [sessionId],
+        );
+        await setLine(tx, id, {
+          shown: shows === null ? [] : [...standing(line, last, words)],
+        });
+      }),
+
+    finish: (codeChannelId) =>
+      db.transaction(async (tx) => {
+        const ids = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT hl.id FROM code_channels cc
+            JOIN handoff_lines hl ON hl.giver_session_id = cc.session_id
+              AND hl.installation_id = cc.installation_id
+              AND hl.channel_id = cc.channel_id
+            WHERE cc.id = ${codeChannelId}::uuid ORDER BY hl.id`),
+        );
+        let waiting = false;
+        for (const { id } of ids) {
+          const line = await lockLine(tx, id, "wait");
+          const last = line === null ? null : await lastLook(tx, line);
+          if (line === null || last === null || !(await postStands(tx, id))) {
+            continue;
+          }
+          if (last.errorCode === SURFACE_PROGRESS_STOPPED_CODE) continue;
+          const content = await lineContent(tx, line);
+          const [is] = rowsOf<{ old: boolean; slow: boolean }>(
+            await tx.execute(sql`
+              SELECT o.created_at < cc.ended_at AS old,
+                o.created_at < ${fromDbNow(-LAST_LOOK_MS)} AS slow
+              FROM slack_outbox o, code_channels cc
+              WHERE o.id = ${last.id}::uuid
+                AND cc.id = ${codeChannelId}::uuid`),
+          );
+          if (is?.old || content.look !== line.look) {
+            if ((await takesPosts(tx, last)) !== "yes") continue;
+            await queueLook(tx, line, content, last);
+            waiting = true;
+          } else if (last.status === "pending" || last.status === "sending") {
+            waiting ||= !is?.slow;
+          }
+        }
+        return waiting ? "waiting" : "done";
+      }),
   };
 }
 
@@ -559,6 +695,13 @@ export const createPostgresHandoffLineReader = (
       last.channelId !== at.channelId
     ) {
       return null;
+    }
+    if (last.ruled) {
+      const giver = line.giverSessionId as SessionId;
+      const mine = await sessionsSeenByAll(db, [giver], [viewer], {
+        toldNothing: false,
+      });
+      if (!mine.has(giver)) return null;
     }
     const content = await lineContent(db, line);
     const seen = await sessionsSeenByAll(

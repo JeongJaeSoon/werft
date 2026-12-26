@@ -177,6 +177,27 @@ export function createSessionStop(deps: {
     },
 
     /**
+     * Stops the work as no person: its code channel was archived by someone
+     * who may not stop it, or by no one known. So nothing is authorized, and
+     * whoever archived it is recorded as that and not as having stopped it.
+     */
+    async stopArchived(
+      workspaceId: string,
+      sessionId: string,
+      input: { idempotencyKey: string; archivedBySlackUserId: string | null },
+    ): Promise<"stopped" | "closed"> {
+      const { outcome } = await deps.stops.cancelQueued({
+        principal: { ownerId: workspaceId },
+        sessionId,
+        idempotencyKey: input.idempotencyKey,
+        archived: { bySlackUserId: input.archivedBySlackUserId },
+      });
+      if (outcome === "cancelled") return "stopped";
+      if (outcome === "closed") return "closed";
+      throw new Error(`Session ${sessionId} not stopped: ${outcome}`);
+    },
+
+    /**
      * A stop that also opens a new context: the conversation so far is given
      * up, and the workspace, the thread and the session itself stay. Nothing
      * is run again. Asked under the same key, it marks nothing a second time;

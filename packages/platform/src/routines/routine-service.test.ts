@@ -138,6 +138,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: MAKER,
     name: "daily report",
     instructions: "sum up yesterday's failures",
+    foundBySearch: null,
     schedule: daily("10:00"),
     timeZone: "Asia/Seoul" as RoutineTimeZone,
     installationId: INSTALL,
@@ -281,7 +282,11 @@ function world(
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
     },
     teamOf: async (id) =>
-      teams.get(id) ?? { changedAt: null, madeForEarlier: false },
+      teams.get(id) ?? {
+        changedAt: null,
+        madeForEarlier: false,
+        agentDeleted: false,
+      },
     moveAudited: async (_workspaceId, id, move, audit) => {
       if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
         return "team_changed";
@@ -1215,6 +1220,37 @@ describe("the channels a look-around routine watches", () => {
     });
     expect(await kinds()).toEqual(["past_tasks"]);
   });
+
+  test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const made = routine({ foundBySearch });
+    const { service, authorization, named } = world(
+      [readAgent(READER)],
+      [made],
+    );
+    const told = async () =>
+      (await service.get(person(READER), made.id, { limit: 20 })).routine
+        .found_by_search;
+    named.add("C0PRODUCT");
+    expect(await told()).toEqual(foundBySearch);
+    // Private since, and the reader is not in it.
+    named.delete("C0PRODUCT");
+    expect(await told()).toEqual({
+      ...foundBySearch,
+      search: [{ id: "C0PRODUCT", name: null, is_private: true }],
+    });
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await told()).toBeNull();
+  });
 });
 
 describe("a routine in a private channel", () => {
@@ -1474,7 +1510,11 @@ describe("stopping, turning on again and deleting", () => {
       [made],
     );
     const changedAt = "2026-12-14 00:00:00.000001+00";
-    teams.set(made.id, { changedAt, madeForEarlier: true });
+    teams.set(made.id, {
+      changedAt,
+      madeForEarlier: true,
+      agentDeleted: false,
+    });
     stored.set(made.id, changedAt);
     const [shown] = (await service.list(person(MAKER), AGENT)).items;
     expect(shown?.allowed).toMatchObject({

@@ -72,6 +72,8 @@ function setup() {
     readable: true,
     // Channels a search found posts of.
     found: [] as string[],
+    // What one found for the turn that armed what woke this one.
+    foundBefore: null as AnswerChannelsRead | null,
     // How long ago each was read, and found.
     ageMs: 0,
   };
@@ -106,6 +108,7 @@ function setup() {
               })),
             ];
       },
+      foundBefore: async () => state.foundBefore,
       turnOf: async () => state.turn,
       localeOf: async () => "ko",
       async withhold(_turnId, why) {
@@ -522,6 +525,23 @@ describe("[보안] how what a turn read stands for what it left", () => {
       expect(await standing()).toEqual({ ...closed, channels, found });
     }
     expect(s.seen.withheld).toEqual([]);
+  });
+
+  test("a woken turn's says what a search found before it, each channel once, from the first day", async () => {
+    const s = setup();
+    const before = {
+      history: [],
+      search: [
+        { id: "C2", name: "C2-name" },
+        { id: "C9", name: "product" },
+      ],
+      found_at: "2026-12-01T00:00:00.000Z",
+    };
+    s.state.foundBefore = before;
+    const standing = () => s.gate.standing(s.turn.turnId);
+    expect(await standing()).toEqual({ ...none, found: before });
+    s.state.found = ["C2"];
+    expect((await standing()).found).toEqual(before);
   });
 
   test("a channel shared since, or not known to be shared, closes it, on either side", async () => {

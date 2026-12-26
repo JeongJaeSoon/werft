@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -34,6 +35,7 @@ export async function openRoutineProposal(
     channelId: string;
     threadTs: string | null;
     draft: ConversationRoutineDraft;
+    foundBySearch: AnswerChannelsRead | null;
     nowMs: number;
     openForMs: number;
   },
@@ -42,12 +44,14 @@ export async function openRoutineProposal(
   await tx.execute(sql`
     INSERT INTO routine_proposals (id, workspace_id, agent_id,
       conversation_id, topic_id, turn_id, installation_id, channel_id,
-      thread_ts, draft, state, opened_at, expires_at)
+      thread_ts, draft, found_by_search, state, opened_at, expires_at)
     VALUES (${proposalId}::uuid, ${input.workspaceId}::uuid,
       ${input.agentId}::uuid, ${input.conversationId}::uuid,
       ${input.topicId}::uuid, ${input.turnId}::uuid,
       ${input.installationId}::uuid, ${input.channelId},
-      ${input.threadTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
+      ${input.threadTs}, ${JSON.stringify(input.draft)}::jsonb,
+      ${input.foundBySearch && JSON.stringify(input.foundBySearch)}::jsonb,
+      'open',
       ${new Date(input.nowMs).toISOString()}::timestamptz,
       ${new Date(input.nowMs + input.openForMs).toISOString()}::timestamptz)`);
   return proposalId;
@@ -73,6 +77,7 @@ type ProposalRow = {
   channel_id: string;
   thread_ts: string | null;
   draft: ConversationRoutineDraft;
+  found_by_search: AnswerChannelsRead | null;
   state: "open" | "started" | "expired";
   past: boolean;
 };
@@ -175,6 +180,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           createdByUserId: input.createdByUserId,
           name: normalizeSessionTitle(draft.name),
           instructions: draft.instructions,
+          foundBySearch: proposal.found_by_search,
           schedule: input.schedule,
           timeZone: input.timeZone,
           installationId: proposal.installation_id,

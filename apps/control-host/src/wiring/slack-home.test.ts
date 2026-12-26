@@ -18,7 +18,7 @@ import {
   SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { slackSessionServices } from "../slack/session-services.ts";
 import {
@@ -127,7 +127,12 @@ async function work(
   const [binding] = await db
     .select({ id: schema.surfaceBindings.id })
     .from(schema.surfaceBindings)
-    .where(eq(schema.surfaceBindings.agentId, stage.agentId));
+    .where(
+      and(
+        eq(schema.surfaceBindings.agentId, stage.agentId),
+        eq(schema.surfaceBindings.externalSurfaceId, CHANNEL),
+      ),
+    );
   await db.insert(schema.sessions).values({
     id,
     ownerId: stage.workspaceId,
@@ -854,10 +859,10 @@ describe("the Home tab and the channels its work stands in", () => {
     30_000,
   );
 
-  const present = (people: Person[]) =>
+  const present = (people: Person[], channelId = CHANNEL) =>
     schema.createPostgresChannelMemberStore(db).remember(
       stage.installationId,
-      CHANNEL,
+      channelId,
       people.map(({ slackUserId }) => slackUserId),
       new Date(),
     );
@@ -1197,6 +1202,270 @@ describe("the Home tab and the channels its work stands in", () => {
     expect(left).not.toContain(inThread.requestId);
     expect(left).not.toContain(requestId);
   }, 60_000);
+
+  describe("work moved to a code channel", () => {
+    let opened = 0;
+
+    /** One Slack said is a member, with no work yet. */
+    async function newcomer(): Promise<Person> {
+      const person = await stage.member();
+      await schema
+        .createPostgresSlackPeopleKindStore(db)
+        .rememberRead(
+          stage.installationId,
+          [{ slackUserId: person.slackUserId, kind: "member" }],
+          new Date(),
+        );
+      return person;
+    }
+
+    /** Moves it as the store does once Slack opened the channel. */
+    async function moved(
+      by: Person,
+      one: Awaited<ReturnType<typeof work>>,
+      isPrivate = false,
+    ) {
+      opened += 1;
+      const channelId = `C0CODE${opened}`;
+      const store = schema.createPostgresCodeChannelStore(db);
+      const asked = await store.ask({
+        sessionId: one.id,
+        requestedBy: by.userId,
+        slackUserId: by.slackUserId,
+        locale: "en",
+      });
+      if (asked.outcome !== "asked") throw new Error(JSON.stringify(asked));
+      await store.opened(asked.id, channelId);
+      expect(
+        await store.move(asked.id, { originPrivate: isPrivate, isPrivate }),
+      ).toBe("moved");
+      const [link] = await db
+        .select({ id: schema.sessionLinks.id })
+        .from(schema.sessionLinks)
+        .where(
+          and(
+            eq(schema.sessionLinks.sessionId, one.id),
+            eq(schema.sessionLinks.channelId, channelId),
+          ),
+        );
+      return { channelId, linkId: link?.id as string };
+    }
+    const named = async (
+      person: Person,
+      one: { id: string },
+      home = homeWith(),
+    ) => {
+      const { running, waiting, unread } = await workOf(person, home);
+      return {
+        running: running.some(({ sessionId }) => sessionId === one.id),
+        waiting: waiting.some(({ sessionId }) => sessionId === one.id),
+        unread,
+      };
+    };
+    const HERE = { running: true, waiting: false, unread: false };
+    const ASKS = { running: false, waiting: true, unread: false };
+    const NOT_HERE = { running: false, waiting: false, unread: false };
+
+    beforeAll(async () => {
+      await db.execute(sql`
+        UPDATE slack_apps SET bot_scopes = ARRAY['code_channels:manage']
+        WHERE id = ${stage.slackAppId}::uuid`);
+      await db.execute(sql`
+        UPDATE surface_bindings SET external_shared = false,
+          external_shared_at = now()
+        WHERE agent_id = ${stage.agentId}::uuid`);
+    });
+
+    test("is shown to who asked for it alone, with the code channel as its place and its link", async () => {
+      await setBinding("public_channel");
+      const mover = await newcomer();
+      const doing = await work(mover, "Moved, running");
+      const went = await moved(mover, doing);
+      expect(await rowOf(mover, doing.id)).toMatchObject({
+        place: { kind: "channel", channelId: went.channelId },
+        permalink: `https://slack.com/archives/${went.channelId}`,
+        stopLinkId: went.linkId,
+      });
+      expect(await named(other, doing)).toEqual(NOT_HERE);
+      expect(
+        await homeWith().codeChannels(stage.workspaceId, [
+          CHANNEL,
+          went.channelId,
+        ]),
+      ).toEqual(new Set([went.channelId]));
+      expect(
+        await homeWith().codeChannels(randomUUID(), [went.channelId]),
+      ).toEqual(new Set());
+
+      const { press } = pressesOver(servicesOver());
+      const earlier = { s: doing.id, r: doing.linkId };
+      expect(await press(mover, A.homeStopWork, earlier)).toBe(
+        "home:refused:no_thread",
+      );
+      const value = { s: doing.id, r: went.linkId };
+      expect(await press(mover, A.homeStopWork, value)).toBe(
+        "home:work_stopped",
+      );
+      expect(await stopping(doing.id)).toBe(1);
+    }, 60_000);
+
+    test("asks there: its request is answered on the web until its card is up in the code channel", async () => {
+      await setBinding("public_channel");
+      const mover = await newcomer();
+      const asking = await work(mover, "Moved, asking", permission);
+      const went = await moved(mover, asking);
+      const place = { kind: "channel", channelId: went.channelId };
+      const row = async () =>
+        (await workOf(mover)).waiting.find(
+          ({ sessionId }) => sessionId === asking.id,
+        );
+      expect(await row()).toMatchObject({ place, onCard: false });
+      expect(await named(other, asking)).toEqual(NOT_HERE);
+
+      const ts = `${asking.startedAt.getTime() / 1000}.000900`;
+      await client.exec("SET session_replication_role = replica");
+      await db.execute(sql`
+        INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+          installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+          session_id, session_link_id, status, slack_ts)
+        SELECT ${randomUUID()}::uuid, l.workspace_id, l.agent_id,
+          ${stage.slackAppId}::uuid, l.installation_id, 'input_notice',
+          l.channel_id, l.thread_id, '{}'::jsonb,
+          'prompt:' || l.id || ':' || ${asking.requestId}::text, l.session_id,
+          l.id, 'sent', ${ts}
+        FROM session_links l WHERE l.id = ${went.linkId}::uuid`);
+      await client.exec("SET session_replication_role = DEFAULT");
+      expect(await row()).toMatchObject({ place, onCard: true });
+      const { press, shown } = pressesOver(servicesOver());
+      const value = { s: asking.id, r: asking.requestId };
+      expect(await press(mover, A.homeAnswer, value)).toBe("home:view_filled");
+      expect(shown.at(-1)).toContain(went.channelId);
+    }, 60_000);
+
+    test.each([
+      ["running", undefined, HERE],
+      ["asking", permission, ASKS],
+    ] as const)(
+      "from a private channel, %s, is shown to one who is in both channels now",
+      async (how, asks, shown) => {
+        await setBinding("private_channel");
+        const mover = await newcomer();
+        const one = await work(mover, `Moved in private, ${how}`, asks);
+        const { channelId } = await moved(mover, one, true);
+        for (const [origin, code, seen] of [
+          [[mover], [mover], shown],
+          [[other], [mover], NOT_HERE],
+          [[mover], [other], NOT_HERE],
+        ] as const) {
+          await present([...origin]);
+          await present([...code], channelId);
+          expect(await named(mover, one)).toEqual(seen);
+          expect(await named(other, one)).toEqual(NOT_HERE);
+        }
+        // Slack does not say who is in the code channel: said to be missing.
+        await present([mover]);
+        await client.query(
+          "DELETE FROM slack_channel_member_cache WHERE channel_id = $1",
+          [channelId],
+        );
+        expect(await named(mover, one)).toEqual({ ...NOT_HERE, unread: true });
+        // Both lists are read as the tab opens.
+        await schema.createPostgresSecretStore(db, secretKey).put(
+          {
+            workspaceId: stage.workspaceId,
+            owner: { kind: "slack_app", id: stage.slackAppId },
+            purpose: "slack_bot_token",
+          } as never,
+          randomUUID() as never,
+        );
+        const answering = servicesOver(async () =>
+          Response.json({ ok: true, members: [mover.slackUserId] }),
+        );
+        expect(
+          await named(mover, one, homeWith("record", false, answering)),
+        ).toEqual(shown);
+      },
+      60_000,
+    );
+
+    test("from a private channel, what it handed on asks as it does: of one who is in both channels", async () => {
+      await setBinding("private_channel");
+      const mover = await newcomer();
+      const giver = await work(mover, "Moved, hands on");
+      const asking = await work(mover, "Handed on by moved work", permission);
+      await handedOn(asking.id);
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        "UPDATE sessions SET handed_from_session_id = $2 WHERE id = $1",
+        [asking.id, giver.id],
+      );
+      await client.query(
+        `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+           receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+           asked_by_user_id, person_wrote_at, state, receiver_session_id,
+           opened_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 1, 'one', $5, now(),
+           'working', $6, now())`,
+        [
+          stage.workspaceId,
+          GIVER,
+          stage.agentId,
+          giver.id,
+          mover.userId,
+          asking.id,
+        ],
+      );
+      await client.exec("SET session_replication_role = DEFAULT");
+      // Over, so what it handed on alone names the code channel.
+      const { channelId } = await moved(mover, giver, true);
+      await client.exec("SET session_replication_role = replica");
+      await client.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
+        giver.id,
+      ]);
+      await client.exec("SET session_replication_role = DEFAULT");
+      await present([mover]);
+      expect(await named(mover, asking)).toEqual({ ...NOT_HERE, unread: true });
+      await present([other], channelId);
+      expect(await named(mover, asking)).toEqual(NOT_HERE);
+      await present([mover], channelId);
+      expect(await named(mover, asking)).toEqual(ASKS);
+      expect(await named(other, asking)).toEqual(NOT_HERE);
+    }, 60_000);
+
+    test("is on no list once its conversation is hidden", async () => {
+      await setBinding("public_channel");
+      const mover = await newcomer();
+      const doing = await work(mover, "Moved, then hidden");
+      const asking = await work(mover, "Moved and asking, hidden", permission);
+      for (const one of [doing, asking]) await moved(mover, one);
+      expect(await named(mover, doing)).toEqual(HERE);
+      expect(await named(mover, asking)).toEqual(ASKS);
+      for (const { id } of [doing, asking]) {
+        const done = await schema
+          .createPostgresConversationHiding(db, "disabled")
+          .hide({
+            workspaceId: stage.workspaceId,
+            userId: admin.userId,
+            viewer: {
+              userId: admin.userId,
+              apiKeyId: null,
+              keyAgentId: null,
+              agentIds: [stage.agentId],
+              privateChannels: [],
+            } as never,
+            all: false,
+            principal: consoleOf(admin),
+            receiptId: randomUUID(),
+            ref: { by: "id", id },
+            reason: "sensitive",
+            keep: [],
+          });
+        expect(done.outcome).toBe("hidden");
+      }
+      expect(await named(mover, doing)).toEqual(NOT_HERE);
+      expect(await named(mover, asking)).toEqual(NOT_HERE);
+    }, 60_000);
+  });
 });
 
 test("a request asked in a DM is answered on its card only while its session is not shared", async () => {
@@ -1213,4 +1482,38 @@ test("a request asked in a DM is answered on its card only while its session is 
   const onCard = (id: string) =>
     waiting.find((row) => row.sessionId === id)?.onCard;
   expect([onCard(shared.id), onCard(kept.id)]).toEqual([false, true]);
+}, 30_000);
+
+// Last: every test here is of this one agent.
+test("nothing of a deleted agent's is on the tab, and its [Turn back on] turns nothing on for its maker or an admin", async () => {
+  const on = await routine(me, "On at the deletion");
+  const paused = await routine(me, "Paused at the deletion", "paused");
+  const reminder = await lookBack(me, "Open at the deletion");
+  expect(
+    await schema.createPostgresAgentStore(db).archive({
+      principal: consoleCallerOf(confirmed(admin), stage.workspaceId),
+      workspaceId: stage.workspaceId as never,
+      agentId: stage.agentId as never,
+      deletedBy: admin.userId,
+    }),
+  ).toMatchObject({ outcome: "archived" });
+  const home = homeWith("on");
+  for (const person of [me, admin]) {
+    expect((await workOf(person, home)).scheduled).toEqual([]);
+    for (const id of [on, paused]) {
+      expect(
+        await home.move(confirmed(person), at(person), {
+          act: "routine_resume",
+          id,
+        }),
+      ).toBe("refused");
+      expect(await stateOf("routines", id)).toBe("ended");
+    }
+    expect(
+      await home.move(confirmed(person), at(person), {
+        act: "follow_up_stop",
+        id: reminder,
+      }),
+    ).toBe("refused");
+  }
 }, 30_000);

@@ -18,6 +18,7 @@ import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
 } from "./slack-channel-introduction.ts";
+import type { CodeChannelJudged } from "./slack-code-channel-gate.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -39,6 +40,7 @@ import {
   slackSettledCard,
 } from "./slack-prompts.ts";
 import {
+  slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
@@ -195,6 +197,9 @@ async function drawChoice(
         ...slackExpiredRoutineProposalMessage(card),
       };
     }
+    if (proposal?.agentDeleted) {
+      return { rendered: "ended", ...slackEndedRoutineProposalMessage(card) };
+    }
     if (proposal?.state === "started") {
       return {
         rendered: "started",
@@ -315,12 +320,28 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">> &
     Pick<SlackBotApi, "channelPlace">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
+  /**
+   * The token kept of a deleted agent's app, which edits its routine drafts'
+   * cards and does nothing else.
+   */
+  cardToken?: (
+    workspaceId: string,
+    slackAppId: string,
+  ) => Promise<string | null>;
   logger: SlackInboxLogger;
   /**
    * Whether a session told of other channels may speak in the card's place
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /** As `mayTell`, of work moved to a code channel: null for any other row's. */
+  codeChannels?:
+    | {
+        ofRow(
+          rowId: string,
+        ): Promise<{ may: CodeChannelJudged | undefined } | null>;
+      }
+    | undefined;
   /**
    * The card with the body those who read its channel now may be told. Without
    * it, a card says only what anyone may read.
@@ -355,6 +376,15 @@ export async function settleSlackCards(deps: {
     });
     pass.due = await store.markDue();
   }
+  const tokenFor = async ({
+    workspaceId,
+    appId,
+    dedupeKey,
+  }: SurfaceCardClaim) =>
+    (await deps.botToken(workspaceId, appId)) ??
+    (dedupeKey.startsWith("routine_proposal:")
+      ? ((await deps.cardToken?.(workspaceId, appId)) ?? null)
+      : null);
   const failed = async (claim: SurfaceCardClaim, error: string) => {
     const attempts = claim.attempts + 1;
     if (attempts >= timing.maxAttempts) {
@@ -393,7 +423,10 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
-        const may = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        const told = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        const there =
+          told === "yes" ? await deps.codeChannels?.ofRow(claim.id) : null;
+        const may = there ? there.may : told;
         // A reply is only ever drawn again with its own words, so where they
         // may not be told any more it stays as it is.
         if (
@@ -430,9 +463,7 @@ export async function settleSlackCards(deps: {
           channelId: claim.channelId,
           locale: claim.body.locale,
         };
-        const botToken = await deps
-          .botToken(claim.workspaceId, claim.appId)
-          .catch(() => null);
+        const botToken = await tokenFor(claim).catch(() => null);
         if (botToken === null) {
           await failed(claim, "no_bot_token");
           continue;

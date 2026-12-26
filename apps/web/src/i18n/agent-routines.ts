@@ -71,6 +71,8 @@ export const agentRoutinesKo = {
   "agent.routines.runNow.blocked": "회차를 열지 않았습니다: {reason}",
   "agent.routines.refused.routine_changed":
     "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
+  "agent.routines.refused.agent_deleted":
+    "에이전트가 삭제되어 이 루틴은 끝났습니다. 더는 고치거나 실행할 수 없습니다.",
   "agent.routines.refused.not_channel_member":
     "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
@@ -86,6 +88,8 @@ export const agentRoutinesKo = {
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+  "agent.routines.detail.madeFromSearch":
+    "검색으로 찾은 글에서 만듦: {channels} ({day})",
   "agent.routines.detail.readOnly": "읽기만 합니다",
   "agent.routines.detail.nextRun": "다음 회차",
   "agent.routines.detail.pausedWhy": "멈춘 까닭",
@@ -367,6 +371,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "No run was opened: {reason}",
   "agent.routines.refused.routine_changed":
     "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
+  "agent.routines.refused.agent_deleted":
+    "This routine ended because its agent was deleted. It can't be changed or run anymore.",
   "agent.routines.refused.not_channel_member":
     "Only someone in this private channel can make, edit, run or turn on a routine here.",
   "agent.routines.refused.no_run_left":
@@ -383,6 +389,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
+  "agent.routines.detail.madeFromSearch":
+    "Made from posts found by search: {channels} ({day})",
   "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
   "agent.routines.detail.pausedWhy": "Paused because",
@@ -668,6 +676,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "実行を開きませんでした: {reason}",
   "agent.routines.refused.routine_changed":
     "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
+  "agent.routines.refused.agent_deleted":
+    "エージェントが削除されたため、このルーティンは終了しました。変更や実行はもうできません。",
   "agent.routines.refused.not_channel_member":
     "この非公開チャンネルに参加している人だけが、ここでルーティンを作成、編集、実行、再開できます。",
   "agent.routines.refused.no_run_left":
@@ -684,6 +694,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
+  "agent.routines.detail.madeFromSearch":
+    "検索で見つけた投稿から作成: {channels} ({day})",
   "agent.routines.detail.readOnly": "読み取りのみ",
   "agent.routines.detail.nextRun": "次回の実行",
   "agent.routines.detail.pausedWhy": "停止の理由",

@@ -276,9 +276,7 @@ export type StoredOutput = ObjectRef & {
   readonly path: string;
   /**
    * Its line count when it is text: no NUL byte in it. Absent for a binary
-   * file and from a worker that does not count. Decoded since the control
-   * plane first read it; a worker writes it only a release later, so a
-   * control plane rolled back over it still reads the checkpoint.
+   * file and from a worker that did not count.
    */
   readonly lines?: number;
 };

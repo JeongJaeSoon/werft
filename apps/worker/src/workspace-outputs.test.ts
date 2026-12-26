@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StoredOutput } from "@werft-ai/runtime-core";
 
-import { indexOutputs, type OutputLimits } from "./workspace-outputs.ts";
+import {
+  indexOutputs,
+  type OutputLimits,
+  textLines,
+} from "./workspace-outputs.ts";
 
 const procfs = existsSync("/proc/self/fd");
 
@@ -50,7 +54,33 @@ function recording(limits?: OutputLimits) {
   };
 }
 
+test.each([
+  ["", 0],
+  ["one", 1],
+  ["one\n", 1],
+  ["one\ntwo", 2],
+  ["one\n\ntwo\n", 3],
+  ["\n", 1],
+  ["one\r\ntwo\r\n", 2],
+  ["one\n\0two\n", undefined],
+])("the text %j holds %p lines", (text, lines) => {
+  expect(textLines(new TextEncoder().encode(text))).toBe(lines);
+});
+
 describe.skipIf(!procfs)("indexOutputs", () => {
+  test("lists a text file with its line count, and a binary one without", async () => {
+    await mkdir(join(workspace, "out"));
+    await writeFile(join(workspace, "out", "a.csv"), "a,b\n1,2");
+    await writeFile(join(workspace, "out", "b.bin"), "a\n\0b\n");
+
+    const { outputs } = await recording().index();
+
+    expect(outputs.map((output) => "lines" in output && output.lines)).toEqual([
+      2,
+      false,
+    ]);
+  });
+
   test("lists regular files under out/, nested ones too, with their size and digest", async () => {
     await mkdir(join(workspace, "out", "tables"), { recursive: true });
     await writeFile(join(workspace, "out", "report.md"), "# 보고서\n");
@@ -66,12 +96,14 @@ describe.skipIf(!procfs)("indexOutputs", () => {
         {
           bytes: Buffer.byteLength("# 보고서\n"),
           key: `outputs/${sha256("# 보고서\n")}`,
+          lines: 1,
           path: "out/report.md",
           sha256: sha256("# 보고서\n"),
         },
         {
           bytes: 8,
           key: `outputs/${sha256("a,b\n1,2\n")}`,
+          lines: 2,
           path: "out/tables/q3.csv",
           sha256: sha256("a,b\n1,2\n"),
         },

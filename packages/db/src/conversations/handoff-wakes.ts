@@ -247,7 +247,7 @@ export function createPostgresTopicHandoffWakes(
         const issued = await writeWokenTurn(
           tx,
           thread,
-          { sources: place.sources, live },
+          { armedTurnId: returns.giverTurnId, sources: place.sources, live },
           input.turn,
         );
         const { turnId } = issued;

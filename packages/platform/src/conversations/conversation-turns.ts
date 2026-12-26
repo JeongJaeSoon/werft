@@ -1221,6 +1221,7 @@ export function createConversationRuntimeTurns(deps: {
     const takesScheduledWorkTools = takes("scheduled_work_tools");
     const takesHandoffTools = takes("handoff_tools");
     const takesChannelReadTools = takes("channel_read_tools");
+    const takesTasksReadFiles = takes("tasks_read_files");
     const takesInstructionsNotice = takes("instructions_notice");
     const takesInstructionsBytes = takes("instructions_bytes");
     // A folder that cannot be read is left out: the turn is leased
@@ -1249,6 +1250,7 @@ export function createConversationRuntimeTurns(deps: {
       scheduled_work_tools: scheduledWorkTools,
       handoff_tools: handoffTools,
       channel_read_tools: channelReadTools,
+      tasks_read_files: tasksReadFiles,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1277,6 +1279,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takesChannelReadTools && channelReadTools !== undefined
         ? { channel_read_tools: channelReadTools }
+        : {}),
+      ...(takesTasksReadFiles && tasksReadFiles !== undefined
+        ? { tasks_read_files: tasksReadFiles }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

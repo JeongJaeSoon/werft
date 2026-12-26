@@ -398,12 +398,14 @@ export type SurfaceOutboxBody = {
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session
-   * and link its [Stop] acts on, absent where there is nothing to stop.
+   * and link its [Stop] acts on, absent where there is nothing to stop; `move`
+   * those of the button that moves the work to a code channel.
    */
   progress?: {
     stage: string;
     note: ProgressNoteText | null;
     stop?: { s: string; r: string };
+    move?: { s: string; r: string };
   };
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
@@ -969,6 +971,8 @@ export type SurfaceCardRendered =
   | "notPushed"
   | "done"
   | "started"
+  // A routine draft's card whose routine ended with its deleted agent.
+  | "ended"
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
@@ -984,6 +988,8 @@ export type SurfaceCardProposal = {
   starterSlackUserId: string | null;
   /** The post its task works under, when that is not the card's thread. */
   startPostTs?: string | undefined;
+  /** The routine it turned on ended, its agent deleted. */
+  agentDeleted?: true;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */

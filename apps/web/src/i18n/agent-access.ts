@@ -70,8 +70,9 @@ export const agentAccessKo = {
     "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
   "agentChannelSearch.unapproved":
     "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다. 아래 Slack 앱에서 다시 승인할 수 있습니다.",
-  "agentChannelSearch.savedOn":
-    "이 에이전트가 다시 모든 공개 채널에서 찾습니다.",
+  "agentChannelSearch.approvalAfter":
+    "Slack 앱에 검색 권한이 없으면, 켠 뒤에 앱을 한 번 더 승인해야 검색합니다.",
+  "agentChannelSearch.savedOn": "이 에이전트의 Slack 채널 검색을 켰습니다.",
   "agentChannelSearch.savedOff":
     "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
 } as const;
@@ -148,8 +149,10 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "It is off in the workspace settings, so it can't be turned on for this agent.",
   "agentChannelSearch.unapproved":
     "It doesn't search until its Slack app is approved again, under Slack app below.",
+  "agentChannelSearch.approvalAfter":
+    "If its Slack app lacks the search permission, the app must be approved one more time after you turn this on.",
   "agentChannelSearch.savedOn":
-    "This agent searches every public channel again.",
+    "Turned on Slack channel search for this agent.",
   "agentChannelSearch.savedOff":
     "This agent now reads only the channels it is in.",
 };
@@ -228,8 +231,10 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "ワークスペースの設定でオフのため、このエージェントではオンにできません。",
   "agentChannelSearch.unapproved":
     "Slack アプリを再承認するまで検索しません。下の Slack アプリから再承認できます。",
+  "agentChannelSearch.approvalAfter":
+    "Slack アプリに検索の権限がない場合は、オンにしたあとにアプリをもう一度承認すると検索できます。",
   "agentChannelSearch.savedOn":
-    "このエージェントは再びすべての公開チャンネルから探します。",
+    "このエージェントの Slack チャンネル検索をオンにしました。",
   "agentChannelSearch.savedOff":
     "このエージェントは参加しているチャンネルだけを読むようになりました。",
 };

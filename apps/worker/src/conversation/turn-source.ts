@@ -195,6 +195,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "scheduled_work_tools",
           "handoff_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",

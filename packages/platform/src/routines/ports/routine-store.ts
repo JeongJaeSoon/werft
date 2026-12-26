@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   LookAroundSource,
   NamedPerson,
   RoutineHold,
@@ -47,6 +48,11 @@ export type RoutineRecord = {
   createdByUserId: string | null;
   name: string;
   instructions: string;
+  /**
+   * The channels a search found the posts in that the instructions were
+   * written from; null for none, and once a person changes them.
+   */
+  foundBySearch: AnswerChannelsRead | null;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   installationId: string;
@@ -91,7 +97,8 @@ export type RoutineCreateInput = Pick<
   | "kind"
   | "sources"
   | "nextRunAt"
->;
+> &
+  Partial<Pick<RoutineRecord, "foundBySearch">>;
 
 export type RoutineRunRecord = {
   id: string;
@@ -236,6 +243,8 @@ export type RoutineTeam = {
   changedAt: string | null;
   /** It was made before that change: whoever made it may stop it, not start. */
   madeForEarlier: boolean;
+  /** Its agent was deleted, so it runs no more. */
+  agentDeleted: boolean;
 };
 
 export type ClaimedRoutine = {

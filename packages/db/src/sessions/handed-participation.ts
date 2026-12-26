@@ -21,7 +21,11 @@ export type HandedInput = {
  * Words the session's next turn takes. `taken` records that it did, once the
  * turn is stored: an input refused after they were read leaves them to take.
  */
-export type HandedWords = HandedInput & { taken(): Promise<void> };
+export type HandedWords = HandedInput & {
+  /** The session's turn that handed on what came back; null for an answer. */
+  toldFor: number | null;
+  taken(): Promise<void>;
+};
 
 export type HandedStart = HandedInput & {
   byAgentId: string;

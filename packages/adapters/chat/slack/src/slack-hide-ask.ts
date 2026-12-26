@@ -185,13 +185,18 @@ export async function slackHideAsker(
   const judged = await slackHideCaller(deps, asked);
   if ("told" in judged) return judged;
   const { asker, caller } = judged;
-  const { mayAsk, request, hidden } = await deps.hides.toldOf({
+  const { mayAsk, request, inCodeChannel, hidden } = await deps.hides.toldOf({
     ...asker,
     ...(await viewerFor(deps.authorization, caller)),
   });
   if (mayAsk && request === null) return { asker };
   if (mayAsk) return { told: { message: "hideAlreadyAsked" } };
-  return { told: { message: hidden === null ? "hideNotYours" : "hideFailed" } };
+  if (hidden !== null) return { told: { message: "hideFailed" } };
+  return {
+    told: {
+      message: inCodeChannel ? "hideNotYoursInCodeChannel" : "hideNotYours",
+    },
+  };
 }
 
 /** The reason chosen on the card when its button was pressed. */
