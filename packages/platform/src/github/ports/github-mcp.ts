@@ -80,11 +80,6 @@ export interface GitHubMcpStore {
     sessionId: string,
     attemptId: string,
   ): Promise<GitHubMcpSessionState | null>;
-  /** The attempt's running turn, read when a push request starts. */
-  runningTurn(input: {
-    sessionId: string;
-    attemptId: string;
-  }): Promise<number | null>;
   /**
    * The record a tool that writes to GitHub at once leaves before GitHub is
    * called: a `call_mcp` receipt naming the attempt's running turn. Written

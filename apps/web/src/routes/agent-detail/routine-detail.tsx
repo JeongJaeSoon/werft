@@ -40,6 +40,8 @@ import {
   RowLines,
   RowList,
   RowListItem,
+  RowMenu,
+  RowMenuItem,
   Section,
   Skeleton,
   StatusText,
@@ -53,14 +55,16 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
+import { channelText } from "../../components/channel-text.ts";
 import { useFoundChannels } from "../../components/found-channels.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
+import { reasonKey } from "../../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
@@ -75,6 +79,7 @@ import {
   PickChannels,
   watchedChannels,
 } from "./routine-channels.tsx";
+import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
@@ -97,7 +102,9 @@ import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
 type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
-type Act = "pause" | "resume" | "delete";
+type Act = "pause" | "resume" | "delete" | "run";
+
+const OPEN_RUN_REFETCH_MS = 5_000;
 
 const RUN_STATE = {
   open: { label: "agent.routines.run.state.open", dot: "run" },
@@ -139,6 +146,15 @@ const RUN_REASON = {
   source_deleted: "agent.routines.run.reason.source_deleted",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
+/** Why a run asked for now did not open, or null for any other refusal. */
+function runBlocked(t: Translate, error: ApiError): string | null {
+  const reason = reasonKey(error, RUN_REASON);
+  if (reason === null) return null;
+  return reason === RUN_REASON.previous_run_open
+    ? t("agent.routines.runNow.running")
+    : t("agent.routines.runNow.blocked", { reason: t(reason) });
+}
+
 export function RoutineDetailScreen() {
   const { id, routineId } = useParams({
     from: "/authed/agents/$id/routines/$routineId",
@@ -173,6 +189,11 @@ function RoutinePage({
       ) as Promise<RoutineDetail>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    // A run started here gets its session, and ends, while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
+        ? OPEN_RUN_REFETCH_MS
+        : false,
     retry: false,
   });
   const first = pages.data?.pages[0]?.routine;
@@ -306,6 +327,7 @@ function RoutineView({
   const [deleting, setDeleting] = useState(false);
   const names = usePeopleNames(people);
   const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
   const watchesOthers = watched.some((id) => id !== routine.channel_id);
@@ -327,6 +349,10 @@ function RoutineView({
       if (kind === "delete") {
         await unwrap(client.DELETE("/v1/routines/{id}", path));
         return "agent.routines.deleted";
+      }
+      if (kind === "run") {
+        await unwrap(client.POST("/v1/routines/{id}/run", path));
+        return "agent.routines.runNow.opened";
       }
       const moved = await unwrap(
         kind === "pause"
@@ -365,12 +391,31 @@ function RoutineView({
       ]);
     },
   });
+  // A window opens on a page that says nothing of what was pressed before.
+  const clearSaid = () => {
+    setNotice("");
+    if (act.isError) act.reset();
+  };
+  // What is shown but off, for one not known to be in its private channel.
+  const outside = allowed?.outside_channel ?? [];
+  const outsideId = useId();
+  const offFor = (act: (typeof outside)[number]) =>
+    outside.includes(act)
+      ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
+      : undefined;
+  const editOff = offFor("edit");
+  const pickOff = offFor("set_channels");
+  const resumeOff = offFor("resume");
   const toggle =
     routine.state === "on" && allowed?.pause
       ? ("pause" as const)
-      : routine.state === "paused" && allowed?.resume
+      : routine.state === "paused" && (allowed?.resume || resumeOff)
         ? ("resume" as const)
         : null;
+  const toggleOff = toggle === "resume" ? resumeOff : undefined;
+  const editable =
+    routine.state !== "ended" && (allowed?.edit === true || !!editOff);
+  const pickable = allowed?.set_channels === true || !!pickOff;
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
@@ -431,18 +476,34 @@ function RoutineView({
         </PageBreadcrumb>
       }
       actions={
-        toggle || allowed?.set_channels ? (
+        toggle || editable || pickable ? (
           <>
-            {allowed?.set_channels ? (
+            {editable ? (
               <Button
                 type="button"
                 variant="outline"
+                {...editOff}
                 onClick={() => {
-                  setNotice("");
+                  if (editOff) return;
+                  clearSaid();
+                  setEditing(true);
+                }}
+              >
+                {t("agent.routines.edit")}
+              </Button>
+            ) : null}
+            {pickable ? (
+              <Button
+                type="button"
+                variant="outline"
+                {...pickOff}
+                onClick={() => {
+                  if (pickOff) return;
+                  clearSaid();
                   setPicking(true);
                 }}
               >
-                {t("agent.routines.pick.open")}
+                {t("agent.routines.pick.title")}
               </Button>
             ) : null}
             {toggle ? (
@@ -450,9 +511,10 @@ function RoutineView({
                 type="button"
                 variant="outline"
                 aria-disabled={act.isPending || undefined}
+                {...toggleOff}
                 once={true}
                 onClick={() => {
-                  if (!act.isPending) act.mutate(toggle);
+                  if (!act.isPending && !toggleOff) act.mutate(toggle);
                 }}
               >
                 {t(
@@ -462,10 +524,46 @@ function RoutineView({
                 )}
               </Button>
             ) : null}
+            {editable ? (
+              <RowMenu
+                label={t("agent.routines.menu", { name: routine.name })}
+                disabled={act.isPending}
+              >
+                {(close) => (
+                  <RowMenuItem
+                    reason={
+                      editOff ? t("agent.routines.outsideChannel") : undefined
+                    }
+                    onSelect={() => {
+                      close();
+                      act.mutate("run");
+                    }}
+                  >
+                    {t("agent.routines.runNow")}
+                  </RowMenuItem>
+                )}
+              </RowMenu>
+            ) : null}
           </>
         ) : undefined
       }
+      stackBelow="wrap"
     >
+      {outside.length > 0 ? (
+        <Text id={outsideId} variant="sub">
+          {t("agent.routines.outsideChannel")}
+        </Text>
+      ) : null}
+      {editing ? (
+        <RoutineEditDialog
+          routine={routine}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            setNotice(t("agent.routines.edited"));
+          }}
+        />
+      ) : null}
       {picking ? (
         <PickChannels
           agentId={agent.id}
@@ -480,7 +578,10 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
+        <FieldError>
+          {(act.variables === "run" && runBlocked(t, act.error)) ||
+            routineRefusal(t, act.error, role)}
+        </FieldError>
       ) : null}
       <output
         aria-live="polite"
@@ -792,7 +893,9 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
               {" "}
               ·{" "}
               {t("agent.routines.proposals.lookedAt", {
-                channels: lookedAt.map(watchedName).join(", "),
+                channels: lookedAt
+                  .map((channel) => watchedName(t, channel))
+                  .join(", "),
               })}
             </>
           ) : null}
@@ -810,13 +913,17 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   );
 }
 
-const watchedName = ({
-  channel_id,
-  name,
-}: {
-  readonly channel_id: string;
-  readonly name: string | null;
-}) => (name === null ? channel_id : `#${name}`);
+const watchedName = (
+  t: Translate,
+  {
+    channel_id: id,
+    ...told
+  }: {
+    readonly channel_id: string;
+    readonly name: string | null;
+    readonly is_private?: boolean | undefined;
+  },
+) => channelText(t, { id, ...told });
 
 const UNPOSTED_REASON = {
   unposted: "agent.routines.unposted.unposted",
@@ -1047,6 +1154,7 @@ const unpostedText = (
       made.unposted_sharing_unconfirmed,
     ],
     ["agent.routines.run.unposted.refused", made.unposted_refused ?? 0],
+    ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
 function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
@@ -1101,6 +1209,9 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
+                  {run.manual ? (
+                    <Text variant="meta">{t("agent.routines.run.manual")}</Text>
+                  ) : null}
                 </TableCell>
                 <TableCell keepOnPhone className={PHONE_LINE}>
                   <RowLines>
@@ -1138,7 +1249,7 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                           className="whitespace-normal wrap-anywhere"
                         >
                           {t("agent.routines.run.channelSkipped", {
-                            channel: watchedName(channel),
+                            channel: watchedName(t, channel),
                           })}{" "}
                           {t(why)}
                         </Text>

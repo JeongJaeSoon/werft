@@ -227,6 +227,7 @@ function world(
           session_ids: [],
         })),
         nextCursor: null,
+        hiddenTopics: [],
         open: true,
       };
     },
@@ -317,6 +318,12 @@ function world(
     },
     catalog: { connections: {} },
     runtimeKinds: [],
+    channelNames: async (reader, agentId, ids) =>
+      new Set(
+        reader.actor?.userId === USERS.member && agentId === AGENT
+          ? ids.filter((id) => id === "C0OPEN")
+          : [],
+      ),
   });
   return { dmOf, calls, recorded, service, slackAsked: slack.asked };
 }
@@ -405,6 +412,54 @@ describe("who reads a DM through the person's own DM routes", () => {
         cursor: "anything",
       }),
     ).toEqual(await service.listMessages(caller("other"), randomUUID(), query));
+  });
+
+  test("[보안] the channels an answer was made from are named as the person may see them now, in a topic and across them", async () => {
+    const { dmOf, service } = world(() => [
+      webMessage([
+        {
+          ...endedTurn(),
+          channels_read: {
+            history: [
+              { id: "C0OPEN", name: "open", days: 7 },
+              { id: "C0CLOSED", name: "kept-name", days: 2 },
+            ],
+            search: [
+              { id: "C0CLOSED", name: "kept-name" },
+              { id: "C0NEVER", name: null },
+            ],
+            found_at: new Date(0).toISOString(),
+          },
+        },
+        endedTurn(),
+      ]),
+    ]);
+    const { topicId } = dmOf(AGENT, USERS.member);
+    const topic = await service.readTopic(
+      caller("member"),
+      AGENT,
+      topicId,
+      query,
+    );
+    const all = await service.listMessages(caller("member"), AGENT, query);
+    for (const read of [topic, all]) {
+      expect(read.messages[0]?.turns.map((turn) => turn.channels_read)).toEqual(
+        [
+          {
+            history: [
+              { id: "C0OPEN", name: "open", days: 7 },
+              { id: "C0CLOSED", name: null, is_private: true, days: 2 },
+            ],
+            search: [
+              { id: "C0CLOSED", name: null, is_private: true },
+              { id: "C0NEVER", name: null },
+            ],
+            found_at: new Date(0).toISOString(),
+          },
+          undefined,
+        ],
+      );
+    }
   });
 
   test("a topic of the person's DM with another agent is not found on this one", async () => {
@@ -528,6 +583,7 @@ const NO_MESSAGES = {
   places: new Map(),
   messages: [],
   nextCursor: null,
+  hiddenTopics: [],
   open: false,
 };
 
@@ -680,7 +736,7 @@ describe("a web message no turn answered", () => {
               status: state.status ?? "active",
               dm_enabled: state.dmEnabled ?? true,
             },
-            active_release:
+            active_settings:
               release === null
                 ? null
                 : {
@@ -1136,6 +1192,7 @@ describe("a Slack message's text in a topic's read", () => {
             session_ids: [],
           })),
           nextCursor: null,
+          hiddenTopics: [],
           open: false,
         }),
         rollout: async () => "on",

@@ -124,7 +124,7 @@ describe("the language of a session thread's lines", () => {
     for (const thread of threads) {
       const attempt = `att-${crypto.randomUUID()}`;
       await client.query(
-        "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 0, 'running', 'running')",
+        "INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state) VALUES ($1, $2, 'local_docker', 1, 'running', 'running')",
         [thread.executionId, thread.sessionId],
       );
       await client.query(
@@ -154,7 +154,7 @@ describe("the language of a session thread's lines", () => {
   test("the line that a worker waits for room", async () => {
     for (const thread of threads) {
       await client.query(
-        "INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since) VALUES ($1, 0, $2, 'local_docker', now() - interval '1 hour')",
+        "INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since) VALUES ($1, 1, $2, 'local_docker', now() - interval '1 hour')",
         [thread.executionId, thread.sessionId],
       );
     }

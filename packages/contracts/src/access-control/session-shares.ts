@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { storesAsSent } from "../api/direct-message-writes.ts";
 import { toolResultSchema } from "../api/event.ts";
 import {
   admissionStateSchema,
@@ -8,11 +7,14 @@ import {
   sessionStatusSchema,
 } from "../api/session.ts";
 import { turnSummarySchema } from "../api/turn.ts";
-import { conversationKindSchema } from "../domain/conversation.ts";
+import {
+  conversationKindSchema,
+  conversationTopicIdSchema,
+} from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
+  formerly,
   opaqueCursorSchema,
-  PAGE_LIMIT_DEFAULT,
   PAGE_LIMIT_MAX,
   pageSchema,
   receiptIdSchema,
@@ -20,12 +22,10 @@ import {
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
+  withFormerNames,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
-import {
-  AUDIT_READ_CATEGORY_VALUES,
-  auditAuthorKindSchema,
-} from "./authorization.ts";
+import { auditAuthorKindSchema } from "./authorization.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // Who sees a session: its creator alone, the people or teams it
@@ -41,19 +41,6 @@ export const SESSION_SHARE_SCOPE_VALUES = [
   "private_channel",
 ] as const;
 export const sessionShareScopeSchema = z.enum(SESSION_SHARE_SCOPE_VALUES);
-
-/**
- * What a person may set. `private_channel` follows the channel the session
- * came from and is never chosen.
- */
-export const SETTABLE_SESSION_SHARE_SCOPE_VALUES = [
-  "private",
-  "people",
-  "team",
-  "workspace",
-] as const satisfies readonly (typeof SESSION_SHARE_SCOPE_VALUES)[number][];
-
-export const SESSION_SHARE_TARGET_LIMIT = 100;
 
 /** Who a session's `workspace` (or `private_channel`) scope reaches. */
 export const SESSION_AUDIENCE_VALUES = [
@@ -84,84 +71,11 @@ export const sessionShareSchema = z
   })
   .strict();
 
-export const setSessionShareRequestSchema = z
-  .object({
-    scope: z.enum(SETTABLE_SESSION_SHARE_SCOPE_VALUES),
-    user_ids: z.array(userIdSchema).max(SESSION_SHARE_TARGET_LIMIT).optional(),
-    team_ids: z.array(teamIdSchema).max(SESSION_SHARE_TARGET_LIMIT).optional(),
-    expected_revision: revisionSchema.optional(),
-  })
-  .strict()
-  .superRefine((body, ctx) => {
-    // Targets belong to the scope that names them, and that scope names one.
-    for (const [key, scope] of [
-      ["user_ids", "people"],
-      ["team_ids", "team"],
-    ] as const) {
-      const count = body[key]?.length ?? 0;
-      if (body.scope === scope ? count === 0 : count > 0) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message:
-            body.scope === scope
-              ? `scope ${scope} names at least one target`
-              : `only scope ${scope} takes ${key}`,
-        });
-      }
-    }
-  });
-
 export const setSessionShareResponseSchema = z
   .object({
     share: sessionShareSchema,
     /** Null when the share was already as asked. */
     receipt_id: receiptIdSchema.nullable(),
-  })
-  .strict();
-
-// Kept in a text column and an event: Postgres refuses a NUL and changes a
-// lone surrogate, so either is a bad request, not a failed write.
-export const justificationSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(1000)
-  .refine(storesAsSent);
-
-// Optional here and required by the policy, so a read that leaves one out or
-// sends only whitespace is refused as `justification_required` and recorded
-// as refused. A category is an enum, so an empty one is a 400.
-const auditReasonText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .max(max)
-    .refine(storesAsSent)
-    .transform((text) => text || undefined)
-    .optional();
-
-/**
- * An admin reading a session outside its share. It needs all three parts of
- * the reason, which are kept with the decision; the read changes nothing.
- */
-export const auditReadRequestSchema = z
-  .object({
-    justification_category: z
-      .enum(AUDIT_READ_CATEGORY_VALUES)
-      .optional()
-      .describe("The kind of reason for the read."),
-    justification: auditReasonText(1000).describe("Why the session is read."),
-    justification_reference: auditReasonText(200).describe(
-      "The record kept outside Werft that the read answers to, such as a ticket number, an incident number or a link.",
-    ),
-    cursor: opaqueCursorSchema.optional(),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(PAGE_LIMIT_MAX)
-      .default(PAGE_LIMIT_DEFAULT),
   })
   .strict();
 
@@ -205,12 +119,6 @@ export const auditReadResponseSchema = z
     }),
   })
   .strict();
-
-/** The reason alone: one turn's tool calls come in one answer. */
-export const auditToolCallsRequestSchema = auditReadRequestSchema.omit({
-  cursor: true,
-  limit: true,
-});
 
 /** The most characters of inputs and results one answer holds. */
 export const AUDIT_TOOL_CALLS_MAX_CHARS = 4_000_000;
@@ -264,31 +172,27 @@ export const adminSessionSchema = z
     session_id: sessionIdSchema,
     created_by_user_id: userIdSchema.nullable(),
     created_by_api_key_id: apiKeyIdSchema.nullable(),
-    agent_release_id: agentReleaseIdSchema.nullable(),
+    agent_settings_id: agentReleaseIdSchema.nullable(),
+    agent_release_id: formerly(
+      agentReleaseIdSchema.nullable(),
+      "agent_settings_id",
+    ),
     status: sessionStatusSchema,
     admission_state: admissionStateSchema,
     share_scope: sessionShareScopeSchema,
     created_at: timestampSchema,
     takeover_required_at: timestampSchema.nullable(),
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ agent_settings_id: "agent_release_id" }));
 
 export const listAdminSessionsResponseSchema = z
   .object({ items: z.array(adminSessionSchema).max(ADMIN_SESSION_LIST_LIMIT) })
   .strict();
 
-export const auditTargetsQuerySchema = z
-  .object({
-    user_id: userIdSchema.describe("Whose conversations and sessions to list."),
-    cursor: opaqueCursorSchema.optional(),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(PAGE_LIMIT_MAX)
-      .default(PAGE_LIMIT_DEFAULT),
-  })
-  .strict();
+const hiddenAtSchema = timestampSchema.nullable().meta({
+  description: "When an admin hid it; null while it is not hidden.",
+});
 
 /** Ids, kinds, counts and times only: nothing anyone wrote. */
 export const auditTargetSchema = z.discriminatedUnion("kind", [
@@ -296,9 +200,14 @@ export const auditTargetSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("conversation"),
       id: z.uuid(),
+      topic_id: conversationTopicIdSchema.nullable().meta({
+        description:
+          "The Slack thread or DM topic of the conversation this row is. Null for the row of what was written in none.",
+      }),
       conversation_kind: conversationKindSchema,
       agent_id: z.uuid(),
       last_activity_at: timestampSchema,
+      hidden_at: hiddenAtSchema,
       turn_count: z.number().int().min(0),
     })
     .strict(),
@@ -308,6 +217,7 @@ export const auditTargetSchema = z.discriminatedUnion("kind", [
       id: sessionIdSchema,
       agent_id: z.uuid().nullable(),
       last_activity_at: timestampSchema,
+      hidden_at: hiddenAtSchema,
       status: sessionStatusSchema,
       share_scope: sessionShareScopeSchema,
       frozen: z.boolean().meta({
@@ -322,17 +232,6 @@ export const listAuditTargetsResponseSchema = z
     items: z.array(auditTargetSchema).max(PAGE_LIMIT_MAX),
     next_cursor: opaqueCursorSchema.nullable(),
   })
-  .strict();
-
-export const adminTerminateSessionRequestSchema = z
-  .object({
-    expected_revision: revisionSchema,
-    justification: justificationSchema,
-  })
-  .strict();
-
-export const adminClosePullRequestsRequestSchema = z
-  .object({ justification: justificationSchema })
   .strict();
 
 /** Numbers and states only: no title and no text of the session. */
@@ -354,11 +253,6 @@ export const adminClosePullRequestsResponseSchema = z
 export type AdminClosePullRequestsResponse = z.infer<
   typeof adminClosePullRequestsResponseSchema
 >;
-
-/** The reason is kept on the session and its audit event. */
-export const adminSessionExecutionRequestSchema = z
-  .object({ reason: justificationSchema })
-  .strict();
 
 // Ids, a state and times only: a session behind a private channel is
 // revoked by an admin outside it, so nothing of its content comes back.
@@ -383,19 +277,13 @@ export const adminRestoreSessionExecutionResponseSchema = z
 
 export type SessionShareScope = z.infer<typeof sessionShareScopeSchema>;
 export type SessionShareView = z.infer<typeof sessionShareSchema>;
-export type SetSessionShareRequest = z.infer<
-  typeof setSessionShareRequestSchema
->;
 export type SetSessionShareResponse = z.infer<
   typeof setSessionShareResponseSchema
 >;
-export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
-export type AuditToolCallsRequest = z.infer<typeof auditToolCallsRequestSchema>;
 export type AuditToolCallsResponse = z.infer<
   typeof auditToolCallsResponseSchema
 >;
-export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
 export type AuditTarget = z.infer<typeof auditTargetSchema>;
 export type ListAuditTargetsResponse = z.infer<
   typeof listAuditTargetsResponseSchema

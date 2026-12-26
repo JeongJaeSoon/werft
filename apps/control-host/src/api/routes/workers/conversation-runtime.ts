@@ -1,8 +1,10 @@
 import {
+  type ClaimTelemetry,
   CONVERSATION_RUNTIME_ENROLL_ROUTE,
   CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
+  type ConversationTurnTake,
   conversationChannelReadSchema,
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
@@ -70,6 +72,8 @@ export function registerConversationRuntimeRoutes(
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool?: FollowUpToolCall;
     waitTool?: WaitToolCall;
+    /** What a session's claim is told of tracing; left out, a turn is told none. */
+    telemetry?: { claim(): Promise<ClaimTelemetry> };
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeBearer | null>;
@@ -165,19 +169,31 @@ export function registerConversationRuntimeRoutes(
         stop:
           deps.stop === undefined ? gone : AbortSignal.any([deps.stop, gone]),
       });
-      // A turn is queued with every tool its requester may use; a runtime
-      // gets only those it can parse.
+      if (turn === null) return jsonWithSchema(context, response, { turn });
+      const telemetry = body.takes?.includes(
+        "telemetry" satisfies ConversationTurnTake,
+      )
+        ? await deps.telemetry?.claim()
+        : undefined;
       return jsonWithSchema(context, response, {
-        turn:
-          turn?.decision_tools === undefined
-            ? turn
+        turn: {
+          ...turn,
+          // A turn is queued with every tool its requester may use; a runtime
+          // gets only those it can parse.
+          ...(turn.decision_tools === undefined
+            ? {}
             : {
-                ...turn,
                 decision_tools: conversationDecisionToolsKnown(
                   turn.decision_tools,
                   body.known_decision_tools,
                 ),
-              },
+              }),
+          // The ingest listener keeps no content of a conversation's turn, so
+          // the runtime is told to send none.
+          ...(telemetry?.enabled === true
+            ? { telemetry: { ...telemetry, content_mode: "metadata" as const } }
+            : {}),
+        },
       });
     },
   );

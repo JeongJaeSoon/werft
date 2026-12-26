@@ -14,7 +14,7 @@ export type SlackRestartedItem = {
   until: Date;
   block: RearmBlock | null;
   /** Null for a follow-up. */
-  target: Pick<WaitNoticeSubject, "kind" | "pullRequestNumber"> | null;
+  target: Omit<WaitNoticeSubject, "expiresAt"> | null;
 };
 
 /** What came of a press of [Wait again]. */

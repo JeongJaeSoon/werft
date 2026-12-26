@@ -31,6 +31,7 @@ import {
   type ConversationTurnQueue,
   type ConversationWaitTool,
   connectionOf,
+  FOLLOW_UP_WAKING,
   type FollowUpTool,
   hashToken,
   type MentionRequesterRefusal,
@@ -208,9 +209,12 @@ export function createMentionConversationTurns(deps: {
       MentionTurnRetryRequest,
       MentionRequesterRefusal | { outcome: "channel_stopped" }
     >;
+  /** `FOLLOW_UP_WAKING`; a test sets its own. */
+  waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
+  const waking = deps.waking ?? FOLLOW_UP_WAKING;
   // A try of the mention's input: the first, with an input id of its own,
   // or the next after `retryOf`, with its input id and the next attempt.
   async function begin(
@@ -228,7 +232,7 @@ export function createMentionConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -311,9 +315,10 @@ export function createMentionConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
-          // A person's call in a channel's thread may set its follow-up; a
-          // runtime that did not say it takes the tool is handed none.
-          ...(issued.place === "channel"
+          // A person's call in a channel's thread may set its follow-up, once
+          // one set is woken; a runtime that did not say it takes the tool is
+          // handed none.
+          ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
           // In a DM too, where it is refused with what works instead.
@@ -445,7 +450,7 @@ export function createWebInputConversationTurns(deps: {
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     const rollout =
       agent === null ? null : await deps.rollouts.rolloutOf(request);
-    const release = agent?.active_release ?? null;
+    const release = agent?.active_settings ?? null;
     const connection =
       release === null
         ? undefined
@@ -630,7 +635,7 @@ export function createUnsolicitedConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;

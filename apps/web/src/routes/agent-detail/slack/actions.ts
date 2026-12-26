@@ -35,11 +35,11 @@ export function useSlackApp(agentId: string) {
   const connect = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: async () => {
-      if (!record)
+      if (!record || record.uncertain)
         await unwrap(
           client.POST("/v1/agents/{id}/slack/app", {
             params: { path: { id: agentId } },
-            body: { replace_uncertain: false },
+            body: { replace_uncertain: record?.uncertain === true },
           }),
         );
       await refresh();
@@ -52,6 +52,8 @@ export function useSlackApp(agentId: string) {
     onSuccess: ({ authorize_url }) => {
       leave(authorize_url);
     },
+    // A creation cut short leaves an app record behind, which the screen shows.
+    onError: () => void refresh(),
   });
   const remove = useMutation({
     onMutate: () => setNotice(""),
@@ -69,9 +71,11 @@ export function useSlackApp(agentId: string) {
         t(
           cleanup?.bot_token_unreadable
             ? "slack.deletedTokenUnreadable"
-            : cleanup?.outcome === "failed"
-              ? "slack.deletedCleanupFailed"
-              : "slack.deleted",
+            : cleanup?.retrying
+              ? "slack.deletedStillCleaning"
+              : cleanup?.outcome === "failed"
+                ? "slack.deletedCleanupFailed"
+                : "slack.deleted",
         ),
       );
       await refresh();
@@ -148,6 +152,8 @@ export function useSlackApp(agentId: string) {
     /** The outcome to read out in a section of the tab, if it is that one's. */
     noticeAt: (site: SlackActionSite) =>
       outcome?.at === site ? outcome.text : "",
+    /** Whether there is an app to disconnect or delete. */
+    removable: record != null && !record.uncertain,
     /** A record in flight cannot be installed or re-checked. */
     pending: record?.state === "creating" || record?.state === "deleting",
     readError: app.error ?? identities.error,

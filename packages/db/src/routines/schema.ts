@@ -4,6 +4,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   LookAroundSource,
+  LookAroundTargetKey,
   RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
@@ -123,6 +124,9 @@ export const routines = pgTable(
     // The channels a search found the posts in that the instructions were
     // written from; null once a person changes them.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // Counts the saves of what a person edits, so one of an older read is
+    // refused.
+    revision: integer().notNull().default(0),
     schedule: jsonb().$type<RoutineSchedule>().notNull(),
     timeZone: text("time_zone").$type<RoutineTimeZone>().notNull(),
     installationId: uuid("installation_id").notNull(),
@@ -268,8 +272,8 @@ export const routineProposals = pgTable(
 );
 
 /**
- * One scheduled time of a routine: run, or skipped with its reason. One row
- * per scheduled time, and one `open` run per routine at most.
+ * One scheduled time of a routine: run, or skipped with its reason; or a run
+ * a person started. One row per time, and one `open` run per routine at most.
  */
 export const routineRuns = pgTable(
   "routine_runs",
@@ -279,6 +283,9 @@ export const routineRuns = pgTable(
       .notNull()
       .references(() => routines.id, { onDelete: "cascade" }),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    // Started by a person, at `scheduled_at`: it is no time of the schedule,
+    // so how it goes neither ends the routine nor counts toward stopping it.
+    manual: boolean().notNull().default(false),
     state: text().$type<RoutineRunState>().notNull(),
     reason: text().$type<RoutineSkipReason>(),
     missedCount: integer("missed_count").notNull().default(0),
@@ -307,6 +314,12 @@ export const routineRuns = pgTable(
     // A look-around run only: the mark of change each place it watches had
     // when its time came, which the next time compares with.
     marks: jsonb().$type<{ sourceId: string; mark: string | null }[]>(),
+    // A look-around run only: the targets it left to the next run, as whether
+    // they changed since their last proposal could not be read.
+    unreadTargets: jsonb("unread_targets")
+      .$type<LookAroundTargetKey[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

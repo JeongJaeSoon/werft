@@ -3,7 +3,8 @@ import type { Node, Root } from "fumadocs-core/page-tree";
 import { DocsLayout } from "fumadocs-ui/layouts/notebook";
 import { LanguageSelect } from "fumadocs-ui/layouts/shared/slots/language-select";
 import { Languages } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, use, useEffect, useState } from "react";
+import { preload } from "react-dom";
 import { SidebarSectionSeparator } from "@/components/sidebar-separator";
 import {
   type ApiSidebar,
@@ -59,16 +60,53 @@ function withOperations(tree: Root, lang: Locale, sidebar: ApiSidebar): Root {
   };
 }
 
-/** The docs layout; the server tree has empty tag folders, filled here. */
+const treeUrl = (lang: Locale) => withBasePath(`/sidebar/${lang}`);
+
+async function loadTree(lang: Locale): Promise<Root> {
+  if (typeof window === "undefined") {
+    const { sidebarTree } = await import("@/lib/source");
+    return sidebarTree(lang);
+  }
+  try {
+    const res = await fetch(treeUrl(lang));
+    if (!res.ok) throw new Error(`${treeUrl(lang)}: HTTP ${res.status}`);
+    return await res.json();
+  } catch (error) {
+    // The page still works, with an empty sidebar.
+    console.error(error);
+    return { name: "", children: [] };
+  }
+}
+
+// `use` needs the same promise on every render.
+const trees = new Map<Locale, Promise<Root>>();
+
+function treeOf(lang: Locale): Promise<Root> {
+  let tree = trees.get(lang);
+  if (!tree) {
+    tree = loadTree(lang);
+    trees.set(lang, tree);
+  }
+  return tree;
+}
+
+/**
+ * The docs layout. The tree is not a prop: a prop is serialised into the HTML
+ * and every RSC payload of every page. The HTML has the rendered sidebar, and
+ * the browser loads the tree from one file per language to hydrate it. Its tag
+ * folders are empty until the operations load.
+ */
 export function SiteDocsLayout({
   lang,
-  tree,
   children,
 }: {
   lang: Locale;
-  tree: Root;
   children: ReactNode;
 }) {
+  preload(treeUrl(lang), { as: "fetch", crossOrigin: "anonymous" });
+  // No Suspense boundary here: React may move a large boundary's HTML into a
+  // hidden element that only a script reveals.
+  const tree = use(treeOf(lang));
   const [full, setFull] = useState<Root>();
   useEffect(() => {
     let live = true;

@@ -6,18 +6,19 @@ import {
   parseSessionId,
   type SessionId,
 } from "@werft-ai/contracts";
-import { egressReportCredentialsOf } from "@werft-ai/runtime-core";
+import { egressTraceCredentialsOf } from "@werft-ai/runtime-core";
 import { messageOf } from "./message-of.ts";
 
 /**
- * The claim's `egress_report` token, bound to this worker's address by the
- * egress proxy before the engine holds it. The engine and its tools reach the
- * proxy from the same address as this process, so the proxy sees the same
- * peer for both; whoever else holds the token later asks from another one.
+ * The claim's egress trace ID (`egress_report`), bound to this worker's
+ * address by the egress proxy before the engine holds it. The engine and its
+ * tools reach the proxy from the same address as this process, so the proxy
+ * sees the same peer for both; whoever else holds the ID later asks from
+ * another one.
  *
- * Until it is bound, no question about an allowed address binds the token or
+ * Until it is bound, no question about an allowed address binds the ID or
  * opens anything with it. So a bind that fails is never passed over: the
- * engine starts without the token, the workspace's allowed addresses stay
+ * engine starts without the ID, the workspace's allowed addresses stay
  * closed for the attempt, and the next attempt binds a new one. Bound later,
  * it would race whoever read it out of the engine's variables.
  */
@@ -26,11 +27,11 @@ import { messageOf } from "./message-of.ts";
 export const EGRESS_BIND_PATH = "/egress-bind";
 
 /**
- * The reason of a bind the proxy answered 409: the token is held to another
+ * The reason of a bind the proxy answered 409: the ID is held to another
  * address, which bound it first. Every other reason is a failure.
  */
 export const EGRESS_BIND_ELSEWHERE_REASON =
-  "another address bound the token first";
+  "another address bound the egress trace ID first";
 
 export type EgressBindOutcome =
   | { bound: true }
@@ -206,7 +207,7 @@ export function sendBind(
 ): Promise<number> {
   const port = proxy.port === "" ? 80 : Number(proxy.port);
   const host = proxy.hostname.replace(/^\[(.*)\]$/, "$1");
-  const { username, password } = egressReportCredentialsOf(token);
+  const { username, password } = egressTraceCredentialsOf(token);
   const credentials = btoa(
     `${encodeURIComponent(username)}:${encodeURIComponent(password)}`,
   );

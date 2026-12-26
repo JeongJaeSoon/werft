@@ -4,7 +4,7 @@ import { errorKey, type Translate } from "../i18n/i18n.tsx";
 import { budgetZeroRefusal } from "./budget-zero.tsx";
 import { reasonCode } from "./refusal.ts";
 
-// The release check's model refusal (release-ids.ts), as "<field>: <message>".
+// The settings check's model refusal (release-ids.ts), as "<field>: <message>".
 const MODEL_REFUSAL =
   /^card\.model: model (.+) is not a model of connection (.+)$/;
 const JUDGMENT_MODEL_REFUSAL =
@@ -40,7 +40,7 @@ export function agentRefusal(
       ? MODEL_REFUSAL.exec(error.message)
       : null;
   if (model)
-    return t("agent.releases.modelRefused", {
+    return t("agent.settingsHistory.modelRefused", {
       card: model[1] ?? "",
       connection: model[2] ?? "",
     });
@@ -49,7 +49,7 @@ export function agentRefusal(
       ? JUDGMENT_MODEL_REFUSAL.exec(error.message)
       : null;
   if (judgment)
-    return t("agent.releases.judgmentModelRefused", {
+    return t("agent.settingsHistory.judgmentModelRefused", {
       model: judgment[1] ?? "",
       connection: judgment[2] ?? "",
     });

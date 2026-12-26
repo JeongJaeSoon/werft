@@ -1205,7 +1205,7 @@ describe("conversation runtime lane", () => {
       leaseHeaders({ ...lease, turnId: lease.turnId.toUpperCase() }),
     );
     expect(response.status).toBe(409);
-    expect(records.at(-1)?.turn_id).toBe(lease.turnId);
+    expect(records.at(-1)?.conversation_turn_id).toBe(lease.turnId);
     const logged = JSON.stringify(records);
     for (const value of [
       lease.runtimeId,

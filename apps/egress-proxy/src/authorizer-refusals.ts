@@ -5,13 +5,16 @@ import {
   PACKAGES_OFF_REASONS,
   TURN_STOPPED,
 } from "./credential-constants.ts";
+import type { ProxyLogger } from "./logger.ts";
 import { MCP_SESSION_MOVED } from "./mcp-session-account.ts";
 import {
+  authorizerFault,
   hasReasonCode,
   PROVIDER_REQUEST_TOO_LARGE,
   RECEIPT_ID,
   receiptOf,
   type Unreachable,
+  unanswerableOf,
 } from "./provider-line-hold.ts";
 
 /** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
@@ -64,7 +67,7 @@ export type Refused = {
 };
 
 /** What a 403 of the authorizer's says by its reason_code, else its words. */
-export function refusedFor(
+function refusedFor(
   status: number,
   body: unknown,
 ): Omit<Refused, "kind" | "status"> {
@@ -74,6 +77,25 @@ export function refusedFor(
   if (says(PROVIDER_REQUEST_TOO_LARGE)) return { tooLarge: true };
   if (says(PACKAGES_OFF)) return { packagesOff: packagesOffOf(body) };
   return { said: credentialRefused(body) };
+}
+
+/** What the authorizer's answer refuses: any but a 200 and an undecided 503. */
+export function refusedOf(
+  response: Response,
+  body: unknown,
+  logger: ProxyLogger,
+): Refused {
+  const unanswerable = unanswerableOf(response.status, body);
+  if (unanswerable) return { kind: "refused", status: 503, unanswerable };
+  const status = [401, 403, 409].includes(response.status)
+    ? response.status
+    : 503;
+  const outage = status === 503 ? authorizerFault(response, logger) : null;
+  if (isBudgetRefusal(body)) {
+    return { kind: "refused", status, budgetExceeded: true };
+  }
+  if (outage) return { kind: "refused", status, unreachable: outage };
+  return { kind: "refused", status, ...refusedFor(status, body) };
 }
 
 // The authorizer's reason_code for a budget refusal, by its refuser.
@@ -111,11 +133,17 @@ export function budgetRefuserOf(body: unknown): {
 export function budgetRefusalLog(
   body: unknown,
   sessionId: string | null,
+  exchangeId: string,
 ): [string, Record<string, unknown>] {
   const { refusedBy, budgetOwner } = budgetRefuserOf(body);
   return [
     `Provider call refused: ${refusedBy} budget`,
-    { session_id: sessionId, refused_by: refusedBy, budget_owner: budgetOwner },
+    {
+      session_id: sessionId,
+      exchange_id: exchangeId,
+      refused_by: refusedBy,
+      budget_owner: budgetOwner,
+    },
   ];
 }
 

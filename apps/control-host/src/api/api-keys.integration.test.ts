@@ -196,7 +196,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     const versionId = detail.versions[0]?.id;
     const released = await send(
       "POST",
-      `/v1/agents/${detail.agent.id}/releases`,
+      `/v1/agents/${detail.agent.id}/settings`,
       asCookie(cookie),
       {
         version_id: versionId,
@@ -205,28 +205,28 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       },
     );
     expect(released.status).toBe(200);
-    const { release } = createAgentReleaseResponseSchema.parse(
+    const { settings } = createAgentReleaseResponseSchema.parse(
       await released.json(),
     );
-    // A session starts only on a release an activation approved.
+    // A session starts only on settings an activation approved.
     const activated = await send(
       "POST",
       `/v1/agents/${detail.agent.id}/activate`,
       asCookie(cookie),
-      { release_id: release.id, expected_revision: -1 },
+      { settings_id: settings.id, expected_revision: -1 },
     );
     expect(activated.status).toBe(200);
     const { receipt_id } = activateAgentResponseSchema.parse(
       await activated.json(),
     );
-    return { agentId: detail.agent.id, releaseId: release.id, receipt_id };
+    return { agentId: detail.agent.id, releaseId: settings.id, receipt_id };
   }
 
   async function issue(headers: HeadersInit, body: unknown) {
     return send("POST", "/v1/api-keys", headers, body);
   }
 
-  function createSession(headers: HeadersInit, agentReleaseId?: string) {
+  function createSession(headers: HeadersInit, agentId?: string) {
     return send(
       "POST",
       "/v1/sessions",
@@ -234,7 +234,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       {
         repository_id: "sample-app",
         message: "Review the change.",
-        ...(agentReleaseId ? { agent_release_id: agentReleaseId } : {}),
+        ...(agentId ? { agent_id: agentId } : {}),
       },
     );
   }
@@ -378,7 +378,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   });
 
   test("the agent's key creates sessions on its agent and reaches nothing else", async () => {
-    const own = await createSession(bearer(agentKey), releases.mine);
+    const own = await createSession(bearer(agentKey), agentIds.mine);
     expect(own.status).toBe(201);
     const { session_id, receipt_id } = createSessionResponseSchema.parse(
       await own.json(),
@@ -393,17 +393,17 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         .status,
     ).toBe(200);
 
-    const other = await createSession(bearer(agentKey), releases.owners);
+    const other = await createSession(bearer(agentKey), agentIds.owners);
     expect(other.status).toBe(403);
     expect(await errorOf(other)).toMatchObject({
       details: { reason_code: "agent_ceiling" },
     });
-    // Every session names its release: one without is a bad request.
+    // Every session names its agent: one without is a bad request.
     expect((await createSession(bearer(agentKey))).status).toBe(400);
     // The owner's session on another agent is out of its reach.
     const owners = await createSession(
       asCookie(cookies.owner),
-      releases.owners,
+      agentIds.owners,
     );
     const { session_id: ownersId, receipt_id: ownersReceiptId } =
       createSessionResponseSchema.parse(await owners.json());
@@ -483,7 +483,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   });
 
   test("no key renames a session, even the one its person made; the person's cookie does", async () => {
-    const made = await createSession(asCookie(cookies.member), releases.mine);
+    const made = await createSession(asCookie(cookies.member), agentIds.mine);
     expect(made.status).toBe(201);
     const { session_id } = createSessionResponseSchema.parse(await made.json());
     const titleOf = async () => {
@@ -521,12 +521,12 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     expect(await titleOf()).toBe("renamed by its person");
   });
 
-  test("an agent key that creates sessions finds its own agent's active release, and only that", async () => {
+  test("an agent key that creates sessions finds its own agent's active settings, and only that", async () => {
     const activated = await send(
       "POST",
       `/v1/agents/${agentIds.mine}/activate`,
       asCookie(cookies.member),
-      { release_id: releases.mine, expected_revision: 0 },
+      { settings_id: releases.mine, expected_revision: 0 },
     );
     expect(activated.status).toBe(200);
 
@@ -535,18 +535,18 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     const page = listUsableAgentsResponseSchema.parse(await listed.json());
     expect(page.next_cursor).toBeUndefined();
     expect(
-      page.items.map(({ id, active_release_id }) => ({
+      page.items.map(({ id, active_settings_id }) => ({
         id,
-        active_release_id,
+        active_settings_id,
       })),
-    ).toEqual([{ id: agentIds.mine, active_release_id: releases.mine }]);
+    ).toEqual([{ id: agentIds.mine, active_settings_id: releases.mine }]);
 
-    // The release alone names the connection and the repository.
+    // The agent alone names the connection and the repository.
     const created = await send(
       "POST",
       "/v1/sessions",
       { ...bearer(agentKey), "Idempotency-Key": crypto.randomUUID() },
-      { agent_release_id: releases.mine, message: "Review the change." },
+      { agent_id: agentIds.mine, message: "Review the change." },
     );
     expect(created.status).toBe(201);
     const { session_id } = createSessionResponseSchema.parse(
@@ -720,7 +720,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     expect((await send("GET", "/v1/auth/me", bearer(personal))).status).toBe(
       401,
     );
-    expect((await createSession(bearer(agentKey), releases.mine)).status).toBe(
+    expect((await createSession(bearer(agentKey), agentIds.mine)).status).toBe(
       201,
     );
   });

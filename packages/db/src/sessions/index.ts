@@ -1,5 +1,9 @@
-export { queueAchievementJudgment } from "./achievement-judgments.ts";
+export {
+  emptyAchievementsOf,
+  queueAchievementJudgment,
+} from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
@@ -15,13 +19,23 @@ export {
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
-export { readCheckpointPointer } from "./checkpoint-pointer.ts";
-export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
+export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
+export {
+  sessionCleanedUp,
+  sessionCleanedUpAt,
+  sessionCleanupHid,
+  sessionHiddenByAdmin,
+  sessionHidingOf,
+} from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
-export { givenUpContext } from "./context-restart.ts";
+export {
+  givenUpContext,
+  restartsContext,
+  reusableStamp,
+} from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
@@ -82,6 +96,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
@@ -136,8 +151,9 @@ export {
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
+  closeToPurge,
   emptyJoinedSlackTurns,
-  leaveToPurge,
+  endWorkspaceRetention,
   purgeSessionAgain,
   recordSessionPurge,
 } from "./purge-again.ts";
@@ -158,13 +174,16 @@ export {
 } from "./queue-samples.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
+  emptyFailuresOf,
   insertAcceptance,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,
+  insertRequestReceiptAs,
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  mergeReceiptResult,
   principalReceipt,
   receiptExists,
   receiptsWrittenWith,
@@ -220,6 +239,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
   type Condition,
@@ -285,7 +305,6 @@ export {
   sessionNarrowed,
   sessionRuntimeKind,
   sessionsJoined,
-  sessionsRowId,
   shareScopeOf,
   taskCloseReason,
   titleSources,
@@ -434,6 +453,16 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  assignWarm,
+  countSeats,
+  giveableWarm,
+  holdsExecutionSlot,
+  lockLaunchReservations,
+  readWarmSeats,
+  type WarmSeatState,
+  warmLaunchStore,
+} from "./warm-launches.ts";
 export {
   endedTurnMark,
   personStop,

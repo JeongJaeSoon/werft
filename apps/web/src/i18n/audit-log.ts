@@ -112,6 +112,7 @@ export const auditLogKo = {
     "개인 계정 연결을 쓸 수 없음",
   "auditLog.refusal.delivery_audience_outside": "볼 수 없는 사람에게 보내려 함",
   "auditLog.refusal.conversation_archived": "보관된 채널",
+  "auditLog.refusal.conversation_hidden": "숨긴 대화",
   "auditLog.refusal.listening_off": "듣기를 끈 채널",
   "auditLog.refusal.not_private_channel": "비공개 채널이 아님",
   "auditLog.refusal.not_channel_member": "채널에 없는 사람",
@@ -270,6 +271,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.delivery_audience_outside":
     "It would reach someone who may not see it",
   "auditLog.refusal.conversation_archived": "The channel is archived",
+  "auditLog.refusal.conversation_hidden": "The conversation is hidden",
   "auditLog.refusal.listening_off": "Listening is off in the channel",
   "auditLog.refusal.not_private_channel": "Not a private channel",
   "auditLog.refusal.not_channel_member": "Not in the channel",
@@ -423,6 +425,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
     "個人アカウントの連携を使えない",
   "auditLog.refusal.delivery_audience_outside": "閲覧できない人への送信",
   "auditLog.refusal.conversation_archived": "アーカイブ済みのチャンネル",
+  "auditLog.refusal.conversation_hidden": "非表示の会話",
   "auditLog.refusal.listening_off": "聞き取りがオフのチャンネル",
   "auditLog.refusal.not_private_channel": "非公開チャンネルではない",
   "auditLog.refusal.not_channel_member": "チャンネルにいない人",

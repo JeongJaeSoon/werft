@@ -412,9 +412,12 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
 
   async function requesterOf(
     sessionId: string,
-    id: string,
+    turnSequence: number | null,
   ): Promise<TailRequester | null> {
-    const turn = await deps.attribution.requesterOfPushRequest(sessionId, id);
+    const turn =
+      turnSequence === null
+        ? null
+        : await deps.attribution.requesterOfTurn(sessionId, turnSequence);
     if (turn === null) return null;
     if (turn.userId === null) return { kind: "none" };
     return {
@@ -424,17 +427,17 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     };
   }
 
-  async function tailFor(
-    source: Pick<PullRequestSource, "sessionId" | "id" | "gitCommit">,
-  ): Promise<string> {
-    const { sessionId, id, gitCommit } = source;
+  async function tailFor({
+    sessionId,
+    commit,
+    turnSequence,
+  }: PullRequestSource): Promise<string> {
     return pullRequestTail({
       sessionId,
       sessionUrl: sessionUrlOf(deps.consoleOrigin, sessionId),
-      commit: gitCommit,
-      pushRequestId: id,
+      commit,
       record: await deps.attribution.attribution(sessionId),
-      requester: await requesterOf(sessionId, id),
+      requester: await requesterOf(sessionId, turnSequence),
     });
   }
 
@@ -447,8 +450,6 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     body: string;
     source: PullRequestBodySource;
     template: PullRequestTemplateRecord | null;
-    /** A legacy `body` that was cut to fit. */
-    cut?: boolean;
   }> {
     if (hasStructuredFields(content)) {
       const read = await readRepositoryTemplate(forge);
@@ -493,7 +494,6 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
       template: null,
       body: withPullRequestTail(cleaned, tail),
       source: { kind: content.body === undefined ? "platform" : "agent" },
-      cut: cleaned !== cleanBody(text, Number.POSITIVE_INFINITY, redact),
     };
   }
 

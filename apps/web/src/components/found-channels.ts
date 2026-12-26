@@ -1,12 +1,10 @@
 import type { AnswerChannelsRead } from "@werft-ai/contracts";
 import { formatTableDateTime } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
+import { channelText } from "./channel-text.ts";
 
 // As many as the line Slack shows names; a test keeps it the contract's value.
 export const CHANNELS_NAMED = 3;
-
-export const channelName = (channel: { id: string; name: string | null }) =>
-  `#${channel.name ?? channel.id}`;
 
 /** The channels of a line that says where something was read or found. */
 export function useFoundChannels() {
@@ -25,7 +23,7 @@ export function useFoundChannels() {
     found_at === undefined
       ? null
       : {
-          channels: list(search.map(channelName)),
+          channels: list(search.map((channel) => channelText(t, channel))),
           day: formatTableDateTime(found_at, locale, { dateAlone: true }),
         };
   return { list, found };

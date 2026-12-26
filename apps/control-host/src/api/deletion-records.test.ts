@@ -258,6 +258,27 @@ describe("the deletion records when the api starts", () => {
     expect(await schema.deletionsReplayed(db)).toBe(true);
   });
 
+  test("the start on a restored database says how many booked deletions it let go", async () => {
+    await client.exec(`
+      WITH w AS (INSERT INTO workspaces (id, slug, name)
+        VALUES (gen_random_uuid(), 'restored', 'ws') RETURNING id)
+      INSERT INTO hidden_conversations (id, workspace_id, session_id, state,
+        reason, hider_saw, hidden_at, delete_reason, delete_after)
+      SELECT gen_random_uuid(), id, gen_random_uuid(), 'delete_scheduled',
+        'mistake', true, now(), 'other', now() + interval '3 days' FROM w`);
+    await client.exec("UPDATE deletion_replay SET written_in = '0'");
+    const log = logged();
+    await start(await bucket(), log);
+    await start(await bucket(), log);
+    expect(log.lines()).toEqual([
+      [
+        "warn",
+        "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations stay hidden, and their workspaces' primary owners are told",
+      ],
+    ]);
+    expect(log.text()).toContain('"conversations":1');
+  });
+
   /** Two records, and a store and database that fail where they are told to. */
   async function failingRecords() {
     const s3 = await bucket();

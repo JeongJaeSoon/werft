@@ -189,6 +189,8 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /** Whether an admin hid it with its conversation. Read now, never cached. */
+  hiddenByAdmin(sessionId: string): Promise<boolean>;
   /**
    * Whether the session's requester was disabled and the frozen list may
    * show it: false for one the cleanup hid. Read now, never cached.

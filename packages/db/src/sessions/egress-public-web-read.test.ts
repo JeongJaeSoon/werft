@@ -71,7 +71,7 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A claimed attempt of its agent's workspace, and its `egress_report` token. */
+/** A claimed attempt of its agent's workspace, and its egress trace ID. */
 async function asking() {
   const worker = await claimedSession(db, gateway, OWNER, {});
   const [agent] = await db

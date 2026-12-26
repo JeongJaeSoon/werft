@@ -1,5 +1,6 @@
 import {
   type ConversationKind,
+  type ConversationTopicId,
   type ListAuditTargetsResponse,
   type NewSessionShareScope,
   type PendingRequestKind,
@@ -33,6 +34,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   type SQL,
   sql,
@@ -40,7 +42,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
-import { listedTurns } from "../conversations/index.ts";
+import { auditRowHiddenAt, listedTurns } from "../conversations/index.ts";
 import {
   decodeAuditTargetCursor,
   encodeAuditTargetCursor,
@@ -70,7 +72,10 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionCleanupHid,
   sessionFrozen,
+  sessionHiddenByAdmin,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, agentUsable, workspaceManager } from "./administers.ts";
@@ -225,6 +230,10 @@ export function sessionVisibleTo(
 ): SQL {
   return withinShare(db, viewer, act, doorOpenTo(viewer), ofThousands);
 }
+
+/** `sessionVisibleTo` of a session neither the cleanup nor an admin hid. */
+export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
+  sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
 // The door of where the session was asked for. A share still the channel's
 // holds its members alone, though the channel is public now.
@@ -857,6 +866,12 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
+    async hiddenByAdmin(sessionId) {
+      return (
+        UUID.test(sessionId) && (await sessionHidingOf(db, sessionId)) !== null
+      );
+    },
+
     async frozen(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return false;
       const [row] = await db
@@ -978,7 +993,12 @@ export function createPostgresSessionShareStore(
         })
         .from(sessions)
         .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
-        .where(eq(sessions.ownerId, ownerId))
+        .where(
+          and(
+            eq(sessions.ownerId, ownerId),
+            not(sessionHiddenByAdmin(sessions.id)),
+          ),
+        )
         .orderBy(desc(sessions.createdAt), desc(sessions.id))
         .limit(limit);
       return rows.map(({ scope, revision, ...row }) => ({
@@ -996,8 +1016,12 @@ export function createPostgresSessionShareStore(
 }
 
 type AuditTargetRow = {
+  /** The topic's, the session's, or the conversation's for the rest of it. */
+  row_id: string;
   id: string;
+  topic_id: ConversationTopicId | null;
   at: string;
+  hidden_at: Date | string | null;
   agent_id: string | null;
   conversation_kind: ConversationKind | null;
   turn_count: number;
@@ -1006,8 +1030,9 @@ type AuditTargetRow = {
   frozen: boolean;
 };
 
-// Conversations and sessions paged as one list on (last activity, id). A
-// session branch row has no conversation_kind.
+// Conversations, a row for each thread or topic and one for what is in none,
+// and sessions, paged as one list on (last activity, row id). A session
+// branch row has no conversation_kind.
 async function auditTargetsPage(
   db: Database,
   input: Parameters<SessionShareStore["auditTargets"]>[0],
@@ -1018,31 +1043,34 @@ async function auditTargetsPage(
   const rows = rowsOf<AuditTargetRow>(
     await db
       .execute(sql`
-        SELECT t.id, to_char(t.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+        SELECT t.row_id, t.id, t.topic_id,
+          to_char(t.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+          ${auditRowHiddenAt} AS hidden_at,
           t.agent_id, t.conversation_kind, t.turn_count, t.status,
           t.share_scope, t.frozen
         FROM (
-          SELECT c.id, coalesce(n.last_at, c.created_at) AS at, c.agent_id,
+          SELECT coalesce(n.topic_id, c.id) AS row_id, c.id, n.topic_id,
+            n.last_at AS at, c.agent_id,
             c.kind AS conversation_kind, n.turn_count, NULL::text AS status,
             NULL::text AS share_scope, false AS frozen
           FROM ${conversations} c
           CROSS JOIN LATERAL (
-            SELECT count(*)::int AS turn_count, max(ct.created_at) AS last_at
+            SELECT ct.topic_id, count(*)::int AS turn_count,
+              max(ct.created_at) AS last_at,
+              bool_or(ct.requester_kind = 'user'
+                AND ct.requester_id = ${input.userId}) AS asked
             FROM ${conversationTurns} ct
             WHERE ct.conversation_id = c.id AND ct.agent_id = c.agent_id
               AND ${listedTurns(input.workspaceId)}
+            GROUP BY ct.topic_id
           ) n
           WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
             c.person_user_id = ${input.userId}::uuid
-            OR (c.kind = 'channel'
-              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'
-              AND EXISTS (SELECT 1 FROM ${conversationTurns}
-                WHERE ${conversationTurns.conversationId} = c.id
-                  AND ${conversationTurns.requesterKind} = 'user'
-                  AND ${conversationTurns.requesterId} = ${input.userId}))
+            OR (c.kind = 'channel' AND n.asked
+              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
           )
           UNION ALL
-          SELECT ${sessions.id},
+          SELECT ${sessions.id}, ${sessions.id}, NULL::uuid,
             coalesce(${sessions.lastTurnAt}, ${sessions.createdAt}),
             (SELECT ${agentReleases.agentId} FROM ${agentReleases}
               WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
@@ -1054,11 +1082,13 @@ async function auditTargetsPage(
           FROM ${sessions}
           WHERE ${sessions.ownerId} = ${input.ownerId}
             AND ${sessions.createdByUserId} = ${input.userId}::uuid
-            AND NOT ${sessionCleanedUp(sessions.id)}
-            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE)
+            AND NOT ${sessionCleanupHid(sessions.id)}
+            -- One an admin hid is read here alone, whoever could see it.
+            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE
+              OR ${sessionHiddenByAdmin(sessions.id)})
         ) t
-        ${cursor ? sql`WHERE (t.at, t.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
-        ORDER BY t.at DESC, t.id DESC
+        ${cursor ? sql`WHERE (t.at, t.row_id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
+        ORDER BY t.at DESC, t.row_id DESC
         LIMIT ${input.limit + 1}`)
       .catch(rethrowCursorCastError),
   );
@@ -1069,6 +1099,8 @@ async function auditTargetsPage(
       const shared = {
         id: row.id,
         last_activity_at: row.at,
+        hidden_at:
+          row.hidden_at === null ? null : new Date(row.hidden_at).toISOString(),
       };
       return row.conversation_kind === null
         ? {
@@ -1082,6 +1114,7 @@ async function auditTargetsPage(
         : {
             ...shared,
             kind: "conversation" as const,
+            topic_id: row.topic_id,
             conversation_kind: row.conversation_kind,
             agent_id: row.agent_id as string,
             turn_count: row.turn_count,
@@ -1089,7 +1122,7 @@ async function auditTargetsPage(
     }),
     next_cursor:
       rows.length > input.limit && last
-        ? encodeAuditTargetCursor({ at: last.at, id: last.id })
+        ? encodeAuditTargetCursor({ at: last.at, id: last.row_id })
         : null,
   };
 }

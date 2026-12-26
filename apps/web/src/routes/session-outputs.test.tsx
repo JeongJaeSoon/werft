@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import type {
-  ListPushRequestsResponse,
   ListSessionOutputsResponse,
   SessionDetail,
   SessionGitHubAttribution,
   SessionGitHubRefusal,
   SessionOutcome,
+  SessionPush,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -1091,70 +1091,35 @@ describe("the session's GitHub work", () => {
     ...detail,
     repository: { id: "demo", full_name: "acme/demo", branch: "main" },
   };
-  const actor = {
-    principal: { kind: "api_key" as const, id: "key-1" },
-    actor_user_id: null,
-    agent_id: null,
-  };
-  const request = {
-    id: "019a0000-0000-7000-8000-0000000000a1",
+  const COMMIT = "a".repeat(40);
+  const pushTo = (
+    ref: string,
+    fields: Partial<SessionPush> = {},
+  ): SessionPush => ({
+    id: crypto.randomUUID(),
     session_id: SESSION_ID,
+    turn_id: "1",
     repository_id: "demo",
-    checkpoint_revision: 2,
-    git_commit: "a".repeat(40),
-    target_branch: `agent/${SESSION_ID}`,
-    state: "pushed" as const,
-    requested_by: actor,
-    requested_at: AT,
-    resolved_by: null,
-    resolved_at: null,
-    resolution_reason: null,
-    request_receipt_id: "019a0000-0000-7000-8000-0000000000b1",
-    resolution_receipt_id: null,
-    finished_at: AT,
-    push_receipt_id: null,
-    push_error: null,
-    origin: "intent" as const,
-    flow: "actions" as const,
-    pr_state: "opening" as const,
-    pr_error: null,
-    pr_number: null,
-    pr_url: null,
-  };
-  const intent = (
-    id: string,
-    fields: Partial<ListPushRequestsResponse["intents"][number]>,
-  ) => ({
-    id: `019a0000-0000-7000-8000-0000000000${id}`,
-    session_id: SESSION_ID,
-    repository_id: "demo",
-    target_branch: `agent/${SESSION_ID}`,
-    status: "deferred" as const,
-    refusal_code: null,
-    push_request_id: null,
-    source_ref: null,
-    created_at: AT,
+    ref,
+    previous_commit: null,
+    commit: COMMIT,
+    state: "pushed",
+    reason: null,
+    sent_at: AT,
     ...fields,
   });
-  function working(answer: ListPushRequestsResponse) {
+  const SESSION_REF = `refs/heads/agent/${SESSION_ID}`;
+  function working(items: SessionPush[]) {
     return {
       ...routes(() => json(200, outputs)),
       [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, withRepository),
-      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () => json(200, answer),
+      [`GET /v1/sessions/${SESSION_ID}/pushes`]: () => json(200, { items }),
     };
   }
 
   test("pushes and pull requests are rows of the outputs tab, not a card under the chat", async () => {
-    const opened = {
-      ...request,
-      id: "019a0000-0000-7000-8000-0000000000a7",
-      target_branch: "feature/opened",
-      pr_state: "opened" as const,
-      pr_number: 7,
-      pr_url: "https://github.com/acme/demo/pull/7",
-    };
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [request, opened], intents: [] }),
+      ...working([pushTo(SESSION_REF)]),
       // Nothing else to count.
       [`GET /v1/sessions/${SESSION_ID}/outputs`]: () =>
         json(200, {
@@ -1218,8 +1183,6 @@ describe("the session's GitHub work", () => {
       .getByText(/^acme\/demo ← agent\//)
       .closest("li");
     expect(row?.getAttribute("data-slot")).toBe("output-row");
-    // The opened pull request is one row, its own, not the push's again.
-    expect(within(area).queryByText(/feature\/opened/)).toBeNull();
     expect(
       within(panel).getAllByRole("link", { name: "Retry failed payments" }),
     ).toHaveLength(1);
@@ -1233,110 +1196,31 @@ describe("the session's GitHub work", () => {
     ).toBeTruthy();
   });
 
-  test("lists a request with its PR stage, a waiting intent, and why an ended one ended; an intent that became a request is not listed twice", async () => {
+  test("the pushes to one branch are one row, the newest, with the earlier ones behind a toggle", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
-      working({
-        items: [request],
-        intents: [
-          intent("c1", { status: "deferred" }),
-          intent("c2", {
-            status: "failed",
-            refusal_code: "pinned_source_invalid",
-          }),
-          intent("c3", { status: "cancelled", refusal_code: "session_closed" }),
-          intent("c4", { status: "requested", push_request_id: request.id }),
-        ],
-      }),
+      working([
+        pushTo(SESSION_REF),
+        pushTo(SESSION_REF, { state: "refused", reason: "a secret was found" }),
+        pushTo(SESSION_REF, { state: "sent" }),
+      ]),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    // Same branch: the newest row shows and the rest sit behind one toggle.
     expect(within(area).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(area).queryByText("a secret was found")).toBeNull();
     await (await setupUser()).click(
       within(area).getByRole("button", {
-        name: "같은 브랜치의 이전 push 3건 보기",
+        name: "같은 이름의 이전 push 2건 보기",
       }),
     );
-    const rows = within(area).getAllByRole("listitem");
-    expect(rows).toHaveLength(5);
-    expect(within(area).getByText("push됨")).toBeDefined();
-    expect(within(area).getByText("PR 여는 중")).toBeDefined();
-    expect(within(area).getByText("작업이 끝나기를 기다리는 중")).toBeDefined();
-    expect(
-      within(area).getByText(/작업이 끝난 때의 상태가 저장되지 않아/),
-    ).toBeDefined();
-    expect(within(area).getByText(/세션이 먼저 닫혔습니다/)).toBeDefined();
-  });
-
-  test("an opened PR links to its number; a failed stage says why; a PR address that is not https is not a link", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      working({
-        items: [
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000a2",
-            pr_state: "opened",
-            pr_number: 7,
-            pr_url: "https://github.com/acme/demo/pull/7",
-          },
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000a3",
-            pr_state: "failed",
-            pr_error: "head_moved",
-          },
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000a4",
-            pr_state: "opened",
-            pr_number: 8,
-            pr_url: "javascript:alert(1)",
-          },
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000a5",
-            pr_state: "cancelled",
-            pr_error: "push_failed",
-          },
-        ],
-        intents: [],
-      }),
-    );
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    await (await setupUser()).click(
-      within(area).getByRole("button", {
-        name: "같은 브랜치의 이전 push 3건 보기",
-      }),
-    );
-    const link = within(area).getByRole("link", { name: "PR #7" });
-    expect(link.getAttribute("href")).toBe(
-      "https://github.com/acme/demo/pull/7",
-    );
-    expect(link.getAttribute("rel")).toContain("noreferrer");
-    expect(within(area).queryByRole("link", { name: "PR #8" })).toBeNull();
-    expect(
-      within(area).getByText(/브랜치가 push한 commit을 가리키지 않아/),
-    ).toBeDefined();
-    expect(within(area).queryByText(/push_failed/)).toBeNull();
-    expect(within(area).getByText("PR 실패")).toBeDefined();
-    expect(within(area).getByText("PR 취소됨")).toBeDefined();
+    expect(within(area).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(area).getByText("a secret was found")).toBeDefined();
   });
 
   test("a session branch shows its first block with the whole name as the title; another branch is its own group", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
-      working({
-        items: [
-          request,
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000a9",
-            target_branch: "feature/login",
-          },
-        ],
-        intents: [],
-      }),
+      working([pushTo(SESSION_REF), pushTo("refs/heads/feature/login")]),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
     expect(within(area).getAllByRole("listitem")).toHaveLength(2);
@@ -1348,10 +1232,7 @@ describe("the session's GitHub work", () => {
 
   test("a session with only attached repositories is asked and shows each push under its owner/repo name", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({
-        items: [{ ...request, repository_id: "shop" }],
-        intents: [],
-      }),
+      ...working([pushTo(SESSION_REF, { repository_id: "shop" })]),
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, {
           ...detail,
@@ -1363,243 +1244,79 @@ describe("the session's GitHub work", () => {
     });
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
     expect(within(area).getByText("acme/shop ← agent/0f8b6a52…")).toBeDefined();
-    expect(api.calls.some((call) => call.path.endsWith("/push-requests"))).toBe(
-      true,
-    );
+    expect(api.calls.some((call) => call.path.endsWith("/pushes"))).toBe(true);
   });
 
-  test("a request left waiting for a person has no buttons and waits to be closed", async () => {
+  test("a push says how it ended: taken, not known yet, a name removed, or refused with why", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
-      working({
-        items: [{ ...request, state: "requested" as const, pr_state: null }],
-        intents: [],
-      }),
+      working([
+        pushTo("refs/heads/feature/taken"),
+        pushTo("refs/heads/feature/sent", { state: "sent" }),
+        pushTo("refs/heads/feature/gone", { commit: null }),
+        pushTo("refs/tags/v1.2.0"),
+        pushTo("refs/heads/feature/refused", {
+          state: "refused",
+          reason: "GitHub refused the push: this branch is protected",
+        }),
+        pushTo("refs/heads/feature/updated", {
+          state: "refused",
+          commit: null,
+          reason: "server_updated",
+        }),
+        pushTo("refs/heads/feature/no-pr", {
+          reason: "pull_request_not_opened",
+        }),
+        pushTo("refs/heads/feature/pr-unknown", {
+          reason: "pull_request_unknown",
+        }),
+      ]),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    expect(within(area).getByText("처리 대기")).toBeDefined();
-    expect(within(area).queryAllByRole("button")).toEqual([]);
-  });
-
-  test("a push that failed says why it did, once, and speaks of the archive and write access only when the remote refused it", async () => {
-    const failed = (
-      branch: string,
-      push_error: string | null,
-      fields: Partial<ListPushRequestsResponse["items"][number]> = {},
-    ) => ({
-      ...request,
-      id: crypto.randomUUID(),
-      target_branch: branch,
-      state: "failed" as const,
-      pr_state: null,
-      push_error,
-      ...fields,
-    });
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      working({
-        items: [
-          failed("feature/author", "attribution_mismatch", {
-            pr_state: "cancelled",
-            pr_error: "attribution_mismatch",
-          }),
-          failed("feature/ahead", "non_fast_forward"),
-          failed("feature/refused", "remote_rejected"),
-          failed("feature/broken", "push_failed"),
-          // From a server that does not say why yet.
-          failed("feature/old", null),
-          failed("feature/closed", "repository_not_allowed", {
-            state: "rejected",
-          }),
-          // Still tried again: nothing to say yet.
-          failed("feature/retrying", null, {
-            state: "pushed",
-            pr_state: "due",
-            pr_error: "forge_failed",
-          }),
-        ],
-        intents: [],
-      }),
-    );
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    const notes = within(area)
+    const rows = within(area)
       .getAllByRole("listitem")
       .map((row) => {
-        const branch = row.querySelector("[title^='feature/']");
-        const said = [...row.querySelectorAll("[data-slot='output-row-note']")];
+        const lines =
+          row.querySelector('[data-slot="output-row-lines"]')?.children ?? [];
+        const [target, meta, note] = [...lines].map(
+          (line) => line.textContent ?? "",
+        );
         return [
-          branch?.getAttribute("title"),
-          said.map((note) => note.textContent?.split(/[.,]/)[0]),
+          target?.replace("acme/demo ← ", ""),
+          // Without when it was, which ends the line.
+          [meta?.replace(/ · [^·]*$/, ""), note ?? null],
         ];
       });
-    expect(Object.fromEntries(notes)).toEqual({
-      "feature/author": [
-        "새 commit의 작성자가 이 세션의 commit에 있어야 할 표기와 다릅니다",
+    const commit = COMMIT.slice(0, 7);
+    expect(Object.fromEntries(rows)).toEqual({
+      "feature/taken": [`push됨 · ${commit}`, null],
+      "feature/sent": [`보냈고 결과는 아직 모름 · ${commit}`, null],
+      "feature/gone": ["삭제됨", null],
+      "v1.2.0": [`push됨 · ${commit}`, null],
+      "feature/refused": [
+        `push 안 됨 · ${commit}`,
+        "GitHub refused the push: this branch is protected",
       ],
-      "feature/ahead": ["원격 브랜치가 앞서 있어서 덮어쓰지 않았습니다"],
-      "feature/refused": ["GitHub가 push를 받지 않았습니다"],
-      "feature/broken": ["진행하다 실패했고 원인은 확인하지 못했습니다"],
-      "feature/old": ["진행하다 실패했고 원인은 확인하지 못했습니다"],
-      "feature/closed": ["이 에이전트는 이 저장소에 push할 수 없습니다"],
-      "feature/retrying": [],
+      "feature/updated": [
+        "push 안 됨",
+        "업데이트하면서 이 요청은 올라가지 않았습니다. 이어서 말하면 다시 올립니다.",
+      ],
+      "feature/no-pr": [
+        `push됨 · ${commit}`,
+        "push는 됐지만 업데이트하면서 PR은 열리지 않았습니다. 이어서 말하면 PR을 엽니다.",
+      ],
+      "feature/pr-unknown": [
+        `push됨 · ${commit}`,
+        "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
+      ],
     });
-    expect(within(area).getAllByText(/보관|쓰기 권한/)).toHaveLength(1);
-  });
-
-  test("every row has the same lines: target, then its states, commit and what the time is of, with the exact time behind it; and no row has buttons", async () => {
-    const RESOLVED = "2026-10-11T08:20:00.000Z";
-    const FINISHED = "2026-10-11T08:30:00.000Z";
-    const on = (
-      branch: string,
-      id: string,
-      fields: Partial<ListPushRequestsResponse["items"][number]>,
-    ) => ({
-      ...request,
-      id: `019a0000-0000-7000-8000-0000000000${id}`,
-      target_branch: branch,
-      ...fields,
-    });
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      working({
-        items: [
-          on("feature/wait", "d1", {
-            state: "requested",
-            finished_at: null,
-            pr_state: null,
-          }),
-          on("feature/approved", "d2", {
-            state: "pushing",
-            resolved_at: RESOLVED,
-            finished_at: null,
-            pr_state: null,
-          }),
-          on("feature/rejected", "d3", {
-            state: "rejected",
-            resolved_at: RESOLVED,
-            finished_at: null,
-            pr_state: null,
-          }),
-          on("feature/pr", "d4", {
-            state: "pushed",
-            resolved_at: RESOLVED,
-            finished_at: FINISHED,
-            pr_state: "opened",
-            pr_number: 9,
-            pr_url: "https://github.com/acme/demo/pull/9",
-          }),
-          on("feature/failed", "d5", {
-            state: "failed",
-            push_error: "remote_rejected",
-            resolved_at: RESOLVED,
-            finished_at: FINISHED,
-            pr_state: null,
-          }),
-          // An approval written before its time was kept says the request's.
-          on("feature/old", "d6", {
-            state: "approved",
-            resolved_at: null,
-            finished_at: null,
-            pr_state: null,
-          }),
-        ],
-        intents: [
-          intent("e1", {
-            target_branch: "feature/ended",
-            status: "cancelled",
-            refusal_code: "session_closed",
-          }),
-        ],
-      }),
-    );
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    const rowOf = (branch: string) => {
-      const row = within(area).getByText(`acme/demo ← ${branch}`).closest("li");
-      if (row === null) throw new Error(`no row for ${branch}`);
-      return row;
-    };
-    const lines = (row: HTMLElement) =>
-      [
-        ...(row.querySelector('[data-slot="output-row-lines"]')?.children ??
-          []),
-      ].map((line) => line.textContent ?? "");
-    const timeOf = (row: HTMLElement) => {
-      const time = row.querySelector("time");
-      return {
-        at: time?.getAttribute("datetime"),
-        exact: document.getElementById(
-          time?.getAttribute("aria-describedby") ?? "",
-        )?.textContent,
-      };
-    };
-    const commit = request.git_commit.slice(0, 7);
-    const expected: [string, string, string, string][] = [
-      ["feature/wait", "요청 ", AT, "2026년 10월 11일 17:14:02 GMT+9"],
-      [
-        "feature/approved",
-        "승인 ",
-        RESOLVED,
-        "2026년 10월 11일 17:20:00 GMT+9",
-      ],
-      [
-        "feature/rejected",
-        "거절 ",
-        RESOLVED,
-        "2026년 10월 11일 17:20:00 GMT+9",
-      ],
-      ["feature/pr", "push ", FINISHED, "2026년 10월 11일 17:30:00 GMT+9"],
-      [
-        "feature/failed",
-        "push 실패 ",
-        FINISHED,
-        "2026년 10월 11일 17:30:00 GMT+9",
-      ],
-      ["feature/old", "요청 ", AT, "2026년 10월 11일 17:14:02 GMT+9"],
-    ];
-    for (const [branch, label, at, exact] of expected) {
-      const row = rowOf(branch);
-      const [first, second] = lines(row);
-      expect(first?.startsWith(`acme/demo ← ${branch}`)).toBe(true);
-      expect(second).toContain(` · ${commit} · ${label}`);
-      expect(timeOf(row)).toEqual({ at, exact });
-    }
-    expect(lines(rowOf("feature/pr"))[1]).toContain("PR #9");
-    expect(lines(rowOf("feature/failed"))[2]).toMatch(
-      /^GitHub가 push를 받지 않았습니다/,
-    );
-    // An intent has no commit: its second line is its state and time, then
-    // why it ended.
-    const ended = rowOf("feature/ended");
-    expect(lines(ended)[1]?.startsWith("취소됨 · 요청 ")).toBe(true);
-    expect(lines(ended)[2]).toBe(
-      "세션이 먼저 닫혔습니다. 아직 필요하면 새 세션에서 요청하세요.",
-    );
-    expect(timeOf(ended).at).toBe(AT);
-
     // No row has buttons: no person decides a push.
     expect(within(area).queryAllByRole("button")).toEqual([]);
   });
 
-  test("an older server's answer, with no intents and no pr_state, still lists the request without a stage", async () => {
-    const {
-      flow: _flow,
-      origin: _origin,
-      pr_state: _stage,
-      ...older
-    } = request;
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      working({ items: [older] } as unknown as ListPushRequestsResponse),
-    );
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    expect(within(area).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(area).getByText("push됨")).toBeDefined();
-    expect(within(area).queryByText("PR 여는 중")).toBeNull();
-  });
-
-  test("nothing is shown for a session with no push work, and a session without a repository is not asked", async () => {
+  test("nothing is shown for a session with no push, and a session without a repository is not asked", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [], intents: [] }),
+      ...working([]),
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, repository: null, repository_id: null }),
     });
@@ -1608,9 +1325,7 @@ describe("the session's GitHub work", () => {
     expect(
       screen.queryByRole("region", { name: "GitHub 작업", hidden: true }),
     ).toBeNull();
-    expect(api.calls.some((call) => call.path.endsWith("/push-requests"))).toBe(
-      false,
-    );
+    expect(api.calls.some((call) => call.path.endsWith("/pushes"))).toBe(false);
   });
 });
 
@@ -1756,8 +1471,7 @@ describe("the session's changed files", () => {
           repository: { id: "demo", full_name: "acme/demo", branch: "main" },
         }),
       [`GET /v1/sessions/${SESSION_ID}/checkpoints`]: answer,
-      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () =>
-        json(200, { items: [], intents: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/pushes`]: none,
       [`GET /v1/sessions/${SESSION_ID}/outcomes`]: none,
       [`GET /v1/sessions/${SESSION_ID}/github/refusals`]: none,
       [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>

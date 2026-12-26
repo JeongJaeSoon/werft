@@ -130,7 +130,9 @@ describe("HttpConversationTurnSource", () => {
           "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
+          "hide_ask",
           "beats_at_once",
+          "telemetry",
         ],
       },
     });

@@ -409,7 +409,9 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "tasks_read_files",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
+      "telemetry",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -623,7 +625,9 @@ describe("the repository read tools a conversation turn carries", () => {
       "tasks_read_files",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
+      "telemetry",
     ]);
   });
 });

@@ -3,7 +3,6 @@ import {
   Api,
   bash,
   deleteMadeAgents,
-  type ErrorBody,
   e2eStack,
   poll,
   type SessionDetail,
@@ -180,37 +179,6 @@ describe("sessions without a repository", () => {
       expect(session.checkpoint_revision).not.toBeNull();
       console.log(
         `none Q&A ${sessionId}: checkpoint_revision ${session.checkpoint_revision}`,
-      );
-    },
-    TIMEOUT,
-  );
-
-  test(
-    "a push request is 409 PUSH_SOURCE_MISSING and leaves a failed receipt",
-    async () => {
-      const created = await createWithoutRepository(
-        scripted(spec("push"), [], "nothing to push"),
-      );
-      const sessionId = created.body.session_id;
-      await completedWithCheckpoint(sessionId, "1");
-      const push = await api.request<ErrorBody>(
-        "POST",
-        `/v1/sessions/${sessionId}/push-requests`,
-        {},
-      );
-      expect(push.status).toBe(409);
-      expect(push.body.error.code).toBe("PUSH_SOURCE_MISSING");
-      expect(push.body.error.details).toMatchObject({
-        refusal: "no_repository",
-      });
-      const receiptId = String(push.body.error.details?.receipt_id);
-      expect(await api.receipt(receiptId)).toMatchObject({
-        operation: "request_push",
-        status: "failed",
-        result: { verdict: "refuse", refusal: "no_repository" },
-      });
-      console.log(
-        `none push ${sessionId}: 409 PUSH_SOURCE_MISSING, receipt ${receiptId} failed`,
       );
     },
     TIMEOUT,

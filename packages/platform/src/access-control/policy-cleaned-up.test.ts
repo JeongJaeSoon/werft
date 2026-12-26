@@ -58,6 +58,7 @@ function policy(cleanedUp: Date | null) {
         creatorApiKeyId: null,
       }),
       cleanedUp: async (_owner, id) => (id === SESSION ? cleanedUp : null),
+      hiddenByAdmin: async () => false,
     },
     decisions: { record: async () => {} },
   });

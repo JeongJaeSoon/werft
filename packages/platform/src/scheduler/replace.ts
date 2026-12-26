@@ -15,6 +15,7 @@ import {
   type PassContext,
   pinnedTo,
   refOf,
+  resourceRefOf,
   seenIncarnation,
   storedIntentOf,
 } from "./pass-context.ts";
@@ -258,7 +259,7 @@ export async function teardown(
     // the recorded replacement without counting another — if it can tell
     // the old resource by its revoked credential. One built before that
     // label cannot be told apart, so it is waited on as before.
-    outcome = await backend.terminate(ref, {
+    outcome = await backend.terminate(resourceRefOf(execution), {
       ...pinnedTo(observed),
       waitForExit: !execution.claimed && observed.credentialFingerprint == null,
     });

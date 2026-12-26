@@ -9,6 +9,7 @@ import type {
   AgentListItem,
   AnswerChannelsRead,
   DmConversationMessage,
+  DmHiddenTopic,
   DmMessage,
   ListDmMessagesResponse,
   ReadDmTopicResponse,
@@ -39,8 +40,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
-import { channelName, useFoundChannels } from "../components/found-channels.ts";
+import { channelText } from "../components/channel-text.ts";
+import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  HiddenTopicText,
+  MissingTopic,
+  TopicHideRequest,
+} from "../components/own-conversation-hiding.tsx";
 import { SessionStateText } from "../components/session-state.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -66,6 +73,7 @@ const MESSAGES_PAGE = 20;
 interface MessagesPage {
   readonly messages: readonly DmConversationMessage[];
   readonly next_cursor: string | null;
+  readonly hidden_topics?: readonly DmHiddenTopic[] | undefined;
   readonly open: boolean;
   readonly dm_enabled?: boolean | undefined;
   readonly rollout_on?: boolean | undefined;
@@ -151,6 +159,17 @@ export function DmConversation({
     .reverse()
     .flatMap((page) => page.messages);
   const last = messages.at(-1);
+  // One from before the messages read so far waits for its own page.
+  const hiddenTopics = (read.data?.pages[0]?.hidden_topics ?? []).filter(
+    ({ started_at }) =>
+      !read.hasNextPage ||
+      Date.parse(started_at) >= Date.parse(messages[0]?.sent_at ?? started_at),
+  );
+  const lastHidden = hiddenTopics.at(-1);
+  const newestHidden =
+    lastHidden !== undefined &&
+    (last === undefined ||
+      Date.parse(lastHidden.started_at) > Date.parse(last.sent_at));
   const follow = useFollowEnd(
     `${agentId}/${topicId ?? ""}`,
     `${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`,
@@ -178,8 +197,15 @@ export function DmConversation({
   if (topicId !== null && isApiError(read.error, "NOT_FOUND")) {
     return (
       <div data-status="not-found" className="flex flex-col items-start gap-1">
-        <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
-        <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+        <MissingTopic
+          topicId={topicId}
+          notFound={
+            <>
+              <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
+              <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+            </>
+          }
+        />
         <WholeConversation agentId={agentId} />
       </div>
     );
@@ -229,10 +255,14 @@ export function DmConversation({
             {t("dm.messages.earlier")}
           </Button>
         ) : null}
-        {messages.length === 0 ? (
+        {messages.length === 0 && hiddenTopics.length === 0 ? (
           <EmptyState size="sm" title={t("dm.messages.none")} />
         ) : (
-          <Messages agent={agent} messages={messages} />
+          <Messages
+            agent={agent}
+            messages={messages}
+            hiddenTopics={hiddenTopics}
+          />
         )}
       </section>
       <div className="sticky bottom-0 bg-surface pb-4">
@@ -240,8 +270,10 @@ export function DmConversation({
           agentId={agentId}
           place={topicId ?? (fresh ? "new" : "stream")}
           // The conversation goes on in its newest topic; the first message
-          // of all opens one.
-          topicId={topicId ?? (fresh ? null : (last?.topic_id ?? null))}
+          // of all, or after a newest one that is hidden, opens one.
+          topicId={
+            topicId ?? (fresh || newestHidden ? null : (last?.topic_id ?? null))
+          }
           off={!dmOn(newest)}
           notOn={!rolloutOn(newest)}
           budgetZero={Boolean(agent.awaiting_budget)}
@@ -298,10 +330,12 @@ function Time({ at, now }: { readonly at: string; readonly now: number }) {
 
 /** Where a run of one topic's messages begins: when, and the way to it in Slack. */
 function TopicStart({
+  topicId,
   other,
   messages,
   now,
 }: {
+  readonly topicId: string;
   /** The messages above are of another topic. */
   readonly other: boolean;
   readonly messages: readonly DmConversationMessage[];
@@ -330,6 +364,7 @@ function TopicStart({
             </Link>
           </>
         ) : null}
+        <TopicHideRequest topicId={topicId} />
       </Text>
     </li>
   );
@@ -338,9 +373,12 @@ function TopicStart({
 function Messages({
   agent,
   messages,
+  hiddenTopics,
 }: {
   readonly agent: AgentListItem;
   readonly messages: readonly DmConversationMessage[];
+  /** Oldest first, each drawn where it began. */
+  readonly hiddenTopics: readonly DmHiddenTopic[];
 }) {
   const { t } = useI18n();
   const me = useMe()?.user?.display_name ?? t("members.you");
@@ -348,6 +386,20 @@ function Messages({
   const now = useNowFor(outcomes);
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
+  /** The hidden topics that began after one message and before another. */
+  const hiddenIn = (after: string | undefined, before: string | undefined) =>
+    hiddenTopics
+      .filter(
+        ({ started_at }) =>
+          (after === undefined || Date.parse(started_at) > Date.parse(after)) &&
+          (before === undefined ||
+            Date.parse(started_at) <= Date.parse(before)),
+      )
+      .map((topic) => (
+        <li key={`h-${topic.topic_id}`} className="text-center">
+          <HiddenTopicText {...topic} />
+        </li>
+      ));
   return (
     <ChatList aria-label={t("dm.messages.title")}>
       {messages.flatMap((message, index) => {
@@ -377,6 +429,7 @@ function Messages({
           items.unshift(
             <TopicStart
               key={`t-${key}`}
+              topicId={message.topic_id}
               other={index > 0}
               messages={messages.slice(index, end === -1 ? undefined : end)}
               now={now}
@@ -429,8 +482,12 @@ function Messages({
             </li>,
           );
         }
-        return items;
+        return [
+          ...hiddenIn(messages[index - 1]?.sent_at, message.sent_at),
+          ...items,
+        ];
       })}
+      {hiddenIn(messages.at(-1)?.sent_at, undefined)}
     </ChatList>
   );
 }
@@ -454,7 +511,7 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
                   channel.days === 1
                     ? "dm.answer.readDays.one"
                     : "dm.answer.readDays",
-                  { channel: channelName(channel), days: channel.days },
+                  { channel: channelText(t, channel), days: channel.days },
                 ),
               ),
             ),

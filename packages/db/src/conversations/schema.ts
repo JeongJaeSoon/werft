@@ -1448,6 +1448,8 @@ export const channelSummaryLineSources = pgTable(
     teamId: text("team_id").notNull(),
     channelId: text("channel_id").notNull(),
     ts: text().notNull(),
+    // The thread the message is in; null when it was not known.
+    threadTs: text("thread_ts"),
     // As on conversation_inputs: requester_kind and requester_id.
     speakerKind: text("speaker_kind").notNull(),
     speakerId: text("speaker_id").notNull(),

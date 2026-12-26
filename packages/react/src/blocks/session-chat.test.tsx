@@ -336,6 +336,7 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
 
   test.each([
     ["agent_deleted", "failed", "session.event.agentDeleted"],
+    ["conversation_hidden", "failed", "session.event.conversationHidden"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
     ["source_deleted", "interrupted", "session.event.sourceDeleted"],
     [
@@ -668,21 +669,35 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
-test("a session held after repeated server shutdowns says so as a notice line", () => {
+test.each([
+  [
+    "held after repeated server shutdowns",
+    { subtype: "turn_drain_held" },
+    "session.event.drainHeld",
+  ],
+  [
+    "started on a new workspace, its last one gone,",
+    { subtype: "workspace_started_over" },
+    "session.event.workspaceStartedOver",
+  ],
+  [
+    "started on a new workspace, its checkpoint damaged,",
+    { subtype: "workspace_started_over", checkpoint_damaged: true },
+    "session.event.workspaceStartedOver.damaged",
+  ],
+])("a session %s says so as a notice line", (_, said, text) => {
   expect(
     chatItems(
       [
         frame("5", "1", "1", {
           event: "system",
-          data: { type: "system", subtype: "turn_drain_held" },
+          data: { type: "system", ...said },
         }),
       ],
       [],
       (part) => part.key,
     ),
-  ).toMatchObject([
-    { kind: "notice", id: "5", text: "session.event.drainHeld" },
-  ]);
+  ).toMatchObject([{ kind: "notice", id: "5", text }]);
 });
 
 describe("chatItems for a turn's wait on an answer", () => {
@@ -977,6 +992,18 @@ describe("chatItems for a push or a pull request that did not happen", () => {
         text: 'session.event.githubFailed.push_failed {"repository":"acme/demo","branch":"agent/s-1"} · session.githubFailure.attribution_mismatch {}',
       },
     ]);
+  });
+
+  test("names the files whose names kept a push back", () => {
+    const [item] = failed({
+      reason: "secret_found",
+      files: ["apps/server.pem", "id_rsa"],
+    });
+    expect(item).toMatchObject({
+      text: expect.stringContaining(
+        'session.githubFailure.secret_found {} · session.githubFailure.files {"files":"apps/server.pem, id_rsa"}',
+      ),
+    });
   });
 
   test("a code this build does not know is a cause not found, never the code", () => {

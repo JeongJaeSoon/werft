@@ -26,6 +26,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
+import { hideSessions } from "./admin-hidden.ts";
 import {
   createPostgresSessionPurge,
   PURGE_INACTIVE_SESSION,
@@ -465,6 +466,12 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       'rejected', '{}'::jsonb, ${pushReceipt}::uuid, '{}'::jsonb, now(),
       ${pushReceipt}::uuid, ${JSON.stringify({ title: words })}::jsonb)`);
   await db.execute(sql`
+    INSERT INTO session_pushes (id, owner_id, session_id, turn_sequence,
+      request_id, actor, repository_id, ref, commit)
+    VALUES (gen_random_uuid(), ${ownerId}, ${id}, 1, ${randomUUID()},
+      '{}'::jsonb, 'sample-app', ${`refs/heads/${words}`},
+      ${randomBytes(20).toString("hex")})`);
+  await db.execute(sql`
     INSERT INTO push_intents (id, owner_id, session_id, turn_id, attempt_id,
       repository_id, target_branch, status, pinned_revision,
       push_request_id, actor)
@@ -741,12 +748,15 @@ describe("claiming a deleted session for its purge", () => {
       unanswered.sessionId,
       new Date(Date.now() + DAY),
     );
-    for (const s of [undecided, launched, unanswered]) {
-      await deleted(s.sessionId);
-    }
+    const hidden = await closedSession();
+    await hideSessions(db, randomUUID(), [
+      { sessionId: hidden.sessionId, relation: "own" },
+    ]);
+    const kept = [undecided, launched, unanswered, hidden];
+    for (const s of kept) await deleted(s.sessionId);
 
-    expect(await run()).toEqual({ claimed: [], waiting: 3 });
-    for (const s of [undecided, launched, unanswered]) {
+    expect(await run()).toEqual({ claimed: [], waiting: 4 });
+    for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }
   });

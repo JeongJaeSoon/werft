@@ -487,7 +487,7 @@ describe("세션 › 정리된 세션을 열면", () => {
     opened(null);
     const line = await screen.findByRole("alert");
     expect(line.textContent).toBe(
-      "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+      "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
     );
   });
 });

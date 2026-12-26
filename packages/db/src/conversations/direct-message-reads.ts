@@ -1,5 +1,6 @@
 import {
   type AnswerChannelsRead,
+  type ConversationDeletion,
   type ConversationId,
   type ConversationInputId,
   type ConversationInputSlackMirror,
@@ -8,6 +9,7 @@ import {
   type ConversationTurnId,
   type ConversationTurnState,
   DM_TOPIC_PREVIEW_CHARS,
+  type DmHiddenTopic,
   type DmMessage,
   type DmNotStartedReason,
   type DmTopicItem,
@@ -37,6 +39,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
+import { hidesTopic, topicHidden } from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -305,6 +308,14 @@ type TopicHead = {
 const microsOf = (at: SQL) =>
   sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
 
+// The conversation's topics `tp`, but not one an admin hid.
+const shownTopic = (input: {
+  workspaceId: string;
+  conversationId: ConversationId;
+}) => sql`tp.workspace_id = ${input.workspaceId}::uuid
+  AND tp.conversation_id = ${input.conversationId}::uuid
+  AND NOT ${topicHidden("tp")}`;
+
 /** Those of `topicIds` that are the conversation's. */
 async function topicHeads(
   db: Database,
@@ -327,8 +338,7 @@ async function topicHeads(
       FROM conversation_topics tp
       ${OWN_TOPIC}
       WHERE tp.id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
-        AND tp.workspace_id = ${input.workspaceId}::uuid
-        AND tp.conversation_id = ${input.conversationId}::uuid`),
+        AND ${shownTopic(input)}`),
   );
 }
 
@@ -512,6 +522,46 @@ async function withBodies(
   });
 }
 
+/** The conversation's topics an admin hid, oldest first. */
+async function hiddenTopics(
+  db: Database,
+  input: { workspaceId: string; conversationId: ConversationId },
+): Promise<DmHiddenTopic[]> {
+  // A topic's request is the DM's person's: no one else may ask for one.
+  const rows = rowsOf<{
+    id: ConversationTopicId;
+    created_at: Date | string;
+    hidden_at: Date | string;
+    requested_at: Date | string | null;
+    deletion: ConversationDeletion | null;
+    in_slack: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT tp.id, tp.created_at, h.hidden_at, h.deletion, h.in_slack,
+        (SELECT max(r.requested_at) FROM conversation_hide_requests r
+          WHERE r.topic_id = tp.id AND r.state = 'hidden'
+            AND r.settled_at >= h.hidden_at) AS requested_at
+      FROM conversation_topics tp
+      CROSS JOIN LATERAL (
+        SELECT hc.hidden_at, hc.slack_thread_ts IS NOT NULL AS in_slack,
+          CASE WHEN hc.state IN ('deleting', 'deleted') THEN hc.state END
+            AS deletion
+        FROM hidden_conversations hc WHERE ${hidesTopic}
+        ORDER BY hc.state = 'deleted', hc.hidden_at LIMIT 1) h
+      WHERE tp.workspace_id = ${input.workspaceId}::uuid
+        AND tp.conversation_id = ${input.conversationId}::uuid
+      ORDER BY tp.created_at, tp.id`),
+  );
+  return rows.map((row) => ({
+    topic_id: row.id,
+    started_at: iso(row.created_at),
+    hidden_at: iso(row.hidden_at),
+    requested_at: row.requested_at === null ? null : iso(row.requested_at),
+    deletion: row.deletion,
+    in_slack: row.in_slack,
+  }));
+}
+
 /**
  * The sessions each turn opened that the DM's person sees now, whoever reads
  * the DM, in the order they opened.
@@ -608,8 +658,7 @@ export function createPostgresDirectMessageReadStore(
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
               ORDER BY ct.created_at DESC, ct.id DESC LIMIT 1
             ) lt ON true
-            WHERE tp.workspace_id = ${input.workspaceId}::uuid
-              AND tp.conversation_id = ${input.conversationId}::uuid
+            WHERE ${shownTopic(input)}
               ${
                 cursor === null
                   ? sql``
@@ -691,8 +740,7 @@ export function createPostgresDirectMessageReadStore(
         await db.execute(sql`
           WITH own_topics AS (
             SELECT tp.* FROM conversation_topics tp
-            WHERE tp.workspace_id = ${input.workspaceId}::uuid
-              AND tp.conversation_id = ${input.conversationId}::uuid
+            WHERE ${shownTopic(input)}
           ), placed AS (
             SELECT i.topic_id, i.id AS key, ${microsOf(sql`i.received_at`)} AS us
             FROM own_topics tp
@@ -764,6 +812,7 @@ export function createPostgresDirectMessageReadStore(
           keys.length > input.limit && oldest !== undefined
             ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
             : null,
+        hiddenTopics: await hiddenTopics(db, input),
         open: openRow?.open ?? false,
       };
     },

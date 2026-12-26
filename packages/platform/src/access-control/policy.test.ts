@@ -930,6 +930,7 @@ describe("decision log", () => {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     };
     return {
       entries,
@@ -1076,6 +1077,7 @@ describe("decision log", () => {
         visibleTo: async () => true,
         originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
       storageUnavailable: (error) => error === down,
     });
@@ -1109,6 +1111,7 @@ describe("decision log", () => {
         visibleTo: async () => visible,
         originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     });
     const first = await using.authorize(request(web));
@@ -1492,6 +1495,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "visibleTo",
     "originOf",
     "cleanedUp",
+    "hiddenByAdmin",
     "requestPlace",
     "record",
   ] as const;
@@ -1543,6 +1547,7 @@ describe("authorize, for any caller, action and store failure", () => {
             creatorApiKeyId: null,
           }),
         cleanedUp: () => read("cleanedUp", null),
+        hiddenByAdmin: () => read("hiddenByAdmin", false),
         requestPlace: () => read("requestPlace", at),
       },
       decisions: { record: () => read("record", undefined) },

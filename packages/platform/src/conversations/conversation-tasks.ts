@@ -134,7 +134,7 @@ export type PendingConversationTask = {
 export interface ConversationTaskStore {
   /** The turn's spawn_task decision with no effect yet; null for none. */
   pending(turnId: ConversationTurnId): Promise<PendingConversationTask | null>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(task: PendingConversationTask): Promise<boolean>;
   /**
    * The request the turn's runtime was given, in the person's words, and what
@@ -282,7 +282,7 @@ export async function spawnConversationTask(
     // Its thread's replies wait while it is tried: not for good.
     if (!(await deps.store.giveUp(task, TASK_OPEN_GIVE_UP))) throw error;
     deps.logger.warn("Conversation task given up", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       agent_id: task.agentId,
       error_name: error instanceof Error ? error.name : "UnknownError",
     });
@@ -295,7 +295,7 @@ async function openPendingTask(
   task: PendingConversationTask,
   turnId: ConversationTurnId,
 ): Promise<ConversationTaskOutcome> {
-  const ids = { turn_id: turnId, agent_id: task.agentId };
+  const ids = { conversation_turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   // Records an effect that opens nothing. Not recorded, say because another
   // pass made the session meanwhile, leaves the turn for the next pass.
@@ -579,7 +579,7 @@ export function draftBlock(draft: { goal: string; doneWhen?: string }) {
 
 /** What a task a woken turn opens starts with, before the turn's own draft. */
 const WOKEN_TASK_LINE =
-  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. Commits reach only pull requests this session opens: to change another one, fetch its commits and send the change as a new pull request.";
+  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. To change a pull request that is already open, push your commits to its own branch, and to one somebody else opened only when the task below names it as the one to change. Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for.";
 
 const wokenTaskMessage = (draft: ConversationTaskDraft) =>
   `${WOKEN_TASK_LINE}\n${draftBlock(draft)}`;
@@ -612,10 +612,14 @@ function withAskedBack(message: string, askedBack: string | undefined) {
   return fitsSessionMessage(whole) ? whole : message;
 }
 
-/** The server's word to a session on what of its reading a search found. */
+/**
+ * The server's word to a session on what of its reading a search found. The
+ * channels are links by id: the text is kept, and a name in it would be read
+ * later by those a channel made private is not named to.
+ */
 function foundNote(found: AnswerChannelsRead): string {
   const { search, found_at, in_conversation: earlier } = found;
-  const channels = search.map(({ id, name }) => `#${name ?? id}`).join(", ");
+  const channels = search.map(({ id }) => `<#${id}>`).join(", ");
   const at = found_at?.slice(0, 16).replace("T", " ");
   return `${earlier ? "The conversation behind the reading above holds what" : "Part of the reading above"} was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }

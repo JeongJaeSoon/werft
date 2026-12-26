@@ -253,6 +253,38 @@ describe("a turn's span tree", () => {
     expect(root.attributes["werft.checkpoint_revision"]).toBe(4);
   });
 
+  test("a model call's span has its answer's number, masked as any of the model's text, and holds one answer", async () => {
+    const { emitter, finished, tracer } = harness({
+      mask: (text) => text.replace("msg_2", "masked"),
+    });
+    const turn = emitter.beginTurn({ turnId: "1", message: "m" }, FULL);
+    const said = (id?: unknown, output = 1) =>
+      turn.onEvent(
+        publicEvent("assistant", {
+          text: "hm",
+          message: { id, usage: { output_tokens: output } },
+        }),
+      );
+    said("msg_1", 1);
+    said("msg_1", 2);
+    // Two agents of the turn are answered at once.
+    said("msg_2", 7);
+    said(undefined, 3);
+    said(42, 4);
+    turn.end(ENDED);
+    await tracer.forceFlush();
+    expect(
+      named(finished, "werft.llm_request").map(({ attributes }) => [
+        attributes["gen_ai.response.id"],
+        attributes["gen_ai.usage.output_tokens"],
+      ]),
+    ).toEqual([
+      ["msg_1", 2],
+      ["masked", 7],
+      [undefined, 4],
+    ]);
+  });
+
   test("a subagent's tool hangs under the tool call that started it", async () => {
     const { emitter, finished, tracer } = harness();
     const turn = emitter.beginTurn({ turnId: "1", message: "m" }, FULL);

@@ -890,13 +890,18 @@ export function createAuthorizationPolicy(
       // Pull requests are closed this way for a frozen session alone, and any
       // other answers as one that is not there.
       if (closes && !frozen) return [hidden, []];
+      // An admin hides one from every action but the audit read, which a
+      // reason opens whatever the cleanup did to it.
+      const byAdmin = await sessions.hiddenByAdmin(id);
+      if (byAdmin && action !== "session.audit_read") {
+        return [visible ? "conversation_hidden" : hidden, []];
+      }
       // The cleanup of unused sessions hides one from every action, a
       // manager's outside its share too: an admin brings it back from the
       // cleanup's own list. Only one who could have seen it hears when.
-      const cleanedUpAt = await sessions.cleanedUp(
-        resource.owner_scope,
-        resource.id,
-      );
+      const cleanedUpAt = byAdmin
+        ? null
+        : await sessions.cleanedUp(owner_scope, id);
       if (cleanedUpAt !== null) {
         return visible
           ? ["cleaned_up", [], undefined, cleanedUpAt]

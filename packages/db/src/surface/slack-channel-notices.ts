@@ -106,13 +106,15 @@ const LISTENING_FROM = sql`surface_bindings b
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
 
 // `stillListened`'s reading of every message, with the bot in the channel,
-// the channel neither archived nor deleted, and the app and install live.
+// the channel neither archived nor deleted, the app and install live, and the
+// agent's first day begun.
 const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
   AND b.mode = 'on' AND ${heardListen("b")} = 'free' AND NOT b.external_shared
   AND b.revoked_at IS NULL AND b.membership = 'joined'
   AND b.external_surface_id IS NOT NULL AND b.surface_kind <> 'dm'
   AND a.status = 'active' AND a.deleted_at IS NULL
   AND a.conversation_rollout IN ('shadow', 'on')
+  AND NOT a.conversation_shadow_awaits_invite
   AND i.status <> 'revoked' AND sa.state <> 'deleted'
   AND NOT EXISTS (
     SELECT 1 FROM conversations c

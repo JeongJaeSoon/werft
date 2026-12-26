@@ -73,6 +73,8 @@ export type RoutineRecord = {
    * turned on by a release that did not ask then: its next run time asks.
    */
   makerChecked: boolean;
+  /** Counts the saves of its name, instructions and schedule. */
+  revision: number;
   createdAt: number;
   deletedAt: number | null;
 };
@@ -101,6 +103,8 @@ export type RoutineRunRecord = {
   id: string;
   routineId: string;
   scheduledAt: number;
+  /** A person started it, at `scheduledAt`. */
+  manual: boolean;
   state: RoutineRunState;
   /**
    * Why the time did not run through: set on every `skipped` run and on a
@@ -148,10 +152,12 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel and those Slack did not take; all 0 on a `task` one's.
+   * the channel and those Slack did not take; and beside them, how many
+   * targets it left to the next run as `unread`. All 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
+    | "unread"
     | "unposted"
     | "unposted_channel_shared"
     | "unposted_sharing_unconfirmed"
@@ -212,6 +218,16 @@ export type RoutineTurnOn = {
   teamChangedAt: string | null;
 };
 
+/** What a person saves of a routine; what is left out stays as it is. */
+export type RoutineSave = {
+  instructions: string;
+  name?: string;
+  /** Another schedule than it had, with that one's next time. */
+  times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
+  /** The revision the person read; with another now, nothing is saved. */
+  revision?: number | undefined;
+};
+
 /** `receiptId` is null when the routine was already where it was asked to go. */
 export type RoutineMoveResult = {
   routine: RoutineRecord;
@@ -233,7 +249,7 @@ export type ClaimedRoutine = {
   previousRunOpen: boolean;
 };
 
-/** A watched place's mark of change, as a look-around run keeps it. */
+/** A mark `lookAroundShouldOpen` compares, as a look-around run keeps it. */
 export type LookAroundRunMark = { sourceId: string; mark: string | null };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
@@ -333,7 +349,8 @@ export interface RoutineStore {
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
    * one does not compare with it. Null too while Slack did not take a proposal
-   * of that latest run: nobody saw it, so the next run looks again.
+   * of that latest run: nobody saw it, so the next run looks again. Null too
+   * when that run left a target to the next one.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
@@ -381,8 +398,9 @@ export interface RoutineStore {
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
    * `reason`, which adds one and pauses an `on` routine it brings to the stop;
    * for `source_deleted` the misses in a row stay as they are.
-   * A one-time routine is `ended` instead, however its run went: here, and
-   * where `claim` or `skipRun` skips it.
+   * A one-time routine with no time left is `ended` instead, however its run
+   * went: here, and where `claim` or `skipRun` skips it. A run a person
+   * started changes nothing of its routine.
    */
   finishRun(runId: string, state: "ended"): Promise<RoutineRunFinish>;
   finishRun(
@@ -458,13 +476,38 @@ export interface RoutineStore {
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;
   /**
-   * Keeps `instructions` as the word of whoever saves them, changed or not,
-   * with a receipt. Null when the workspace has no such routine.
+   * The one way a routine's instructions are saved: they are the word of
+   * whoever saves them from then on, changed or not, and whatever else is
+   * saved with them. Its receipt names what changed and none of the words.
+   * Null when the workspace has no such routine that may still run. Judged as
+   * of `teamChangedAt`, as turning one on is.
    */
-  saveInstructionsAudited(
+  saveAudited(
     workspaceId: string,
     routineId: string,
-    instructions: string,
-    audit: RoutineAudit,
-  ): Promise<{ routine: RoutineRecord; receiptId: string } | null>;
+    save: RoutineSave,
+    audit: RoutineAudit & {
+      operation: "save_routine_instructions" | "edit_routine";
+      teamChangedAt: string | null;
+    },
+  ): Promise<
+    | { routine: RoutineRecord; receiptId: string }
+    | "moved"
+    | "team_changed"
+    | null
+  >;
+  /**
+   * Opens a run now, its next time as it was, unless one is open or `block`
+   * is in the way: that is answered, with a failed receipt and no run. Null
+   * when the workspace has no such routine that may still run. Judged as of
+   * `teamChangedAt`, as turning one on is.
+   */
+  runNowAudited(
+    workspaceId: string,
+    routineId: string,
+    way: { block: RoutineSkipReason | null; marks?: LookAroundRunMark[] },
+    audit: RoutineAudit & { teamChangedAt: string | null },
+  ): Promise<
+    { runId: string } | { block: RoutineSkipReason } | "team_changed" | null
+  >;
 }

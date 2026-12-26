@@ -212,13 +212,17 @@ You can also drag over the graph, or use the arrow keys, to pick any time. The p
 
 Paste a model call number, a session ID, the number of a turn or an attempt, or the provider's request number into the search box to find its calls whatever the period and filters. The number of a call you cannot see gets the same answer as a number that does not exist. An agent whose name the session list hides from you appears here only as **Agent you can't view**, and its calls still count. A trace ID cannot be searched for.
 
+#### Tools a call used [#model-call-tools]
+
+The details of a call list the tools it asked for, in order, each with its result and time taken. Click a tool's name to open that tool under **Tool activity**; **View model call** there leads back to the call that asked for it. The two are joined only by the number the provider gave its answer, never by times that are close. The tools and links are not shown when that number is missing, when the session's conversation record has been archived, or when you cannot see the call. Tools of a conversation answered without a session are not shown either.
+
 #### Downloading CSV
 
 The file has one row for each call of the period, the filters and the time picked on the graph. What you may see is checked again when you download it. The text of questions and answers is not in it.
 
 ### Tool activity
 
-**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session.
+**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session, and with **View model call** where the model call that asked for the tool is known. The open tool stays in the address.
 
 ## When a budget stops a call (`403 budget_exceeded`)
 

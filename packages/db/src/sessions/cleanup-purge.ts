@@ -111,6 +111,7 @@ export const PURGED_BY = {
   push_follow_ups: "action",
   push_intents: "action",
   push_requests: "action",
+  session_pushes: "action",
   slack_outbox: "surface",
   task_thread_mirrors: "surface",
 } as const satisfies Record<

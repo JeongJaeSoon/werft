@@ -255,7 +255,7 @@ async function drawChoice(
     const settled = slackSettledCard(card, guard);
     return settled === null ? null : { rendered: result, ...settled };
   }
-  // A push card left from before push approval was removed: its request
+  // A push card left from an earlier version: its request
   // closes without a push, which redraws it then.
   if (card.display.kind === "push") return open;
   return {

@@ -32,6 +32,7 @@ import type {
 import {
   type Caller,
   CarriedInboundChanged,
+  effectiveListen,
   InboundPostTaken,
   inboundHandling,
   isStopRequest,
@@ -60,8 +61,7 @@ import {
 } from "./slack-decision.ts";
 import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
-import { tryTrials } from "./slack-fold-trial.ts";
-import { tellHiddenWork } from "./slack-hidden-work.ts";
+import { tellHiddenThread } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
@@ -309,8 +309,7 @@ export function createSlackSessionHandler(
      * What becomes of an unmentioned post by the handling table: `current_path`
      * when the switch is off, or in `shadow` when the current path takes the
      * post itself; the post to hold in the buffer; or null when the table drops
-     * it. Shadow holds what the current path leaves, for a judgment that only
-     * records.
+     * it. Shadow holds what the current path leaves, to record a judgment only.
      */
     const bufferedInput = async (): Promise<
       BufferedInputReceipt | null | "current_path"
@@ -345,7 +344,7 @@ export function createSlackSessionHandler(
         input: event.thread_ts === undefined ? "top_level" : "reply",
         rollout: place.rollout,
         mode: live.mode,
-        listen: live.listen,
+        listen: effectiveListen(live.listen, place.awaitsInvite !== true),
         lifecycleStop,
       });
       const judged =
@@ -1851,28 +1850,20 @@ export function createSlackSessionHandler(
       deps.logger.info("Slack answer in a muted thread; ended", ids);
       return;
     }
-    // Before any stop, judgment or turn: a hidden session's thread hears none.
-    const hidden = await deps.boundReplies.hiddenWork(
-      agent.installationId,
+    // Before any stop, judgment or turn: a hidden thread hears none.
+    const inHidden = await tellHiddenThread(deps, ids, {
+      ...agent,
+      slackAppId: claim.slackAppId,
+      teamId: claim.teamId,
+      channelId: event.channel,
+      threadTs,
       surfaceRef,
-    );
-    if (hidden !== null) {
-      deps.logger.info("Slack input to hidden work", ids);
-      await tellHiddenWork(deps, {
-        ...agent,
-        hidden,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-        surfaceRef,
-        ts: event.ts,
-        batchTs: (batch?.posts ?? []).map((p) => p.ts),
-        slackUserId: event.user,
-        fromBot,
-      });
-      return;
-    }
+      ts: event.ts,
+      batchTs: (batch?.posts ?? []).map((p) => p.ts),
+      slackUserId: event.user,
+      fromBot,
+    });
+    if (inHidden) return;
     // A message showing the channel is otherwise than its binding says: the
     // binding and the channel's sessions follow what Slack says now.
     const followKind = messageKindFollower(
@@ -2302,7 +2293,7 @@ export function createSlackSessionHandler(
       );
       // Without a release the decision still judges who may start the
       // agent; only someone it lets in is told the agent has none.
-      release = detail?.active_release ?? null;
+      release = detail?.active_settings ?? null;
       resource =
         release === null
           ? { kind: "surface_binding" }
@@ -2361,17 +2352,6 @@ export function createSlackSessionHandler(
       return;
     }
     if (await runThreadCommand(deps, command, asked, true)) return;
-    const tried = {
-      appId: claim.appId,
-      channelId: event.channel,
-      threadTs,
-      eventType: event.type,
-      mentioned,
-      fromBot,
-      text: withoutBotMention(event.text, agent.botUserId),
-      botToken,
-    };
-    if (await tryTrials(deps, agent, tried)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
