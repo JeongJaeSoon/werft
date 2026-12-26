@@ -120,7 +120,6 @@ export {
   createPostgresFollowUpStore,
   heldNow,
 } from "./follow-ups.ts";
-export { giveUpWakesOfTopics } from "./handoff-wakes.ts";
 export {
   advanceHiddenDeletion,
   clearHiddenDeletion,

@@ -39,7 +39,6 @@ import {
   cancelFollowUpsOfTopics,
   clearHiddenDeletion,
   deleteHiddenConversation,
-  giveUpWakesOfTopics,
   insertHiddenConversation,
   insertHideRequest,
   lockThreadHiding,
@@ -59,7 +58,7 @@ import {
   holdDeletionRecord,
   storePendingRecord,
 } from "../deletion-records.ts";
-import { stopHiddenHandoffs } from "../handoffs/index.ts";
+import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -269,7 +268,12 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
-  await giveUpWakesOfTopics(tx, topics);
+  // One that answered has told what came back, and is settled as any other.
+  await giveUpWakesOfTurns(
+    tx,
+    sql`SELECT ct.id FROM conversation_turns ct
+      WHERE ct.topic_id IN (${topics}) AND ct.state <> 'decided'`,
+  );
   await giveUpAnswers(
     tx,
     sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i

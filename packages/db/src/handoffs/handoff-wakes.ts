@@ -238,6 +238,27 @@ export async function settleWake(
   return true;
 }
 
+/**
+ * An admin hides the conversation of these turns, a query of ids, which ended
+ * them and what was handed on there: none is brought back, however soon it is
+ * restored. The end of the turn does not say so by itself, as a runtime that
+ * stops ends one the same way.
+ */
+export async function giveUpWakesOfTurns(
+  tx: Database,
+  turnIds: SQL,
+): Promise<void> {
+  await tx
+    .update(handoffWakes)
+    .set({ state: "given_up" })
+    .where(
+      and(
+        eq(handoffWakes.state, "open"),
+        sql`${handoffWakes.turnId} IN (${turnIds})`,
+      ),
+    );
+}
+
 /** Whether the question has its answer, taken by its asker or not yet. */
 async function answeredSince(
   tx: Database,

@@ -83,21 +83,6 @@ type EndedWake = {
   first_woken_at: Date | string;
 };
 
-/**
- * An admin hides the topics, whose turns have ended: none that an answer woke
- * is brought back, however soon the topics are restored. The end of the turn
- * does not say so by itself, as a runtime that stops ends one the same way.
- */
-export async function giveUpWakesOfTopics(
-  tx: Database,
-  topicIds: SQL,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE handoff_wakes k SET state = 'given_up' FROM conversation_turns t
-    WHERE t.id = k.turn_id AND t.topic_id IN (${topicIds})
-      AND k.state = 'open' AND t.state <> 'decided'`);
-}
-
 function endOf({ state, end_reason: endReason }: EndedWake) {
   if (state === null || STOPPED.has(endReason)) return "stopped";
   // A post it read was deleted: the next is told what is left of the words.

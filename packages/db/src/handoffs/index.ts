@@ -28,6 +28,7 @@ export {
   type HandoffStoreParts,
 } from "./handoff-store.ts";
 export {
+  giveUpWakesOfTurns,
   recordWake,
   settleWake,
   stopConversationHandoffsOf,
