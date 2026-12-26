@@ -41,11 +41,11 @@ CREATE TABLE IF NOT EXISTS "session_sent_files" (
 	"object_version" text,
 	"slack_file_id" text,
 	"tries" integer DEFAULT 0 NOT NULL,
-	"next_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"next_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "session_sent_files_state_check" CHECK ("session_sent_files"."state" IN ('picked','clear','uploaded','posting','posted','kept')),
+	CONSTRAINT "session_sent_files_state_check" CHECK ("session_sent_files"."state" IN ('picked','clear','uploaded','posted','kept')),
 	CONSTRAINT "session_sent_files_kept_check" CHECK (("session_sent_files"."state" = 'kept') = ("session_sent_files"."kept" IS NOT NULL)
-        AND ("session_sent_files"."kept" IS NULL OR "session_sent_files"."kept" IN ('secret','unchecked','too_large','missing','shared','no_answer','no_permission','refused','unsure'))),
+        AND ("session_sent_files"."kept" IS NULL OR "session_sent_files"."kept" IN ('secret','unchecked','too_large','missing','shared','no_answer','withheld','no_permission','refused','unsure'))),
 	CONSTRAINT "session_sent_files_object_check" CHECK ("session_sent_files"."state" IN ('picked', 'kept') OR ("session_sent_files"."object_key" IS NOT NULL AND "session_sent_files"."sha256" IS NOT NULL AND "session_sent_files"."bytes" IS NOT NULL)),
 	CONSTRAINT "session_sent_files_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action
 );--> statement-breakpoint
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS "slack_held_files" (
 CREATE INDEX IF NOT EXISTS "session_opened_files_post_idx" ON "session_opened_files" USING btree ("workspace_id","team_id","channel_id","ts");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "session_opened_files_file_idx" ON "session_opened_files" USING btree ("workspace_id","team_id","file_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "session_sent_files_path_uniq" ON "session_sent_files" USING btree ("session_id","turn_sequence","path");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "session_sent_files_due_idx" ON "session_sent_files" USING btree ("next_at") WHERE "session_sent_files"."state" NOT IN ('posted', 'kept');--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "session_sent_files_due_idx" ON "session_sent_files" USING btree ("next_at") WHERE "session_sent_files"."next_at" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "slack_held_files_file_idx" ON "slack_held_files" USING btree ("workspace_id","team_id","file_id");--> statement-breakpoint
 ALTER TABLE "attempts" ADD COLUMN IF NOT EXISTS "checks_files" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "session_unread_files" DROP CONSTRAINT IF EXISTS "session_unread_files_reason_check", ADD CONSTRAINT "session_unread_files_reason_check" CHECK ("session_unread_files"."reason" IN ('no_permission','too_large','unsupported','external','deleted','failed','too_many','outsider','unknown_poster')) NOT VALID;--> statement-breakpoint

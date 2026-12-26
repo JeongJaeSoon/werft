@@ -6,14 +6,13 @@ export const SENT_FILES_MAX = 10;
 /**
  * `picked`: named by the agent, its worker has not looked at it. `clear`: the
  * worker found nothing that holds it back. `uploaded`: Slack holds its bytes
- * and nobody sees them. `posting`: named in the post that shows it. `posted`
- * and `kept` are the ends; `kept` stays in the session alone and has a reason.
+ * and nobody sees them until the post that names it. `posted` and `kept` are
+ * the ends; `kept` stays in the session alone and has a reason.
  */
 export const SENT_FILE_STATE_VALUES = [
   "picked",
   "clear",
   "uploaded",
-  "posting",
   "posted",
   "kept",
 ] as const;
@@ -25,18 +24,21 @@ export const SENT_FILE_CHECK_VALUES = [
   "secret",
   // Locked, broken, of a form that cannot be opened, or the check did not end.
   "unchecked",
-  "too_large",
-  // Not in the turn's `out/` when it ended.
-  "missing",
 ] as const;
 
 /** Why a file the agent picked was not put in Slack. */
 export const SENT_FILE_KEPT_VALUES = [
   ...SENT_FILE_CHECK_VALUES,
+  // Past what the session keeps of its `out/`.
+  "too_large",
+  // Not in the turn's `out/` when it ended.
+  "missing",
   // Its thread's channel is shared with another organization, or may be.
   "shared",
-  // The answer it goes under did not go out, or may no longer stand there.
+  // The answer it goes under did not go out, or its thread takes no more.
   "no_answer",
+  // Someone who reads the thread now may not read what the session read.
+  "withheld",
   // The app may not post files.
   "no_permission",
   // Slack did not take it.

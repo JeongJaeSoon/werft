@@ -181,7 +181,11 @@ export const sessionSentFiles = pgTable(
     /** Slack's id of its own copy, from the upload nobody sees yet. */
     slackFileId: text("slack_file_id"),
     tries: integer().notNull().default(0),
-    nextAt: timestamp("next_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * When the turn's files are looked at next, the same for each. Null once
+     * all are posted or kept and the thread was told of those that are kept.
+     */
+    nextAt: timestamp("next_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -194,7 +198,7 @@ export const sessionSentFiles = pgTable(
     ),
     index("session_sent_files_due_idx")
       .on(table.nextAt)
-      .where(sql`${table.state} NOT IN ('posted', 'kept')`),
+      .where(sql`${table.nextAt} IS NOT NULL`),
     check(
       "session_sent_files_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(SENT_FILE_STATE_VALUES))})`,
