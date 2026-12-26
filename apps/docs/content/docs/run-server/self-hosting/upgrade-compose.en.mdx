@@ -141,7 +141,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
 #### The release that refuses more secret env file names
 
-The names of secret env files an agent may not read or write now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
+The names by which an agent is refused reading or writing a secret env file now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
 
 - A push is refused when a new commit adds or changes a file of such a name, also when it only moves one that was there or changes its permissions. A file that was in the repository before and is left alone does not stop a push. When such a file has to go in, a person pushes it ([secret check](/integrations/github#secret-check)).
 - In a repository where an agent needs to see such a file, keep a sample without the values (`.env.example`). Samples are not refused.

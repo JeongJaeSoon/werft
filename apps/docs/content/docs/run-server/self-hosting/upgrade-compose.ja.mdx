@@ -141,7 +141,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
 #### 拒否する秘密設定ファイルの名前が増えるリリース
 
-エージェントが読み書きできない秘密設定ファイルの名前に、`.env.prod`、`.env.stage`、`.env.dev`、`.env.testing`、`.env.live`、`.env.bak`、`.env.backup`、`.env.old` と、`.env.` で始まり `.local` で終わる名前が加わります。サブディレクトリのファイルも同じです([秘密値と見本ファイル](/agents/permissions#workspace-rule-groups))。
+エージェントが読み書きしようとしたときに拒否する秘密設定ファイルの名前に、`.env.prod`、`.env.stage`、`.env.dev`、`.env.testing`、`.env.live`、`.env.bak`、`.env.backup`、`.env.old` と、`.env.` で始まり `.local` で終わる名前が加わります。サブディレクトリのファイルも同じです([秘密値と見本ファイル](/agents/permissions#workspace-rule-groups))。
 
 - 新しい commit がこの名前のファイルを追加または変更すると、push は拒否されます。すでにあったファイルを移動したり権限だけを変えたりした commit も同じです。以前からリポジトリにあり触れていないファイルは push を止めません。入れる必要があるファイルは人が直接 push します([シークレットの検査](/integrations/github#secret-check))。
 - エージェントがこの名前のファイルを見る必要があるリポジトリには、値を抜いた見本(`.env.example`)を置きます。見本は拒否しません。

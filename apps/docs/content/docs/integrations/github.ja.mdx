@@ -167,7 +167,7 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 
 サーバーは `git push` と push リクエストを GitHub へ送る直前に、リモートにまだない commit をすべて [gitleaks](https://github.com/gitleaks/gitleaks) で検査します。commit ごとに新しく入った行、ファイル名、commit メッセージと作成者を見て、後の commit で消した値も見つけます。シークレットと思われるものを見つけるか、検査が終わらない場合は送りません。gitleaks が知らない形の値は見つけられません。
 
-- エージェントが読めない名前のファイルは、内容に関係なく止めます。`.env`、`.env.local`、`.env.prod`、`.npmrc`、`.yarnrc.yml`、`.pypirc`、`.netrc`、`service-account*.json`、`id_rsa*`、`*.pem`、`*.key`、`*.p12` などです。`.env.example` のような見本は止めません。すでにリポジトリにあったファイルも、commit がそれを移動するか (フォルダーごとの移動も含む) 権限だけを変えた場合は止めます。止まる名前のファイルを入れる必要がある場合は、人が直接 push します。止めたファイルの名前は、セッションの会話と Slack スレッドの通知に表示されます。
+- 名前で判断して拒否するファイルは、内容に関係なく止めます。`.env`、`.env.local`、`.env.prod`、`.npmrc`、`.yarnrc.yml`、`.pypirc`、`.netrc`、`service-account*.json`、`id_rsa*`、`*.pem`、`*.key`、`*.p12` などです。`.env.example` のような見本は止めません。すでにリポジトリにあったファイルも、commit がそれを移動するか (フォルダーごとの移動も含む) 権限だけを変えた場合は止めます。止まる名前のファイルを入れる必要がある場合は、人が直接 push します。止めたファイルの名前は、セッションの会話と Slack スレッドの通知に表示されます。
 - エージェントに伝えるのは、ファイル、行、ルール名と直す手順だけです。値は伝えず、ファイル名に値が見つかった場合はその名前も伏せます。エージェントは commit から値を取り除いてもう一度 push し、取り除けない場合は頼んだ人に知らせます。
 - 検査には gitleaks の既定のルールを使います。リポジトリの `.gitleaks.toml` は、既定ブランチのものも使いません。push に含まれる `gitleaks:allow` コメントと `.gitleaksignore` も使いません。
 - シークレットではないのに止まる場合は、人が GitHub で既定ブランチの `.gitleaksignore` に `<パス>:<ルール>:<行>` を 1 行追加します。次の push からその行は止まりません。ファイル名、commit メッセージ、作成者には例外を置けないため、直して commit を作り直します。
@@ -183,7 +183,7 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 | `non_fast_forward` | `REVISION_CONFLICT` | リモートブランチの commit が push 対象の祖先ではない |
 | `target_refused` | `FORBIDDEN` | push リクエストの対象ブランチが `agent/<session-id>` 形式ではない、または `git push` がタグを送ったか、ブランチを削除しようとしたか、1 回に `50` 個を超えるブランチを送った |
 | `default_branch` | `FORBIDDEN` | カタログのブランチまたはリモート既定ブランチである |
-| `secret_found` | `FORBIDDEN` | 新しい commit に、シークレットと思われる値か、エージェントが読めない名前のファイルがある（[シークレットの検査](#secret-check)） |
+| `secret_found` | `FORBIDDEN` | 新しい commit に、シークレットと思われる値か、名前で判断して拒否するファイルがある（[シークレットの検査](#secret-check)） |
 | `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | シークレットの検査が終わらなかった。もう一度 push する |
 | `no_push_credential` | `FORBIDDEN` | そのリポジトリに push する資格情報がない |
 | `catalog_changed` | `CATALOG_MISMATCH` | リクエスト後にリポジトリ URL・認証が変更または削除された |
