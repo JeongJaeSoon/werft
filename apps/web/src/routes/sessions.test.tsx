@@ -7314,7 +7314,7 @@ describe("세션 상세 레이아웃", () => {
           : json(200, { items: [refusal(0)] }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     // Not the same as an empty list: the reader is told it was not read.
     const retry = await within(section).findByRole("button", {
@@ -7342,7 +7342,7 @@ describe("세션 상세 레이아웃", () => {
             }),
     });
     const section = await screen.findByRole("region", {
-      name: "최근 GitHub 거절",
+      name: "최근 거절된 GitHub 작업",
     });
     const retry = await within(section).findByRole("button", {
       name: "다시 시도",
@@ -7377,7 +7377,8 @@ describe("세션 상세 레이아웃", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("region", { name: "최근 GitHub 거절" }) === null,
+      screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
+        null,
     ).toBe(true);
   });
 

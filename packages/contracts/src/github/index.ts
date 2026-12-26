@@ -9,6 +9,7 @@ export {
   githubPermissionsMissing,
   githubRefMatches,
   githubRefNamesAgentBranch,
+  githubRefusalBy,
 } from "./github-rules.ts";
 export * from "./github-settings.ts";
 export * from "./github-webhook-settings.ts";
