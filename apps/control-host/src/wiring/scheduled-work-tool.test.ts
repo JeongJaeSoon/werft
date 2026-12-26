@@ -628,7 +628,7 @@ describe("a look back", () => {
     });
   }, 30_000);
 
-  test("in a private channel is told in a direct message to who is in it; not to who left; and while Slack does not say, that some may be missing", async () => {
+  test("in a private channel is told in a direct message to who is in it; not to who left; and while Slack does not say, that some may be missing, and one is not stopped", async () => {
     const kind = (to: "private_channel" | "public_channel") =>
       client.query(
         "UPDATE surface_bindings SET surface_kind = $2 WHERE agent_id = $1",
@@ -652,6 +652,13 @@ describe("a look back", () => {
       const unread = await told();
       expect(unread.may_be_missing).toBe(true);
       expect(JSON.stringify(unread)).not.toContain(id);
+      // In the channel itself it is told, and who asked learns that Slack did
+      // not say, not that it is out of their sight.
+      expect(await said(people.maker, { action: "stop", id })).toEqual({
+        outcome: "refused",
+        reason: "unavailable",
+      });
+      expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
 
       await present([people.team]);
       const out = await told();

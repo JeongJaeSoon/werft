@@ -700,6 +700,18 @@ describe("the follow-up tool", () => {
     for (const answer of [
       { outcome: "set", due_at: at, replaced_note: null },
       { outcome: "set", due_at: at, replaced_note: "look at the PR" },
+      {
+        outcome: "set",
+        due_at: at,
+        due_local: "2026-12-27 09:00 (Asia/Tokyo)",
+        now_local: "2026-12-26 08:00 (Asia/Tokyo)",
+        replaced_note: null,
+      },
+      {
+        outcome: "refused",
+        reason: "too_soon",
+        earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
+      },
       { outcome: "cancelled" },
       { outcome: "none_set" },
       { outcome: "refused", reason: "thread_quiet" },

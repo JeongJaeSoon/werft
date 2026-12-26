@@ -128,6 +128,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     store().wakeAtomic({
       id: followUp.id,
       workspaceId: world.workspaceId,
+      attempt: 1,
       block: null,
       asker: null,
       sharing: "internal",

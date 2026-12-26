@@ -53,11 +53,11 @@ export const slackTimeZoneOf =
       fields: { turn_id: turn.turnId },
     });
 
-/** The same of the person a wait is for, by their linked Slack account. */
+/** The same of the person a wait or a follow-up is for, by their linked Slack account. */
 export const waitAskerTimeZoneOf =
   (deps: SlackTimeZoneDeps): WaitAskerTimeZone =>
   (asker) =>
     profileTimeZone(deps, asker, () => slackIdOfWaitAsker(deps.db, asker), {
-      message: "Slack time zone not read for a wait",
+      message: "Slack time zone not read for a wait or a reminder",
       fields: { agent_id: asker.agentId },
     });

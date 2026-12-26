@@ -10,12 +10,14 @@ import type {
 import {
   FOLLOW_UP_LATEST_MINUTES,
   FOLLOW_UP_TOOL,
+  FOLLOW_UP_WOKEN_EARLIEST_MINUTES,
   type FollowUpSetRefusal,
   type FollowUpToolArgs,
 } from "@werft-ai/contracts/follow-ups";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import { zonedTimeText } from "../routines/index.ts";
 import { FOLLOW_UP_WAKING } from "./follow-up-pass.ts";
 import {
   type FollowUpThreadEvent,
@@ -26,7 +28,11 @@ import type {
   ConversationReadToolStore,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
-import type { FollowUpArming, FollowUpStore } from "./ports/follow-up-store.ts";
+import type {
+  FollowUpArming,
+  FollowUpAskedBy,
+  FollowUpStore,
+} from "./ports/follow-up-store.ts";
 
 export type FollowUpToolOutcome =
   | ConversationFollowUpToolResponse
@@ -83,6 +89,12 @@ export function createFollowUpTool(deps: {
   ): Promise<SlackChannelSharing | null | "unbound">;
   budgets: Pick<AgentBudgetStore, "get">;
   chains: FollowUpChainReads;
+  /** The time zone the person who asked reads Slack in; null when not known. */
+  timeZoneOf(asker: {
+    workspaceId: string;
+    agentId: string;
+    askedBy: FollowUpAskedBy;
+  }): Promise<string | null>;
   /** `FOLLOW_UP_WAKING`; a test sets its own. */
   waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
@@ -97,9 +109,11 @@ export function createFollowUpTool(deps: {
         turnId: ConversationTurnId;
         leaseId: ConversationTurnLeaseId;
         args: FollowUpToolArgs;
+        /** The runtime takes the times on the clock of the one who asked. */
+        localUntil?: true;
       } & ConversationRuntimeTokenCaller,
     ): Promise<FollowUpToolOutcome> {
-      const { args, ...lease } = request;
+      const { args, localUntil, ...lease } = request;
       const admitted = await deps.store.admit({
         ...lease,
         tool: FOLLOW_UP_TOOL,
@@ -189,6 +203,27 @@ export function createFollowUpTool(deps: {
           latest_at: new Date(latest).toISOString(),
         };
       }
+      const { workspaceId, agentId } = turn;
+      const localTexts = async (...times: number[]) => {
+        const zone = await deps.timeZoneOf({ workspaceId, agentId, askedBy });
+        return times.map((time) => zonedTimeText(new Date(time), zone));
+      };
+      // The agent's own next look alone: a person says how soon theirs is.
+      if (
+        kind === "woken" &&
+        hold === null &&
+        args.after_minutes < FOLLOW_UP_WOKEN_EARLIEST_MINUTES
+      ) {
+        const [earliest] = localUntil
+          ? await localTexts(
+              now().getTime() + FOLLOW_UP_WOKEN_EARLIEST_MINUTES * 60_000,
+            )
+          : [];
+        return {
+          ...refused("too_soon"),
+          ...(earliest !== undefined && { earliest_local: earliest }),
+        };
+      }
       const armed = await deps.followUps.armAtomic({
         id: crypto.randomUUID(),
         workspaceId: turn.workspaceId,
@@ -201,13 +236,22 @@ export function createFollowUpTool(deps: {
         holder: lease,
       });
       switch (armed.outcome) {
-        case "armed":
+        case "armed": {
           if (hold !== null) return refused(hold);
+          const { dueAt } = armed.followUp;
+          const [due, current] = localUntil
+            ? await localTexts(dueAt, now().getTime())
+            : [];
           return {
             outcome: "set",
-            due_at: new Date(armed.followUp.dueAt).toISOString(),
-            replaced_note: armed.replacedNote,
+            due_at: new Date(dueAt).toISOString(),
+            ...(due !== undefined &&
+              current !== undefined && { due_local: due, now_local: current }),
+            // Set again for another time with its own note: none is lost.
+            replaced_note:
+              armed.replacedNote === args.note ? null : armed.replacedNote,
           };
+        }
         case "cancelled_by_person":
         case "set_by_another":
           return refused(armed.outcome);

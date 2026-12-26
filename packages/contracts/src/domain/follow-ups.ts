@@ -35,11 +35,16 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   "set_by_another",
   // Asked past `FOLLOW_UP_LATEST_MINUTES`.
   "too_far",
+  // A woken turn's own next one, sooner than `FOLLOW_UP_WOKEN_EARLIEST_MINUTES`.
+  "too_soon",
 ] as const;
 export type FollowUpSetRefusal = (typeof FOLLOW_UP_SET_REFUSAL_VALUES)[number];
 
 /** The earliest a follow-up wakes, in minutes from when it is set. */
 export const FOLLOW_UP_EARLIEST_MINUTES = 1;
+
+/** The earliest a turn a follow-up woke may set the next one, in minutes. */
+export const FOLLOW_UP_WOKEN_EARLIEST_MINUTES = 60;
 
 /** The farthest ahead a follow-up is set: 365 days, in minutes. */
 export const FOLLOW_UP_LATEST_MINUTES = 365 * 24 * 60;

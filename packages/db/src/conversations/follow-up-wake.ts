@@ -533,20 +533,32 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     );
     if (mine === undefined) return { outcome: "gone" };
     // A turn written for it and not queued is its writer's while that
-    // writer's claim holds; past it the writer is gone.
-    const [unqueued] =
-      mine.woken_turn_id === null
-        ? []
-        : rowsOf<{ held: boolean | null }>(
-            await tx.execute(sql`
-              SELECT t.slack_status_claimed_at >=
-                now() - ${input.claimMs} * interval '1 millisecond' AS held
-              FROM conversation_turns t
-              WHERE t.id = ${mine.woken_turn_id}::uuid AND t.state = 'running'
-                AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
-                  WHERE q.turn_id = t.id)`),
-          );
-    if (unqueued?.held === true) return { outcome: "wait", on: "writer" };
+    // writer's claim holds; past it the writer is gone. Read at once with the
+    // line's tries: queueing takes no lock of this row, and between two reads
+    // the turn would be in neither.
+    const [inLine] = rowsOf<{
+      tried: number;
+      unqueued: boolean;
+      held: boolean | null;
+    }>(
+      await tx.execute(sql`
+        SELECT (SELECT coalesce(max(q.attempt), 0)::int
+            FROM conversation_turn_queue q
+            WHERE q.input_id = ${input.id}::uuid) AS tried,
+          t.id IS NOT NULL AS unqueued,
+          t.slack_status_claimed_at >=
+            now() - ${input.claimMs} * interval '1 millisecond' AS held
+        FROM (SELECT ${mine.woken_turn_id}::uuid AS id) woke
+        LEFT JOIN conversation_turns t ON t.id = woke.id
+          AND t.state = 'running'
+          AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+            WHERE q.turn_id = t.id)`),
+    );
+    if (inLine === undefined) throw new Error("the thread's line read no row");
+    // Since the caller read the line, another pass queued this very try.
+    if (inLine.tried !== input.attempt - 1 || inLine.held === true) {
+      return { outcome: "wait", on: "writer" };
+    }
 
     const drop = async (
       reason: FollowUpDropReason,
@@ -663,7 +675,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     const { turn } = input;
     if (input.dryRun || turn === null) return { outcome: "would_wake" };
 
-    if (unqueued !== undefined && mine.woken_turn_id !== null) {
+    if (inLine.unqueued && mine.woken_turn_id !== null) {
       // Taken over: the same turn under this writer's permit and claim, so
       // the token its writer minted opens nothing.
       const turnId = mine.woken_turn_id;

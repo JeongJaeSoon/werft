@@ -80,6 +80,34 @@ describe("the tool a conversation turn sets one more look with", () => {
     ]);
   });
 
+  test("says now and the time set as the control host wrote them on the asker's clock, and to name a zone that may not be theirs", () => {
+    const { text } = followUpToolAnswer({
+      outcome: "set",
+      due_at: DUE,
+      due_local: "2026-12-27 09:00 (Asia/Tokyo)",
+      now_local: "2026-12-26 08:00 (Asia/Tokyo)",
+      replaced_note: null,
+    });
+    expect(text).toContain("it is now 2026-12-26 08:00 (Asia/Tokyo)");
+    expect(text).toContain("again at 2026-12-27 09:00 (Asia/Tokyo)");
+    expect(text).toContain("name the zone");
+    expect(text).not.toContain(DUE);
+  });
+
+  test("one too soon says the earliest and leads repeated work to a routine; one another set says who can turn it off", () => {
+    const soon = followUpToolAnswer({
+      outcome: "refused",
+      reason: "too_soon",
+      earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
+    });
+    expect(soon.isError).toBe(true);
+    expect(soon.text).toContain("2026-12-27 09:00 (Asia/Tokyo)");
+    expect(soon.text).toContain("propose_routine");
+    expect(
+      followUpToolAnswer({ outcome: "refused", reason: "set_by_another" }).text,
+    ).toContain("an admin can turn this one off");
+  });
+
   test("hands back the note of the one it took the place of, as data", () => {
     const { text } = followUpToolAnswer({
       outcome: "set",

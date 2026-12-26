@@ -1069,10 +1069,15 @@ export type ConversationRuntimeLeaveResponse = z.infer<
 /**
  * A follow-up tool call. Its arguments are the follow-ups contract's, read
  * by the control host before anything is set, and refused when they do not
- * parse.
+ * parse. `local_until`: the runtime takes the answer's times in the zone of
+ * the person who asked; one older than this field sends none.
  */
 export const conversationFollowUpToolRequestSchema = z
-  .object({ ...leaseShape, args: z.record(z.string(), z.unknown()) })
+  .object({
+    ...leaseShape,
+    args: z.record(z.string(), z.unknown()),
+    local_until: z.literal(true).optional(),
+  })
   .strict();
 export type ConversationFollowUpToolRequest = z.infer<
   typeof conversationFollowUpToolRequestSchema
@@ -1082,7 +1087,9 @@ export type ConversationFollowUpToolRequest = z.infer<
  * note of the one it replaced there, to fold into the new one. `cancelled`,
  * and `none_set` when no follow-up was open in the thread. `reason` is a word
  * of the follow-ups contract or `tool_call_limit`, read as a word: a later
- * control host's is no error to a runtime that does not know it.
+ * control host's is no error to a runtime that does not know it. The `_local`
+ * times are on the clock of the person who asked, each with its zone, UTC
+ * where theirs is not known.
  */
 export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
   "outcome",
@@ -1091,6 +1098,8 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("set"),
         due_at: timestampSchema,
+        due_local: z.string().min(1).max(128).optional(),
+        now_local: z.string().min(1).max(128).optional(),
         replaced_note: z.string().max(TASK_INTERPRETATION_TEXT_MAX).nullable(),
       })
       .strict(),
@@ -1102,6 +1111,8 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
         reason: z.string().regex(/^[a-z_]{1,64}$/),
         /** With `too_far`: the latest time one may be set for now. */
         latest_at: timestampSchema.optional(),
+        /** With `too_soon`: the earliest time one may be set for now. */
+        earliest_local: z.string().min(1).max(128).optional(),
       })
       .strict(),
   ],
@@ -1110,15 +1121,9 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
-/**
- * A wait tool call, its arguments the waits contract's, as a follow-up's.
- * `local_until`: the runtime takes `until_local` in the answer; one older
- * than this field sends none.
- */
+/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
 export const conversationWaitToolRequestSchema =
-  conversationFollowUpToolRequestSchema.extend({
-    local_until: z.literal(true).optional(),
-  });
+  conversationFollowUpToolRequestSchema;
 /**
  * `waiting`: the agent goes on in the thread once it happens, by `until` at
  * the latest; `until_local` is that time in the zone of the person who asked,

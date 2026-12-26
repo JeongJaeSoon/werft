@@ -91,6 +91,7 @@ describe("what a due follow-up may still reach", () => {
     const woke = await createPostgresToldFollowUps(db).wakeAtomic({
       id: followUp.id,
       workspaceId: world.workspaceId,
+      attempt: 1,
       block: null,
       asker: null,
       sharing: "internal",
@@ -165,6 +166,7 @@ describe("what a due follow-up may still reach", () => {
     );
     expect(
       await createPostgresLateFollowUps(db)(long, {
+        attempt: 1,
         block: null,
         asker: null,
         sharing: "internal",
@@ -284,6 +286,80 @@ describe("what a due follow-up may still reach", () => {
     expect(await wake(followUp)).toBe("issued");
   });
 
+  const LONG_AGO = 30 * 24 * 60 * MINUTE;
+  /** Hidden by itself, which leaves the thread it was the work of shown. */
+  const hiddenByAdmin = async (sessionId: string, agoMs = 0) => {
+    const id = randomUUID();
+    await insertHiddenConversation(db, {
+      id,
+      workspaceId: world.workspaceId,
+      sessionId,
+      topicId: null,
+      thread: null,
+      reason: "asked",
+      userId: null,
+      saw: true,
+      at: new Date(Date.now() - agoMs),
+    });
+    await hideSessions(db, id, [{ sessionId, relation: "own" }]);
+  };
+  const cleanedUpAgo = (sessionId: string, state = "deleted") =>
+    client.query(
+      `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+         last_used_at, notified_at, slack_notice, notice_settled_at,
+         delete_after, deleted_at, purge_after, purge_claimed_at, purged_at)
+       VALUES ($1, $2, gen_random_uuid(), 90, now() - interval '130 days',
+         now() - interval '38 days', 'sent', now() - interval '38 days',
+         now() - interval '31 days', now() - interval '30 days',
+         now() - interval '23 days', now() - interval '23 days',
+         CASE WHEN $2 = 'purged' THEN now() - interval '23 days' END)`,
+      [sessionId, state],
+    );
+  const detachedAgo = (sessionId: string) =>
+    client.query(
+      "UPDATE session_links SET revoked_at = now() - interval '35 days' WHERE session_id = $1",
+      [sessionId],
+    );
+
+  test.each<[string, (sessionId: string) => Promise<unknown>]>([
+    ["deleted by the cleanup", (id) => cleanedUpAgo(id)],
+    ["purged by the cleanup", (id) => cleanedUpAgo(id, "purged")],
+    [
+      "off its thread, then deleted by the cleanup",
+      async (id) => {
+        await detachedAgo(id);
+        await cleanedUpAgo(id);
+      },
+    ],
+    ["hidden by an admin", (id) => hiddenByAdmin(id, LONG_AGO)],
+  ])(
+    "a thread's session already %s when it was set does not close it",
+    async (_what, change) => {
+      const sessionId = await followUpSession(
+        db,
+        world,
+        THREAD_TS,
+        4 * LONG_AGO,
+      );
+      await change(sessionId);
+      const followUp = await due({ threadTs: THREAD_TS });
+      expect(await wake(followUp, { dryRun: true })).toBe("would_wake");
+      // What had ended by then ends nothing by going on to its next end.
+      await client.query(
+        "UPDATE session_links SET revoked_at = coalesce(revoked_at, now()) WHERE session_id = $1",
+        [sessionId],
+      );
+      expect(await wake(followUp)).toBe("issued");
+    },
+  );
+
+  test("a session an admin hid since it was set closes it", async () => {
+    const sessionId = await followUpSession(db, world, THREAD_TS, LONG_AGO);
+    const followUp = await due({ threadTs: THREAD_TS });
+    await hiddenByAdmin(sessionId);
+    expect(await wake(followUp)).toBe("thread_left");
+  });
+
   test("a conversation an admin hid is closed, and shown again it is not brought back", async () => {
     const followUp = await due({ threadTs: THREAD_TS });
     await insertHiddenConversation(db, {
@@ -332,7 +408,7 @@ describe("what a due follow-up may still reach", () => {
       expect(await keep(sessionId)).toBe("none");
     });
 
-    test("whichever comes first holds: a wake before it keeps the session until the turn has run, and one after it writes no turn", async () => {
+    test("whichever comes first holds: a wake before it keeps the session until the turn has run, and one set before it and due after writes no turn", async () => {
       const kept = await followUpSession(db, world, THREAD_TS, 5 * MINUTE);
       const first = await due({ threadTs: THREAD_TS });
       expect(await wake(first)).toBe("issued");
@@ -340,8 +416,9 @@ describe("what a due follow-up may still reach", () => {
 
       const other = "1700000000.000900";
       const hidden = await followUpSession(db, world, other, 5 * MINUTE);
+      const second = await due({ threadTs: other });
       await cleanedUp(hidden);
-      expect(await wake(await due({ threadTs: other }))).toBe("thread_left");
+      expect(await wake(second)).toBe("thread_left");
       expect(await left(first.id)).toMatchObject({
         state: "pending",
         turns: 1,

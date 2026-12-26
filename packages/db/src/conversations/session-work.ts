@@ -5,8 +5,10 @@ import {
   type SessionAlias,
   sessionAlias,
   sessionCleanedUp,
+  sessionCleanupHid,
   sessionNarrowed,
 } from "../sessions/index.ts";
+import { sessionHiddenAt } from "./hidden-conversations.ts";
 
 export { sessionWorkClosed } from "@werft-ai/platform";
 
@@ -48,19 +50,19 @@ export const leftItsThread = (session: SessionAlias) =>
   sql`(${sessionNarrowed(session)} OR ${detachedOf(session)})`;
 
 /**
- * Whether the session that is the thread's work is hidden now, or left the
- * thread after `since`. One that had left before is not what was talked of
- * there since.
+ * Whether the session that is the thread's work was hidden or left the thread
+ * after `since`, and is so now. One that had left by then, or been hidden, is
+ * not what was talked of there since, whatever comes of it later.
  */
 export const threadWorkGone = (agentId: SQL, topicId: SQL, since: SQL): SQL => {
   const s = sessionAlias("s");
-  return threadWork(sql`(${sessionCleanedUp(sql`${s}.id`)}
-    OR (${leftItsThread(s)} AND NOT EXISTS (
+  const id = sql`${s}.id`;
+  return threadWork(sql`((${sessionCleanedUp(id)} OR ${leftItsThread(s)})
+    AND NOT EXISTS (
       SELECT 1 FROM session_links ended
-      WHERE ended.session_id = ${s}.id AND ended.revoked_at <= ${since})))`)(
-    agentId,
-    topicId,
-  );
+      WHERE ended.session_id = ${id} AND ended.revoked_at <= ${since})
+    AND NOT ${sessionCleanupHid(id, since)}
+    AND coalesce(${sessionHiddenAt(id)} > ${since}, true))`)(agentId, topicId);
 };
 
 /**

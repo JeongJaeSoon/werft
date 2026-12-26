@@ -129,6 +129,7 @@ export function wireConversationReads(
       sharingOf,
       budgets,
       chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
+      timeZoneOf: waitAskerTimeZoneOf(deps),
       ...(deps.waking === undefined ? {} : { waking: deps.waking }),
     }),
     waitTool: createConversationWaitTool({

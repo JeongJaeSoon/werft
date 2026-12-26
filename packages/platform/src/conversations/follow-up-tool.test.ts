@@ -74,6 +74,9 @@ function rig(
     open?: "theirs" | "another's";
     chain?: FollowUpChain;
     token?: ConversationRuntimeToken;
+    /** The asker's, as Slack says; not known when left out. */
+    timeZone?: string;
+    now?: number;
     /** `built`: as the constant of this build has it. */
     waking?: typeof FOLLOW_UP_WAKING | "built";
   } = {},
@@ -86,7 +89,9 @@ function rig(
     armingRead: 0,
     armed: [] as FollowUpArmInput[],
     cancelled: [] as FollowUpCancelInput[],
+    zonesOf: [] as unknown[],
   };
+  const at = options.now ?? NOW;
   const arming: FollowUpArming | null =
     options.arming === null
       ? null
@@ -116,7 +121,7 @@ function rig(
           options.arm?.(input) ?? {
             outcome: "armed",
             followUp: {
-              dueAt: NOW + input.afterMinutes * 60_000,
+              dueAt: at + input.afterMinutes * 60_000,
             } as FollowUpRecord,
             replacedNote: null,
           }
@@ -142,14 +147,19 @@ function rig(
       chainOf: async () => options.chain ?? { thread: [], lastPersonAt: NOW },
     },
     ...(options.waking === "built" ? {} : { waking: options.waking ?? "on" }),
-    now: () => new Date(NOW),
+    timeZoneOf: async (asker) => {
+      seen.zonesOf.push(asker);
+      return options.timeZone ?? null;
+    },
+    now: () => new Date(at),
   });
-  const call = (args: FollowUpToolArgs) =>
+  const call = (args: FollowUpToolArgs, localUntil?: true) =>
     tool.call({
       runtimeId: id() as ConversationRuntimeId,
       turnId: turn.turnId,
       leaseId: id() as ConversationTurnLeaseId,
       args,
+      ...(localUntil && { localUntil }),
       ...(options.token === undefined ? {} : { token: options.token }),
     });
   return { call, seen };
@@ -195,6 +205,56 @@ describe("a person's call in a channel's thread", () => {
       outcome: "set",
       replaced_note: "Look at the deploy.",
     });
+  });
+
+  test("set again for another time with its own note, it hands back no note to fold in", async () => {
+    const { call } = rig(person(), {
+      arm: () => ({
+        outcome: "armed",
+        followUp: { dueAt: NOW + 60_000 } as FollowUpRecord,
+        replacedNote: SET.note,
+      }),
+    });
+    expect(await call(SET)).toMatchObject({ replaced_note: null });
+  });
+
+  test("a runtime that takes it is told now and the time set on the asker's clock, where the date is not UTC's; in UTC, and saying so, when theirs is not known", async () => {
+    // 08:00 on the 28th in Tokyo; nine there the next day is 25 hours on.
+    const now = Date.parse("2026-12-27T23:00:00.000Z");
+    const nine = { ...SET, after_minutes: 25 * 60 };
+    const turn = person();
+    const { call, seen } = rig(turn, { timeZone: "Asia/Tokyo", now });
+    const set = {
+      outcome: "set",
+      due_at: "2026-12-29T00:00:00.000Z",
+      replaced_note: null,
+    } as const;
+    // One of an older build, which refuses a field it does not know.
+    expect(await call(nine)).toEqual(set);
+    expect(seen.zonesOf).toEqual([]);
+    expect(await call(nine, true)).toEqual({
+      ...set,
+      now_local: "2026-12-28 08:00 (Asia/Tokyo)",
+      due_local: "2026-12-29 09:00 (Asia/Tokyo)",
+    });
+    expect(seen.zonesOf).toEqual([
+      {
+        workspaceId: turn.workspaceId,
+        agentId: turn.agentId,
+        askedBy: { kind: "user", id: turn.requester.id },
+      },
+    ]);
+    expect(await rig(person(), { now }).call(nine, true)).toEqual({
+      ...set,
+      now_local: "2026-12-27 23:00 (UTC)",
+      due_local: "2026-12-29 00:00 (UTC)",
+    });
+  });
+
+  test("a person's own may come within the hour", async () => {
+    const { call, seen } = rig(person());
+    expect((await call({ ...SET, after_minutes: 1 })).outcome).toBe("set");
+    expect(seen.armed).toHaveLength(1);
   });
 
   test("the store is asked about the turn's own workspace and agent, under the runtime's token", async () => {
@@ -421,6 +481,27 @@ describe("a woken turn", () => {
       reason: "waits_for_person",
     });
     expect(seen.armed).toMatchObject([{ hold: "waits_for_person" }]);
+  });
+
+  test("its own next one is an hour from now or later: a sooner one is refused with the earliest time on the asker's clock, and nothing is written", async () => {
+    const options = {
+      arming: { wokenFor: asker },
+      timeZone: "Asia/Tokyo",
+    };
+    const soon = rig(agentTurn(), options);
+    const sooner = { ...SET, after_minutes: 59.9 };
+    expect(await soon.call(sooner, true)).toEqual({
+      outcome: "refused",
+      reason: "too_soon",
+      earliest_local: "2026-12-16 19:00 (Asia/Tokyo)",
+    });
+    expect(soon.seen.zonesOf).toMatchObject([{ askedBy: asker }]);
+    expect(await soon.call(sooner)).toEqual({
+      outcome: "refused",
+      reason: "too_soon",
+    });
+    expect(soon.seen.armed).toEqual([]);
+    expect((await rig(agentTurn(), options).call(SET)).outcome).toBe("set");
   });
 
   test("its author was judged when the chain began: set with none kept on the woken turn", async () => {

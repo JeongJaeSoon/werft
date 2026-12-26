@@ -273,7 +273,12 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     args: FollowUpToolArgs,
     signal: AbortSignal,
   ): Promise<ConversationFollowUpToolResponse | { outcome: "turn_not_held" }> {
-    return this.callTool("/follow-up-tool", turn, { args }, signal);
+    return this.callTool(
+      "/follow-up-tool",
+      turn,
+      { args, local_until: true },
+      signal,
+    );
   }
 
   async waitTool(

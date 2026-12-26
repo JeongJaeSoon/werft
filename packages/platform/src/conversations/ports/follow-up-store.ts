@@ -198,6 +198,12 @@ export type FollowUpTurnWrite = {
 export type FollowUpWakeInput = {
   id: string;
   workspaceId: string;
+  /**
+   * The try this wake would be, one past the latest the caller read in the
+   * thread's line. Where the line has come to it since, another pass queued
+   * it, and this one judges nothing.
+   */
+  attempt: number;
   block: FollowUpBlock | null;
   /**
    * Whether the person who asked is in the channel now, when the caller
@@ -229,7 +235,7 @@ export type FollowUpLine = {
 export type FollowUpWake =
   // Not pending, not due, or another workspace's.
   | { outcome: "gone" }
-  // `connection`: its provider refuses it now.
+  // `connection`: its provider refuses it now. `writer`: another pass has it.
   | {
       outcome: "wait";
       on: "arming_turn" | "sharing" | "asker" | "connection" | "writer";
