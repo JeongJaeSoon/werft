@@ -506,6 +506,11 @@ export function owedModeOf(
 export const INTERRUPT_GRACE_MS = 5_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 export const ENGINE_EXIT_GRACE_MS = 5_000;
+/**
+ * The most the package directories may hold up the way out. Go's modules are
+ * downloaded removable already, so giving up on a huge tree loses little.
+ */
+export const PACKAGE_RELEASE_MS = 2_000;
 /** Kept back from the stop grace for the release call. */
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */

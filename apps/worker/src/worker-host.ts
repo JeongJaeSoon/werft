@@ -249,6 +249,7 @@ export class WorkerHost {
         return host.stopping;
       },
       untilStopped: (work) => this.untilStopped(work),
+      withinGrace: (ms) => this.withinGrace(ms),
       withRetry: (call, giveUp) => this.withRetry(call, giveUp),
     });
     this.approvals = new TurnApprovals({
@@ -2980,8 +2981,7 @@ export class WorkerHost {
     await this.confirmEngineExit();
     // Not without the lease: another attempt may be on the volume by now.
     if (run !== undefined && !this.ownerLost) {
-      const within = this.withinGrace(ENGINE_EXIT_GRACE_MS);
-      await settledWithin(this.startup.releasePackageDirectories(), within);
+      await this.startup.releasePackageDirectories();
     }
     // A restore still replacing the workspace should not outlive the
     // release: the next attempt restores into the same root. The abort

@@ -22,7 +22,12 @@ import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import { sessionEnvironments } from "./session-environment.ts";
-import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
+import { settledWithin } from "./waits.ts";
+import {
+  PACKAGE_RELEASE_MS,
+  type Stop,
+  type WorkerHostOptions,
+} from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import {
   absentServersInputLine,
@@ -40,6 +45,7 @@ export type WorkerStartupDeps = {
   readonly scope: WorkerScope;
   readonly stopping: Stop | undefined;
   untilStopped<T>(work: Promise<T>): Promise<T | undefined>;
+  withinGrace(ms: number): number;
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
 
@@ -329,15 +335,22 @@ export class WorkerStartup {
     return plan;
   }
 
-  /** The way out's counterpart of `startUp`'s package directories. */
+  /**
+   * The way out's counterpart of `startUp`'s package directories. Neither a
+   * failure nor a volume that never answers keeps the session from its release.
+   */
   async releasePackageDirectories(): Promise<void> {
-    await this.deps.options
+    const warn = (reason: string) =>
+      this.deps.logger.warn("worker.package_directories.not_released", {
+        reason,
+      });
+    const releasing = this.deps.options
       .releasePackageDirectories?.()
-      .catch((error: unknown) =>
-        this.deps.logger.warn("worker.package_directories.not_released", {
-          reason: describe(error),
-        }),
-      );
+      .catch((error: unknown) => warn(describe(error)));
+    const within = this.deps.withinGrace(PACKAGE_RELEASE_MS);
+    if (!(await settledWithin(Promise.resolve(releasing), within))) {
+      warn(`Not done within ${Math.round(within)} ms`);
+    }
   }
 
   private async prepareWorkspace(
