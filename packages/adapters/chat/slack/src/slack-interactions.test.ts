@@ -502,6 +502,7 @@ function deps(): SlackInteractionDeps {
         github: null,
         githubLinkable: false,
       }),
+      codeChannels: async () => new Set(),
       unlink: async (...args) => {
         calls.push({ method: "home_unlink", args });
         return "unlinked";
