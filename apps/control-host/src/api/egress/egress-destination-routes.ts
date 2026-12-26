@@ -89,6 +89,7 @@ export function egressDestinationRoutes(
   },
 ): (router: ApiRouter) => void {
   const service = egressDestinationServiceOf(deps);
+  const credential = egressCredentialRoutesOf(deps.db, deps.objectStoreUrl);
   const requests = createEgressAllowRequestService({
     authorization: deps.authorization,
     store: createPostgresEgressAllowRequestStore(deps.db),
@@ -106,6 +107,13 @@ export function egressDestinationRoutes(
         store: createPostgresApiConnectionStore(
           deps.db,
           deps.secretKey ?? keyOrNull(),
+          async (workspaceId) => {
+            const [routed, modelEndpoint] = await Promise.all([
+              credential.routed(workspaceId),
+              credential.modelEndpoints(workspaceId),
+            ]);
+            return { routed, modelEndpoint };
+          },
         ),
       }),
     );

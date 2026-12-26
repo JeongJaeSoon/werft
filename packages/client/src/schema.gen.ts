@@ -4369,7 +4369,7 @@ export interface paths {
         };
         /**
          * List API connections
-         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.
+         * @description Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4377,9 +4377,9 @@ export interface paths {
         put?: never;
         /**
          * Register an API connection
-         * @description Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.
+         * @description Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["createApiConnection"];
         delete?: never;
@@ -4424,7 +4424,7 @@ export interface paths {
          * Delete an API connection
          * @description Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         delete: operations["deleteApiConnection"];
         options?: never;
@@ -4441,17 +4441,17 @@ export interface paths {
         };
         /**
          * List an agent's API connections
-         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.
+         * @description Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand, never without a saved key (`has_key`), and in `closes_on_delete` whether deleting the connection would close it to the agent. `last_used_on` is the UTC date the key last went out for this agent. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["listAgentApiConnections"];
         put?: never;
         /**
          * Register an API connection for an agent
-         * @description Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.
+         * @description Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["createAgentApiConnection"];
         delete?: never;
@@ -4472,7 +4472,7 @@ export interface paths {
          * Set or replace the key of an agent's connection
          * @description Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putAgentApiConnectionKey"];
         post?: never;
@@ -4496,7 +4496,7 @@ export interface paths {
          * Delete an agent's API connection
          * @description Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         delete: operations["deleteAgentApiConnection"];
         options?: never;
@@ -4563,7 +4563,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the workspace's sessions reached
-         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_allowed_at`, `last_at`, `turns` (the turns that reached it; a way out outside a turn counts none) and the `connections` and byte totals. The latest reached first. `route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: `agent_id` (null for sessions without an agent), `first_on` and `last_on` (the UTC dates it was first and last reached), `turns` (the turns that reached it; a way out outside a turn counts none) and the `connections` and byte totals. The latest date first, then by host and port. `route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4607,7 +4607,7 @@ export interface paths {
         };
         /**
          * Network access: the requests sent to API connections' addresses
-         * @description One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (`key_level`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and `end_reason`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, `identity` `github_app`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as `unseen`, one total per connection and address (`requests`, `failed`, and `last_used_on`, a UTC date). Filter by `connection_id`, `key_level` or `requester_id`; with `requester_id` there is no `unseen`. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (`key_level`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and `end_reason`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, `identity` `github_app`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as `unseen`, one total per connection and address (`requests`, `failed`, and `last_used_on`, a UTC date). Filter by `connection_id`, `key_level` or `requester_id`; with `requester_id` there is no `unseen`. The first page also names in `requesters` the people behind the lines the caller may view. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4634,6 +4634,50 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["listAgentEgressRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/egress-requests/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: download the requests to API connections as CSV
+         * @description Every line `GET /v1/workspace/egress-requests` lists for the same filters, the latest first. It is UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A path is cut at its `?`. The requests of sessions the caller may not view are not in it, not even as a total. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["downloadWorkspaceEgressRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/egress-requests/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: download the agent's requests to API connections as CSV
+         * @description Every line `GET /v1/agents/{id}/egress-requests` lists for the same filters, the latest first. It is UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A path is cut at its `?`. The requests of sessions the caller may not view are not in it, not even as a total. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one. Owners, admins and the agent's admins (`egress_access.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["downloadAgentEgressRequests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9635,6 +9679,19 @@ export interface components {
             limit: number;
             /** @enum {string} */
             route?: "forward" | "repository" | "packages";
+        };
+        EgressRequestFileQuery: {
+            /** Format: uuid */
+            connection_id?: string;
+            /** @enum {string} */
+            key_level?: "workspace" | "agent" | "none";
+            requester_id?: string;
+            /**
+             * @description The language of its headings, levels and results.
+             * @default en
+             * @enum {string}
+             */
+            language: "ko" | "ja" | "en";
         };
         ListEgressRequestsQuery: {
             cursor?: string;
@@ -14665,14 +14722,14 @@ export interface components {
                 port: number;
                 /** @enum {string} */
                 network: "public" | "private";
-                /** Format: date-time */
-                first_allowed_at: string;
-                /** Format: date-time */
-                last_at: string;
                 connections: number;
                 bytes_sent: number;
                 bytes_received: number;
                 turn_id: string | null;
+                /** Format: date-time */
+                first_allowed_at: string;
+                /** Format: date-time */
+                last_at: string;
                 allowed_by?: string;
             }[];
             next_cursor: string | null;
@@ -14686,14 +14743,14 @@ export interface components {
                 port: number;
                 /** @enum {string} */
                 network: "public" | "private";
-                /** Format: date-time */
-                first_allowed_at: string;
-                /** Format: date-time */
-                last_at: string;
                 connections: number;
                 bytes_sent: number;
                 bytes_received: number;
                 agent_id: string | null;
+                /** Format: date */
+                first_on: string;
+                /** Format: date */
+                last_on: string;
                 turns: number;
             }[];
             next_cursor: string | null;
@@ -14704,11 +14761,13 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
+                agent_name: string | null;
                 /** Format: uuid */
                 session_id: string;
                 turn_id: string | null;
                 requester_kind: string | null;
                 requester_id: string | null;
+                requester_name: string | null;
                 connection_id: string | null;
                 connection_name: string | null;
                 identity: "github_app" | null;
@@ -14739,6 +14798,10 @@ export interface components {
                 unknown_end: number;
                 /** Format: date */
                 last_used_on: string;
+            }[];
+            requesters?: {
+                requester_id: string;
+                requester_name: string;
             }[];
         };
         ListSessionEgressDenialsResponse: {
@@ -21952,6 +22015,7 @@ export interface components {
                 env_name: string;
                 fake_prefix?: string;
                 fake_length?: number | null;
+                value?: string;
                 /** @constant */
                 placement: "bearer";
             } | {
@@ -21959,6 +22023,7 @@ export interface components {
                 env_name: string;
                 fake_prefix?: string;
                 fake_length?: number | null;
+                value?: string;
                 /** @constant */
                 placement: "header";
                 param_name: string;
@@ -21991,6 +22056,13 @@ export interface components {
                 hosts: {
                     host: string;
                     port: number;
+                    closes_on_delete: boolean;
+                    unused?: boolean;
+                    stays_open_to?: {
+                        /** Format: uuid */
+                        agent_id: string;
+                        name: string;
+                    }[];
                 }[];
                 fields: {
                     field_no?: number;
@@ -22001,10 +22073,26 @@ export interface components {
                     param_name: string | null;
                 }[];
                 opens_hosts: boolean;
+                has_key: boolean;
                 /** Format: date-time */
                 updated_at: string;
                 updated_by: string | null;
-                last_used_at: string | null;
+                updated_by_name: string | null;
+                last_used_on: string | null;
+                used_by: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string;
+                }[];
+                replaced_by: {
+                    /** Format: uuid */
+                    agent_id: string;
+                    name: string;
+                    closes_on_delete: {
+                        host: string;
+                        port: number;
+                    }[];
+                }[];
             }[];
         };
         ListAgentApiConnectionsResponse: {
@@ -22015,6 +22103,9 @@ export interface components {
                 hosts: {
                     host: string;
                     port: number;
+                    closes_on_delete: boolean;
+                    unused?: boolean;
+                    open: boolean;
                 }[];
                 fields: {
                     field_no?: number;
@@ -22025,9 +22116,12 @@ export interface components {
                     param_name: string | null;
                 }[];
                 opens_hosts: boolean;
+                has_key: boolean;
                 /** Format: date-time */
                 updated_at: string;
                 updated_by: string | null;
+                updated_by_name: string | null;
+                last_used_on: string | null;
                 /** @enum {string} */
                 level: "workspace" | "agent";
                 overridden: boolean;
@@ -42467,10 +42561,10 @@ export interface operations {
                      *             "kind": "claude_agent_sdk",
                      *             "version": "0.2.1",
                      *             "connection_id": "anthropic-main",
-                     *             "model": "claude-sonnet-5",
+                     *             "model": "claude-sonnet-5-6",
                      *             "permission_mode": "auto"
                      *           },
-                     *           "model": "claude-sonnet-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "repository_id": "sample-app",
                      *           "repository": {
                      *             "id": "sample-app",
@@ -43017,10 +43111,10 @@ export interface operations {
                      *         "kind": "claude_agent_sdk",
                      *         "version": "0.2.1",
                      *         "connection_id": "anthropic-main",
-                     *         "model": "claude-sonnet-5",
+                     *         "model": "claude-sonnet-5-6",
                      *         "permission_mode": "auto"
                      *       },
-                     *       "model": "claude-sonnet-5",
+                     *       "model": "claude-sonnet-5-6",
                      *       "repository_id": "sample-app",
                      *       "repository": {
                      *         "id": "sample-app",
@@ -43180,10 +43274,10 @@ export interface operations {
                      *         "kind": "claude_agent_sdk",
                      *         "version": "0.2.1",
                      *         "connection_id": "anthropic-main",
-                     *         "model": "claude-sonnet-5",
+                     *         "model": "claude-sonnet-5-6",
                      *         "permission_mode": "auto"
                      *       },
-                     *       "model": "claude-sonnet-5",
+                     *       "model": "claude-sonnet-5-6",
                      *       "repository_id": "sample-app",
                      *       "repository": {
                      *         "id": "sample-app",
@@ -46906,7 +47000,7 @@ export interface operations {
                      *           "turn_id": "4",
                      *           "attempt_id": "att_01",
                      *           "committed_at": "2026-10-11T08:20:00Z",
-                     *           "model": "claude-sonnet-5-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "current": true,
                      *           "retired": false,
                      *           "collected": false,
@@ -49842,12 +49936,12 @@ export interface operations {
                      *           "host": "registry.npmjs.org",
                      *           "port": 443,
                      *           "network": "public",
-                     *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
-                     *           "turn_id": "2"
+                     *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
+                     *           "turn_id": "2",
+                     *           "last_at": "2026-12-11T02:40:05.000Z"
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -56839,7 +56933,8 @@ export interface operations {
                      *           "hosts": [
                      *             {
                      *               "host": "metrics.example.com",
-                     *               "port": 443
+                     *               "port": 443,
+                     *               "closes_on_delete": true
                      *             }
                      *           ],
                      *           "fields": [
@@ -56852,9 +56947,18 @@ export interface operations {
                      *             }
                      *           ],
                      *           "opens_hosts": true,
+                     *           "has_key": true,
                      *           "updated_at": "2026-01-01T00:00:00.000Z",
                      *           "updated_by": "019a0000-0000-7000-8000-0000000000a1",
-                     *           "last_used_at": null
+                     *           "updated_by_name": "Kim Minji",
+                     *           "last_used_on": "2026-12-20",
+                     *           "used_by": [
+                     *             {
+                     *               "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *               "name": "Release helper"
+                     *             }
+                     *           ],
+                     *           "replaced_by": []
                      *         }
                      *       ]
                      *     }
@@ -57356,7 +57460,9 @@ export interface operations {
                      *           "hosts": [
                      *             {
                      *               "host": "metrics.example.com",
-                     *               "port": 443
+                     *               "port": 443,
+                     *               "closes_on_delete": false,
+                     *               "open": false
                      *             }
                      *           ],
                      *           "fields": [
@@ -57369,8 +57475,11 @@ export interface operations {
                      *             }
                      *           ],
                      *           "opens_hosts": false,
+                     *           "has_key": true,
                      *           "updated_at": "2026-01-01T00:00:00.000Z",
                      *           "updated_by": "019a0000-0000-7000-8000-0000000000a1",
+                     *           "updated_by_name": "Kim Minji",
+                     *           "last_used_on": null,
                      *           "level": "agent",
                      *           "overridden": false
                      *         }
@@ -58267,12 +58376,12 @@ export interface operations {
                      *           "host": "registry.npmjs.org",
                      *           "port": 443,
                      *           "network": "public",
-                     *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-11",
                      *           "turns": 3
                      *         }
                      *       ],
@@ -58380,12 +58489,12 @@ export interface operations {
                      *           "host": "registry.npmjs.org",
                      *           "port": 443,
                      *           "network": "public",
-                     *           "first_allowed_at": "2026-12-08T09:12:44.000Z",
-                     *           "last_at": "2026-12-11T02:40:05.000Z",
                      *           "connections": 412,
                      *           "bytes_sent": 183204,
                      *           "bytes_received": 25839117,
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "first_on": "2026-12-08",
+                     *           "last_on": "2026-12-11",
                      *           "turns": 3
                      *         }
                      *       ],
@@ -58504,10 +58613,12 @@ export interface operations {
                      *         {
                      *           "id": "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
                      *           "session_id": "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
                      *           "turn_id": "3",
                      *           "requester_kind": "user",
                      *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+                     *           "requester_name": "Kim Minji",
                      *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
                      *           "connection_name": "Metrics",
                      *           "identity": null,
@@ -58629,10 +58740,12 @@ export interface operations {
                      *         {
                      *           "id": "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release helper",
                      *           "session_id": "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
                      *           "turn_id": "3",
                      *           "requester_kind": "user",
                      *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+                     *           "requester_name": "Kim Minji",
                      *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
                      *           "connection_name": "Metrics",
                      *           "identity": null,
@@ -58655,6 +58768,204 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListEgressRequestsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    downloadWorkspaceEgressRequests: {
+        parameters: {
+            query?: {
+                connection_id?: string;
+                key_level?: "workspace" | "agent" | "none";
+                requester_id?: string;
+                language?: "ko" | "ja" | "en";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    /** @description Always `attachment`, with the file's name as `filename*` (RFC 6266, UTF-8) and an ASCII `filename` fallback. */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    downloadAgentEgressRequests: {
+        parameters: {
+            query?: {
+                connection_id?: string;
+                key_level?: "workspace" | "agent" | "none";
+                requester_id?: string;
+                language?: "ko" | "ja" | "en";
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    /** @description Always `attachment`, with the file's name as `filename*` (RFC 6266, UTF-8) and an ASCII `filename` fallback. */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
@@ -85625,7 +85936,7 @@ export interface operations {
                      *           "kind": "anthropic",
                      *           "billing": "metered",
                      *           "models": [
-                     *             "claude-sonnet-5",
+                     *             "claude-sonnet-5-6",
                      *             "claude-haiku-5-5"
                      *           ],
                      *           "model_successors": {}
@@ -88292,7 +88603,7 @@ export interface operations {
                      *           "billing": "per_token",
                      *           "auth_kind": "api_key",
                      *           "models": [
-                     *             "claude-sonnet-5",
+                     *             "claude-sonnet-5-6",
                      *             "claude-haiku-5-5"
                      *           ],
                      *           "model_families": null,
@@ -88304,7 +88615,7 @@ export interface operations {
                      *           "disabled_at": null,
                      *           "model_billing": [
                      *             {
-                     *               "model": "claude-sonnet-5",
+                     *               "model": "claude-sonnet-5-6",
                      *               "billing": "per_token",
                      *               "basis": "table",
                      *               "changed_by": null,
@@ -88533,7 +88844,7 @@ export interface operations {
                      * @example {
                      *       "items": [
                      *         {
-                     *           "model": "claude-sonnet-5-5",
+                     *           "model": "claude-sonnet-5-6",
                      *           "input": 2,
                      *           "output": 10,
                      *           "cache_read": 0.1,
@@ -88541,9 +88852,7 @@ export interface operations {
                      *           "cache_write_long": 4,
                      *           "operator_connection": null,
                      *           "long_context": [],
-                     *           "speeds": {
-                     *             "fast": 6
-                     *           },
+                     *           "speeds": {},
                      *           "us_multiplier": 1.1,
                      *           "max_prompt_tokens": null
                      *         }
@@ -88864,7 +89173,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "models": [
-                 *         "claude-sonnet-5",
+                 *         "claude-sonnet-5-6",
                  *         "claude-haiku-5-5"
                  *       ]
                  *     }
@@ -89015,7 +89324,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "model": "claude-sonnet-5",
+                 *       "model": "claude-sonnet-5-6",
                  *       "billing": "none"
                  *     }
                  */
@@ -89036,7 +89345,7 @@ export interface operations {
                      *       "receipt_id": "019a0000-0000-7000-8000-0000000000f3",
                      *       "warning": "paid_model_zeroed",
                      *       "zeroed_models": [
-                     *         "claude-sonnet-5"
+                     *         "claude-sonnet-5-6"
                      *       ]
                      *     }
                      */
@@ -89178,8 +89487,8 @@ export interface operations {
                      * @example {
                      *       "models": [
                      *         {
-                     *           "id": "claude-sonnet-5",
-                     *           "display_name": "Claude Sonnet 5",
+                     *           "id": "claude-sonnet-5-6",
+                     *           "display_name": "Claude Sonnet 5.6",
                      *           "selected": true
                      *         },
                      *         {
@@ -89189,7 +89498,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "missing": [
-                     *         "claude-sonnet-5-6"
+                     *         "claude-sonnet-5-5"
                      *       ],
                      *       "skipped": 0,
                      *       "truncated": false
@@ -90737,8 +91046,8 @@ export interface operations {
                      * @example {
                      *       "rows": [
                      *         {
-                     *           "key": "claude-opus-5-5",
-                     *           "label": "claude-opus-5-5",
+                     *           "key": "claude-opus-5-6",
+                     *           "label": "claude-opus-5-6",
                      *           "session_count": 9,
                      *           "input_tokens": 182000,
                      *           "output_tokens": 64000,

@@ -58,6 +58,7 @@ import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
+import { secretsEn } from "./secrets.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -505,6 +506,7 @@ export const en: Record<MessageKey, string> = {
   ...agentUsageEn,
   ...modelsEn,
   ...settingsEn,
+  ...secretsEn,
   ...sessionsEn,
   ...sessionListEn,
   ...flowEn,

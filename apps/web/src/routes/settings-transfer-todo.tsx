@@ -22,6 +22,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { workspaceSecretsQuery } from "./secrets-data.ts";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
 import { useApiAddressText } from "./settings-transfer-values.ts";
 
@@ -34,14 +35,6 @@ export const settingsTodoQuery = (client: ApiClient) =>
     queryFn: () => unwrap(client.GET("/v1/installation/settings/todo")),
     retry: false,
     // A key entered on another screen is off the list on the way back.
-    staleTime: 0,
-  });
-
-const apiConnectionsQuery = (client: ApiClient) =>
-  queryOptions({
-    queryKey: scopedKey(client, "workspace-api-connections"),
-    queryFn: () => unwrap(client.GET("/v1/workspace/api-connections")),
-    retry: false,
     staleTime: 0,
   });
 
@@ -276,7 +269,7 @@ function PrivateKeyDialog(props: KeyDialogProps) {
 function ApiKeyDialog(props: KeyDialogProps) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const listed = useQuery(apiConnectionsQuery(client));
+  const listed = useQuery(workspaceSecretsQuery(client));
   const connection = listed.data?.connections.find(
     ({ name }) => name === props.id,
   );
