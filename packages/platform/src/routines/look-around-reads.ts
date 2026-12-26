@@ -13,7 +13,8 @@ type Request = LookAroundReadEvidence["requests"][number];
 /**
  * Undefined where nothing on record tells, or not all of it is in. `untraced`:
  * no read of the place is on record, but one that went wrong was of a place
- * the record does not name, which this may be.
+ * the record does not name, which this may be, or was of something in it that
+ * GitHub did not find, gone or the whole place hidden from the App.
  */
 type Judged = LookAroundUnread | "untraced" | null | undefined;
 
@@ -70,7 +71,8 @@ function partRead(requests: readonly (Request & { rest: string })[]): Judged {
     return undefined;
   }
   if (requests.some((one) => refused(one, one.rest))) return "refused";
-  return requests.some(failed) ? "failed" : undefined;
+  if (requests.some(failed)) return "failed";
+  return requests.some(({ status }) => status === 404) ? "untraced" : undefined;
 }
 
 function repositoryRead(
@@ -96,7 +98,9 @@ function repositoryRead(
   if (parts.includes(undefined)) return undefined;
   const anywhere = requests.filter((one) => unplaced(kind, one));
   if (anywhere.some(succeeded)) return undefined;
-  return readRefusedHere || anywhere.length > 0 ? "untraced" : "not_read";
+  return parts.includes("untraced") || readRefusedHere || anywhere.length > 0
+    ? "untraced"
+    : "not_read";
 }
 
 function connectorRead(

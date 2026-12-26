@@ -255,20 +255,21 @@ export function createRoutineService(deps: {
     const viewer = await conversationViewerFor(authorization, caller, [
       agentId,
     ]);
-    // A key's own reading of sessions says whether its maker is a guest.
-    const person = caller.subject.principal?.kind === "user";
+    // A person who cannot be told not to be a guest is taken for one; a key's
+    // own reading of sessions says whether its maker is.
     const guest =
       viewer.guest !== undefined ||
-      (!person &&
-        (await viewerFor(authorization, caller)).viewer.guest !== undefined);
+      (caller.subject.principal?.kind === "user"
+        ? viewer.userId === null
+        : (await viewerFor(authorization, caller)).viewer.guest !== undefined);
     return Object.assign(
       (routine: RoutineRecord) => routineView(routine, { readable, guest }),
       {
         guest,
         /**
          * What the caller is told of a place a run did not read: why, unless
-         * they are a guest or cannot be told not to be one, who hear only of
-         * a place whose name is theirs to see.
+         * they are a guest, who hears only of a place whose name is theirs to
+         * see.
          */
         unread: ({
           sourceId,
@@ -276,9 +277,7 @@ export function createRoutineService(deps: {
           unread,
         }: LookAroundPlaceRead): NonNullable<RoutineRun["unread_places"]> => {
           if (!unread) return [];
-          if (!guest && !(person && viewer.userId === null)) {
-            return [{ source_id: sourceId, reason: unread }];
-          }
+          if (!guest) return [{ source_id: sourceId, reason: unread }];
           return kind === "channel" || kind === "connector"
             ? []
             : [{ source_id: sourceId }];

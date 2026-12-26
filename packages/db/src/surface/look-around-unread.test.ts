@@ -317,6 +317,31 @@ describe("which places a look-around run read, and what its channel is told", ()
     ).toEqual([["not_read"], ["not_read"], ["not_read"]]);
   });
 
+  test("a repository that only ever answers 404 to what is asked of it is told once, on the second run in a row", async () => {
+    const code: LookAroundSource = {
+      id: randomUUID(),
+      kind: "code",
+      repositoryId: "r1",
+    };
+    const { id } = await lookAround([code]);
+    await asked("/repos/acme/app/contents/README.md", 404);
+    await asked("/repos/acme/app/git/trees/main", 404);
+    const told: number[] = [];
+    for (let n = 0; n < 3; n += 1) {
+      const runId = await run(id);
+      await judge();
+      await post();
+      expect(await readsOf(runId)).toEqual([undefined]);
+      told.push((await said()).length);
+    }
+    expect(told).toEqual([0, 1, 1]);
+    // One of them read since, whatever else is gone.
+    await asked("/repos/acme/app/contents/src", 200);
+    const read = await run(id);
+    await judge();
+    expect(await readsOf(read)).toEqual([null]);
+  });
+
   test("a repository the session worked in or attached is code read, and a GitHub read Werft refused, of a place not known, is told on the second run in a row", async () => {
     const code: LookAroundSource = {
       id: randomUUID(),
@@ -390,6 +415,31 @@ describe("which places a look-around run read, and what its channel is told", ()
     await judge();
     expect(await readsOf(runId)).toEqual([null]);
   });
+
+  test.each([1, 2, 3, 4, 5, 6])(
+    "tool calls that come on record as the run is judged, after its query %d, are not missed",
+    async (query) => {
+      const { id } = await lookAround([TRACKER]);
+      await answered();
+      const runId = await run(id);
+      let queries = 0;
+      const between = new Proxy(db, {
+        get(target, key) {
+          if (key !== "execute") return Reflect.get(target, key);
+          return async (statement: Parameters<Database["execute"]>[0]) => {
+            const rows = await target.execute(statement);
+            queries += 1;
+            if (queries === query) await project();
+            return rows;
+          };
+        },
+      });
+      const { tools, toolRecords } =
+        await createPostgresLookAroundReads(between).evidence(runId);
+      expect(queries).toBe(6);
+      expect(tools.length > 0 || toolRecords === "coming").toBe(true);
+    },
+  );
 
   test("a run whose tool calls are not on record in time tells nothing of the server, and is not counted", async () => {
     const { id } = await lookAround([TRACKER, ISSUES]);

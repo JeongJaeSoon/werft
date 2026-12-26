@@ -86,16 +86,9 @@ export function createPostgresLookAroundReads(
               OR d.connection_reason = 'github_unavailable')
           LIMIT 1`),
       );
-      const tools = rowsOf<{ name: string; outcome: string }>(
-        await db.execute(sql`
-          SELECT DISTINCT c.name, c.outcome
-          FROM routine_runs rr
-          JOIN tool_calls c ON c.session_id = rr.session_id
-            AND c.created_at <= rr.ended_at
-          WHERE rr.id = ${runId}::uuid AND starts_with(c.name, 'mcp__')`),
-      );
       // `projectToolCalls` fills tool_calls later, and has read every event up
-      // to `applied_through`.
+      // to `applied_through`. Read before the calls: those filled in between
+      // are then read, not missed.
       const [records] = rowsOf<{
         state: LookAroundReadEvidence["toolRecords"];
       }>(
@@ -110,6 +103,14 @@ export function createPostgresLookAroundReads(
               - ${TOOL_RECORDS_WAIT_SEC} * interval '1 second' THEN 'coming'
             ELSE 'late' END AS state
           FROM routine_runs rr WHERE rr.id = ${runId}::uuid`),
+      );
+      const tools = rowsOf<{ name: string; outcome: string }>(
+        await db.execute(sql`
+          SELECT DISTINCT c.name, c.outcome
+          FROM routine_runs rr
+          JOIN tool_calls c ON c.session_id = rr.session_id
+            AND c.created_at <= rr.ended_at
+          WHERE rr.id = ${runId}::uuid AND starts_with(c.name, 'mcp__')`),
       );
       const repositories = rowsOf<{ id: string }>(
         await db.execute(sql`

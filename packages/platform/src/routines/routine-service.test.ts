@@ -81,6 +81,11 @@ function policy(allowed: readonly string[]) {
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
+    conversationViewerOf: async (subject, _ownerScope, agentIds) => ({
+      userId: subject.principal?.id ?? null,
+      agentIds: [...agentIds],
+      presentIn: [],
+    }),
   };
   return { authorization, asked };
 }
@@ -1954,6 +1959,45 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1"] },
     });
     expect(await said(key)).toEqual([{ source_id: issues.sourceId }]);
+  });
+
+  test("[보안] someone not confirmed is given no channel by any part of the answer, as a guest is", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "channel", channelId: "C0OTHER" },
+      ],
+    });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    runs.push(
+      run({
+        channels: [
+          {
+            channelId: "C0OTHER",
+            name: "other-team",
+            posts: 0,
+            state: "read",
+            reason: null,
+          },
+        ],
+      }),
+    );
+    const shown = async () =>
+      JSON.stringify(
+        await service.get(person(READER), watching.id, { limit: 20 }),
+      );
+    expect(await shown()).toContain("C0OTHER");
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    for (const seen of [
+      { userId: null },
+      { userId: READER, guest: { dms: true, publicIn: ["C1"] } },
+    ]) {
+      authorization.conversationViewerOf = async () => ({ ...viewer, ...seen });
+      expect(await shown()).not.toMatch(/C0OTHER|other-team/);
+    }
   });
 
   test("[보안] a run does not name a channel that is private", async () => {

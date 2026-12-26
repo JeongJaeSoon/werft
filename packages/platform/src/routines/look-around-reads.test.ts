@@ -47,7 +47,36 @@ describe("lookAroundPlaceUnread", () => {
     ["the repository alone", [["/repos/acme/app", 200]], "not_read"],
     ["refused", [["/repos/acme/app/issues", 403]], "refused"],
     ["hidden from the App", [["/repos/acme/app/issues?x=*", 404]], "refused"],
-    ["one issue that is gone", [["/repos/acme/app/issues/7", 404]], undefined],
+    ["one issue that is gone", [["/repos/acme/app/issues/7", 404]], "untraced"],
+    [
+      "one issue that is gone, the pull requests read",
+      [
+        ["/repos/acme/app/issues/7", 404],
+        ["/repos/acme/app/pulls", 200],
+      ],
+      null,
+    ],
+    [
+      "one issue that is gone, another request not over yet",
+      [
+        ["/repos/acme/app/issues/7", 404],
+        ["/repos/acme/app/issues/8", null],
+      ],
+      undefined,
+    ],
+    [
+      "one issue that is gone, and a search that answered",
+      [
+        ["/repos/acme/app/issues/7", 404],
+        ["/search/issues?q=*", 200],
+      ],
+      undefined,
+    ],
+    [
+      "a request GitHub did not take",
+      [["/repos/acme/app/issues/x", 422]],
+      undefined,
+    ],
     ["GitHub down", [["/repos/acme/app/issues", 502]], "failed"],
     ["told to wait", [["/repos/acme/app/issues", 429]], "failed"],
     [
@@ -116,7 +145,7 @@ describe("lookAroundPlaceUnread", () => {
       null,
     );
     expect(read("code", ["/repos/acme/app/contents/gone.md", 404])).toBe(
-      undefined,
+      "untraced",
     );
     expect(read("code")).toBe("not_read");
     for (const path of ["/search/code?q=*", "/search/commits?q=*"]) {
