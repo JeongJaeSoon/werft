@@ -598,12 +598,9 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
     const second = await handOut(gateway, worker);
     await finish(gateway, worker, second.turn_id);
-    // The first turn was handed what is another person's alone.
+    // The first turn was handed what is a channel's alone.
     const [theirs] = await memoryFoldersOf(db, worker, [
-      {
-        kind: "person",
-        userId: idOf(await person(db, worker.workspaceId, "member")),
-      },
+      { kind: "channel", slackTeamId: "T1", channelId: "C0OTHER" },
     ]);
     await db
       .update(turns)
@@ -2433,10 +2430,15 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       },
     ],
   ] as const)(
-    "%s changed while a turn runs: what it hands in is refused, and the next turn has everyone's folder alone",
-    async (_what, change) => {
+    "%s changed while a turn runs: what it hands in is refused, the next turn has everyone's folder alone, and one waiting is handed out only for who may see what the first had",
+    async (what, change) => {
       const gateway = gatewayAt();
-      const worker = await memberSession(gateway, "read_write", 2);
+      const worker = await memberSession(gateway, "read_write", 3);
+      await turnAskedBy(
+        worker.sessionId,
+        2,
+        onTheWeb(idOf(await person(db, worker.workspaceId, "admin"))),
+      );
       const seeded = await everyFolder(worker, "C0NONE");
       const written = await allRevisions();
       const turnId = await ended(gateway, worker);
@@ -2452,10 +2454,16 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
           JSON.stringify(answer).includes(`of-${whose}.`),
         ]).toEqual([whose, whose === "everyone"]);
       }
-      await handOut(gateway, next);
+      const { turn_id } = await handOut(gateway, next);
+      await finish(gateway, next, turn_id);
+      // Its starter's: of the team still, or no longer.
+      const stays = what === "an agent's team";
+      const third = await gateway.nextInput(next.principal, next.scope);
+      expect([what, third.input !== null]).toEqual([what, stays]);
       expect(await judged(worker.sessionId)).toEqual([
         "read_write",
         "read_only",
+        stays ? "read_only" : null,
       ]);
       expect(await allRevisions()).toEqual(written);
     },
