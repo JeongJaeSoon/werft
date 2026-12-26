@@ -361,6 +361,9 @@ export function createConversationTurnRunner(deps: {
               tmpDir: directory.tmp,
               model: turn.model,
               ...memoryOf(directory, turn),
+              ...(turn.hide_ask === undefined
+                ? {}
+                : { hideAsk: turn.hide_ask }),
               // Nobody answers a permission request here: what is not allowed is refused.
               permissionMode: "dontAsk",
               tools: turnTools(turn),

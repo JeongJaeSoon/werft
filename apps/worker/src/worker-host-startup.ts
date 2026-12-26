@@ -145,7 +145,8 @@ export class WorkerStartup {
 
   /**
    * What the engine is handed from the claim besides its plan: the git
-   * settings and the authorities its tools trust, the latter written first.
+   * settings, the authorities its tools trust (written first), and how its
+   * person asks for a hide.
    */
   async engineEnvironment(
     claim: BootstrapClaimResponse,
@@ -154,6 +155,7 @@ export class WorkerStartup {
       RuntimeStartConfig,
       | "gitEnvironment"
       | "egressTrust"
+      | "hideAsk"
       | "sessionEnvironment"
       | "shellEnvironment"
     >
@@ -164,6 +166,7 @@ export class WorkerStartup {
       ...sessionEnvironments(claim.session_environment),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
+      ...(claim.hide_ask === undefined ? {} : { hideAsk: claim.hide_ask }),
     };
   }
 

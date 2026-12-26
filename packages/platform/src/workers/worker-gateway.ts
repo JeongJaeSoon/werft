@@ -142,7 +142,6 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import type { WorkerMemory } from "../memory/index.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -175,6 +174,10 @@ import {
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
+import {
+  type ClaimSessionDeps,
+  claimSessionFields,
+} from "./claim-session-fields.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -457,7 +460,7 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
 const FIRST_TURN_ID = "1";
 
 export function createWorkerGateway(
-  deps: {
+  deps: ClaimSessionDeps & {
     work: WorkerUnitOfWork;
     catalog: SessionCatalog;
     // The engines this build installs: a worker of another (an older image) is
@@ -542,9 +545,6 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
-    // Absent, no claim names a memory folder and `/memory-files` hands none:
-    // every engine's own memory stays off.
-    memory?: WorkerMemory;
     // Absent, a turn names no file attached to its message.
     sessionFiles?: WorkerSessionFiles;
     // Days a public registry's release is held back, asked at each grant (a
@@ -1844,13 +1844,11 @@ export function createWorkerGateway(
             ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
-          // Only for a worker that lays the folder out and keeps a turn that
-          // may not write it from doing so; any other runs with memory off.
-          const agentMemory =
-            request.capabilities?.agent_memory === true &&
-            (await deps.memory?.sessionMounts(
-              binding.sessionId as SessionId,
-            )) === true;
+          const sessionFields = await claimSessionFields(
+            deps,
+            binding.sessionId,
+            request.capabilities,
+          );
           const attribution = deps.attribution;
           const record =
             attribution === undefined
@@ -1948,7 +1946,7 @@ export function createWorkerGateway(
               : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
-            ...(agentMemory ? { agent_memory: true as const } : {}),
+            ...sessionFields,
             ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}

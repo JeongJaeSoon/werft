@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { userLocaleSchema } from "../access-control/auth.ts";
 
 // Who the session acts for: its owner partition (`AuthorizationContext.
 // owner_scope`), copied from the session row. The worker hashes it into the
@@ -19,3 +20,20 @@ export const sessionEnvironmentSchema = z.array(
     source: z.enum(["repository_file", "api_connection"]),
   }),
 );
+
+/**
+ * What the engine tells a person who wants their conversation hidden: the
+ * words to ask with, in this one language, and the console's button when the
+ * console has a `page` of the conversation.
+ */
+export const hideAskSchema = z
+  .object({ locale: userLocaleSchema, page: z.boolean() })
+  .strict();
+export type HideAsk = z.infer<typeof hideAskSchema>;
+
+/** Top-level fields of the claim; an older worker drops those it lacks. */
+export const claimSessionShape = {
+  session_environment: sessionEnvironmentSchema.optional(),
+  // Absent from an older API.
+  hide_ask: hideAskSchema.optional(),
+};

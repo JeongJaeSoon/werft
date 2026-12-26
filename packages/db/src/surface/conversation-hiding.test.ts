@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { UserLocale } from "@werft-ai/contracts";
 import type { Caller, HidingRef } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -54,7 +55,9 @@ import {
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { sessionHeld } from "./emergency-stop-hold.ts";
 import { endHiddenPost } from "./hidden-threads.ts";
+import { createPostgresHideAskReader } from "./notice-locale.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
+import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackRequestMarksDue } from "./slack-request-marks.ts";
 
 let client: PGlite;
@@ -635,6 +638,168 @@ describe("a request to hide", () => {
     expect(await store.requests(world.workspaceId)).toEqual([]);
   });
 
+  /** The thread's first message, by a Slack account or by the agent. */
+  const firstPost = async (ts: string, writer: Caller | "agent") => {
+    const account =
+      writer === "agent"
+        ? (
+            await one<{ bot: string }>(sql`
+              SELECT bot_user_id AS bot FROM slack_installations
+              WHERE id = ${world.installationId}::uuid`)
+          )?.bot
+        : `U${idOf(writer).slice(0, 8).toUpperCase()}`;
+    if (writer === "agent") {
+      await db.insert(schema.agentIdentities).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        provider: "slack_bot",
+        installationId: world.installationId,
+        externalPrincipalId: account ?? "",
+        credentialRef: `slack_app:${world.installationId}/slack_bot_token`,
+        status: "active",
+      });
+    }
+    await recordSlackPostAuthors(db, world.workspaceId, [
+      {
+        place: { teamId: HIDING_TEAM, channelId: HIDING_CHANNEL, ts },
+        writer: { kind: "slack_user", id: account ?? "" },
+      },
+    ]);
+  };
+  const linked = (who: Caller) =>
+    db.insert(schema.linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId: idOf(who),
+      provider: "slack",
+      externalTenant: HIDING_TEAM,
+      externalUserId: `U${idOf(who).slice(0, 8).toUpperCase()}`,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+  /** A thread whose first turn is the agent's own: nobody called it. */
+  const uncalledThread = async (ts: string) => {
+    const at = await hidingThread(db, world, ts);
+    await db.execute(sql`
+      UPDATE conversation_turns
+      SET requester_kind = 'agent', requester_id = ${world.agentId}
+      WHERE id = ${at.turnId}::uuid`);
+    return at;
+  };
+  /** Whether they may ask, by the console's id of it and by its thread. */
+  const mayAsk = async (who: Caller, id: string, ts: string) => {
+    const { workspaceId, userId, viewer } = actIn(world, who);
+    const inThread: HidingRef = {
+      by: "slack",
+      channelId: HIDING_CHANNEL,
+      ts,
+      threadTs: ts,
+    };
+    const told = await Promise.all(
+      [byId(id), inThread].map((ref) =>
+        store.toldOf({ workspaceId, userId, viewer, ref }),
+      ),
+    );
+    return told.map((of) => of.mayAsk);
+  };
+
+  test("who wrote the thread's first message may ask without having called the agent, in the console and in Slack alike", async () => {
+    const ts = thread();
+    const at = await uncalledThread(ts);
+    const { member: writer, admin: other } = world;
+    await firstPost(ts, writer);
+    // An account linked to nobody is nobody's.
+    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([false, false]);
+    await linked(writer);
+    await linked(other);
+    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([true, true]);
+    expect(await mayAsk(writer, at.topicId, ts)).toEqual([true, true]);
+    expect(await mayAsk(other, at.sessionId, ts)).toEqual([false, false]);
+    const request = await ask(at.sessionId, writer);
+    expect(request === null).toBe(false);
+    expect(await ask(at.topicId, other)).toBeNull();
+
+    await db.execute(sql`
+      UPDATE linked_accounts SET status = 'revoked', revoked_at = now(),
+        revoked_reason = 'unlinked'
+      WHERE user_id = ${idOf(writer)}::uuid`);
+    expect(await mayAsk(writer, at.sessionId, ts)).toEqual([false, false]);
+  });
+
+  test("a thread the agent's own message began is nobody's to ask of, whoever wrote in it later", async () => {
+    const ts = thread();
+    const at = await uncalledThread(ts);
+    await firstPost(ts, "agent");
+    await linked(world.member);
+    await firstPost(thread(), world.member);
+    expect(await mayAsk(world.member, at.sessionId, ts)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  test("it says whether the console has a page of the conversation: a DM, or a session of it they may see", async () => {
+    const onConsole = async (id: string) =>
+      (await toldOf(world.member, id)).onConsole;
+    expect(await onConsole((await hidingDm(db, world)).topicId)).toBe(true);
+    const at = await hidingThread(db, world, thread());
+    expect(await onConsole(at.topicId)).toBe(true);
+    // Another's DM work: its page is not theirs to open.
+    const theirs = await hidingDm(db, world, world.admin);
+    await db.execute(sql`
+      UPDATE sessions SET parent_conversation_id = ${theirs.conversationId}::uuid,
+        created_by_user_id = ${idOf(world.admin)}::uuid
+      WHERE id = ${at.sessionId}::uuid`);
+    expect(await onConsole(at.topicId)).toBe(false);
+    await db.execute(sql`
+      DELETE FROM conversation_turn_sessions
+      WHERE turn_id = ${at.turnId}::uuid`);
+    expect(await onConsole(at.topicId)).toBe(false);
+  });
+
+  test("the engine is told how its person asks: in their language, else the one its agent is fixed to, and of no page in a channel's thread", async () => {
+    const [dm, at] = [
+      await hidingDm(db, world),
+      await hidingThread(db, world, thread()),
+    ];
+    const asks = createPostgresHideAskReader(db);
+    const told = async () => [
+      await asks.ofTurn(at.turnId),
+      await asks.ofTurn(dm.turnId),
+      await asks.ofSession(at.sessionId),
+    ];
+    const speaks = (locale: string | null) =>
+      db.execute(sql`
+        UPDATE users SET locale = ${locale}
+        WHERE id = ${idOf(world.member)}::uuid`);
+    const inAll = (locale: UserLocale) => [
+      { locale, page: false },
+      { locale, page: true },
+      { locale, page: true },
+    ];
+    await speaks(null);
+    expect(await told()).toEqual(inAll("en"));
+    const releaseId = `fixed-${randomUUID()}`;
+    const { agentId } = world;
+    await db.execute(sql`
+      INSERT INTO agent_releases
+      SELECT (jsonb_populate_record(r, jsonb_build_object(
+        'id', ${releaseId}::text, 'runtime_config_snapshot',
+        r.runtime_config_snapshot || '{"language":"ja"}'::jsonb))).*
+      FROM agent_releases r WHERE r.id = ${world.releaseId}`);
+    await db.execute(sql`
+      UPDATE conversation_turns SET release_id = ${releaseId}
+      WHERE agent_id = ${agentId}::uuid`);
+    await db.execute(sql`
+      UPDATE sessions SET agent_release_id = ${releaseId}
+      WHERE id = ${at.sessionId}::uuid`);
+    expect(await told()).toEqual(inAll("ja"));
+    await speaks("ko");
+    expect(await told()).toEqual(inAll("ko"));
+    expect(await asks.ofTurn(randomUUID())).toBeNull();
+  });
+
   test("it can be asked by the thread, which is the same request, and by one a session's link alone holds", async () => {
     const ts = thread();
     const mine = await hidingThread(db, world, ts);
@@ -694,6 +859,7 @@ describe("a request to hide", () => {
     expect(await told(world.member)).toEqual({
       mayAsk: false,
       request: null,
+      onConsole: false,
       hidden: {
         hiddenAt: hidden.hiddenAt,
         requestedAt: asked?.requestedAt ?? null,

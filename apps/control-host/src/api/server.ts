@@ -286,8 +286,9 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   repositorySkillGate,
+  turnHandOut,
   workerAnswerLogs,
-  workerReportStores,
+  workerStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -1759,11 +1760,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolder,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  leased: (turn) =>
-    conversationCallStore.boundTurnPermitAtomic({
-      turnId: turn.turn_id,
-      until: new Date(turn.lease_expires_at),
-    }),
+  ...turnHandOut(db, conversationCallStore),
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1799,7 +1796,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerReportStores(db, logger),
+  ...workerStores(db, logger),
   memory: agentMemory,
   ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
