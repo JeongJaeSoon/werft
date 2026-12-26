@@ -71,6 +71,25 @@ const READERS: Readonly<
   stale: "unknown",
 };
 
+/** Who reads the places the session's answers land in, as last heard. */
+export async function readersOf(
+  db: Database,
+  placeOf: HandingPlace,
+  sessionId: SessionId,
+): Promise<HandingTurn["readers"]> {
+  const [session] = await db
+    .select({
+      agentId: agentReleases.agentId,
+      parentConversationId: sessions.parentConversationId,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, sessionId));
+  return session === undefined
+    ? "unknown"
+    : READERS[await placeOf(db, { sessionId, ...session })];
+}
+
 /**
  * When a person last wrote to the session, by the turn: their own message, or
  * one a conversation handed on to it. What an agent wrote for them is none.

@@ -36,6 +36,7 @@ import {
   createSessionService,
   createWerftMcpServer,
   type NewHandoff,
+  type SessionPlaceObserver,
   type SessionService,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -228,12 +229,14 @@ export const passOf = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
-) => wired(db, sessions, warnings).pass;
+  place?: SessionPlaceObserver,
+) => wired(db, sessions, warnings, place).pass;
 
 const wired = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
+  place: SessionPlaceObserver = { observe: async () => {} },
 ) =>
   wireHandoffs(db, {
     sessions,
@@ -244,7 +247,7 @@ const wired = (
       catalog,
       runtimes: TEST_RUNTIMES,
     }),
-    place: { observe: async () => {} },
+    place,
     answerTtlMs: async () => ANSWER_TTL_MS,
     logger: {
       info: () => {},

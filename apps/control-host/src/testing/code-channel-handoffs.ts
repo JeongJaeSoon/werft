@@ -99,6 +99,8 @@ export async function codeChannelHandoffs(
     archived: [] as string[],
     /** Whether it takes an edit of a line. */
     edits: true,
+    /** What the api writes down as it asks who shares a session's channels. */
+    heard: async (): Promise<unknown> => undefined,
   };
   const answer = async (input: string | URL, init?: RequestInit) => {
     if (!slack.up) return new Response(null, { status: 503 });
@@ -128,7 +130,12 @@ export async function codeChannelHandoffs(
   const { authorization } = wireAuthorization(deps);
   const sessions = handoffSessions(w.db, { authorization });
   /** The api's pass over the handoffs. */
-  const apiPass = () => passOf(w.db, sessions).runOnce();
+  const apiPass = () =>
+    passOf(w.db, sessions, [], {
+      observe: async () => {
+        await slack.heard();
+      },
+    }).runOnce();
 
   let sent = 0;
   /** One pass of the Slack role over the outbox; what it posted, in order. */

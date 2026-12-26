@@ -34,6 +34,7 @@ import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
+  readersOf,
   turnStopped,
 } from "./handoff-calls.ts";
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
@@ -438,6 +439,8 @@ export function createPostgresHandoffStore(
     },
 
     returnsToTell: (input) => returnsToTell(db, input),
+
+    readersOf: (sessionId) => readersOf(db, parts.placeOf, sessionId),
 
     async giveUpReturns(back, reason) {
       for (const ref of back) {

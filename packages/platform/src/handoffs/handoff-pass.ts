@@ -14,6 +14,7 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
 import { type Polling, startPolling } from "../polling.ts";
 import { agentMark, type SessionService } from "../sessions/index.ts";
+import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -255,6 +256,8 @@ type Logger = {
 export function createHandoffPass(deps: {
   store: HandoffStore;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  /** Has who reads the giver's channels heard before it is told anything. */
+  place: SessionPlaceObserver;
   /**
    * The posts messages rest on, as what a session's input read before it:
    * the turn is stored with them, and one of them deleted refuses it.
@@ -347,6 +350,23 @@ export function createHandoffPass(deps: {
   async function tellGiver(due: HandoffReturns): Promise<void> {
     const told = returnsAtOnce(due);
     const { back } = told;
+    // Its answer goes where it was asked for, so who reads there is asked of
+    // Slack again, as for work a thread handed on.
+    await deps.place.observe(
+      { sessionId: due.sessionId },
+      { asked: [], staleOnly: false },
+    );
+    const readers = await store.readersOf(due.sessionId);
+    if (readers !== "company") {
+      const fields = { session_id: due.sessionId, readers };
+      if (readers === "unknown" && !due.late) {
+        logger.warn("Handoff returns not taken yet", fields);
+        return;
+      }
+      await store.giveUpReturns(back, "giver_stopped");
+      logger.warn("Handoff returns given up", fields);
+      return;
+    }
     try {
       await sessions.appendMessage(
         askerCaller(due.workspaceId, due.asker, newRequestId()),

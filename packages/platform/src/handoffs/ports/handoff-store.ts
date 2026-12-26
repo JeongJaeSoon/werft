@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { TextAuthor } from "../../sessions/index.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
+import type { HandingTurn } from "../handoff-rules.ts";
 
 /**
  * The turn that hands work on, or answers a question about it. What a
@@ -216,6 +217,8 @@ export interface HandoffStore {
     limit: number;
     lateAfterMs: number;
   }): Promise<HandoffReturns[]>;
+  /** Who reads the places the session's answers land in, as last heard. */
+  readersOf(sessionId: SessionId): Promise<HandingTurn["readers"]>;
   /**
    * The giver will not take these: an end counts as told, and work that
    * waits for its word ends with `reason`.

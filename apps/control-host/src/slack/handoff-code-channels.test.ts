@@ -369,6 +369,103 @@ describe("where a line and what came back go", () => {
   });
 });
 
+describe("[보안] what comes back to a thread's session goes by who reads its channel then", () => {
+  const giverTurns = (sessionId: SessionId) =>
+    c.sql<{ status: string; message: string }>(
+      "SELECT status, message FROM turns WHERE session_id = $1 ORDER BY sequence",
+      sessionId,
+    );
+  const bound = (shared: boolean, heard: boolean) =>
+    c.sql(
+      `UPDATE surface_bindings SET external_shared = $1,
+         external_shared_at = CASE WHEN $2 THEN now() END`,
+      shared,
+      heard,
+    );
+  /** Work the thread's session handed on, its own turn answered. */
+  async function handed() {
+    await world("public_channel");
+    const { sessionId, threadTs } = await c.begun();
+    const id = await c.hands(sessionId);
+    await c.ends(sessionId, "I asked.");
+    expect(only(await c.pass()).thread).toBe(threadTs);
+    return { sessionId, threadTs, id };
+  }
+  /** The giver answers with what it was told, if a turn of it was woken. */
+  async function answers(sessionId: SessionId) {
+    const last = (await giverTurns(sessionId)).at(-1);
+    if (last?.status === "queued") await c.ends(sessionId, last.message);
+    return c.after(MINUTE);
+  }
+  /** A pass of the api once `ms` went by since it came back. */
+  async function later(ms: number) {
+    await c.sql(
+      `UPDATE agent_handoffs SET look_again_at = NULL,
+         ended_at = ended_at - $1 * interval '1 millisecond'`,
+      ms,
+    );
+    await c.apiPass();
+  }
+
+  test("the company alone: the session is told, and answers in its thread", async () => {
+    const { sessionId, threadTs, id } = await handed();
+    await c.comesBack(id);
+    const reply = only(await answers(sessionId), "reply");
+    expect(reply).toMatchObject({ channel: ORIGIN, thread: threadTs });
+    expect(holds(reply, RESULT)).toBe(true);
+  });
+
+  test("shared since: the session is not told, then or later, and its thread has nothing of it", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.comesBack(id);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    expect(ofKind(await answers(sessionId), "reply")).toEqual([]);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+  });
+
+  test("Slack is asked as it comes back", async () => {
+    const { sessionId, id } = await handed();
+    c.slack.heard = () => bound(true, true);
+    await c.comesBack(id);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+  });
+
+  test("a question back is not told either, and the work ends", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.asks(id, "Gross or net?");
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    expect(await c.sql("SELECT state, end_reason FROM agent_handoffs")).toEqual(
+      [{ state: "ended", end_reason: "giver_stopped" }],
+    );
+  });
+
+  test("not known: the session is told once it is, and no more past an hour", async () => {
+    const { sessionId, id } = await handed();
+    await bound(false, false);
+    await c.comesBack(id);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(2);
+
+    await c.ends(sessionId, "It is in.");
+    await c.writes(sessionId, ORIGIN);
+    const second = await c.hands(sessionId);
+    await c.ends(sessionId, "I asked again.");
+    await bound(false, false);
+    await c.comesBack(second);
+    await later(61 * MINUTE);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(3);
+  });
+});
+
 describe("before the code channel is archived", () => {
   /** The work over, and its thread told so. */
   async function ended() {

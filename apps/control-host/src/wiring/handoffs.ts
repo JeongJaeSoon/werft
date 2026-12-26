@@ -118,6 +118,7 @@ export function wireHandoffs(
     pass: createHandoffPass({
       store,
       sessions,
+      place,
       endSession: (sessionId) => endHandedSession(db, controls, sessionId),
       readBefore,
       answerTtlMs,
