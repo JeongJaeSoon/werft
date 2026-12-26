@@ -1025,6 +1025,21 @@ describe("a stop reaches the work handed on from a thread", () => {
       expect(await wokenTurns()).toBe(1);
     });
 
+    test("a turn an answer woke in another thread still runs", async () => {
+      const { thread } = await cameBack();
+      const other = await cameBack();
+      expect(await h.wakes()).toEqual({ ...QUIET, queued: 2 });
+      await hiding().hide(thread.topicId);
+      const { rows } = await sql(
+        `SELECT t.topic_id, k.state FROM handoff_wakes k
+         JOIN conversation_turns t ON t.id = k.turn_id ORDER BY k.state`,
+      );
+      expect(rows).toEqual([
+        { topic_id: thread.topicId, state: "given_up" },
+        { topic_id: other.thread.topicId, state: "open" },
+      ]);
+    });
+
     test("once the woken turn answered: what it was told stays told", async () => {
       const { thread } = await cameBack();
       await h.wakes();

@@ -344,14 +344,15 @@ test("a thread that opened nothing but handed work is named by itself", async ()
     reason: "other",
     keep: [],
   });
-  const facts = {
+  // One object each: Bun's toMatchObject skips one it has already compared.
+  const facts = () => ({
     agent_id: world.agentId,
     place: "thread",
     short_id: mine.topicId.slice(0, 8),
-  };
+  });
   expect(await told()).toMatchObject({
-    Asker: [["conversation_hidden_yours", facts]],
-    Owner: [["conversation_hidden", facts]],
+    Asker: [["conversation_hidden_yours", facts()]],
+    Owner: [["conversation_hidden", facts()]],
   });
 });
 
