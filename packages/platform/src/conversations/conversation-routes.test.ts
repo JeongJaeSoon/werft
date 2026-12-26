@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -51,6 +54,7 @@ function harness(lands: "settle" | "authorize") {
     requestText: async () => null,
     openTask: async () => ({
       kind: "linked",
+      linkId: "l",
       channelId: "C",
       threadTs: "1.0",
       openedByTs: "1.0",
@@ -85,6 +89,11 @@ function harness(lands: "settle" | "authorize") {
         },
         carriedAuthors: async () => {
           throw new Error("not called");
+        },
+        codeChannels: {
+          ofLink: async () => {
+            throw new Error("not called");
+          },
         },
         tellRequester: async (_route, notice) => {
           told.push(notice);
@@ -134,6 +143,7 @@ function standalone(options: {
   bind?: "bound" | "gone" | "thread_taken" | "other_parent";
   append?: (...handed: unknown[]) => Promise<void>;
   carriedAuthors?: CarriedAuthors;
+  codeChannel?: "yes" | "no" | "unknown" | null;
   route?: PendingConversationRoute;
 }) {
   const steps: string[] = [];
@@ -169,6 +179,12 @@ function standalone(options: {
           },
         },
         carriedAuthors: options.carriedAuthors ?? (async () => []),
+        codeChannels: {
+          ofLink: async (linkId) => {
+            steps.push(`judge:${linkId}`);
+            return options.codeChannel ?? null;
+          },
+        },
         tellRequester: async () => true,
         connectUrl: "https://example.test/connect",
         logger: { info() {}, warn() {} },
@@ -223,6 +239,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.1",
@@ -237,6 +254,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -251,6 +269,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -281,6 +300,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         // Opened by the very post the follow-up rests on.
@@ -304,6 +324,37 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     // The post that asked is an earlier turn's input already.
     expect(input.origin.intake).not.toHaveProperty("topic");
   });
+
+  test.each([
+    ["no", ["judge:l", "settle:refused"]],
+    ["unknown", ["judge:l", "settle:refused"]],
+    // No longer open as it is judged.
+    [null, ["judge:l", "settle:refused"]],
+    ["yes", ["judge:l", "append", "settle:routed"]],
+  ] as const)(
+    "with someone from outside in the code channel a woken turn's work is not handed on (%p)",
+    async (codeChannel, steps) => {
+      const h = standalone({
+        found: {
+          kind: "linked",
+          linkId: "l",
+          channelId: "C0CODE",
+          threadTs: SLACK_CHANNEL_THREAD_TS,
+          openedByTs: "5.0",
+        },
+        codeChannel,
+        route: {
+          ...ROUTE,
+          wokenBy: { method: "follow_up", follow_up_id: crypto.randomUUID() },
+        },
+      });
+      expect(await h.run()).toBe(codeChannel === "yes" ? "routed" : "refused");
+      expect(h.steps).toEqual([...steps]);
+      expect(h.settled[0]?.[1]).toBe(
+        codeChannel === "yes" ? null : "codeChannelInputHeld",
+      );
+    },
+  );
 
   test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
     const handed: unknown[][] = [];
@@ -340,6 +391,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -375,6 +427,7 @@ describe("routeConversationTurn on what its turn read", () => {
       requestText: async () => "carry on",
       openTask: async () => ({
         kind: "linked",
+        linkId: "l",
         channelId: "C",
         threadTs: "1.0",
         openedByTs: "1.0",
@@ -391,6 +444,7 @@ describe("routeConversationTurn on what its turn read", () => {
         authorization: { authorize: notCalled },
         sessions: { appendMessage: notCalled },
         carriedAuthors: notCalled,
+        codeChannels: { ofLink: notCalled },
         tellRequester: notCalled,
         connectUrl: "https://example.test/connect",
         logger: {

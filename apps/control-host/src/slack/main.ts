@@ -677,7 +677,7 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
   const shared = {
     links: createPostgresSessionLinkStore(db),
@@ -751,6 +751,7 @@ export function slackConversationTasks(deps: {
   };
   const routes = {
     ...shared,
+    codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
   return {

@@ -139,6 +139,12 @@ export async function wokenTurnWorld(
     return `1700000000.${String(100 + posts).padStart(6, "0")}`;
   };
 
+  /** What Slack answers the tasks, when a test has them ask it. */
+  const slackAnswers = {
+    fetch: (async () => {
+      throw new Error("Slack is not asked");
+    }) as unknown as typeof fetch,
+  };
   const tasks = () =>
     slackConversationTasks({
       db,
@@ -153,9 +159,7 @@ export async function wokenTurnWorld(
       botToken: async () => "bot-token-for-tests",
       outbox: schema.createPostgresSlackOutboxStore(db),
       slackApiUrl: "https://slack.invalid/api",
-      fetch: (async () => {
-        throw new Error("Slack is not asked");
-      }) as unknown as typeof fetch,
+      fetch: slackAnswers.fetch,
     });
 
   return {
@@ -170,6 +174,7 @@ export async function wokenTurnWorld(
     secretKey,
     catalog,
     nextTs,
+    slackAnswers,
     tasks,
     /** Another member of its team who linked their Slack account. */
     linkedPerson,

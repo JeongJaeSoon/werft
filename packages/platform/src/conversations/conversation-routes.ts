@@ -1,10 +1,11 @@
-import type {
-  ConversationId,
-  ConversationRouteEffect,
-  ConversationTopicId,
-  ConversationTurnId,
-  SlackNotice,
-  SlackNoticeMessage,
+import {
+  type ConversationId,
+  type ConversationRouteEffect,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  isChannelThread,
+  type SlackNotice,
+  type SlackNoticeMessage,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -69,12 +70,16 @@ export type ConversationRouteTaskThread = {
 };
 
 /**
- * The named task as the effect finds it: open in a thread, with the message
- * that opened that thread's link, or a standalone session of the DM's person,
- * which the hand-off binds to the turn's DM thread.
+ * The named task as the effect finds it: open in a thread, with that thread's
+ * link and the message that opened it, or a standalone session of the DM's
+ * person, which the hand-off binds to the turn's DM thread.
  */
 export type ConversationRouteTask =
-  | (ConversationRouteTaskThread & { kind: "linked"; openedByTs: string })
+  | (ConversationRouteTaskThread & {
+      kind: "linked";
+      linkId: string;
+      openedByTs: string;
+    })
   | { kind: "standalone" };
 
 /** Why a standalone session could not be bound to the turn's DM thread. */
@@ -180,6 +185,14 @@ export async function routeConversationTurn(
     authorization: Pick<AuthorizationPolicy, "authorize">;
     sessions: Pick<SessionService, "appendMessage">;
     carriedAuthors: CarriedAuthors;
+    /**
+     * Whether what is said in the origin thread may go to the work under a
+     * code channel's link: only `yes` may. The one a person's message there is
+     * judged by.
+     */
+    codeChannels: {
+      ofLink(linkId: string): Promise<"yes" | "no" | "unknown" | null>;
+    };
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       route: PendingConversationRoute,
@@ -275,6 +288,16 @@ export async function routeConversationTurn(
   }
   // Closed since, or never this conversation's.
   if (task === null) return told("failed", "routeFailed", "task_not_open");
+  // As a person's message in the thread is judged before it is taken. Whoever
+  // asked may not be there as a turn wakes, so the thread itself is told.
+  if (
+    route.wokenBy !== null &&
+    task.kind === "linked" &&
+    isChannelThread(task.threadTs) &&
+    (await deps.codeChannels.ofLink(task.linkId)) !== "yes"
+  ) {
+    return told("refused", "codeChannelInputHeld", "code_channel_audience");
+  }
 
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const refused = async (reason: string | undefined) => {

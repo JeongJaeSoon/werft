@@ -14,6 +14,8 @@ const ko = {
     "코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 내용은 웹의 세션에서 볼 수 있어요.",
   codeChannelInputHeld:
     "코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 그래서 이 글은 작업에 전하지 않았어요. 코드 채널에 직접 써 주세요.",
+  // In a thread whose ask went to work in a code channel, with its link.
+  codeChannelRouted: "코드 채널에서 이어서 할게요 ↗",
   codeChannelDone: "코드 채널로 옮긴 작업이 끝났어요.",
   codeChannelPullRequest: "PR을 열었어요.",
   codeChannelCancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
@@ -75,6 +77,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
       "コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。内容は Web のセッションで見られます。",
     codeChannelInputHeld:
       "コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。そのため、この投稿は作業に渡していません。コードチャンネルに直接書いてください。",
+    codeChannelRouted: "コードチャンネルで続けます ↗",
     codeChannelDone: "コードチャンネルに移した作業が終わりました。",
     codeChannelPullRequest: "PR を開きました。",
     codeChannelCancelled: "コードチャンネルに移した作業は取り消されました。",
@@ -127,6 +130,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
       "I share the work here only while everyone in the code channel is in this channel too. You can read it in its session on the web.",
     codeChannelInputHeld:
       "I take messages here only while everyone in the code channel is in this channel too, so this one did not reach the work. Please write it in the code channel.",
+    codeChannelRouted: "Continuing in the code channel ↗",
     codeChannelDone: "The work moved to a code channel is done.",
     codeChannelPullRequest: "I opened a pull request.",
     codeChannelCancelled: "The work moved to a code channel was cancelled.",

@@ -59,6 +59,7 @@ const PEOPLE = [
   { id: "U0MATE", team_id: FOLLOW_UP_TEAM },
   { id: "U0BOT", team_id: FOLLOW_UP_TEAM, is_bot: true },
   { id: "U0GUEST", team_id: FOLLOW_UP_TEAM, is_restricted: true },
+  { id: "U0PARTNER", team_id: "T0PARTNER" },
 ];
 
 export async function codeChannelHandoffs(
@@ -115,6 +116,19 @@ export async function codeChannelHandoffs(
           : (slack.in[sent.get("channel") ?? ""] ?? []),
     });
   };
+  w.slackAnswers.fetch = answer as typeof fetch;
+  const [app] = await sql<{ id: string }>(
+    "SELECT id FROM slack_apps WHERE agent_id = $1",
+    agentId,
+  );
+  await schema.createPostgresSecretStore(w.db, w.secretKey).put(
+    {
+      workspaceId,
+      owner: { kind: "slack_app", id: app?.id ?? "" },
+      purpose: "slack_bot_token",
+    },
+    randomUUID(),
+  );
   const deps = {
     db: w.db,
     apiUrl: "http://slack.invalid/api/",

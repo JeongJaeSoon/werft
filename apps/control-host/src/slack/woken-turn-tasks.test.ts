@@ -9,7 +9,6 @@ import {
   type ConversationTurnId,
   type SessionId,
   scopesForRole,
-  type WaitId,
   type WebSessionId,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -17,13 +16,15 @@ import {
   followUpArm,
   followUpArmInput,
   followUpDueSince,
-  followUpHeld,
 } from "@werft-ai/db/testing/follow-ups";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { claimLaunch } from "@werft-ai/db/testing/sessions";
-import { checksSeen } from "@werft-ai/db/testing/waits";
 import { callerFor, type FollowUpRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import {
+  threadWaitArmed,
+  threadWaitChecksFinish,
+} from "../testing/thread-wait-pass.ts";
 import {
   MINUTE,
   SPAWN,
@@ -36,7 +37,6 @@ import {
   slackFollowUpPlaces,
   threadWakeDeps,
 } from "./follow-up-wakes.ts";
-import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 
 let w: WokenTurnWorld;
 
@@ -60,7 +60,6 @@ const wakeDeps = () => ({
   logger: w.logger,
   claimMs: MINUTE,
 });
-const onePass = () => ({ limit: 10, deadline: Date.now() + 30_000 });
 
 type Woke = { id: string; askedTs: string };
 
@@ -99,49 +98,11 @@ async function followUpComes(id: string): Promise<void> {
   expect(woke.outcome).toBe("queued");
 }
 
-/** The person's mention, answered, waits for checks. */
-async function waitArmed(thread: Thread): Promise<Woke> {
-  const { turnId, ts } = await w.askedTurn(thread.topicId);
-  const { holder, release } = await followUpHeld(w.db, turnId);
-  const armed = await schema.createPostgresConversationWaitStore(w.db).arm({
-    id: randomUUID() as WaitId,
-    workspaceId: w.world.workspaceId,
-    armedTurnId: turnId,
-    askedBy: { kind: "user", id: w.person.userId },
-    sourceTs: ts,
-    holder,
-    note: "check whether the pull request merged",
-    target: {
-      kind: "pr_checks",
-      repositoryId: "acme/api",
-      pullRequestNumber: 412,
-    },
-    baseline: {},
-    againInMs: 0,
-    until: null,
-  });
-  if (armed.outcome !== "armed") throw new Error(armed.outcome);
-  await release();
-  await w.answered(turnId);
-  // The thread's open one for the same, when it had one, is armed anew.
-  const { rows } = await w.client.query<{ id: string }>(
-    "SELECT id FROM agent_waits WHERE state <> 'ended'",
-  );
-  return { id: rows[0]?.id ?? "", askedTs: ts };
-}
+const waitArmed = (thread: Thread): Promise<Woke> => threadWaitArmed(w, thread);
 
 /** The checks waited for finish, and wake the agent. */
 async function checksFinish(): Promise<void> {
-  const reads = schema.createPostgresWaitReadStore(w.db);
-  for (const due of await reads.claimDue({ limit: 1, leaseMs: MINUTE })) {
-    await reads.record(due, checksSeen());
-  }
-  const wakes = slackThreadWaitWakes({
-    ...wakeDeps(),
-    repositoriesOf: async () => [{ id: "acme/api", repo: {} as never }],
-    kinds: { ask: async () => "member" },
-  });
-  expect(await wakes(onePass())).toMatchObject({ queued: 1 });
+  expect(await threadWaitChecksFinish(w)).toMatchObject({ queued: 1 });
 }
 
 /** A member of the workspace, signed in on the web. */

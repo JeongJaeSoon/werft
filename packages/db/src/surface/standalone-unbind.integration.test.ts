@@ -356,6 +356,7 @@ integration(
       };
       expect(await routes.openTask(later)).toEqual({
         kind: "linked",
+        linkId: expect.any(String),
         channelId: "D0DM3U",
         threadTs: route.thread.threadTs,
         openedByTs: route.thread.messageTs,

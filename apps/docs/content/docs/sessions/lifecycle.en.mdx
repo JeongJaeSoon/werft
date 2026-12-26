@@ -203,7 +203,7 @@ If any of these holds when the time comes, the reminder ends and the agent is no
 - The channel is archived or the agent is not in it, or the channel is shared with another organization.
 - The message that asked for it was deleted.
 - The person who asked can no longer use the agent, or is not in the private channel. Leaving a public channel does not end it.
-- The thread's session was hidden, or shared with fewer people.
+- After the reminder was set, the thread's session was hidden or shared with fewer people.
 - More than 10 minutes have passed since its time. When the server comes back after being down, it does not wake everything it missed. A line in the thread says the reminder was skipped.
 
 If you upgrade from a version that did not run reminders, those whose time had already passed end without a word in the thread. While a thread has a reminder still to come, the [cleanup of unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) neither warns about its session nor hides it.
