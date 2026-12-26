@@ -176,7 +176,7 @@ To set a wait:
 - The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
 - The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
 
-A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
+A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work and go on in this session.
 
 ### Wait in a Slack conversation [#thread-waits]
 
@@ -200,7 +200,7 @@ Each time it carries on, the server checks again whether another organization sh
 | An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
 | The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
-| The person who asked can no longer give this agent work | Someone who can asks again |
+| The person who asked can no longer use this agent or session | Someone who can asks again |
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
 | The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |

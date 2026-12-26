@@ -5,6 +5,7 @@ import {
   type Caller,
   NOT_FOUND,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { createInterruptService } from "./interrupt-service.ts";
@@ -28,6 +29,8 @@ export type SessionStopResult =
    * requester nor anyone it lets write to it.
    */
   | { outcome: "not_permitted" }
+  /** The caller may only view the session now, and did not start it. */
+  | { outcome: "view_only" }
   /** A workspace admin denied the caller this in the permission policy. */
   | { outcome: "restricted" }
   | { outcome: "closed" };
@@ -44,7 +47,8 @@ export type SessionRestartResult =
       cancelled: number;
       closed: boolean;
     }
-  | { outcome: "not_permitted" | "restricted" }
+  /** `view_only`: whoever started the session too. */
+  | { outcome: "not_permitted" | "view_only" | "restricted" }
   | { outcome: "closed" }
   /** An operator decides how the session goes on (a recovery decision). */
   | { outcome: "recovery_required" };
@@ -73,6 +77,7 @@ export function createSessionStop(deps: {
     | {
         outcome:
           | "not_permitted"
+          | "view_only"
           | "restricted"
           | "closed"
           | "recovery_required";
@@ -107,7 +112,9 @@ export function createSessionStop(deps: {
           outcome:
             reason_code === RESTRICTED_BY_ADMIN_REASON
               ? "restricted"
-              : "not_permitted",
+              : reason_code === "share_view_only"
+                ? "view_only"
+                : "not_permitted",
         };
       }
       throw error;
@@ -122,6 +129,9 @@ export function createSessionStop(deps: {
     if (queued.outcome === "not_found" || queued.outcome === "actor_inactive") {
       if (input.refusals !== "thrown") return { outcome: "not_permitted" };
       throw queued.outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
+    }
+    if (queued.outcome === "view_only" && input.refusals === "thrown") {
+      throw SESSION_VIEW_ONLY();
     }
     if (queued.outcome === "conflict") idempotencyConflict();
     if (queued.outcome !== "cancelled") return queued;
@@ -182,7 +192,7 @@ export function createSessionStop(deps: {
      * is run again. Asked under the same key, it marks nothing a second time;
      * under a key a stop of the session used, it is IDEMPOTENCY_CONFLICT.
      * `refusals: "thrown"` is for a caller that answers the policy's own
-     * error (the API); a thread is told `not_permitted` either way.
+     * error (the API); a thread is told the outcome either way.
      */
     async restart(
       actor: Caller,

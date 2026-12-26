@@ -1479,15 +1479,15 @@ export function createSlackSessionHandler(
     /**
      * A mention of stopped work by someone who may control its session
      * resumes it: the session's own resume judges the right and
-     * the state. True once the resume is accepted; the mention's turn is
+     * the state. Null once the resume is accepted; the mention's turn is
      * another transaction after it, and may still be refused or put off.
-     * False when the resume is refused: no right, or nothing to restore.
+     * When it is refused, what they are told for it, if not that it is stopped.
      */
     const resumeStopped = async (
       caller: Caller,
       sessionId: string,
       stopped: StoppedWork,
-    ): Promise<boolean> => {
+    ): Promise<{ notice?: SlackNotice } | null> => {
       await stillOurs();
       try {
         // Keyed by the post: its other event and a retry ask the same resume
@@ -1513,13 +1513,13 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error.code,
         });
-        return false;
+        return barredNotice(error.details) ?? {};
       }
       deps.logger.info("Slack mention resumed its stopped work", {
         ...ids,
         session_id: sessionId,
       });
-      return true;
+      return null;
     };
 
     // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
@@ -1569,16 +1569,14 @@ export function createSlackSessionHandler(
         reacted === undefined ? [event.ts] : [event.ts, reacted.ts],
       );
       if (deleted.length > 0) return true;
-      if (
-        handling === "resume" &&
-        resume &&
-        (await resumeStopped(caller, sessionId, stopped))
-      ) {
-        return false;
-      }
+      const refused =
+        handling === "resume" && resume
+          ? await resumeStopped(caller, sessionId, stopped)
+          : {};
+      if (refused === null) return false;
       const line = {
         ...here,
-        notice: { message: stoppedWorkNotice(stopped) },
+        notice: refused.notice ?? { message: stoppedWorkNotice(stopped) },
         ...stoppedWorkLocale(stopped),
       };
       // Kept as the paused work's turn: a person is told what became of it,

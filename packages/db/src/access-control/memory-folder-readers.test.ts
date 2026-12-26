@@ -227,17 +227,18 @@ describe("a session that was handed a folder of the agent's memory", () => {
         expect([who, folder, await judged(id, people[who])]).toEqual([
           who,
           folder,
-          refused ? (without ?? "actor_inactive") : without,
+          refused ? (without ?? "view_only") : without,
         ]);
       }
     }
     // Theirs to do were it not for the folder.
     expect(await judged(open, people.admin)).toBeNull();
     expect(await judged(await session(["mate"]), people.admin)).toBe(
-      "actor_inactive",
+      "view_only",
     );
     const makers = await judged(await session(["mate"]), people.maker);
-    expect(makers).toBe(stops ? null : "actor_inactive");
+    const without = await judged(open, people.maker);
+    expect(makers).toBe(stops ? null : (without ?? "view_only"));
   });
 
   test("whoever is no longer in the team goes on with none of their sessions that read its folder, by a message or by what those wait for, and does once they are back", async () => {
@@ -290,7 +291,7 @@ describe("a session that was handed a folder of the agent's memory", () => {
     expect(await goesOn()).toEqual({
       waits: [false, true],
       writes: "view_only",
-      renamed: "actor_inactive",
+      renamed: "view_only",
     } as never);
     await db
       .update(memberTeamMembers)

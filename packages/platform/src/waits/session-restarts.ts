@@ -13,6 +13,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -118,6 +119,8 @@ export function createSessionRestartService({
           throw new SessionServiceError("SESSION_CLOSED", "Session is closed");
         case "actor_inactive":
           throw ACTOR_INACTIVE();
+        case "view_only":
+          throw SESSION_VIEW_ONLY();
         case "not_found":
           throw NOT_FOUND();
       }

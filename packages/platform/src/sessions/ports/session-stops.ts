@@ -18,6 +18,8 @@ export type StopQueuedResult =
   | { outcome: "not_found" }
   /** The caller may not control the session any more, judged under the locks. */
   | { outcome: "actor_inactive" }
+  /** The caller may only view the session now, and did not start it. */
+  | { outcome: "view_only" }
   | { outcome: "closed" }
   /**
    * A restart only: the session waits on a recovery decision, or is stopped

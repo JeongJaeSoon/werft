@@ -380,6 +380,7 @@ describe("`!restart`", () => {
 
   test.each([
     ["not_permitted", "restartNotPermitted"],
+    ["view_only", "workViewOnly"],
     ["restricted", "restrictedByAdmin"],
     ["closed", "restartClosed"],
     ["recovery_required", "needsPersonRecovery"],

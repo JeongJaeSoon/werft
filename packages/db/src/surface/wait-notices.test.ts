@@ -246,7 +246,7 @@ const HELD_FAILURE =
 const EXPIRED =
   "CI did not finish on PR #412 by DAY, so I've stopped waiting. Tell me if I should wait longer.";
 const ASKER_GONE =
-  "The person who asked can no longer give this agent work, so work on PR #412 won't carry on.";
+  "The person who asked can no longer use this agent or session, so work on PR #412 won't carry on.";
 
 /** Each stop, and what its thread hears. */
 const STOPS: Record<string, [() => Promise<void>, string]> = {

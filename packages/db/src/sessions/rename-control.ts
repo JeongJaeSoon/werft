@@ -44,7 +44,7 @@ export function renameAtomic(
         })
       ).size > 0
     ) {
-      return { outcome: "actor_inactive" };
+      return { outcome: "view_only" };
     }
     const now = controlClock(input.now, startedAt);
     // Kept as the user's even when it matches: a generated title arriving

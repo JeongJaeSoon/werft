@@ -348,6 +348,14 @@ describe("the memory files that no folder could be chosen for", () => {
     // All of a turn names no file: whoever sees its session is told.
     await refusal(s, "(turn)", { session: open, turn: 1 });
     await refusal(s, "no-session.md", { session: null, turn: null });
+    // Of one everyone may see too, forked from the channel's.
+    const fork = await s.session();
+    await db
+      .update(sessions)
+      .set({ forkedFromSessionId: by, forkedFromRevision: 1 })
+      .where(eq(sessions.id, fork));
+    await turnOf(fork, 1, []);
+    await refusal(s, "of-a-fork.md", { session: fork, turn: 1 });
     const { lists, named } = listsOf();
     const theirs = ["(turn)", "open.md"];
     const all = [
@@ -355,6 +363,7 @@ describe("the memory files that no folder could be chosen for", () => {
       "(turn)",
       "gone.md",
       "never.md",
+      "of-a-fork.md",
       "open.md",
       "sorted.md",
       "told.md",

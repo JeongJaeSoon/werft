@@ -458,6 +458,8 @@ async function restartOf(
   switch (went.outcome) {
     case "not_permitted":
       return { lines: [{ message: "restartNotPermitted" }] };
+    case "view_only":
+      return { lines: [{ message: "workViewOnly" }] };
     case "restricted":
       return { lines: [{ message: "restrictedByAdmin" }] };
     case "closed":

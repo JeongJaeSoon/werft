@@ -46,7 +46,7 @@ export async function lockSessionWriter(
   requester: Requester | null;
   refusal(
     session: LockedSession,
-  ): Promise<"actor_inactive" | "not_found" | null>;
+  ): Promise<"actor_inactive" | "not_found" | "view_only" | null>;
   /**
    * Of an `interrupt` that `refusal` let through: the user it lets stop the
    * running turn and nothing else, as they may not control the session. Null
@@ -110,7 +110,7 @@ export async function lockSessionWriter(
         !stopsTheirs &&
         (await sessionsOnlyViewedBy(tx, [session.id], requester)).size > 0
       ) {
-        return "actor_inactive";
+        return "view_only";
       }
       // Whoever may no longer use the agent still stops what they started.
       return action !== "session.submit" || usage === null || usage.allowed
@@ -123,7 +123,9 @@ export async function lockSessionWriter(
 /**
  * `lockSessionReach` for one about to send to the session, or to begin another
  * with its transcript: whoever may only view it (`sessionsOnlyViewedBy`) does
- * neither. A routine reads nothing: its session is its own.
+ * neither. A routine is not asked: it writes in channels alone, whose sessions
+ * read no team's or person's memory folder. One that writes in a DM or on the
+ * console has to be.
  */
 export async function lockSessionWriting(
   tx: Database,

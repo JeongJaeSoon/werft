@@ -9,6 +9,7 @@ import {
   NOT_FOUND,
   permitted,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
 } from "../access-control/index.ts";
 import type {
@@ -102,6 +103,7 @@ export function createSessionForks(deps: {
       });
       if (result.outcome === "not_found") throw NOT_FOUND();
       if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (result.outcome === "view_only") throw SESSION_VIEW_ONLY();
       if (result.outcome === "agent_deleted") throw agentDeletedError();
       if (result.outcome === "no_checkpoint") {
         throw new SessionServiceError(

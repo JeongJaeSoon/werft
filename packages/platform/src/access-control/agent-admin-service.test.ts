@@ -457,6 +457,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
 
   test("a look at a change of managing team is made with the channels whoever asks is in now", async () => {
     const asked: unknown[] = [];
+    const guest = { publicIn: [SUBJECT], dms: true };
+    let door: { guest?: typeof guest } = {};
     const service = createManagingTeamService({
       authorization: {
         ...allow,
@@ -464,6 +466,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
           conversationIds: [SUBJECT],
           agentIds: [AGENT],
           pending: false,
+          ...door,
         }),
       },
       store: {
@@ -478,6 +481,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       newId: () => RECEIPT,
     });
     await service.preview(caller, AGENT, TEAM);
-    expect(asked).toEqual([{ agentIds: [AGENT], privateChannels: [SUBJECT] }]);
+    door = { guest };
+    await service.preview(caller, AGENT, TEAM);
+    const inThem = { agentIds: [AGENT], privateChannels: [SUBJECT] };
+    expect(asked).toEqual([inThem, { ...inThem, guest }]);
   });
 });

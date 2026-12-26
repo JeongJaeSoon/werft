@@ -181,7 +181,7 @@ export async function openControl(
   | {
       done:
         | NonNullable<ReturnType<typeof controlReplay>>
-        | { outcome: "not_found" | "actor_inactive" }
+        | { outcome: "not_found" | "actor_inactive" | "view_only" }
         | { outcome: "rejected"; admissionState: "closed" }
         | { outcome: "revision_conflict"; currentRevision: number };
     }

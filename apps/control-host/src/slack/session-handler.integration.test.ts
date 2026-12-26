@@ -13841,6 +13841,29 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     expect(turn).toEqual({ requesterId: fixture.ownerId, threadTs: POST });
   });
 });
+/** The session's first turn was handed the folder of someone in no thread. */
+async function handFolderOfAnother(fixture: Fixture, sessionId: string) {
+  const userId = randomUUID();
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    displayName: "another",
+  });
+  const id = randomUUID();
+  await db.insert(schema.memoryFolders).values({
+    id,
+    workspaceId: fixture.workspaceId,
+    agentId: fixture.agentId,
+    kind: "person",
+    key: `person:${userId}`,
+    userId,
+  });
+  await db
+    .update(turns)
+    .set({ memoryFolderIds: [id] })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+}
+
 describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   useDatabase(engine);
   // These are of the stop word: a reply of work going on waits for no M1
@@ -14093,25 +14116,8 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
 
   test("a requester who may not see a memory folder the work read is told to ask in a new thread, and still stops the work", async () => {
     const { fixture, view, session, post } = await workingThread();
-    const folderId = randomUUID();
-    const [release] = await db
-      .select({ agentId: schema.agentReleases.agentId })
-      .from(schema.agentReleases)
-      .innerJoin(
-        schema.sessions,
-        eq(schema.sessions.agentReleaseId, schema.agentReleases.id),
-      )
-      .where(eq(schema.sessions.id, session.id));
-    const userId = await member(fixture, "U0MEMBER", "member");
-    await db.insert(schema.memoryFolders).values({
-      id: folderId,
-      workspaceId: fixture.workspaceId,
-      agentId: release?.agentId as string,
-      kind: "person",
-      key: `person:${userId}`,
-      userId,
-    });
-    await setTurn(session.id, 1, { memoryFolderIds: [folderId] });
+    await member(fixture, "U0MEMBER");
+    await handFolderOfAnother(fixture, session.id);
     await deliver(
       fixture,
       post(at(1), { text: `<@${BOT_USER}> and the docs` }),
@@ -14121,7 +14127,21 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(view.notices.splice(0)).toMatchObject([
       { reason: "share_view_only", notice: { message: "workViewOnly" } },
     ]);
-    await deliver(fixture, post(at(2), { text: "stop" }));
+    // Starting it over goes on with it; anyone else does not stop it either.
+    for (const [ts, extra] of [
+      [at(2), { text: `<@${BOT_USER}> !restart` }],
+      [at(3), { user: "U0MEMBER", text: "stop" }],
+    ] as const) {
+      await deliver(fixture, post(ts, extra), { stopWord: true });
+      await drain(view.handle);
+      expect(view.notices.splice(0)).toMatchObject([
+        { notice: { message: "workViewOnly" } },
+      ]);
+    }
+    expect(await interruptsOf(session.id)).toEqual([]);
+    const [after] = await sessionsOf(fixture);
+    expect(after?.contextRestartRequestedAt).toBeNull();
+    await deliver(fixture, post(at(4), { text: "stop" }));
     await drain(view.handle);
     expect(await interruptsOf(session.id)).toHaveLength(1);
     expect(view.notices).toEqual([]);
@@ -18127,6 +18147,22 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([
         alone(LINES.workStopped),
         alone(LINES.workStopped),
+      ]);
+    });
+
+    test("a mention of stopped work by a requester who may not see a memory folder it read resumes nothing: they are told alone to ask in a new thread, each time they ask", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await handFolderOfAnother(fixture, sessionId);
+      await stopSession(db, sessionId);
+      for (const n of [1, 2]) {
+        await deliver(fixture, call(n, "and the next step"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+      }
+      expect((await rowOf(sessionId)).admission).toBe("stopped");
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      expect(await told(fixture)).toEqual([
+        alone(LINES.workViewOnly),
+        alone(LINES.workViewOnly),
       ]);
     });
 

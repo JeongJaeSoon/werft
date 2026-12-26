@@ -29,7 +29,7 @@ export type WaitNoticeSubject = {
  * budget or limit, had something it had not carried on from, or could not carry on
  * from as the provider refuses its model connection, which members alone may
  * read; `asker_gone`, the person it was for may no longer give the agent
- * work; `channel_shared`, another organization may read its thread, so the
+ * work or go on in its session; `channel_shared`, another organization may read its thread, so the
  * line names nothing; `repository_gone`, the agent may no longer read its
  * repository; and `needs_person`, what it waited for came (`seen`) and the
  * agent goes on only once a person writes.
@@ -169,7 +169,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "모델 연결에 문제가 있어 {pr} 일을 이어서 하지 못했고, {until} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 알린 뒤 말해 주세요.",
     },
     askerGone:
-      "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 {pr} 일을 이어서 하지 않아요.",
+      "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 {pr} 일을 이어서 하지 않아요.",
     channelShared:
       "이 채널을 다른 조직과 함께 쓰게 되어 여기서 기다리던 일을 끝냈어요. 우리 조직만 쓰는 채널에서 다시 말해 주세요.",
     repositoryGone:
@@ -272,7 +272,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "モデル接続に問題があり {pr} の対応を続けられないまま {until} の期限を過ぎたため、待つのをやめます。続ける場合は、ワークスペース管理者に知らせてから声をかけてください。",
     },
     askerGone:
-      "依頼した人がこのエージェントに仕事を頼めなくなったため、{pr} の対応を続けません。",
+      "依頼した人がこのエージェントまたはセッションを使えなくなったため、{pr} の対応を続けません。",
     channelShared:
       "このチャンネルを他の組織と共有するようになったため、ここで待っていた対応を終えました。自分の組織だけが使うチャンネルで、もう一度知らせてください。",
     repositoryGone:
@@ -379,7 +379,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "Work on {pr} could not carry on because of a problem with the model connection, and the end date, {until}, has passed, so I've stopped waiting. If you still need it, let a workspace admin know, then tell me to carry on.",
     },
     askerGone:
-      "The person who asked can no longer give this agent work, so work on {pr} won't carry on.",
+      "The person who asked can no longer use this agent or session, so work on {pr} won't carry on.",
     channelShared:
       "This channel is now shared with another organization, so I've stopped waiting here. Ask again in a channel only your organization uses.",
     repositoryGone:

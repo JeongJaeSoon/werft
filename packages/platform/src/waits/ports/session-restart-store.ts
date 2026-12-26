@@ -47,7 +47,7 @@ export type RearmOutcome =
   | { outcome: "blocked"; block: RearmBlock }
   /** The session has closed after it ran, so nothing carries on in it. */
   | { outcome: "closed" }
-  | { outcome: "actor_inactive" }
+  | { outcome: "actor_inactive" | "view_only" }
   /** No such item of a restart of the session, or none the person reaches. */
   | { outcome: "not_found" };
 

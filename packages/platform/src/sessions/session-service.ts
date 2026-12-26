@@ -22,6 +22,7 @@ import {
   isAgentPrivate,
   NOT_FOUND,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -388,6 +389,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         throw NOT_FOUND();
       }
       if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (result.outcome === "view_only") throw SESSION_VIEW_ONLY();
       return detailOf(actor, sessionId);
     },
 

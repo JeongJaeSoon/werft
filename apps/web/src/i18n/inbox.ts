@@ -31,7 +31,7 @@ export const inboxKo = {
   "inbox.stopped.expired":
     "끝나는 날이 지나 {repository} {pr} 일을 이어서 하지 않습니다. 이어 가려면 세션에 글을 쓰세요.",
   "inbox.stopped.asker_gone":
-    "이 에이전트에 일을 맡길 권한이 없어져 {repository} {pr} 일을 이어서 하지 않습니다.",
+    "이 에이전트나 세션을 더 쓸 수 없어 {repository} {pr} 일을 이어서 하지 않습니다.",
   "inbox.stopped.needs_person":
     "{repository} {pr}에서 기다리던 일이 끝났습니다. 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_budget":
@@ -127,7 +127,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.expired":
     "The end date passed, so work on {repository} {pr} won't carry on. Write in the session if you still need it.",
   "inbox.stopped.asker_gone":
-    "You can no longer give this agent work, so work on {repository} {pr} won't carry on.",
+    "You can no longer use this agent or session, so work on {repository} {pr} won't carry on.",
   "inbox.stopped.needs_person":
     "What the agent waited for on {repository} {pr} happened. Write in the session and it carries on.",
   "inbox.stopped.refused_budget":
@@ -223,7 +223,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.expired":
     "期限を過ぎたため、{repository} {pr} の対応を続けません。続ける場合はセッションに書き込んでください。",
   "inbox.stopped.asker_gone":
-    "このエージェントに仕事を頼む権限がなくなったため、{repository} {pr} の対応を続けません。",
+    "このエージェントまたはセッションを使えなくなったため、{repository} {pr} の対応を続けません。",
   "inbox.stopped.needs_person":
     "{repository} {pr} で待っていたことが終わりました。セッションに書き込むと続けます。",
   "inbox.stopped.refused_budget":

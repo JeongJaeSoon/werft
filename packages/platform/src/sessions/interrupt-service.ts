@@ -8,6 +8,7 @@ import {
   type Caller,
   NOT_FOUND,
   requirePermitted,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
@@ -68,6 +69,8 @@ export function createInterruptService(deps: {
           throw NOT_FOUND();
         case "actor_inactive":
           throw ACTOR_INACTIVE();
+        case "view_only":
+          throw SESSION_VIEW_ONLY();
         case "not_started":
           throw new SessionServiceError(
             "TURN_NOT_STARTED",

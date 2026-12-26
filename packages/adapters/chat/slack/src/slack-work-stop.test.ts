@@ -76,6 +76,12 @@ describe("[Stop] on a progress message", () => {
       "stopNotPermitted",
     ],
     [
+      "someone who may only view it",
+      { outcome: "view_only" },
+      "refused:view_only",
+      "workViewOnly",
+    ],
+    [
       "someone an admin restricted",
       { outcome: "restricted" },
       "refused:restricted",

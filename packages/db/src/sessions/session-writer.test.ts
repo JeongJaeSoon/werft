@@ -941,11 +941,11 @@ test("whoever began a session that read a folder they do not see stops it, and d
   for (const name of ["restart", "resume"] as const) {
     expect([name, await CONTROLS[name][1](starter)]).toEqual([
       name,
-      { outcome: "actor_inactive" },
+      { outcome: "view_only" },
     ]);
   }
   for (const [, write] of Object.values(SUBMITS)) {
-    expect(await write(starter)).toEqual({ outcome: "actor_inactive" });
+    expect(await write(starter)).toEqual({ outcome: "view_only" });
   }
   await untouched();
   // Someone else who may control it does not stop it either.

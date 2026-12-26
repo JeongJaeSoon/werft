@@ -62,6 +62,14 @@ export const ACTOR_INACTIVE = () =>
     "This principal is no longer a member of the workspace",
   );
 
+export const SESSION_VIEW_ONLY = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "You can only view this session; start a new session to go on",
+    undefined,
+    { reason_code: "share_view_only" },
+  );
+
 // 403 rather than a state conflict: no retry or later request by the
 // owner changes the answer, only the operator's restore does.
 export const EXECUTION_REVOKED = () =>
