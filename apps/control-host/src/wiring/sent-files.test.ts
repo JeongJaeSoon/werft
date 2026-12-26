@@ -831,6 +831,18 @@ describe("[보안] files go only where their answer may", () => {
     expect(await picked()).toBe(1);
   });
 
+  test("Slack is asked of a channel nothing was heard of yet", async () => {
+    const unheard = () =>
+      client.exec("UPDATE surface_bindings SET external_shared_at = NULL");
+    const at = await work();
+    await unheard();
+    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+    await unheard();
+    slack.shared = true;
+    const { text } = await send(at, ["out/b.csv"]);
+    expect(text).toContain("is shared with another organization");
+  });
+
   test("the word on the thread's channel is the one its MCP servers go by", async () => {
     const at = await work();
     // Slack says otherwise, and is not asked while the word is fresh, nor of
