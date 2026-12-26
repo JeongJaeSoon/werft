@@ -1,7 +1,6 @@
 import {
   createPostgresSentFiles,
   createPostgresSlackOutboxStore,
-  type Database,
 } from "@werft-ai/db";
 import {
   createWorkerSentFiles,
@@ -14,6 +13,7 @@ import {
 import type { createCheckpointObjectStore } from "@werft-ai/storage";
 import {
   slackOutboxSharing,
+  slackThreadSharing,
   type wireChannelReadAudience,
   wireOutboxReadChecks,
 } from "./channel-reading.ts";
@@ -41,12 +41,13 @@ const TURNS_AT_ONCE = 3;
 const LEASE_MS = 10 * 60_000;
 
 /**
- * The files agents send to Slack: what the agent's tool picks them with and
- * the worker gateway has them checked by. None where the install keeps no
- * objects, as a session's files are not kept there.
+ * The files agents send to Slack: what the agent's tool picks them with, once
+ * no other organization shares the thread's channel, and the worker gateway
+ * has them checked by. None where the install keeps no objects, as a session's
+ * files are not kept there.
  */
 export function wireSentFiles(
-  db: Database,
+  deps: Parameters<typeof slackThreadSharing>[0],
   outputs: Pick<SessionOutputSource, "readOutputs">,
   objects: SentFileObjects | undefined,
 ): {
@@ -54,9 +55,19 @@ export function wireSentFiles(
   gateway: { sentFiles?: WorkerSentFiles };
 } {
   if (objects === undefined) return { tool: {}, gateway: {} };
-  const store = createPostgresSentFiles(db);
+  const store = createPostgresSentFiles(deps.db);
+  const sharingOf = slackThreadSharing(deps);
+  const pick: FileSender["pick"] = async (call, paths) => {
+    const linkId = await store.linkOf(call);
+    if (linkId !== null) {
+      const sharing = await sharingOf(linkId);
+      if (sharing === "external") return "shared";
+      if (sharing === null) return "unconfirmed";
+    }
+    return store.pick(call, paths);
+  };
   return {
-    tool: { fileSender: store },
+    tool: { fileSender: { availableTo: store.availableTo, pick } },
     gateway: { sentFiles: createWorkerSentFiles({ store, outputs }) },
   };
 }
@@ -78,8 +89,6 @@ export function wireSentFilesStep(
       return send(input, init);
     }) as typeof fetch,
   });
-  const { channelReads, outsidersIn, readByMembersOnly, codeChannels } =
-    wireOutboxReadChecks(deps, over);
   const step = {
     store: createPostgresSentFiles(deps.db),
     outbox: createPostgresSlackOutboxStore(deps.db),
@@ -90,10 +99,7 @@ export function wireSentFilesStep(
       slackBotToken(deps.secrets(), workspaceId, slackAppId),
     sharingOf: slackOutboxSharing({ ...deps, slack: createSlackBotApi(slack) }),
     members: deps.access.channelMembers,
-    channelReads,
-    outsidersIn,
-    readByMembersOnly,
-    codeChannels,
+    ...wireOutboxReadChecks(deps, over),
     consoleOrigin: deps.consoleOrigin,
     logger: deps.logger,
     limit: 1,

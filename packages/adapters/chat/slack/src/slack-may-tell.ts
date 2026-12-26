@@ -22,6 +22,12 @@ export type SlackMayTellDeps = {
    */
   sharingOf: (row: RowPlace) => Promise<SlackChannelSharing | null>;
   /**
+   * The same of the channel of a session's thread, by its link, judged as the
+   * workspace's MCP servers judge a session's place: what files go by. Without
+   * it that is never known, and files wait.
+   */
+  threadSharingOf?: (linkId: string) => Promise<SlackChannelSharing | null>;
+  /**
    * Whether a guest or someone of another organization is in a row's channel
    * now. Without it that is never known, and a row for members alone waits.
    */
@@ -47,6 +53,15 @@ export type SlackMayTellDeps = {
    */
   members?: Pick<SlackChannelMembers, "membership">;
 };
+
+/** `threadSharingOf` a row's own thread; null for a row of none. */
+export const fileSharingOf = async (
+  deps: Pick<SlackMayTellDeps, "threadSharingOf">,
+  row: { sessionLinkId?: string | null },
+): Promise<SlackChannelSharing | null> =>
+  row.sessionLinkId == null
+    ? null
+    : ((await deps.threadSharingOf?.(row.sessionLinkId)) ?? null);
 
 /**
  * Whether a session told of other channels may speak in a place now: who

@@ -24,7 +24,11 @@ import {
 } from "./slack-code-channel-gate.ts";
 import type { createSlackFileUploader } from "./slack-file-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
-import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
+import {
+  createSlackMayTell,
+  fileSharingOf,
+  type SlackMayTellDeps,
+} from "./slack-may-tell.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
@@ -128,7 +132,7 @@ export async function postSlackSentFiles(
   const heldAt = async (
     answer: Answer,
   ): Promise<{ kept: SentFileKept; sure: boolean } | null> => {
-    const sharing = await deps.sharingOf(answer);
+    const sharing = await fileSharingOf(deps, answer);
     if (sharing !== "internal") {
       return { kept: "shared", sure: sharing === "external" };
     }

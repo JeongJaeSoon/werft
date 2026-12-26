@@ -58,7 +58,7 @@ export function wireSlackFiles(
     | undefined,
 ) {
   const taken = wireWorkerSessionFiles(deps, objects);
-  const sent = wireSentFiles(deps.db, outputs, objects);
+  const sent = wireSentFiles(deps, outputs, objects);
   return {
     tool: { ...taken.tool, ...sent.tool },
     gateway: { ...taken.gateway, ...sent.gateway },

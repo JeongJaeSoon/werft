@@ -50,7 +50,7 @@ import {
   createSlackBotApi,
   drainSlackOutbox,
 } from "./chat-slack.ts";
-import { wireSentFilesStep } from "./sent-files.ts";
+import { wireSentFiles, wireSentFilesStep } from "./sent-files.ts";
 import { slackApiOptions, wireSlackChannelMembers } from "./slack-api.ts";
 
 const WORKSPACE = randomUUID();
@@ -71,7 +71,8 @@ let slack: {
   people: string[];
   /** Who is in the code channel C0CODE. */
   coders: string[];
-  shared: boolean | null;
+  /** `invited`: another organization is asked to share it and has yet to. */
+  shared: boolean | "invited" | null;
   uploads: Map<string, string>;
   /** Answers a method instead of the stand-in, once each. */
   answers: Record<string, (() => Response | Promise<Response>)[]>;
@@ -85,7 +86,7 @@ const PEOPLE = [
 ];
 
 /** What Slack says of who shares the channel from now on, none heard before. */
-async function sharedNow(shared: boolean | null) {
+async function sharedNow(shared: typeof slack.shared) {
   slack.shared = shared;
   await client.exec(
     "UPDATE surface_bindings SET external_shared_at = now() - interval '1 day'",
@@ -98,13 +99,19 @@ const answerOf = async (method: string, body: Record<string, unknown>) => {
   switch (method) {
     case "conversations.info":
       if (slack.shared === null) return new Response(null, { status: 503 });
+      if (String(body.channel).startsWith("D")) {
+        return Response.json({
+          ok: true,
+          channel: { id: body.channel, is_im: true },
+        });
+      }
       return Response.json({
         ok: true,
         channel: {
           id: HERE,
           is_private: false,
-          is_ext_shared: slack.shared,
-          is_pending_ext_shared: false,
+          is_ext_shared: slack.shared === true,
+          is_pending_ext_shared: slack.shared === "invited",
         },
       });
     case "conversations.members":
@@ -228,6 +235,7 @@ beforeAll(async () => {
       [WORKSPACE, AGENT, INSTALL, channel],
     );
   }
+  await createPostgresSurfaceBindingStore(db).ensureDmBinding(INSTALL);
   await createPostgresSecretStore(db, secretKey).put(
     {
       workspaceId: WORKSPACE,
@@ -270,12 +278,13 @@ type Work = {
   sessionId: SessionId;
   attemptId: AttemptId;
   link: string;
+  channel: string;
   thread: string;
 };
 let threads = 0;
 
 /** A session whose turn 1 runs in a thread; `told` of other channels, if any. */
-async function work(told?: readonly string[]): Promise<Work> {
+async function work(told?: readonly string[], channel = HERE): Promise<Work> {
   const [session, link] = [randomUUID(), randomUUID()];
   const attempt = `att-${link}`;
   threads += 1;
@@ -291,15 +300,17 @@ async function work(told?: readonly string[]): Promise<Work> {
     `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
        installation_id, surface_binding_id, surface_ref, channel_id,
        thread_id, opened_by_ts, agent_id, release_id, report_mode, created_at)
-     VALUES ($1, $2::uuid, $2::uuid, $3, $4, gen_random_uuid(), $5, $6, $7, $7,
-       $8, 'rel-1', 'per_step', now() - interval '1 hour')`,
+     VALUES ($1, $2::uuid, $2::uuid, $3, $4,
+       (SELECT id FROM surface_bindings
+        WHERE coalesce(external_surface_id, 'D0PERSON') = $6),
+       $5, $6, $7, $7, $8, 'rel-1', 'per_step', now() - interval '1 hour')`,
     [
       link,
       WORKSPACE,
       session,
       INSTALL,
-      `${HERE}:${thread}`,
-      HERE,
+      `${channel}:${thread}`,
+      channel,
       thread,
       AGENT,
     ],
@@ -321,6 +332,7 @@ async function work(told?: readonly string[]): Promise<Work> {
     sessionId: session as SessionId,
     attemptId: attempt as AttemptId,
     link,
+    channel,
     thread,
   };
   await turn(at, 1);
@@ -335,6 +347,24 @@ const turn = (at: Work, sequence: number) =>
   );
 
 const files = () => createPostgresSentFiles(db);
+
+/** The agent's tool call, as the api answers it. */
+async function send(at: Work, paths: string[]) {
+  const { fileSender } = wireSentFiles(
+    wired(),
+    { readOutputs: () => Promise.reject(new Error("not read here")) },
+    { get: async () => undefined },
+  ).tool;
+  if (fileSender === undefined) throw new Error("no tool");
+  const [tool] = sendFilesPart(fileSender).tools ?? [];
+  const answer = await tool?.call(
+    { paths },
+    { ...at, requestId: randomUUID() },
+  );
+  return { refused: answer?.isError, text: answer?.content[0]?.text };
+}
+const picked = async () =>
+  (await client.query("SELECT 1 FROM session_sent_files")).rows.length;
 
 /** What the worker finds in each file, by its path. */
 type Found = Record<string, SentFileFound | "missing" | "too_large">;
@@ -383,7 +413,7 @@ async function answered(
       AGENT,
       APP,
       INSTALL,
-      HERE,
+      at.channel,
       at.thread,
       JSON.stringify({ text: "Here is the report.", locale: "ko" }),
       `reply:${at.link}:${sequence}`,
@@ -646,16 +676,6 @@ describe("files an agent picked for its answer", () => {
 describe("more files than an answer takes", () => {
   const paths = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, at) => `out/${from + at}.csv`);
-  const send = async (at: Work, some: string[]) => {
-    const [tool] = sendFilesPart(files()).tools ?? [];
-    const answer = await tool?.call(
-      { paths: some },
-      { ...at, requestId: randomUUID() },
-    );
-    return { refused: answer?.isError, text: answer?.content[0]?.text };
-  };
-  const picked = async () =>
-    (await client.query("SELECT 1 FROM session_sent_files")).rows.length;
   const leftOut = /say in your answer how many .* in the session/;
 
   test("in one call: none is taken, and the agent is to say what it leaves out", async () => {
@@ -781,10 +801,66 @@ describe("what Slack answers of the post", () => {
 });
 
 describe("[보안] files go only where their answer may", () => {
-  test("not to a channel shared with another organization, whose bytes Slack never gets", async () => {
-    await sharedNow(true);
+  for (const [what, shared, why] of [
+    [
+      "another organization shares",
+      true,
+      "is shared with another organization",
+    ],
+    ["one is invited to", "invited", "one is invited to it"],
+    ["Slack does not tell of", null, "could not confirm"],
+  ] as const) {
+    test(`none is picked in a channel ${what}, and the agent is told why`, async () => {
+      await sharedNow(shared);
+      const at = await work();
+      const { refused, text } = await send(at, ["out/a.csv"]);
+      expect(refused).toBe(true);
+      expect(text).toContain("files cannot be posted in this channel");
+      expect(text).toContain(why);
+      expect(text).toContain("Answer in words as usual");
+      expect(await picked()).toBe(0);
+    });
+  }
+
+  test("one is picked again once Slack tells that no other organization shares it", async () => {
+    await sharedNow(null);
+    const at = await work();
+    expect((await send(at, ["out/a.csv"])).refused).toBe(true);
+    slack.shared = false;
+    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+    expect(await picked()).toBe(1);
+  });
+
+  test("the word on the thread's channel is the one its MCP servers go by", async () => {
+    const at = await work();
+    // Slack says otherwise, and is not asked while the word is fresh, nor of
+    // a channel known as shared.
+    slack.shared = true;
+    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+    await sharedNow(false);
+    await client.exec("UPDATE surface_bindings SET external_shared = true");
+    expect((await send(at, ["out/b.csv"])).refused).toBe(true);
+  });
+
+  test("a direct message takes them, whose sharing Slack does not tell of", async () => {
+    const at = await work(undefined, "D0PERSON");
+    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(shown()).toHaveLength(1);
+    expect(await kept(at)).toEqual([]);
+  });
+
+  test("a guest there does not keep the agent from picking", async () => {
+    slack.people.push("U0GUEST");
+    const at = await work();
+    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+  });
+
+  test("not to a channel shared since they were picked, whose bytes Slack never gets", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
+    await sharedNow(true);
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
     expect(posts()[1]).toContain("만든 파일이 1개 있어요");
@@ -793,7 +869,6 @@ describe("[보안] files go only where their answer may", () => {
   });
 
   test("which is told only of the files the session has, and the others apart", async () => {
-    await sharedNow(true);
     const at = await work();
     await answered(at, {
       "out/a.csv": "clear",
@@ -803,16 +878,17 @@ describe("[보안] files go only where their answer may", () => {
       "out/huge.zip": "too_large",
       "out/never-made.txt": "missing",
     });
+    await sharedNow(true);
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
     expect(posts()[1]).toContain("만든 파일이 2개 있어요");
     expect(posts()[1]).toContain("파일 4개는 Slack에 올리지 못했어요");
   });
 
-  test("nor to one Slack does not tell of", async () => {
-    await sharedNow(null);
+  test("nor to one Slack does not tell of since", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
+    await sharedNow(null);
     await settle(8);
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);

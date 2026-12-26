@@ -1,3 +1,4 @@
+import type { SlackChannelSharing } from "@werft-ai/contracts";
 import {
   createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
@@ -8,6 +9,7 @@ import {
   createPostgresSurfaceBindingStore,
   type Database,
   readByMembersOnly,
+  slackThreadPlace,
 } from "@werft-ai/db";
 import {
   channelSharingNow,
@@ -138,6 +140,40 @@ export function wireOutboxReadChecks(
     codeChannels: wireCodeChannelGate(wired),
     readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>
       readByMembersOnly(deps.db, row),
+    threadSharingOf: slackThreadSharing(bounded),
+  };
+}
+
+/**
+ * Whether another organization shares the channel of a session's thread, by
+ * the judgment the workspace's MCP servers go by: the word on the thread's
+ * binding. One that is old, or was never had, is asked of Slack first, and
+ * null is for one that is neither.
+ */
+export function slackThreadSharing(
+  deps: Pick<
+    Parameters<typeof wireAuthorization>[0],
+    "db" | "appStore" | "secrets"
+  > &
+    Parameters<typeof slackApiOptions>[0],
+): (linkId: string) => Promise<SlackChannelSharing | null> {
+  const { db, appStore, secrets } = deps;
+  const reader = createSlackChannelSharingReader({
+    apps: appStore,
+    secrets: secrets(),
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    bindings: createPostgresSurfaceBindingStore(db),
+  });
+  return async (linkId) => {
+    let { place, channel } = await slackThreadPlace(db, linkId);
+    if ((place === "stale" || place === "unconfirmed") && channel?.channelId) {
+      // What Slack says is kept on the binding, and judged from there.
+      await reader
+        .sharingOf(channel.workspaceId, channel.agentId, channel.channelId)
+        .catch(() => null);
+      ({ place } = await slackThreadPlace(db, linkId));
+    }
+    return place === "internal" || place === "external" ? place : null;
   };
 }
 

@@ -71,9 +71,14 @@ const fileOf = (row: typeof f.$inferSelect): SentFile => ({
   uploadId: row.slackFileId,
 });
 
+type SentFilesLink = {
+  /** The link whose thread the session's files go to now, if any. */
+  linkOf(call: Parameters<FileSender["pick"]>[0]): Promise<string | null>;
+};
+
 export function createPostgresSentFiles(
   db: Database,
-): FileSender & WorkerSentFilesStore & SentFilesStore {
+): FileSender & SentFilesLink & WorkerSentFilesStore & SentFilesStore {
   /** A file its worker has yet to tell of, of a turn the attempt ran. */
   const unlooked = (turn: SentFilesTurn) =>
     and(filesOf(turn), eq(f.attemptId, turn.attemptId), eq(f.state, "picked"));
@@ -144,15 +149,18 @@ export function createPostgresSentFiles(
     };
   };
 
+  const linkOf: SentFilesLink["linkOf"] = async ({ sessionId, attemptId }) => {
+    const [row] = rowsOf<{ link: string | null }>(
+      await db.execute(sql`
+        SELECT CASE WHEN ${attemptChecksFiles(sql`${attemptId}`)}
+          THEN ${takesFiles(sql`${sessionId}::uuid`)} END AS link`),
+    );
+    return row?.link ?? null;
+  };
+
   return {
-    async availableTo({ sessionId, attemptId }) {
-      const [row] = rowsOf<{ link: string | null }>(
-        await db.execute(sql`
-          SELECT CASE WHEN ${attemptChecksFiles(sql`${attemptId}`)}
-            THEN ${takesFiles(sql`${sessionId}::uuid`)} END AS link`),
-      );
-      return row?.link != null;
-    },
+    linkOf,
+    availableTo: async (call) => (await linkOf(call)) !== null,
 
     pick({ sessionId, attemptId }, paths) {
       return db.transaction(async (tx) => {

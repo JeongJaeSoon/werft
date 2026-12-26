@@ -206,6 +206,25 @@ export async function sessionSlackChannels(
 }
 
 /**
+ * The place of link `linkId`'s thread alone, judged as its session's is, and
+ * the channel to ask Slack about again.
+ */
+export async function slackThreadPlace(
+  db: Database,
+  linkId: string,
+): Promise<{ place: SessionSlackPlace; channel: SessionSlackChannel | null }> {
+  const [channel] = await db
+    .select(sharing)
+    .from(sessionLinks)
+    .innerJoin(
+      surfaceBindings,
+      eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
+    )
+    .where(eq(sessionLinks.id, linkId));
+  return { place: placeOf(channel, Date.now()), channel: channel ?? null };
+}
+
+/**
  * Of `sessionSlackChannels`, those the session's answers still go to: no
  * thread it left (`linkDetached`), nor its parent conversation's channel once
  * it left that or is shown to fewer people.

@@ -56,7 +56,11 @@ import {
   slackEnqueueEach,
 } from "./slack-enqueue-each.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
-import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
+import {
+  createSlackMayTell,
+  fileSharingOf,
+  type SlackMayTellDeps,
+} from "./slack-may-tell.ts";
 import {
   enqueueSlackAfterTurnReplies,
   enqueueSlackCapacityWaits,
@@ -375,7 +379,10 @@ export async function drainSlackOutbox(
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
-    const sharing = await deps.sharingOf(input.row);
+    const sharing =
+      input.row.kind === "file_post"
+        ? await fileSharingOf(deps, input.row)
+        : await deps.sharingOf(input.row);
     if (sharing === "internal") return null;
     if (sharing === "external") {
       return {
