@@ -196,6 +196,7 @@ import {
   runtimePackagesJa,
   runtimePackagesKo,
 } from "./runtime-packages.ts";
+import { secretsEn, secretsJa, secretsKo } from "./secrets.ts";
 import {
   sessionCleanupsEn,
   sessionCleanupsJa,
@@ -929,6 +930,7 @@ describe("i18n", () => {
         preferencesKo,
         errorsKo,
         formsKo,
+        secretsKo,
         settingsKo,
       ],
       ja: [
@@ -1014,6 +1016,7 @@ describe("i18n", () => {
         preferencesJa,
         errorsJa,
         formsJa,
+        secretsJa,
         settingsJa,
       ],
       en: [
@@ -1099,6 +1102,7 @@ describe("i18n", () => {
         preferencesEn,
         errorsEn,
         formsEn,
+        secretsEn,
         settingsEn,
       ],
     };

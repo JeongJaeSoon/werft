@@ -15,6 +15,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
+import type { z } from "zod";
 import {
   ApiHttpError,
   type ApiRouter,
@@ -24,19 +25,21 @@ import {
 } from "../../../app.ts";
 import { requireParams } from "../../errors.ts";
 
-const parseKey = (context: Context) =>
-  parseJsonBody(context, putApiConnectionKeyRequestSchema).catch(
-    (error: unknown) => {
-      // Schema diagnostics can include names of unexpected properties.
-      if (error instanceof ApiHttpError && error.code === "BAD_REQUEST") {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "Invalid API connection key request",
-        );
-      }
-      throw error;
-    },
-  );
+/** The body of a request that may hold a key. */
+const parseKeyed = <Schema extends z.ZodType>(
+  context: Context,
+  schema: Schema,
+) =>
+  parseJsonBody(context, schema).catch((error: unknown) => {
+    // Schema diagnostics can include names of unexpected properties.
+    if (error instanceof ApiHttpError && error.code === "BAD_REQUEST") {
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        "Invalid API connection request",
+      );
+    }
+    throw error;
+  });
 
 export function registerApiConnectionRoutes(
   router: ApiRouter,
@@ -51,7 +54,7 @@ export function registerApiConnectionRoutes(
   );
 
   apiRoute(router, "createApiConnection", async (context) => {
-    const body = await parseJsonBody(context, createApiConnectionRequestSchema);
+    const body = await parseKeyed(context, createApiConnectionRequestSchema);
     const created = await service.create(context.get("caller"), null, body);
     return jsonWithSchema(
       context,
@@ -63,7 +66,7 @@ export function registerApiConnectionRoutes(
 
   apiRoute(router, "putApiConnectionKey", async (context) => {
     const { id } = requireParams(context, apiConnectionParamsSchema);
-    const body = await parseKey(context);
+    const body = await parseKeyed(context, putApiConnectionKeyRequestSchema);
     const saved = await service.putKey(context.get("caller"), null, id, body);
     return jsonWithSchema(context, putApiConnectionKeyResponseSchema, saved);
   });
@@ -85,7 +88,7 @@ export function registerApiConnectionRoutes(
 
   apiRoute(router, "createAgentApiConnection", async (context) => {
     const { id } = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, createApiConnectionRequestSchema);
+    const body = await parseKeyed(context, createApiConnectionRequestSchema);
     const created = await service.create(context.get("caller"), id, body);
     return jsonWithSchema(
       context,
@@ -100,7 +103,7 @@ export function registerApiConnectionRoutes(
       context,
       agentApiConnectionParamsSchema,
     );
-    const body = await parseKey(context);
+    const body = await parseKeyed(context, putApiConnectionKeyRequestSchema);
     const saved = await service.putKey(
       context.get("caller"),
       id,

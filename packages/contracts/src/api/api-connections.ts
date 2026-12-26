@@ -19,6 +19,8 @@ const fieldShape = {
     .max(4082)
     .optional(),
   fake_length: z.number().int().min(14).max(4096).nullable().optional(),
+  /** Every field's or none's: the key, saved with the connection or not at all. */
+  value: secretValueSchema.optional(),
 };
 
 export const apiConnectionHeaderSchema = z
@@ -87,13 +89,29 @@ export type PutApiConnectionKeyResponse = z.infer<
   typeof putApiConnectionKeyResponseSchema
 >;
 
+const addressShape = { host: z.string(), port: z.number().int().positive() };
+const listedAddressShape = {
+  ...addressShape,
+  /**
+   * Whether requests go to the address now and none will once this connection
+   * is deleted: those of the agent the list is for, or of every agent.
+   */
+  closes_on_delete: z.boolean(),
+  /**
+   * Set when no key of this connection is ever attached at the address, since
+   * Werft attaches credentials of its own there. Allowing the address changes
+   * nothing.
+   */
+  unused: z.boolean().optional(),
+};
+
+const namedAgentShape = { agent_id: z.uuid(), name: z.string() };
+
 // What a list shows of a connection: never a key or any part of one.
 const connectionSummaryShape = {
   id: z.uuid(),
   name: z.string(),
-  hosts: z.array(
-    z.strictObject({ host: z.string(), port: z.number().int().positive() }),
-  ),
+  hosts: z.array(z.strictObject(listedAddressShape)),
   fields: z.array(
     z.strictObject({
       /** What a key is saved under. An older API leaves it out. */
@@ -110,16 +128,45 @@ const connectionSummaryShape = {
   ),
   /** False: the addresses must be allowed apart before the key goes there. */
   opens_hosts: z.boolean(),
+  /** False: no key is saved yet, so nothing is sent with it. */
+  has_key: z.boolean(),
   /** When the key was last saved, or else when it was registered, and who. */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
+  /** Null once that account is gone. */
+  updated_by_name: z.string().nullable(),
+  /** The UTC date a key of it last went out; for one agent, that agent's. */
+  last_used_on: z.iso.date().nullable(),
 };
 
 export const listApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
-      last_used_at: timestampSchema.nullable(),
+      hosts: z.array(
+        z.strictObject({
+          ...listedAddressShape,
+          /**
+           * Set when a delete closes the address to some agents only: those it
+           * stays open to, by what they have of their own. Left out when that
+           * is every agent.
+           */
+          stays_open_to: z.array(z.strictObject(namedAgentShape)).optional(),
+        }),
+      ),
+      /** The agents its key went out for in the last 7 days. */
+      used_by: z.array(z.strictObject(namedAgentShape)),
+      /** The agents that use their own connection in its place. */
+      replaced_by: z.array(
+        z.strictObject({
+          ...namedAgentShape,
+          /**
+           * Where the agent's own key goes now and will not once this
+           * connection, which opens the address for it, is deleted.
+           */
+          closes_on_delete: z.array(z.strictObject(addressShape)),
+        }),
+      ),
     }),
   ),
 });
@@ -131,6 +178,19 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
+      hosts: z.array(
+        z.strictObject({
+          ...listedAddressShape,
+          /**
+           * Whether this agent's requests with the connection's key can go to
+           * the address as the settings stand now. False: no key is saved, an
+           * administrator of the workspace has to allow it first, a block
+           * covers it, Werft's own credentials go there (`unused`), or the
+           * agent's own connection replaces this one.
+           */
+          open: z.boolean(),
+        }),
+      ),
       level: z.enum(["workspace", "agent"]),
       /** A workspace connection one of the agent's replaces. */
       overridden: z.boolean(),
