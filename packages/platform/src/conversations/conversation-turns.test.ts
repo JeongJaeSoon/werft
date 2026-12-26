@@ -437,7 +437,7 @@ describe("conversation turns over the memory queue", () => {
   });
 
   test("a turn says how its person asks for a hide only to a runtime that takes it, and is handed out without it when that cannot be read", async () => {
-    const hide = { locale: "ko", page: false } as const;
+    const hide = { locale: "ko", page: false, mention: true } as const;
     const taken = async (
       takes: readonly string[],
       hideAsk: Parameters<typeof createConversationRuntimeTurns>[0]["hideAsk"],

@@ -27,6 +27,7 @@ import {
 import { ChevronLeft } from "lucide-react";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
+import { lookedUpText } from "../../../components/channel-text.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import {
@@ -49,7 +50,7 @@ import {
   useSlackChannelNames,
   useSlackInstructionsHead,
   useSlackJudgments,
-  useSlackNotice,
+  useSlackProactive,
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
@@ -138,12 +139,8 @@ function useChannelName(agentId: string, data: Judgments | undefined) {
     agentId,
     data?.channels.map((channel) => channel.channel_id) ?? [],
   );
-  return (id: string) => {
-    const found = names.data?.items.find(
-      (item) => item.id === id && item.state === "known",
-    );
-    return found ? `#${found.name}` : t("slack.channelId", { id });
-  };
+  return (id: string) =>
+    lookedUpText(t, names.data?.items, id) ?? t("slack.channelId", { id });
 }
 
 const refused = (judgments: ReturnType<typeof useSlackJudgments>) =>
@@ -381,7 +378,7 @@ export function SlackAllJudgments({
     activeSettings?.id ?? null,
     manages && snapshot != null && "commit" in snapshot,
   );
-  const rollout = useSlackNotice(agentId).data?.rollout;
+  const speaksFirst = useSlackProactive(agentId).data?.state;
   const nameOf = useChannelName(agentId, judgments.data);
   const data = shownOf(judgments, manages);
   return (
@@ -411,10 +408,10 @@ export function SlackAllJudgments({
         title={t("agentSlack.judgments.summary")}
         description={
           <>
-            {rollout === undefined ? null : (
+            {speaksFirst === undefined ? null : (
               <p className="m-0">
                 {t(
-                  rollout === "on"
+                  speaksFirst === "on"
                     ? "slack.judgments.hintOn"
                     : "slack.judgments.hintQuiet",
                 )}
@@ -450,24 +447,6 @@ export function SlackAllJudgments({
                         count: row.count,
                       }),
                     ),
-                  ].join(" · ")}
-                </Text>
-              ) : null}
-              {data.shadow_speech &&
-              (data.shadow_speech.speak > 0 ||
-                data.shadow_speech.quiet_called > 0) ? (
-                <Text variant="sub">
-                  {[
-                    t("slack.judgments.shadowSpeak", {
-                      count: data.shadow_speech.speak,
-                    }),
-                    t("slack.judgments.shadowSpeakCalled", {
-                      count: data.shadow_speech.speak_called,
-                    }),
-                    t("slack.judgments.shadowQuietCalled", {
-                      count: data.shadow_speech.quiet_called,
-                    }),
-                    t("slack.judgments.shadowSpeechHint"),
                   ].join(" · ")}
                 </Text>
               ) : null}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import {
   agentIdSchema,
@@ -66,9 +67,8 @@ export const openTaskProposalSchema = z
       readConversationTurnResponseSchema.shape.repository_reads.unwrap(),
     slack_thread: conversationTurnItemSchema.shape.slack_thread,
     /**
-     * The Slack channels its look-around run read, over the day before it. A
-     * null `name`: Slack did not say, within the minute, that the channel is
-     * public, or the list was read without `routine_id`.
+     * The Slack channels its look-around run read, over the day before it;
+     * without `routine_id` none is named.
      */
     looked_at: z
       .array(
@@ -76,6 +76,7 @@ export const openTaskProposalSchema = z
           .object({
             channel_id: slackChannelIdSchema,
             name: z.string().nullable(),
+            is_private: channelNameWithheldSchema,
           })
           .strict(),
       )

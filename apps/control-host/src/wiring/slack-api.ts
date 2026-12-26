@@ -38,9 +38,9 @@ import {
   type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
-  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  channelNameGate,
   createSessionStop,
   createSurfaceBindingService,
   createTaskClose,
@@ -69,6 +69,7 @@ import {
   consolePostTexts,
 } from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
+import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
@@ -479,7 +480,10 @@ export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
 }
 
 export interface SlackServicesStageDeps {
-  authorization: Param<typeof createSlackSecretService>["authorization"];
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "authorization" | "channelMembers"
+  >;
   appStore: SlackBotStageDeps["appStore"];
   secrets: SlackBotStageDeps["secrets"];
   config: SlackConfigStage;
@@ -626,7 +630,8 @@ export function inboxWithRequestTrace(
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
-  const { appStore, secrets, config, authorization } = deps;
+  const { appStore, secrets, config } = deps;
+  const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
     store: secrets(),
@@ -645,6 +650,7 @@ export function wireSlackServices(
     apps: appStore,
     secrets: secrets(),
     api: deps.botApi,
+    members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
   const lastNotice = createSlackLastNotice({
@@ -800,8 +806,8 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
 export function wireSlackPresses(
   deps: Omit<SlackInteractionsStageDeps, "answerPress" | "stops" | "tasks"> &
     Parameters<typeof slackApiOptions>[0] & {
+      startChannels: SessionStartChannels;
       interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
-      channelReads: Pick<ChannelReadAudience, "publicChannel">;
     },
 ) {
   const proposalStart = consoleTaskProposalStart({
@@ -812,7 +818,7 @@ export function wireSlackPresses(
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
-    channels: deps.channelReads,
+    channelNames: channelNameGate(deps.startChannels),
   });
   return {
     interactions: wireSlackInteractions({

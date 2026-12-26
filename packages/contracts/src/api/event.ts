@@ -360,6 +360,8 @@ const assistantMessagePayloadSchema = z.object({
   type: z.literal("assistant"),
   message: opaque(requiredUnknownSchema.optional()),
   parent_tool_use_id: z.string().min(1).nullable().optional(),
+  // The number the provider gave the answer this is a part of.
+  provider_message_id: z.string().min(1).optional(),
   text: z.string().optional(),
   thinking: z.string().optional(),
   tool_call: toolCallSchema.optional(),

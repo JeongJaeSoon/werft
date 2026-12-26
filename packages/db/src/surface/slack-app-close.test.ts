@@ -31,6 +31,7 @@ const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const OTHER_AGENT = randomUUID();
+const MAKING_AGENT = randomUUID();
 const TEAM = "T0CLOSE";
 
 type Seeded = {
@@ -59,7 +60,8 @@ beforeEach(async () => {
     DELETE FROM slack_outbox; DELETE FROM conversation_inputs;
     DELETE FROM conversation_topics; DELETE FROM conversations;
     DELETE FROM surface_bindings; DELETE FROM agent_identities;
-    DELETE FROM slack_installations; DELETE FROM slack_apps;
+    DELETE FROM slack_installations; DELETE FROM slack_app_cleanups;
+    DELETE FROM slack_apps;
     DELETE FROM receipts; DELETE FROM secret_values;`);
   seeded = await seed();
 });
@@ -302,7 +304,7 @@ describe("closeSlackApp", () => {
   });
 
   test("a row claimed as the delete ran, after its sweep, is refused at its send", async () => {
-    await createPostgresSlackAppStore(db, key).finishDelete({
+    await createPostgresSlackAppStore(db, key).deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: seeded.slackAppId,
       actor: null,
@@ -332,7 +334,7 @@ describe("closeSlackApp", () => {
   });
 
   test("a row a running session enqueues after the delete closes as app_deleted", async () => {
-    await createPostgresSlackAppStore(db, key).finishDelete({
+    await createPostgresSlackAppStore(db, key).deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: seeded.slackAppId,
       actor: null,
@@ -363,8 +365,247 @@ describe("closeSlackApp", () => {
   });
 });
 
-describe("finishDelete", () => {
-  test("closes all in one transaction with a receipt that holds no token", async () => {
+describe("what is left to do in Slack", () => {
+  const store = () => createPostgresSlackAppStore(db, key);
+  const failed = {
+    outcome: "failed" as const,
+    failed_steps: ["apps.manifest.delete" as const],
+    message: "clean up in Slack",
+    bot_token_unreadable: false,
+  };
+  const done = { ...failed, outcome: "done" as const, failed_steps: [] };
+  const remove = async () => {
+    const deleted = await store().deleteApp({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    if (deleted.outcome !== "deleted") throw new Error(deleted.outcome);
+    return deleted;
+  };
+  const recheck = () =>
+    store().recheckCleanup({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+  const left = async () =>
+    (await store().listLeftInSlack(WORKSPACE)).map(({ app }) => app.id);
+  const leaseEnds = () =>
+    rows("UPDATE slack_app_cleanups SET next_at = now() - interval '1 second'");
+
+  test("one process at a time has a try, and a late answer does not undo a newer try's", async () => {
+    const first = await remove();
+    expect(await store().claimCleanup()).toBeNull();
+    await leaseEnds();
+    const [second] = (
+      await Promise.all([store().claimCleanup(), store().claimCleanup()])
+    ).filter((tried) => tried !== null);
+    expect(second).toMatchObject({ attempt: 2, appId: seeded.appId });
+    expect(await store().claimCleanup()).toBeNull();
+    expect(
+      await store().settleCleanup(first, {
+        cleanup: done,
+        tokenGone: true,
+        deleteRefused: false,
+        next: "done",
+      }),
+    ).toBe(false);
+    expect(await rows("SELECT attempts FROM slack_app_cleanups")).toEqual([
+      { attempts: 2 },
+    ]);
+    if (!second) throw new Error("not claimed");
+    expect(
+      await store().settleCleanup(second, {
+        cleanup: done,
+        tokenGone: true,
+        deleteRefused: false,
+        next: "done",
+      }),
+    ).toBe(true);
+    expect(await rows("SELECT 1 FROM slack_app_cleanups")).toEqual([]);
+  });
+
+  test("an app is left in Slack only once its cleanup waits for an admin, whose check has a receipt of its own", async () => {
+    expect(await left()).toEqual([]);
+    const first = await remove();
+    expect(await left()).toEqual([]);
+    expect((await recheck()).outcome).toBe("settled");
+    await store().settleCleanup(first, {
+      cleanup: failed,
+      tokenGone: true,
+      deleteRefused: true,
+      next: "admin",
+    });
+    expect(await left()).toEqual([seeded.slackAppId]);
+    expect(await store().claimCleanup()).toBeNull();
+
+    const begun = await recheck();
+    if (begun.outcome !== "begun") throw new Error(begun.outcome);
+    // The admin's check asks for the delete again.
+    expect(begun.tried).toMatchObject({
+      appId: seeded.appId,
+      attempt: 2,
+      deleteRefused: false,
+    });
+    expect(await left()).toEqual([]);
+    expect((await recheck()).outcome).toBe("settled");
+    await store().settleCleanup(begun.tried, {
+      cleanup: done,
+      tokenGone: true,
+      deleteRefused: false,
+      next: "done",
+    });
+    expect(
+      await rows(
+        "SELECT operation, result->'slack_cleanup'->>'outcome' AS outcome FROM receipts ORDER BY operation",
+      ),
+    ).toEqual([
+      { operation: "delete_slack_app", outcome: "failed" },
+      { operation: "recheck_slack_app_delete", outcome: "done" },
+    ]);
+  });
+
+  test("another workspace's app is neither checked nor listed", async () => {
+    await store().settleCleanup(await remove(), {
+      cleanup: failed,
+      tokenGone: true,
+      deleteRefused: false,
+      next: "admin",
+    });
+    const other = randomUUID();
+    expect(await store().listLeftInSlack(other)).toEqual([]);
+    expect(
+      await store().recheckCleanup({
+        workspaceId: other,
+        slackAppId: seeded.slackAppId,
+        actor: null,
+      }),
+    ).toEqual({ outcome: "not_found" });
+  });
+
+  test("an app Slack made for a row given up on is booked to be taken out; one recorded after all is not", async () => {
+    const made = { appId: "A0UNKEPT", maker: "U0MAKER" };
+    expect(
+      await store().bookUnkeptApp(WORKSPACE, seeded.slackAppId, {
+        ...made,
+        appId: seeded.appId,
+      }),
+    ).toBeNull();
+    const givenUp = randomUUID();
+    await rows(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'abandoned', 'https://console.example/cb')`,
+      [givenUp, WORKSPACE, randomUUID()],
+    );
+    expect(await store().bookUnkeptApp(WORKSPACE, givenUp, made)).toMatchObject(
+      { slackAppId: givenUp, ...made, attempt: 1 },
+    );
+    await leaseEnds();
+    expect(await store().claimCleanup()).toMatchObject({
+      slackAppId: givenUp,
+      ...made,
+      attempt: 2,
+    });
+  });
+});
+
+describe("an app made again in place of one cut short", () => {
+  const store = () => createPostgresSlackAppStore(db, key);
+  const uncertain = randomUUID();
+  const again = (newId: string) =>
+    store().beginAgentApp({
+      workspaceId: WORKSPACE,
+      agentId: MAKING_AGENT,
+      actor: null,
+      redirectUrl: "https://console.example/cb",
+      newId,
+      staleBefore: new Date(Date.now() + 60_000),
+      replaceUncertain: true,
+    });
+  const setAgent = (activeReleaseId: string | null) =>
+    rows(
+      `INSERT INTO agents (id, workspace_id, managing_team_id, name, slug, active_release_id, activation_revision)
+       VALUES ($1, $2, gen_random_uuid(), 'Translator', 'translator', $3, $4)
+       ON CONFLICT (id) DO UPDATE SET active_release_id = excluded.active_release_id,
+         activation_revision = excluded.activation_revision`,
+      [MAKING_AGENT, WORKSPACE, activeReleaseId, activeReleaseId ? 0 : -1],
+    );
+  const receipt = async () =>
+    (
+      await rows<{ result: Record<string, unknown> }>(
+        "SELECT result FROM receipts WHERE operation = 'recreate_slack_app'",
+      )
+    ).map((row) => row.result);
+
+  beforeEach(async () => {
+    await setAgent(randomUUID());
+    await rows(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'creating', 'https://console.example/cb')`,
+      [uncertain, WORKSPACE, MAKING_AGENT],
+    );
+  });
+
+  const ends: [string, (id: string) => Promise<unknown>, object][] = [
+    ["Slack's answer is lost again", async () => {}, { outcome: "creating" }],
+    [
+      "Slack refuses it",
+      (id) => store().failCreate(WORKSPACE, id),
+      { outcome: "failed", app_id: null },
+    ],
+    [
+      "it is made",
+      (id) =>
+        store().finishCreate({
+          workspaceId: WORKSPACE,
+          slackAppId: id,
+          created: {
+            appId: "A0AGAIN",
+            clientId: "1.3",
+            clientSecret: randomUUID(),
+            signingSecret: randomUUID(),
+          },
+          tokenUserId: "U0MAKER",
+        }),
+      { outcome: "created", app_id: "A0AGAIN" },
+    ],
+    [
+      "it could not be recorded",
+      (id) =>
+        store().bookUnkeptApp(WORKSPACE, id, {
+          appId: "A0AGAIN",
+          maker: "U0MAKER",
+        }),
+      { outcome: "failed" },
+    ],
+  ];
+  test.each(ends)("the receipt says so when %s", async (_name, end, result) => {
+    const id = randomUUID();
+    expect((await again(id)).outcome).toBe("begun");
+    await end(id);
+    expect(await receipt()).toMatchObject([
+      {
+        slack_app_id: id,
+        replaced_slack_app_id: uncertain,
+        agent_id: MAKING_AGENT,
+        ...result,
+      },
+    ]);
+  });
+
+  test("an agent that cannot have an app keeps the uncertain one to be seen to", async () => {
+    await setAgent(null);
+    expect((await again(randomUUID())).outcome).toBe("agent_not_active");
+    expect(
+      await rows("SELECT state FROM slack_apps WHERE id = $1", [uncertain]),
+    ).toEqual([{ state: "creating" }]);
+    expect(await receipt()).toEqual([]);
+  });
+});
+
+describe("deleteApp", () => {
+  test("closes all in one transaction with a receipt that holds no token, and keeps the bot token until it is revoked", async () => {
     const store = createPostgresSlackAppStore(db, key);
     const bot = `bot-${randomUUID()}`;
     await db.transaction((tx) =>
@@ -379,7 +620,7 @@ describe("finishDelete", () => {
         bot,
       ),
     );
-    const finished = await store.finishDelete({
+    const finished = await store.deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: seeded.slackAppId,
       actor: null,
@@ -395,18 +636,43 @@ describe("finishDelete", () => {
       outbox: 2,
       buffered: 1,
     });
-    await store.recordDeleteCleanup(WORKSPACE, finished.receiptId, {
-      outcome: "failed",
-      failed_steps: ["auth.revoke"],
+    const secretsLeft = () =>
+      rows("SELECT purpose FROM secret_values WHERE owner_ref LIKE $1", [
+        `%${seeded.slackAppId}%`,
+      ]);
+    expect(await secretsLeft()).toEqual([{ purpose: "slack_bot_token" }]);
+    const failed = (step: "auth.revoke" | "apps.manifest.delete") => ({
+      outcome: "failed" as const,
+      failed_steps: [step],
       message: "clean up in Slack",
       bot_token_unreadable: false,
+    });
+    await store.settleCleanup(finished, {
+      cleanup: failed("auth.revoke"),
+      tokenGone: false,
+      deleteRefused: true,
+      next: { inMs: 0 },
+    });
+    expect(await secretsLeft()).toEqual([{ purpose: "slack_bot_token" }]);
+    const again = await store.claimCleanup();
+    expect(again).toMatchObject({
+      slackAppId: seeded.slackAppId,
+      appId: seeded.appId,
+      botToken: bot,
+      deleteRefused: true,
+      attempt: 2,
+    });
+    if (again === null) throw new Error("not claimed");
+    await store.settleCleanup(again, {
+      cleanup: failed("apps.manifest.delete"),
+      tokenGone: true,
+      deleteRefused: false,
+      next: "admin",
     });
     const [receipt] = await rows<{
       operation: string;
       result: Record<string, unknown>;
-    }>("SELECT operation, result FROM receipts WHERE id = $1", [
-      finished.receiptId,
-    ]);
+    }>("SELECT operation, result FROM receipts");
     expect(receipt?.operation).toBe("delete_slack_app");
     expect(receipt?.result).toMatchObject({
       slack_app_id: seeded.slackAppId,
@@ -414,17 +680,33 @@ describe("finishDelete", () => {
       agent_id: AGENT,
       closed: finished.closed,
       bot_token_unreadable: false,
-      slack_cleanup: { outcome: "failed", failed_steps: ["auth.revoke"] },
+      slack_cleanup: {
+        outcome: "failed",
+        failed_steps: ["apps.manifest.delete"],
+      },
     });
     expect(JSON.stringify(receipt)).not.toContain(bot);
-    expect(
-      await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
-        `%${seeded.slackAppId}%`,
-      ]),
-    ).toEqual([]);
+    expect(await secretsLeft()).toEqual([]);
   });
 
-  test("secrets sealed under another key drop unopened: deleting becomes deleted and the receipt says the token went unrevoked", async () => {
+  test("an app an earlier version left half deleted is deleted by asking again", async () => {
+    await rows("UPDATE slack_apps SET state = 'deleting' WHERE id = $1", [
+      seeded.slackAppId,
+    ]);
+    const deleted = await createPostgresSlackAppStore(db, key).deleteApp({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    expect(deleted.outcome).toBe("deleted");
+    expect(
+      await rows("SELECT state FROM slack_apps WHERE id = $1", [
+        seeded.slackAppId,
+      ]),
+    ).toEqual([{ state: "deleted" }]);
+  });
+
+  test("secrets sealed under another key drop unopened: the app is deleted and the receipt says the token went unrevoked", async () => {
     const store = createPostgresSlackAppStore(db, key);
     const otherKey = SecretKey.fromHex(
       randomBytes(32).toString("hex"),
@@ -450,13 +732,7 @@ describe("finishDelete", () => {
         );
       }
     });
-    const begun = await store.beginDelete({
-      workspaceId: WORKSPACE,
-      slackAppId: seeded.slackAppId,
-      actor: null,
-    });
-    expect(begun.outcome).toBe("begun");
-    const finished = await store.finishDelete({
+    const finished = await store.deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: seeded.slackAppId,
       actor: null,
@@ -475,8 +751,7 @@ describe("finishDelete", () => {
       ]),
     ).toEqual([]);
     const [receipt] = await rows<{ result: Record<string, unknown> }>(
-      "SELECT result FROM receipts WHERE id = $1",
-      [finished.receiptId],
+      "SELECT result FROM receipts",
     );
     expect(receipt?.result).toMatchObject({
       slack_app_id: seeded.slackAppId,
@@ -521,9 +796,6 @@ describe("finishDelete", () => {
         slackAppId: seeded.slackAppId,
         actor: null,
       };
-      expect(
-        (await createPostgresSlackAppStore(db, key).beginDelete(input)).outcome,
-      ).toBe("begun");
       const before = await snapshot();
       const receipts = await rows("SELECT id FROM receipts ORDER BY id");
       // Same version as `key`, so the read gets as far as opening the bytes.
@@ -533,13 +805,13 @@ describe("finishDelete", () => {
         },
       });
       await expect(
-        createPostgresSlackAppStore(db, failing).finishDelete(input),
+        createPostgresSlackAppStore(db, failing).deleteApp(input),
       ).rejects.toBe(failure);
       expect(
         await rows("SELECT state FROM slack_apps WHERE id = $1", [
           seeded.slackAppId,
         ]),
-      ).toEqual([{ state: "deleting" }]);
+      ).toEqual([{ state: "created" }]);
       expect(
         await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
           `%${seeded.slackAppId}%`,
@@ -564,7 +836,7 @@ describe("finishDelete", () => {
       ALTER TABLE receipts ENABLE ALWAYS TRIGGER fail_delete_receipt;`);
     try {
       await expect(
-        store.finishDelete({
+        store.deleteApp({
           workspaceId: WORKSPACE,
           slackAppId: seeded.slackAppId,
           actor: null,
@@ -590,11 +862,12 @@ describe("finishDelete", () => {
       slackAppId: seeded.slackAppId,
       actor: null,
     };
-    expect((await store.finishDelete(input)).outcome).toBe("deleted");
+    expect((await store.deleteApp(input)).outcome).toBe("deleted");
     const before = await snapshot();
-    const second = await store.finishDelete(input);
-    expect(second.outcome).toBe("settled");
-    expect(second.app.state).toBe("deleted");
+    expect(await store.deleteApp(input)).toMatchObject({
+      outcome: "settled",
+      app: { state: "deleted" },
+    });
     expect(await snapshot()).toEqual(before);
     expect(
       await rows(
@@ -604,7 +877,7 @@ describe("finishDelete", () => {
   });
 
   test("an install consent or an operator register after the delete reopens nothing", async () => {
-    await createPostgresSlackAppStore(db, key).finishDelete({
+    await createPostgresSlackAppStore(db, key).deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: seeded.slackAppId,
       actor: null,

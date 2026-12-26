@@ -8,6 +8,7 @@ import type {
   OpenTaskProposal,
   TaskProposalStore,
 } from "../conversations/ports/task-proposal-store.ts";
+import { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -16,19 +17,10 @@ import {
 import { wouldAllow } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-/** How long a list waits to be told which channels are public. */
-const PUBLIC_WAIT_MS = 3_000;
-/**
- * How long one answer serves every reader of the lists, each of which reads
- * again and again: Slack is asked of a channel at most once in it, however
- * many consoles are open, and a channel made private is named no longer.
- */
-const PUBLIC_KEPT_MS = 60_000;
-
 function itemOf(
   row: OpenTaskProposal,
   routineShown: boolean,
-  isPublic: (channelId: string) => boolean,
+  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
 ): OpenTaskProposalItem {
   return {
     id: row.proposalId,
@@ -56,9 +48,9 @@ function itemOf(
       thread_ts: row.thread.threadTs,
       url: slackMessageUrl(row.thread.channelId, row.thread.threadTs),
     },
-    looked_at: row.lookedAt.map(({ id, name }) => ({
-      channel_id: id,
-      name: isPublic(id) ? name : null,
+    looked_at: row.lookedAt.map((channel) => ({
+      channel_id: channel.id,
+      ...toldName(channel),
     })),
     ...(row.unpostedReason && { unposted_reason: row.unpostedReason }),
     // Stays for a console older than this server.
@@ -72,72 +64,14 @@ function itemOf(
  * team. A proposal is made of its thread, or posted in its routine's channel,
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a
- * line, so no decision is kept; a press of [Start] judges again. A channel
- * its run read is named only on one routine's list, which shows it, and only
- * where Slack said, within the minute, that it is public.
+ * line, so no decision is kept; a press of [Start] judges again. The channels
+ * a run read are named only on one routine's list, the one that shows them.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
   proposals: Pick<TaskProposalStore, "openAgentIds" | "openPage" | "skip">;
-  /** Null for a channel not seen to be public; without it none is named. */
-  channels?: {
-    publicChannel(channel: {
-      workspaceId: string;
-      agentId: string;
-      channelId: string;
-    }): Promise<object | null>;
-  };
-  now?: () => number;
+  channelNames: ChannelNameGate;
 }) {
-  const now = deps.now ?? Date.now;
-  /** Oldest first. No answer is kept as one that is not public. */
-  const answers = new Map<string, { until: number; open: Promise<boolean> }>();
-  function isPublic(channel: {
-    workspaceId: string;
-    agentId: string;
-    channelId: string;
-  }): Promise<boolean> {
-    const at = now();
-    for (const [key, { until }] of answers) {
-      if (until > at) break;
-      answers.delete(key);
-    }
-    const { workspaceId, agentId, channelId } = channel;
-    const key = `${workspaceId} ${agentId} ${channelId}`;
-    let answer = answers.get(key);
-    if (answer === undefined) {
-      const asked = deps.channels?.publicChannel(channel);
-      answer = {
-        until: at + PUBLIC_KEPT_MS,
-        open: Promise.resolve(asked).then(Boolean, () => false),
-      };
-      answers.set(key, answer);
-    }
-    return answer.open;
-  }
-
-  /** Which channels the page's runs read are public, each asked once. */
-  async function publicOf(workspaceId: string, rows: OpenTaskProposal[]) {
-    const open = new Set<string>();
-    const asked = new Map(
-      rows.flatMap(({ agentId, lookedAt }) =>
-        lookedAt.map(({ id }) => [id, agentId] as const),
-      ),
-    );
-    if (asked.size === 0) return open;
-    await Promise.race([
-      Promise.all(
-        [...asked].map(async ([channelId, agentId]) => {
-          if (await isPublic({ workspaceId, agentId, channelId })) {
-            open.add(channelId);
-          }
-        }),
-      ),
-      Bun.sleep(PUBLIC_WAIT_MS),
-    ]);
-    return new Set(open);
-  }
-
   /** The person and what they may see, among the agents of their list. */
   async function reader(caller: Caller, agentId?: string, unposted = false) {
     const person = {
@@ -184,14 +118,24 @@ export function createTaskProposalListService(deps: {
           );
         }
       }
-      const open =
-        query.routine_id === undefined
-          ? new Set<string>()
-          : await publicOf(caller.ownerId, page.items);
-      return {
-        items: page.items.map((row) =>
-          itemOf(row, read.get(row.agentId) === true, (id) => open.has(id)),
+      const items = await Promise.all(
+        page.items.map(async (row) =>
+          itemOf(
+            row,
+            read.get(row.agentId) === true,
+            query.routine_id === undefined
+              ? () => ({ name: null })
+              : await channelNamesFor(
+                  deps.channelNames,
+                  caller,
+                  row.agentId,
+                  row.lookedAt,
+                ),
+          ),
         ),
+      );
+      return {
+        items,
         next_cursor: page.nextCursor,
       };
     },

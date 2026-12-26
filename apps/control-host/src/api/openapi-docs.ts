@@ -27,7 +27,7 @@ export type ErrorContext = {
   query: boolean;
 };
 
-export const API_INFO_DESCRIPTION = `Session control plane for Werft agents. This document is generated from the route declarations in apps/control-host/src/api/openapi.ts and the Zod schemas in packages/contracts; do not edit it by hand.
+export const API_INFO_DESCRIPTION = `Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. This document is generated from the route declarations in apps/control-host/src/api/openapi.ts and the Zod schemas in packages/contracts; do not edit it by hand.
 
 ## Authentication
 
@@ -284,7 +284,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   CONFIG_TOKEN_INVALID:
     "The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
   SLACK_APP_CREATING:
-    "The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.",
+    "The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.",
   SLACK_APP_GONE:
     "Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.",
   AGENT_NOT_ACTIVE: "The agent is not published yet; publish it first.",

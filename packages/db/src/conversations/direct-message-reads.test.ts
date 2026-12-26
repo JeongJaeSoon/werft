@@ -1404,6 +1404,7 @@ describe("the DM read service on these rows", () => {
       agents: { get: async () => null },
       catalog: { connections: {} },
       runtimeKinds: [],
+      channelNames: async () => new Set(),
     });
     return { reads, read };
   }

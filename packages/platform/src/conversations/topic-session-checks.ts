@@ -304,7 +304,7 @@ export function createTopicSessionChecks(deps: {
           {
             workspace_id: topic.workspaceId,
             agent_id: topic.agentId,
-            turn_id: turn.turn_id,
+            conversation_turn_id: turn.turn_id,
             reason: without,
           },
         );

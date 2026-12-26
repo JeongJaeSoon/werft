@@ -66,6 +66,23 @@ const routineOf = (
     ),
   );
 
+/** One stopped by a person, with a run of it. */
+async function stoppedWithRun(
+  s: SlackAcceptanceStage,
+  run: { manual: boolean; state: "open" | "ended" },
+) {
+  const routine = await routineOf(s);
+  await store().pause(routine.id, "person");
+  await db.insert(schema.routineRuns).values({
+    id: randomUUID(),
+    routineId: routine.id,
+    scheduledAt: new Date(),
+    endedAt: run.state === "ended" ? new Date() : null,
+    ...run,
+  });
+  return routine;
+}
+
 /** The agent and the install a run says it is of; the stage's unless told. */
 type Named = { agentId?: string; installationId?: string };
 
@@ -116,7 +133,8 @@ const runCaller = (
 
 /**
  * Runs a caller of the stage's workspace must not be let in as. Each fails
- * one thing alone: its routine is stopped, deleted, another agent's of the
+ * one thing alone: its routine is stopped (with no run a person started, or
+ * with one that is over), deleted, another agent's of the
  * workspace, another install's of it, or another workspace's (named with the
  * stage's agent and install, then with its own), or is no routine at all.
  */
@@ -125,7 +143,10 @@ async function refusedRuns(
 ): Promise<Record<string, { routineId: string } & Named>> {
   const stopped = await routineOf(s);
   await store().pause(stopped.id, "person");
-  const deleted = await routineOf(s);
+  const scheduled = await stoppedWithRun(s, { manual: false, state: "open" });
+  const over = await stoppedWithRun(s, { manual: true, state: "ended" });
+  // Its open run is no other routine's either.
+  const deleted = await stoppedWithRun(s, { manual: true, state: "open" });
   await store().remove(deleted.id);
   await makeFixtureRelease(db, { workspaceId: s.workspaceId });
   const [other] = (
@@ -151,6 +172,8 @@ async function refusedRuns(
   const anotherWorkspaces = await routineOf(elsewhere);
   return {
     stopped: { routineId: stopped.id },
+    "stopped while its scheduled run is open": { routineId: scheduled.id },
+    "stopped, the run a person started over": { routineId: over.id },
     deleted: { routineId: deleted.id },
     "another agent's": { routineId: anotherAgents.id },
     "another install's": { routineId: anotherInstalls.id },
@@ -166,6 +189,8 @@ async function refusedRuns(
 
 const REFUSED_RUNS = [
   "stopped",
+  "stopped while its scheduled run is open",
+  "stopped, the run a person started over",
   "deleted",
   "another agent's",
   "another install's",
@@ -188,6 +213,39 @@ describe("the policy's reader, for a routine's run", () => {
       keyAgentId: s.agentId,
       routineChannelId: SLACK_CHANNEL,
     });
+  });
+
+  test("a stopped routine reads as its agent while a run a person started is open", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await stoppedWithRun(s, { manual: true, state: "open" });
+    expect((await reread(subjectOf(s, routine.id))).status).toBe("ok");
+  });
+
+  test("[보안] a run a person started before the agent's managing team changed reads as no one after it; one started since does as its agent", async () => {
+    const s = await slackAcceptanceStage(db);
+    const before = await stoppedWithRun(s, { manual: true, state: "open" });
+    const teamId = randomUUID();
+    await db
+      .insert(schema.memberTeams)
+      .values({ id: teamId, workspaceId: s.workspaceId, name: "next" });
+    // Apart from each other whatever the clock's grain.
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await db
+      .update(schema.routineRuns)
+      .set({ createdAt: ago(2) })
+      .where(eq(schema.routineRuns.routineId, before.id));
+    await db.insert(schema.agentTeamChanges).values({
+      agentId: s.agentId,
+      workspaceId: s.workspaceId,
+      fromTeamId: teamId,
+      toTeamId: teamId,
+      changedAt: ago(1),
+    });
+    const since = await stoppedWithRun(s, { manual: true, state: "open" });
+    expect([
+      (await reread(subjectOf(s, before.id))).status,
+      (await reread(subjectOf(s, since.id))).status,
+    ]).toEqual(["unlinked", "ok"]);
   });
 
   test("the channel read is the routine row's, whatever channel the run's subject names", async () => {
@@ -347,6 +405,18 @@ describe("a turn a routine's run writes", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(session).toEqual({ createdByUserId: null, createdByApiKeyId: null });
+  });
+
+  test("a stopped routine's, for a run a person started: the session opens as any run's", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await stoppedWithRun(s, { manual: true, state: "open" });
+    const made = await uow().acceptInputAtomic(
+      runStart(s, runCaller(s, routine.id)),
+    );
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    expect(await asked(made.response.session_id)).toEqual([
+      routinesTurn(s, routine) as never,
+    ]);
   });
 
   test("in a person's session: the routine's turn beside the person's, each its own requester's", async () => {

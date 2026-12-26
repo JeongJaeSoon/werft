@@ -313,8 +313,8 @@ export const sessions = pgTable(
       .notNull()
       .default(0),
     // Every token of those same calls (input, cache writes and reads, output),
-    // whatever they cost. A provider_usage insert trigger (migration 0127)
-    // adds them, so every API build counts them. Compared against
+    // whatever they cost. The provider_usage triggers add them (a corrected
+    // row's again), so every API build counts them. Compared against
     // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()

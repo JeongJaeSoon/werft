@@ -161,7 +161,9 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  deleteProposalRows,
   liveHome,
+  lookAroundProposalsIn,
   lookAroundSources,
   lookedAtChannels,
   offered,
@@ -170,6 +172,7 @@ export {
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
@@ -207,10 +210,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
-export {
-  deleteProposalsOfHidden,
-  deleteTopicContents,
-} from "./topic-contents.ts";
+export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,

@@ -296,7 +296,7 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
 const live = () => new AbortController().signal;
 
 test("a new session's engine is told how the turn's person asks for a hide", async () => {
-  const hide_ask = { locale: "ja", page: false } as const;
+  const hide_ask = { locale: "ja", page: false, mention: true } as const;
   const carried = scripted([said("ok"), ended(), ended()]);
   await runnerOf(carried.module).run(
     conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),

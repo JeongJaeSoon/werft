@@ -55,8 +55,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   task_proposals:
     "source_ts -draft withdrawn_reason start_reply_ts source_kind target_key importance start_post_ts target_state undated_changes",
 
-  // What Slack sent and was sent. A post's row goes with its session's purge
-  // or its web message, and one of the thread is emptied.
+  // What Slack sent and was sent. A post's row goes with its session's purge,
+  // its web message or its look-around proposal, and one of the thread is
+  // emptied.
   deleted_sources: "team_id channel_id ts",
   edited_sources: "team_id channel_id ts",
   judgment_batches: "slack_team_id slack_channel_id release_id state",

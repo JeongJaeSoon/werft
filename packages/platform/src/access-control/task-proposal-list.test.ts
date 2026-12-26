@@ -10,6 +10,7 @@ import type {
   OpenTaskProposal,
   TaskProposalStore,
 } from "../conversations/ports/task-proposal-store.ts";
+import type { ChannelNameGate } from "./channel-names.ts";
 import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
 import { createTaskProposalListService } from "./task-proposal-list.ts";
@@ -78,6 +79,14 @@ function policy(readable?: string) {
   } as AuthorizationPolicy;
   return { authorization, asked, viewed };
 }
+
+/** Tells a member of this agent's list the name of C0SUPPORT alone. */
+const channelNames: ChannelNameGate = async (caller, agentId, ids) =>
+  new Set(
+    caller.actor?.userId === MEMBER && agentId === AGENT
+      ? ids.filter((id) => id === "C0SUPPORT")
+      : [],
+  );
 
 const OPENED = new Date("2026-11-24T00:00:09.000Z");
 const EXPIRES = new Date("2026-11-25T00:00:09.000Z");
@@ -153,7 +162,11 @@ describe("open task proposals, as the list shows them", () => {
     const seen = row(SEEN);
     const { authorization, viewed } = policy();
     const { proposals, asked } = store([seen], "next");
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     expect(
       await service.list(person(MEMBER), { cursor: "here", limit: 10 }),
@@ -211,7 +224,11 @@ describe("open task proposals, as the list shows them", () => {
     const other = crypto.randomUUID();
     const { authorization, viewed } = policy();
     const { proposals, asked } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     await service.list(person(MEMBER), { agent_id: other, limit: 10 });
 
@@ -239,6 +256,7 @@ describe("open task proposals, as the list shows them", () => {
       const page = await createTaskProposalListService({
         authorization,
         proposals,
+        channelNames,
       }).list(person(MEMBER), { limit: 10 });
       return page.items.map((item) => [item.routine, item.title]);
     };
@@ -249,7 +267,11 @@ describe("open task proposals, as the list shows them", () => {
   test("one routine's proposals are asked for by its id", async () => {
     const { authorization } = policy();
     const { proposals, asked } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
     const routineId = crypto.randomUUID();
     await service.list(person(MEMBER), { routine_id: routineId, limit: 10 });
     expect(asked).toEqual([
@@ -264,189 +286,81 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("those that never went up are asked for apart, each with why and the channels its run read, only those seen to be public by name", async () => {
+  test("those that never went up are asked for apart, each with why and the channels its run read", async () => {
     const { authorization } = policy();
     const { proposals, asked } = store([
       {
         ...row(SEEN),
-        lookedAt: [
-          { id: "C0SUPPORT", name: "support" },
-          { id: "C0SECRET", name: "secret" },
-          { id: "C0UNTOLD", name: "untold" },
-        ],
+        lookedAt: [{ id: "C0SUPPORT", name: "support" }],
         unpostedReason: "home_outsiders",
       },
     ]);
-    const list = (
-      channels?: Parameters<
-        typeof createTaskProposalListService
-      >[0]["channels"],
-    ) =>
-      createTaskProposalListService({
-        authorization,
-        proposals,
-        ...(channels && { channels }),
-      }).list(person(MEMBER), {
-        routine_id: crypto.randomUUID(),
-        unposted: "true",
-        limit: 10,
-      });
-    const page = await list({
-      publicChannel: async ({ channelId }) => {
-        if (channelId === "C0UNTOLD") throw new Error("down");
-        return channelId === "C0SUPPORT" ? { sharing: "internal" } : null;
-      },
+    const page = await createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    }).list(person(MEMBER), {
+      routine_id: crypto.randomUUID(),
+      unposted: "true",
+      limit: 10,
     });
     expect(asked).toMatchObject([{ unposted: true }]);
     expect(page.items).toMatchObject([
       {
-        looked_at: [
-          { channel_id: "C0SUPPORT", name: "support" },
-          { channel_id: "C0SECRET", name: null },
-          { channel_id: "C0UNTOLD", name: null },
-        ],
+        looked_at: [{ channel_id: "C0SUPPORT", name: "support" }],
         unposted_reason: "home_outsiders",
       },
     ]);
-    // With no one to ask, none is known to be public.
-    expect(JSON.stringify(await list())).not.toContain("support");
   });
 
-  describe("the channels a run read, asked of Slack", () => {
-    const routineId = crypto.randomUUID();
-    function lists(answer: (channelId: string) => Promise<object | null>) {
-      const { authorization } = policy();
-      const { proposals } = store([
-        {
-          ...row(SEEN),
-          lookedAt: ["C01", "C02", "C03"].map((id) => ({ id, name: `n${id}` })),
-        },
-      ]);
-      const asked: string[] = [];
-      const clock = { now: 1_000_000 };
-      const service = createTaskProposalListService({
-        authorization,
-        proposals,
-        channels: {
-          publicChannel: ({ channelId }) => {
-            asked.push(channelId);
-            return answer(channelId);
-          },
-        },
-        now: () => clock.now,
-      });
-      const names = async (query: { routine_id?: string } = {}) =>
-        (
-          await service.list(person(MEMBER), { ...query, limit: 10 })
-        ).items[0]?.looked_at?.map(({ name }) => name);
-      return { asked, clock, names };
-    }
-    const ONE = { routine_id: routineId };
-    const isPublic = async () => ({ sharing: "internal" });
-
-    test("a list of every routine's asks nothing and names none", async () => {
-      const { asked, names } = lists(isPublic);
-      for (let poll = 0; poll < 20; poll += 1) {
-        expect(await names()).toEqual([null, null, null]);
-      }
-      expect(asked).toEqual([]);
-    });
-
-    test.each([1, 20])(
-      "%d consoles reading one routine's list for ten minutes ask once a minute of each channel",
-      async (consoles) => {
-        const { asked, clock, names } = lists(isPublic);
-        for (let poll = 0; poll < 20; poll += 1) {
-          const read = await Promise.all(
-            Array.from({ length: consoles }, () => names(ONE)),
-          );
-          expect(new Set(read.map(String))).toEqual(
-            new Set(["nC01,nC02,nC03"]),
-          );
-          clock.now += 30_000;
-        }
-        expect(asked).toHaveLength(3 * 10);
+  test("[보안] the channels its run read are named as the reader may see them now", async () => {
+    const { authorization } = policy();
+    const { proposals } = store([
+      {
+        ...row(SEEN),
+        lookedAt: [
+          { id: "C0SUPPORT", name: "support" },
+          { id: "C0CLOSED", name: "kept-name" },
+          { id: "C0NEVER", name: null },
+        ],
       },
-    );
-
-    test("a channel made private is named no longer than a minute", async () => {
-      let open = true;
-      const { clock, names } = lists(async () => (open ? {} : null));
-      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
-      open = false;
-      clock.now += 59_999;
-      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
-      clock.now += 1;
-      expect(await names(ONE)).toEqual([null, null, null]);
-    });
-
-    test.each([
-      ["agent's app", "agent"],
-      ["workspace", "workspace"],
-    ])(
-      "a channel's answer does not serve the same channel of another %s",
-      async (_, differs) => {
-        const { authorization } = policy();
-        const asked: { workspaceId: string; agentId: string }[] = [];
-        let agentId = AGENT;
-        const service = createTaskProposalListService({
-          authorization,
-          proposals: {
-            ...store([]).proposals,
-            openPage: async () => ({
-              items: [
-                {
-                  ...row(SEEN),
-                  agentId,
-                  lookedAt: [{ id: "C01", name: "general" }],
-                },
-              ],
-              nextCursor: null,
-            }),
-          },
-          channels: {
-            // Public to the first that asks alone.
-            publicChannel: async (channel) =>
-              asked.push(channel) === 1 ? {} : null,
-          },
-        });
-        const nameTo = async (caller: Caller) =>
-          (await service.list(caller, { ...ONE, limit: 10 })).items[0]
-            ?.looked_at?.[0]?.name;
-        const first = person(MEMBER);
-        expect(await nameTo(first)).toBe("general");
-        expect(await nameTo(first)).toBe("general");
-        if (differs === "agent") agentId = crypto.randomUUID();
-        expect(
-          await nameTo(
-            differs === "workspace"
-              ? { ...first, ownerId: crypto.randomUUID() }
-              : first,
-          ),
-        ).toBeNull();
-        expect(asked).toHaveLength(2);
+    ]);
+    const asked: (readonly string[])[] = [];
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames: (caller, agentId, ids) => {
+        asked.push(ids);
+        return channelNames(caller, agentId, ids);
       },
-    );
-
-    test("a refusal is not asked past until the minute is over", async () => {
-      let limited = true;
-      const { asked, clock, names } = lists(async () => {
-        if (limited) throw new Error("ratelimited");
-        return {};
-      });
-      expect(await names(ONE)).toEqual([null, null, null]);
-      expect(await names(ONE)).toEqual([null, null, null]);
-      expect(asked).toHaveLength(3);
-      limited = false;
-      clock.now += 60_000;
-      expect(await names(ONE)).toEqual(["nC01", "nC02", "nC03"]);
     });
+    const lookedAt = async (query: { routine_id?: string }) =>
+      (await service.list(person(MEMBER), { ...query, limit: 10 })).items[0]
+        ?.looked_at;
+    expect(await lookedAt({ routine_id: crypto.randomUUID() })).toEqual([
+      { channel_id: "C0SUPPORT", name: "support" },
+      { channel_id: "C0CLOSED", name: null, is_private: true },
+      { channel_id: "C0NEVER", name: null },
+    ]);
+    expect(asked).toEqual([["C0SUPPORT", "C0CLOSED"]]);
+    // A list of every routine's names none, and asks about none.
+    expect(await lookedAt({})).toEqual(
+      ["C0SUPPORT", "C0CLOSED", "C0NEVER"].map((channel_id) => ({
+        channel_id,
+        name: null,
+      })),
+    );
+    expect(asked).toHaveLength(1);
   });
 
   test("a key is refused before anything is read, whoever made it", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: read } = store([row(SEEN)]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service.list(keyMadeBy(MEMBER), { limit: 10 }).then(
       () => null,
@@ -466,7 +380,11 @@ describe("skipping an open task proposal", () => {
   test("asks the store for the caller's own skip in their workspace, judging nothing", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: written } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
     const proposalId = crypto.randomUUID() as TaskProposalId;
 
     await service.skip(person(MEMBER), proposalId);
@@ -480,7 +398,11 @@ describe("skipping an open task proposal", () => {
   test("one the store does not find for the caller answers NOT_FOUND", async () => {
     const { authorization } = policy();
     const { proposals } = store([], null, false);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service
       .skip(person(MEMBER), crypto.randomUUID() as TaskProposalId)
@@ -495,7 +417,11 @@ describe("skipping an open task proposal", () => {
   test("a key is refused before anything is written, whoever made it", async () => {
     const { authorization } = policy();
     const { proposals, asked: written } = store([]);
-    const service = createTaskProposalListService({ authorization, proposals });
+    const service = createTaskProposalListService({
+      authorization,
+      proposals,
+      channelNames,
+    });
 
     const refused = await service
       .skip(keyMadeBy(MEMBER), crypto.randomUUID() as TaskProposalId)

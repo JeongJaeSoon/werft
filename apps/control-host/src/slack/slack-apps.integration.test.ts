@@ -1025,7 +1025,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       expect(await slackAppKind(db, workspaceId, begun.app.id)).toBe("agent");
       expect(await slackAppKind(db, workspaceId, "not-a-uuid")).toBeNull();
       expect(
-        await store().beginDelete({
+        await store().deleteApp({
           workspaceId: other,
           slackAppId: begun.app.id,
           actor: null,

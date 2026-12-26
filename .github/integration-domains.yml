@@ -155,6 +155,7 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - docs/architecture/records.md
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of twelve PR runs, so each shard's tests take about eight
@@ -557,6 +558,7 @@ domains:
       - tests/ci-plan.
       - tests/ci-reuse.
       - tests/compat/upgrade-order.
+      - tests/conversation-turn-trace.
       - tests/ci-static-checks.
       - tests/image-cache-to.
       - tests/install-rehearsal.
@@ -776,6 +778,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/routine-instruction-writes.
       - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.

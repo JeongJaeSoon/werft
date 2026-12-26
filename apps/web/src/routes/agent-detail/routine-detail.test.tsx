@@ -312,7 +312,7 @@ describe("루틴 한 줄의 쪽", () => {
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
       await waitFor(() => expect(screen.queryByText(why)).toBeNull());
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(sent).toEqual([{ instructions: line.instructions }]);
+      expect(sent).toEqual([{ instructions: line.instructions, revision: 3 }]);
     },
   );
 
@@ -654,7 +654,7 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
     expect(
       await screen.findByText(
-        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
       ),
     ).toBeDefined();
   });
@@ -1119,7 +1119,7 @@ describe("둘러보기가 보는 채널", () => {
       },
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "편집" }));
+    await user.click(await screen.findByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
     const box = (name: RegExp) =>
       within(dialog).findByRole("checkbox", { name });
@@ -1127,12 +1127,14 @@ describe("둘러보기가 보는 채널", () => {
     for (const [name, why] of [
       [/#partner/, "다른 회사와 공유되어 고를 수 없음"],
       [/#chat/, "에이전트를 꺼 두어 고를 수 없음"],
-      [/#secret/, "비공개 채널이라 고를 수 없음"],
     ] as const) {
       const blocked = (await box(name)) as HTMLButtonElement;
       expect(blocked.disabled).toBe(true);
       expect(dialog.textContent).toContain(why);
     }
+    // A private channel is not offered at all.
+    expect(dialog.textContent).not.toContain("secret");
+    expect(dialog.textContent).not.toContain("G0SECRET");
     const joins = "고르면 에이전트가 이 채널에 들어가고, 부를 때만 답합니다.";
     expect(dialog.textContent).toContain("고르면 들어감");
     expect(dialog.textContent).not.toContain(joins);
@@ -1170,7 +1172,7 @@ describe("둘러보기가 보는 채널", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "편집" }));
+    await user.click(await screen.findByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog");
     const box = await within(dialog).findByRole("checkbox", {
       name: /#support/,
@@ -1203,7 +1205,7 @@ describe("둘러보기가 보는 채널", () => {
         json(200, { routine: line, receipt_id: null, refused: [] }),
     });
     const user = await setupUser();
-    const edit = await screen.findByRole("button", { name: "편집" });
+    const edit = await screen.findByRole("button", { name: "볼 채널" });
     await user.click(edit);
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("아직 홈 채널이 없습니다.");
@@ -1254,7 +1256,9 @@ describe("둘러보기가 보는 채널", () => {
       ),
     });
     expect(await screen.findByRole("button", { name: "멈춤" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "편집" }) === null).toBe(true);
+    expect(screen.queryByRole("button", { name: "볼 채널" }) === null).toBe(
+      true,
+    );
     await waitFor(() =>
       expect(factOf("보고하는 곳")).toStartWith("홈 채널 #home"),
     );
@@ -1296,8 +1300,9 @@ describe("둘러보기가 보는 채널", () => {
               reason: "not_in_channel",
             }),
             channel({
-              channel_id: "C0SECRET",
-              name: "secret",
+              channel_id: "C0CLOSED",
+              name: null,
+              is_private: true,
               reason: "private_channel",
             }),
           ] as NonNullable<Run["channels"]>,
@@ -1317,7 +1322,7 @@ describe("둘러보기가 보는 채널", () => {
       "제안 1건 · 올리지 못함",
       "#partner 건너뜀: 다른 회사와 공유된 채널",
       "C0GONE 건너뜀: 에이전트가 채널에 들어가 있지 않음",
-      "Slack 채널 하나 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
+      "비공개 채널 C0CLOSED 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
     ]);
   });
 
@@ -1359,6 +1364,107 @@ describe("둘러보기가 보는 채널", () => {
       "보지 못함 · 이 에이전트의 지난 작업: 아직 볼 수 없음",
       "보지 못함 · 이 에이전트의 지난 작업",
     ]);
+  });
+
+  test.each(["on", "paused"] as const)(
+    "a manager out of its private channel, the routine %s: what they may not do is off and says why without its name; the stop and the delete stay",
+    async (state) => {
+      const line = watcher(["C0CLOSED"], {
+        channel_id: "C0CLOSED",
+        state,
+        paused_reason: state === "paused" ? "person" : null,
+        allowed: {
+          pause: true,
+          delete: true,
+          resume: false,
+          edit: false,
+          save_instructions: false,
+          set_channels: false,
+          outside_channel: ["resume", "edit", "set_channels"],
+        },
+      });
+      const { api } = renderAt(detailAt(line.id), {
+        ...page(line),
+        ...slack(),
+        [`GET /v1/agents/${AGENT_ID}/slack-channels`]: () =>
+          json(200, {
+            items: [{ id: "C0CLOSED", name: "unknown", state: "unknown" }],
+          }),
+      });
+      const user = await setupUser();
+      const why =
+        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 삭제만 할 수 있습니다.";
+      const reasonOf = (element: HTMLElement) =>
+        document.getElementById(element.getAttribute("aria-describedby") ?? "")
+          ?.textContent;
+      await screen.findByText(why);
+      const off = ["고치기", "볼 채널"];
+      if (state === "paused") off.push("다시 켜기");
+      for (const name of off) {
+        const button = screen.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        expect(reasonOf(button)).toBe(why);
+        await user.click(button);
+      }
+      await user.click(
+        screen.getByRole("button", { name: `${line.name} 메뉴` }),
+      );
+      const run = await screen.findByRole("menuitem", { name: "지금 실행" });
+      expect(run.getAttribute("aria-disabled")).toBe("true");
+      expect(reasonOf(run)).toBe(why);
+      await user.click(run);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+      expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+      await user.keyboard("{Escape}");
+      expect(!!screen.queryByRole("button", { name: "멈춤" })).toBe(
+        state === "on",
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "이 루틴 삭제" })
+          .getAttribute("aria-disabled"),
+      ).toBeNull();
+    },
+  );
+
+  test("a private channel it watches already is named as one, and can be taken out though it cannot be picked", async () => {
+    const line = watcher(["C0CLOSED"], { channel_id: "C0HOME" });
+    const items = [item("C0CLOSED", "kept-secret", { is_private: true })];
+    const PUT = `/v1/routines/${line.id}/channels`;
+    const { api } = renderAt(detailAt(line.id), {
+      ...page(line),
+      ...slack([{ ...BINDING, external_surface_id: "C0HOME" }], items),
+      [`GET /v1/agents/${AGENT_ID}/slack-channels`]: () =>
+        json(200, {
+          items: ["C0CLOSED", "C0HOME"].map((id) => ({
+            id,
+            name: "unknown",
+            state: "unknown",
+          })),
+        }),
+      [`PUT ${PUT}`]: () =>
+        json(200, { routine: line, receipt_id: null, refused: [] }),
+    });
+    await waitFor(() =>
+      expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널 C0CLOSED"),
+    );
+    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널 C0HOME");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "볼 채널" }));
+    const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
+    const box = await within(dialog).findByRole("checkbox", {
+      name: /비공개 채널 C0CLOSED/,
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("비공개 채널이라 고를 수 없음"),
+    );
+    expect(dialog.textContent).not.toContain("kept-secret");
+    await user.click(box);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await screen.findByText("볼 채널을 저장했습니다.");
+    expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
+      channel_ids: [],
+    });
   });
 });
 
@@ -1453,6 +1559,7 @@ describe("둘러보기의 열린 제안", () => {
   const LOOKED = [
     { channel_id: "C0SUPPORT", name: "support" },
     { channel_id: "C0GONE", name: null },
+    { channel_id: "C0CLOSED", name: null, is_private: true },
   ];
 
   test("one from other channels says where its run looked", async () => {
@@ -1463,7 +1570,7 @@ describe("둘러보기의 열린 제안", () => {
     });
     expect(
       (await rowOf("패키지 둘에 보안 경고가 떴습니다")).textContent,
-    ).toContain("본 곳: #support, Slack 채널 하나 (지난 하루)");
+    ).toContain("본 곳: #support, C0GONE, 비공개 채널 C0CLOSED (지난 하루)");
   });
 
   for (const [reason, why, homeLink] of [

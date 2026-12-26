@@ -183,6 +183,7 @@ export {
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  mergeReceiptResult,
   principalReceipt,
   receiptExists,
   receiptsWrittenWith,

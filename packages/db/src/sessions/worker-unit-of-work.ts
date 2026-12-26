@@ -56,7 +56,6 @@ import {
   type ProviderUsageResult,
   payloadHash,
   placementRefusal,
-  priceVersionOf,
   publicStatus,
   type ReadyInput,
   type ReadyResult,
@@ -65,7 +64,6 @@ import {
   type ResolvedCredential,
   type RestoreBaseInput,
   type RestoreBaseResult,
-  reservationTokens,
   runnableOfEngine,
   runtimeShipped,
   type SecretKey,
@@ -110,11 +108,6 @@ import {
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
 import { sessionGitHubMcpOf } from "../github/index.ts";
-import {
-  lockProviderExchange,
-  reservedCallOf,
-  settleProviderExchange,
-} from "../limits/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -132,9 +125,7 @@ import {
   checkpoints,
   events,
   executions,
-  MAX_SESSION_COST_USD,
   pendingRequests,
-  providerUsage,
   queueMessages,
   receipts,
   sessions,
@@ -279,6 +270,7 @@ import {
   unsavedAtPoll,
 } from "./unsaved-leave.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
+import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
@@ -1276,6 +1268,7 @@ async function bindingOf(
     ...sessionSpecOf(session),
     unmetered: session.unmetered,
     ownerScope: session.ownerId,
+    workspaceId: session.workspaceId,
     repository: sessionRepositoryOf(session),
     ...(await withRestoreConfigs(
       session,
@@ -3425,140 +3418,5 @@ export function confirmExecutionGone(
       if (contextGapRaised) logContextGap(options.logger, "execution_gone");
       return result;
     });
-  };
-}
-
-/**
- * A usage report's writes, in the caller's transaction: what the egress
- * proxy reports for a call, and what the reconciler settles a call of an
- * ended attempt at when no report came. One path, so the two never count a
- * call twice: the exchange id keys the usage row.
- */
-export async function recordProviderUsageIn(
-  tx: Database,
-  input: ProviderUsageInput,
-): Promise<ProviderUsageResult> {
-  // First, before any row lock: the exchange's ledger row is opened
-  // under the same lock, so an open never lands after this report.
-  await lockProviderExchange(tx, input.exchangeId);
-  // Session and attempt locked in the order every fenced write takes
-  // them. No fence beyond the pair: an attempt that has lost its
-  // session since the call still made it.
-  const [pair] = await tx
-    .select({ unmetered: sessions.unmetered })
-    .from(sessions)
-    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
-    .where(
-      and(eq(sessions.id, input.sessionId), eq(attempts.id, input.attemptId)),
-    )
-    .limit(1)
-    .for("update");
-  if (!pair) return { outcome: "unknown_attempt" };
-  // What the call's open reserved for, read before the settlement deletes it.
-  const { priceVersion: reservedWith, ...reserved } = await reservedCallOf(
-    tx,
-    input,
-  );
-  const { convertedUsd, ...priced } = input.priceFor(reserved);
-  const priceVersion = input.priceVersion && priceVersionOf(priced);
-  const tokens = reservationTokens(input.usage);
-  // What makes two reports the same call. The price is left out: it
-  // may have moved between them.
-  const call = {
-    exchangeId: input.exchangeId,
-    sessionId: input.sessionId,
-    attemptId: input.attemptId,
-    model: input.usage.model,
-    inputTokens: input.usage.inputTokens,
-    outputTokens: input.usage.outputTokens,
-    cacheCreationInputTokens: input.usage.cacheCreationInputTokens,
-    cacheCreation1hInputTokens: input.usage.cacheCreation1hInputTokens,
-    cacheReadInputTokens: input.usage.cacheReadInputTokens,
-    speed: input.usage.speed,
-    inferenceGeo: input.usage.inferenceGeo,
-    webSearchRequests: input.usage.webSearchRequests,
-    webFetchRequests: input.usage.webFetchRequests,
-    codeExecutionRequests: input.usage.codeExecutionRequests,
-    estimated: input.usage.estimated,
-  };
-  // Rounded up to the column's micro-dollar, or a stream of tiny calls
-  // would each round away to nothing; clamped to the column, so a
-  // runaway figure saturates the budget instead of failing the report.
-  const [inserted] = await tx
-    .insert(providerUsage)
-    .values({
-      ...call,
-      costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
-      pricedBy: priced.pricedBy,
-      requestModel: reserved.requestModel,
-      priceVersion: priceVersion ?? null,
-      priceUnknown: priced.pricedBy === "unknown",
-      adminZeroed: reserved.unmetered,
-      firstHeaderMs: input.firstHeaderMs ?? null,
-    })
-    .onConflictDoNothing({ target: providerUsage.exchangeId })
-    .returning({
-      costUsd: providerUsage.costUsd,
-      pricedBy: providerUsage.pricedBy,
-    });
-  if (inserted === undefined) {
-    const [stored] = await tx
-      .select({
-        exchangeId: providerUsage.exchangeId,
-        sessionId: providerUsage.sessionId,
-        attemptId: providerUsage.attemptId,
-        model: providerUsage.model,
-        inputTokens: providerUsage.inputTokens,
-        outputTokens: providerUsage.outputTokens,
-        cacheCreationInputTokens: providerUsage.cacheCreationInputTokens,
-        cacheCreation1hInputTokens: providerUsage.cacheCreation1hInputTokens,
-        cacheReadInputTokens: providerUsage.cacheReadInputTokens,
-        speed: providerUsage.speed,
-        inferenceGeo: providerUsage.inferenceGeo,
-        webSearchRequests: providerUsage.webSearchRequests,
-        webFetchRequests: providerUsage.webFetchRequests,
-        codeExecutionRequests: providerUsage.codeExecutionRequests,
-        estimated: providerUsage.estimated,
-        costUsd: providerUsage.costUsd,
-        pricedBy: providerUsage.pricedBy,
-      })
-      .from(providerUsage)
-      .where(eq(providerUsage.exchangeId, input.exchangeId));
-    if (stored === undefined) return { outcome: "conflict" };
-    const { costUsd, pricedBy, ...was } = stored;
-    if (payloadHash(was) !== payloadHash(call)) {
-      return { outcome: "conflict" };
-    }
-    const ledger = await settleProviderExchange(tx, {
-      ...input,
-      actual: { costUsd, tokens, convertedUsd },
-    });
-    return {
-      outcome: "replayed",
-      costUsd,
-      pricedBy,
-      ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
-    };
-  }
-  await tx
-    .update(sessions)
-    .set({
-      costUsd: sql`LEAST(${sessions.costUsd} + ${inserted.costUsd}::numeric, ${MAX_SESSION_COST_USD})`,
-    })
-    .where(eq(sessions.id, input.sessionId));
-  const ledger = await settleProviderExchange(tx, {
-    ...input,
-    actual: { costUsd: inserted.costUsd, tokens, convertedUsd },
-  });
-  return {
-    outcome: "recorded",
-    costUsd: inserted.costUsd,
-    pricedBy: inserted.pricedBy,
-    ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
-    ...(reservedWith !== null &&
-    priceVersion !== undefined &&
-    reservedWith !== priceVersion
-      ? { reservedWithPriceVersion: reservedWith }
-      : {}),
   };
 }

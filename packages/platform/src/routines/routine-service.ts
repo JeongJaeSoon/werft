@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
   CreateRoutineRequest,
   DeleteRoutineResponse,
+  EditRoutineRequest,
   GetRoutineQuery,
   ListRoutinesResponse,
   LookAroundSource,
@@ -15,6 +17,7 @@ import type {
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
+  RunRoutineResponse,
   SaveRoutineInstructionsRequest,
   SetRoutineChannelsRequest,
   SetRoutineChannelsResponse,
@@ -26,6 +29,8 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ChannelNameGate,
+  channelNamesFor,
   conversationViewerFor,
   NOT_FOUND,
   requirePermitted,
@@ -44,13 +49,16 @@ import type {
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
 import { watchedChannels } from "./look-around-channels.ts";
+import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
+  RoutineSave,
   RoutineStore,
   RoutineTurnOn,
 } from "./ports/routine-store.ts";
+import type { RoutinePassDeps } from "./routine-pass.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -140,16 +148,13 @@ export type RoutineThreadFinder = {
 };
 
 /** A run over before a channel was read left it unread. */
-const runChannels = ({
-  state,
-  channels,
-}: Pick<RoutineRunRead, "state" | "channels">): NonNullable<
-  RoutineDetail["runs"][number]["channels"]
-> =>
+const runChannels = (
+  { state, channels }: Pick<RoutineRunRead, "state" | "channels">,
+  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
+): NonNullable<RoutineDetail["runs"][number]["channels"]> =>
   channels.map((channel) => ({
     channel_id: channel.channelId,
-    // One that turned private is not named to people who are not in it.
-    name: channel.reason === "private_channel" ? null : channel.name,
+    ...toldName({ id: channel.channelId, name: channel.name }),
     posts: channel.posts,
     ...(channel.state === "read"
       ? { state: channel.state, reason: null }
@@ -202,6 +207,7 @@ function routineView(
     consecutive_misses: routine.consecutiveMisses,
     created_by_user_id: routine.createdByUserId,
     created_at: iso(routine.createdAt),
+    revision: routine.revision,
   };
 }
 
@@ -211,8 +217,10 @@ function routineView(
  * `routine.manage` on its agent and the person who made it, who need no
  * channel; turning one on again is for those with `routine.manage` and for its
  * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
- * In a private channel only one who is in it makes one, or turns their own on
- * again. Its runs go on when its maker leaves. Reading,
+ * Whoever may turn it on again and sees its agent also edits it and runs it
+ * now. In a private channel, bound or not, only one who is in it makes one,
+ * turns one on again, edits it, sets what it watches or runs it now; one not
+ * in it, or not told to be, is left with stopping and deleting. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
  * routine is made only by whoever also sees the agent, and watches only what
  * the agent may read when it is made: a repository its GitHub settings turn
@@ -229,6 +237,7 @@ export function createRoutineService(deps: {
     ChannelMemberCheckable,
     "answerMembership" | "cachedMembership"
   >;
+  channelNames: ChannelNameGate;
   /** Asked for a look-around routine alone. */
   sharingOf: ChannelSharingNow;
   /** Gets the agent into a channel to watch; else why it is not taken. */
@@ -236,6 +245,8 @@ export function createRoutineService(deps: {
     caller: Caller,
     channel: WatchedChannel,
   ): Promise<RoutineChannelRefusal | null>;
+  /** What a scheduled run is judged by, for one a person starts. */
+  runs: Pick<RoutinePassDeps, "placeOf" | "watched">;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -300,44 +311,47 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: agentId,
     });
-    const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
-    /** The routine's live channel, when the caller may make routines there. */
-    const routinesIn = (routine: RoutineRecord) => {
+    type LiveChannel = {
+      binding: SurfaceBindingRecord | null;
+      /** The caller may make routines there. */
+      makes: boolean;
+    };
+    const channels = new Map<string, Promise<LiveChannel>>();
+    const channelNow = (routine: RoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
       if (known === undefined) {
         known = bindings
           .findLiveSlackChannel(routine.installationId, routine.channelId)
-          .then(async (binding) =>
-            binding !== null &&
-            (await wouldAllow(authorization, caller, "session.submit", {
-              kind: "surface_binding",
-              id: binding.id,
-              channel_change: true,
-            }))
-              ? binding
-              : null,
-          );
+          .then(async (binding) => ({
+            binding,
+            makes:
+              binding !== null &&
+              (await wouldAllow(authorization, caller, "session.submit", {
+                kind: "surface_binding",
+                id: binding.id,
+                channel_change: true,
+              })),
+          }));
         channels.set(key, known);
       }
       return known;
     };
-    const makerMayResume = async (routine: RoutineRecord) => {
+    const liveIn = ({ binding }: LiveChannel) =>
+      binding?.agentId.toLowerCase() === agentId ? binding : null;
+    /** Out of the routine's private channel, or of one not told to be public. */
+    const outsideOf = async (routine: RoutineRecord) => {
+      const kind = liveIn(await channelNow(routine))?.channelKind;
+      if (kind !== "private_channel") return membersOnly(caller, routine, kind);
       const userId = personOf(caller);
-      if (userId === null || userId !== routine.createdByUserId) return false;
-      if ((await store.teamOf(routine.id)).madeForEarlier) return false;
-      const binding = await routinesIn(routine);
-      if (binding === null || binding.agentId.toLowerCase() !== agentId) {
-        return false;
-      }
       return (
-        binding.channelKind !== "private_channel" ||
+        userId === null ||
         (await deps.members.cachedMembership({
           workspaceId: caller.ownerId,
           agentId,
           channelId: routine.channelId,
           userId,
-        })) !== "not_member"
+        })) === "not_member"
       );
     };
     const reader = await wouldAllow(authorization, caller, "agent.read", {
@@ -346,24 +360,36 @@ export function createRoutineService(deps: {
     });
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
-      const channels =
-        routine.kind === "look_around" ? { set_channels: manager } : {};
-      if (routine.state === "ended") {
-        return {
-          ...channels,
-          pause: false,
-          resume: false,
-          delete: owner,
-          save_instructions: false,
-        };
-      }
-      const resume = resumer || (await makerMayResume(routine));
+      const ended = routine.state === "ended";
+      const lookAround = routine.kind === "look_around";
+      const channel = await channelNow(routine);
+      const resumes =
+        !ended &&
+        (resumer ||
+          (liveIn(channel) !== null &&
+            channel.makes &&
+            madeBy(caller, routine) &&
+            !(await store.teamOf(routine.id)).madeForEarlier));
+      const watches = lookAround && manager;
+      const outside = (resumes || watches) && (await outsideOf(routine));
+      const resume = resumes && !outside;
+      const edit = reader && resume;
       return {
-        ...channels,
-        pause: owner || (await routinesIn(routine)) !== null,
+        ...(lookAround ? { set_channels: watches && !outside } : {}),
+        ...(outside
+          ? {
+              outside_channel: [
+                ...(resumes ? (["resume"] as const) : []),
+                ...(resumes && reader ? (["edit"] as const) : []),
+                ...(watches ? (["set_channels"] as const) : []),
+              ],
+            }
+          : {}),
+        pause: !ended && (owner || channel.makes),
         resume,
         delete: owner,
-        save_instructions: reader && resume,
+        save_instructions: edit,
+        edit,
       };
     };
   };
@@ -414,27 +440,35 @@ export function createRoutineService(deps: {
   };
 
   /**
-   * A private channel's routine posts there whether or not its maker stays,
-   * so only one who is in it turns it on.
+   * Whether only its channel's members do more to a routine than stop or
+   * delete it: a private channel's, and one whose kind its live binding does
+   * not say (`kind`) and Slack does not tell to be public.
    */
-  const requireInPrivateChannel = async (
+  const membersOnly = async (
     caller: Caller,
-    binding: SurfaceBindingRecord,
+    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
+    kind: SurfaceBindingRecord["channelKind"] | undefined,
+  ) =>
+    kind === "private_channel" ||
+    (kind !== "public_channel" &&
+      !(await deps.channelNames(caller, agentId, [channelId])).has(channelId));
+
+  /**
+   * A private channel's routine posts there whether or not its maker stays,
+   * so only one who is in it turns it on, says what it does, or runs it.
+   */
+  const requireInChannel = async (
+    caller: Caller,
+    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
     userId = personOf(caller),
   ) => {
-    if (
-      binding.channelKind !== "private_channel" ||
-      binding.channelId === null
-    ) {
-      return;
-    }
     const answer =
       userId === null
         ? "not_member"
         : await deps.members.answerMembership({
             workspaceId: caller.ownerId,
-            agentId: binding.agentId,
-            channelId: binding.channelId,
+            agentId,
+            channelId,
             userId,
           });
     if (answer === "unconfirmed") {
@@ -447,7 +481,7 @@ export function createRoutineService(deps: {
     if (answer !== "member") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only a member of the private channel turns a routine on there",
+        "Only a member of the private channel turns on, edits or runs a routine there, or sets what it watches",
         undefined,
         { reason_code: "not_channel_member" },
       );
@@ -586,6 +620,17 @@ export function createRoutineService(deps: {
       });
     });
 
+  /** The live binding of the routine's agent in its channel. */
+  const liveBindingOf = async (routine: RoutineRecord) => {
+    const found = await bindings.findLiveSlackChannel(
+      routine.installationId,
+      routine.channelId,
+    );
+    return found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
+      ? found
+      : null;
+  };
+
   /**
    * The managing team it was judged under, and whether the routine's channel
    * was asked about, which a live binding does.
@@ -594,14 +639,7 @@ export function createRoutineService(deps: {
     let asked = false;
     const team = await store.teamOf(routine.id);
     await unlessUnseen(authorization, caller, routine.agentId, async () => {
-      const found = await bindings.findLiveSlackChannel(
-        routine.installationId,
-        routine.channelId,
-      );
-      const live =
-        found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
-          ? found
-          : null;
+      const live = await liveBindingOf(routine);
       const resumer = resumerOf(caller);
       const agent = { kind: "agent", id: routine.agentId } as const;
       if (
@@ -619,7 +657,9 @@ export function createRoutineService(deps: {
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
       }
-      if (live !== null) await requireInPrivateChannel(caller, live, resumer);
+      if (await membersOnly(caller, routine, live?.channelKind)) {
+        await requireInChannel(caller, routine, resumer);
+      }
       asked = live !== null;
     });
     return { makerChecked: asked, teamChangedAt: team.changedAt };
@@ -658,6 +698,79 @@ export function createRoutineService(deps: {
     principal: caller,
     receiptId: crypto.randomUUID(),
   });
+
+  /** The routine, for whoever may edit it and run it now. */
+  const editable = async (caller: Caller, routineId: string) => {
+    const routine = await liveRoutine(caller, routineId);
+    await requirePermitted(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: routine.agentId,
+    });
+    const { teamChangedAt } = await requireToResume(caller, routine);
+    if (routine.state === "ended") {
+      throw badRequest("no_run_left", "The schedule's one run is past");
+    }
+    return { routine, teamChangedAt };
+  };
+
+  const save = async (
+    caller: Caller,
+    { routine, teamChangedAt }: Awaited<ReturnType<typeof editable>>,
+    changes: RoutineSave,
+    operation: Parameters<RoutineStore["saveAudited"]>[3]["operation"],
+  ): Promise<RoutineReceiptResponse> => {
+    const saved = await store.saveAudited(caller.ownerId, routine.id, changes, {
+      ...audit(caller),
+      operation,
+      teamChangedAt,
+    });
+    if (saved === null) throw NOT_FOUND();
+    if (saved === "team_changed") throw TEAM_CHANGED();
+    if (saved === "moved") {
+      throw new SessionServiceError(
+        "REVISION_CONFLICT",
+        "Someone saved the routine since you read it: read it again",
+        undefined,
+        { reason_code: "routine_changed" },
+      );
+    }
+    const view = await viewFor(caller, routine.agentId);
+    return {
+      routine: {
+        ...view(saved.routine),
+        held_reason: await heldReason(saved.routine),
+      },
+      receipt_id: saved.receiptId,
+    };
+  };
+
+  /**
+   * Why a run a person starts may not open, as a scheduled one is judged; a
+   * look-around opens though nothing it watches changed.
+   */
+  const runWay = async (
+    routine: RoutineRecord,
+  ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
+    const { block } = await deps.runs.placeOf(routine);
+    if (block !== null) return { block };
+    const { threadTs } = routine;
+    if (
+      threadTs !== null &&
+      (await deps.threads.find({ ...routine, threadTs })) === "not_found"
+    ) {
+      return { block: "place_unreachable" };
+    }
+    if (routine.kind !== "look_around") return { block };
+    const marks = await deps.runs.watched(routine);
+    return "unreadable" in marks
+      ? { block: "source_unreadable" }
+      : {
+          block,
+          marks: [...marks, lookAroundRoutineMark(routine)].map(
+            ({ sourceId, mark }) => ({ sourceId, mark }),
+          ),
+        };
+  };
 
   return {
     async list(
@@ -714,7 +827,9 @@ export function createRoutineService(deps: {
           id: agentId,
         });
       }
-      await requireInPrivateChannel(caller, place.binding);
+      if (place.binding.channelKind === "private_channel") {
+        await requireInChannel(caller, { agentId, channelId: place.channelId });
+      }
       if (body.thread_ts !== null) {
         const thread = await deps.threads.find({
           workspaceId: caller.ownerId,
@@ -806,6 +921,19 @@ export function createRoutineService(deps: {
       const view = await viewFor(caller, routine.agentId);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
+      const toldName = await channelNamesFor(
+        deps.channelNames,
+        caller,
+        routine.agentId,
+        view.guest
+          ? []
+          : page.runs.flatMap((run) =>
+              run.channels.map(({ channelId, name }) => ({
+                id: channelId,
+                name,
+              })),
+            ),
+      );
       return {
         routine: {
           ...view(routine),
@@ -819,6 +947,7 @@ export function createRoutineService(deps: {
           state: run.state,
           reason: run.reason,
           missed_count: run.missedCount,
+          manual: run.manual,
           session_id: run.sessionId,
           tokens_used: runTokensUsed({
             state: run.state,
@@ -831,7 +960,7 @@ export function createRoutineService(deps: {
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
-          ...(view.guest ? {} : { channels: runChannels(run) }),
+          ...(view.guest ? {} : { channels: runChannels(run, toldName) }),
           ...(run.placeReads === null
             ? {}
             : {
@@ -903,12 +1032,16 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await unlessUnseen(authorization, caller, routine.agentId, () =>
-        requirePermitted(authorization, caller, "routine.manage", {
+      await unlessUnseen(authorization, caller, routine.agentId, async () => {
+        await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
           id: routine.agentId,
-        }),
-      );
+        });
+        const live = await liveBindingOf(routine);
+        if (await membersOnly(caller, routine, live?.channelKind)) {
+          await requireInChannel(caller, routine);
+        }
+      });
       if (routine.kind !== "look_around") {
         throw badRequest(
           "sources_not_look_around",
@@ -952,30 +1085,65 @@ export function createRoutineService(deps: {
       routineId: string,
       body: SaveRoutineInstructionsRequest,
     ): Promise<RoutineReceiptResponse> {
-      const routine = await liveRoutine(caller, routineId);
-      await requirePermitted(authorization, caller, "agent.read", {
-        kind: "agent",
-        id: routine.agentId,
-      });
-      await requireToResume(caller, routine);
-      if (routine.state === "ended") {
-        throw badRequest("no_run_left", "The schedule's one run is past");
+      const judged = await editable(caller, routineId);
+      return save(caller, judged, body, "save_routine_instructions");
+    },
+
+    /**
+     * Its name, instructions and schedule; the instructions are the caller's
+     * word from then on, whichever of them changed. Its next time moves only
+     * with its schedule, and a paused one stays paused.
+     */
+    async edit(
+      caller: Caller,
+      routineId: string,
+      body: EditRoutineRequest,
+    ): Promise<RoutineReceiptResponse> {
+      const judged = await editable(caller, routineId);
+      const { routine } = judged;
+      const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
+      const changes: RoutineSave = {
+        name: normalizeSessionTitle(body.name),
+        instructions: body.instructions,
+        revision: body.revision,
+      };
+      if (
+        timeZone !== routine.timeZone ||
+        !isDeepStrictEqual(schedule, routine.schedule)
+      ) {
+        const next = nextRunAt(schedule, timeZone, now());
+        if (next === null) {
+          throw badRequest("no_run_left", "The schedule's one run is past");
+        }
+        changes.times = { schedule, timeZone, nextRunAt: next };
       }
-      const saved = await store.saveInstructionsAudited(
+      return save(caller, judged, changes, "edit_routine");
+    },
+
+    /** One run now, whether it is on or paused; its next time is as it was. */
+    async runNow(
+      caller: Caller,
+      routineId: string,
+    ): Promise<RunRoutineResponse> {
+      const { routine, teamChangedAt } = await editable(caller, routineId);
+      const receipt = audit(caller);
+      const opened = await store.runNowAudited(
         caller.ownerId,
         routine.id,
-        body.instructions,
-        audit(caller),
+        await runWay(routine),
+        { ...receipt, teamChangedAt },
       );
-      if (saved === null) throw NOT_FOUND();
-      const view = await viewFor(caller, routine.agentId);
-      return {
-        routine: {
-          ...view(saved.routine),
-          held_reason: await heldReason(saved.routine),
-        },
-        receipt_id: saved.receiptId,
-      };
+      if (opened === null) throw NOT_FOUND();
+      if (opened === "team_changed") throw TEAM_CHANGED();
+      if ("block" in opened) {
+        throw new SessionServiceError(
+          "AGENT_NOT_RUNNABLE",
+          "No run of the routine opens now",
+          undefined,
+          { reason_code: opened.block },
+        );
+      }
+      return { run_id: opened.runId, receipt_id: receipt.receiptId };
     },
 
     async remove(

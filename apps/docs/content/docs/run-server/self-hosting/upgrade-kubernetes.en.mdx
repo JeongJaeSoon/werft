@@ -225,6 +225,10 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### The migrations of this release [#이-판의-migration]
+
+The migrate Job of the release after `v0.6.19` runs 40 migrations. They can take long on large tables, so before you upgrade, see the tables and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration).
+
 ### Release that drops the user variable tables and column [#사용자-변수의-표와-열을-지우는-릴리스]
 
 The migrate Job of the release after `v0.6.19` drops the tables of the retired user variables and their column on sessions. This cannot be undone. **From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** For the reason and what is dropped, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사용자-변수의-표와-열을-지우는-릴리스).
@@ -258,6 +262,10 @@ From the release after `v0.6.19`, changing an agent's responsible team cuts the 
 ### Release that looks at whether a sign-in method is confirmed [#로그인-방법이-확인됐는지-보는-릴리스]
 
 From the release after `v0.6.19`, every sign-in method that an earlier release connected to an existing account becomes **not confirmed**. **Before you upgrade, the primary owner checks that they can sign in with their original method.** If they cannot, the person who runs the server names another admin with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때). For what changes and how to confirm a method again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스).
+
+### Release in which every agent answers when called [#모든-에이전트가-부르면-답하는-릴리스]
+
+From the release after `v0.6.19`, every agent on an installation with a response server answers when called. For what is moved, rolling back and the server commands that are gone, see [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모든-에이전트가-부르면-답하는-릴리스).
 
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 
@@ -326,15 +334,15 @@ In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `
 
 - The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working. The release after `v0.6.18` no longer reads it; delete it from the Secret once that release has settled. If you run the response server on `v0.6.15` or earlier, go through `v0.6.16` or later instead of upgrading straight to that release.
-- To turn it off, first set agents that are `on` or `shadow` to **Off** (see the end of this section). Then set `conversationRuntime.enabled=false` in your installation values.
+- To turn it off, first set `conversationRuntime.enabled=false` in your installation values and upgrade. Then lower the agents so they open a session to answer (see the end of this section). An agent lowered while the runtime is there is raised again by itself.
 - The first time the runtime asks the api for a turn, the first stage of the conversation rollout starts. Plan your upgrade with that in mind.
 - With no Claude worker image (every listed one is retracted) only the runtime is left out, and the `helm` NOTES say why.
 - The chart newly creates a ServiceAccount of the runtime's own, `<release>-conversation-runtime`; a token volume on the runtime Pod (audience `werft-conversation-runtime`, expiry `3600` seconds, replaced by the kubelet); and a volume of the api's own account token and the cluster CA on the api Pod. Both Pods keep the default token mount off. The `<release>-worker` ServiceAccount that the runtime used in the release namespace is no longer created.
 - There is no new Role. The api reads the cluster's signing keys (`/openid/v1/jwks`) with its own token, so service accounts must be able to read that address, which the default setup allows. Kubernetes `1.21` or later is required.
 - A runtime without `CONVERSATION_RUNTIME_TOKEN` that meets an older api, which does not know enrolment, keeps asking and joins when the new api is up. Up to `v0.6.18`, one with the value runs on it meanwhile.
-- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so set agents that are `on` or `shadow` to **Off** before you roll back. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so lower the agents after you roll back (see the end of this section). One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
 
-With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
+With no runtime, an agent that is `on` cannot answer a mention or a direct message. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and lower them to `off` as described under [An install that removed its response server](/integrations/slack-use#no-response-server). An agent created after you turn the runtime off is not raised by itself.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

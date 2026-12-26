@@ -68,7 +68,6 @@ import {
   createPostgresTaskCloses,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
-  createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -146,7 +145,6 @@ import {
   createSkillRepositoryService,
   createSkillService,
   createTimelineService,
-  createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -467,7 +465,7 @@ import {
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
-import { wireUsageRoutes } from "./usage-wiring.ts";
+import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -711,9 +709,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
-  startChannels: slackStartChannels,
-  threads: slackThreads,
-  postTexts: slackPostTexts,
+  ...slackLookups
 } = wireSlackBot({
   ...slackReads,
   bindings: surfaceBindingStore,
@@ -725,9 +721,7 @@ const {
 const sessionPlace = wireSlackSessionPlace({
   ...slackReads,
   bindings: surfaceBindingStore,
-  db,
   members: slackChannelMembers,
-  logger,
 });
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
@@ -766,7 +760,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
-  slackChannels: slackStartChannels,
+  slackChannels: slackLookups.startChannels,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
@@ -779,9 +773,8 @@ const sessionOutputs = createSessionOutputService({
 });
 // The same limits admission and dispatch run under, so what this reports is
 // what the gates enforce; the worker limits are what the next launch takes.
-const usage = createUsageService({
+const usage = wireUsage(db, {
   authorization,
-  reader: createPostgresUsageReader(db),
   limits: async () => ({
     executionSeats: await executionSeats(),
     ...(await installationConfig.sessionLimits()),
@@ -820,19 +813,21 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  postTexts: slackPostTexts,
+  ...slackLookups,
   ...inboxNotices,
   deletionRecords,
-  channels: slackStartChannels,
+  channels: slackLookups.startChannels,
 });
 const agentSettings = agentSettingRoutes({
   db,
   authorization,
   agents: agentStore,
-  routineThreads: slackThreads,
+  ...slackLookups,
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
   slackBindings,
+  slackApps: slackStores.apps,
+  catalog,
   deletionRecords,
   logger,
 });
@@ -899,7 +894,7 @@ const {
   lastNotice,
 } = wireSlackServices({
   ...slackReads,
-  authorization,
+  access,
   eventsGate: slackEventsGateOf(installationConfig),
   config: { api: slackConfigApi, tokens: slackConfigTokens },
   botApi: slackBotApi,
@@ -1641,7 +1636,7 @@ const werftMcp = createWerftMcpServer({
   onInternalError: (error, { method, name, call }) =>
     logger.error("Werft MCP call failed", {
       session_id: call.sessionId,
-      request_id: call.requestId,
+      mcp_call_id: call.requestId,
       method,
       name,
       error: error instanceof Error ? error.name : "error",
@@ -1741,7 +1736,7 @@ const conversationReads = wireConversationReads({
   ...slackReads,
   store: conversationReadToolStore,
   slack: slackBotApi,
-  threads: slackThreads,
+  threads: slackLookups.threads,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
@@ -1768,12 +1763,13 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
+const telemetry = createTelemetryPolicy(tracingSettings, installationConfig);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
-  telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  telemetry,
   egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
@@ -2063,6 +2059,7 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
+  startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   pending: pendingRequests,
@@ -2317,7 +2314,8 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
+  () =>
+    runtimeEnrollment.routes(conversationTurns, conversationReads, telemetry),
   isStorageUnavailable,
 );
 // /internal, which the public listener above does not serve at all.

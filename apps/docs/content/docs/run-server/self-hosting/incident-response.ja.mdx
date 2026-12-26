@@ -87,13 +87,13 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id を持つのは `Egress allowed` 行だけなので、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。
+egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id は、許可された接続（`Egress allowed`）の行と、モデル・リポジトリ・MCP サーバーへの呼び出し（`Credential route` など）の行にあります。拒否または切断された接続の行にはありません。そのため、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。モデル呼び出しの行には、呼び出し番号 `fields.exchange_id` もあります。
 
 ```bash
 SESSION='<suspect-session-id>'
 PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
 docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
-grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
+grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-session.log
 grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it|access counts dropped|access counts not taken; sent again|access counts not sent at stop)"' egress-proxy.log > egress-no-session.log
 ```
 

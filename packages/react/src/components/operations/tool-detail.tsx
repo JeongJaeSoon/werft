@@ -15,7 +15,7 @@ import type {
   ToolDetailMessages,
 } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
-import { ToolCalls } from "./tool-calls.tsx";
+import { ToolCalls, type ToolCallsProps } from "./tool-calls.tsx";
 import type { UsageTool, UsageToolCall } from "./tools.ts";
 import { hourLabel, monthDay } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -50,6 +50,7 @@ export interface ToolDetailProps {
   readonly onCallPickChange: (pick: ToolCallPick) => void;
   readonly callSort: ToolCallSort;
   readonly onCallSortChange: (sort: ToolCallSort) => void;
+  readonly modelCallLink?: ToolCallsProps["modelCallLink"];
   /** Shown in place of the chart and the calls when they could not be read. */
   readonly error?: ReactNode | undefined;
   readonly messages?: Partial<ToolDetailMessages> | undefined;
@@ -71,6 +72,7 @@ export function ToolDetail({
   onCallPickChange,
   callSort,
   onCallSortChange,
+  modelCallLink,
   error,
   messages: override,
 }: ToolDetailProps): JSX.Element {
@@ -189,7 +191,11 @@ export function ToolDetail({
                 ))}
               </SegmentedControl>
             </div>
-            <ToolCalls calls={calls} failedOnly={callPick === "failed"} />
+            <ToolCalls
+              calls={calls}
+              failedOnly={callPick === "failed"}
+              modelCallLink={modelCallLink}
+            />
           </Section>
         </>
       )}

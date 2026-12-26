@@ -456,6 +456,10 @@ describe("the agent Slack app API", () => {
     expect(code(outside.json).code).toBe("NOT_FOUND");
     for (const response of [
       await create(LOST_AGENT, cookieFor("member")),
+      // Making an app again is a workspace admin's, not the agent's admin's.
+      await create(AGENT, cookieFor("member", { userId: AGENT_ADMIN }), {
+        replace_uncertain: true,
+      }),
       await call("GET", appPath(AGENT), { key: true }),
       await call("POST", appPath(LOST_AGENT), { key: true, body: {} }),
       await call("POST", appPath(LOST_AGENT), {
@@ -632,6 +636,29 @@ describe("deleting a Slack app", () => {
       },
     });
     expect(slack.state.apps.has("A0FAKE1")).toBe(false);
+  });
+
+  test("only a workspace admin checks a deleted app's cleanup again", async () => {
+    const deleted = [...apps.rows.values()].find(
+      (row) => row.agentId === AGENT && row.state === "deleted",
+    );
+    if (!deleted) throw new Error("no deleted app");
+    const check = (id: string, cookie: string) =>
+      call("POST", `${deletePath(id)}/cleanup`, { cookie });
+    // The agent's admin may delete the app, and still not this.
+    expect(
+      (await check(deleted.id, cookieFor("member", { userId: AGENT_ADMIN })))
+        .status,
+    ).toBe(403);
+    expect((await check(crypto.randomUUID(), cookieFor("admin"))).status).toBe(
+      404,
+    );
+    const checked = await check(deleted.id, cookieFor("admin"));
+    expect(checked.status).toBe(200);
+    expect(deleteSlackAppResponseSchema.parse(checked.json)).toMatchObject({
+      slack_app: { id: deleted.id, state: "deleted" },
+      slack_cleanup: null,
+    });
   });
 });
 

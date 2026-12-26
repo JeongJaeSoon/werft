@@ -96,7 +96,8 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push 기록만 삭제 | 세션 규칙 "안 쓰는 세션 삭제" |
 | 모델 호출의 결과와 걸린 시간(`model_calls`) | PostgreSQL | 무기한. 시도마다 한 줄이고, 세션 호출에는 실행 시도와 턴 번호, 대화 호출에는 대화 번호, 모든 호출에는 모델 회사가 답에 붙인 요청 번호와 메시지 번호도 적는다. 모델 회사가 오류로 답한 호출은 메시지 번호가 비어 있다. 답이 온 호출에는 사용량에 적는 것과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때와 응답이 끝난 때까지다 | 없음(세션을 정리해도 남는다) | 없음 |
 | 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"·"안 쓰는 세션 삭제" |
-| 권한 판정·도구 감사·막힌 주소 기록 | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
+| 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
+| worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
 | [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
@@ -120,7 +121,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 | 아직 bucket에 쓰지 못한 지운 기록(`pending_deletion_records`) | PostgreSQL | bucket에 쓸 때까지 | API·reconciler | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
-| 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |
+| 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler | 없음 |
 
 - **본문 저장과 마스킹**: 프롬프트·답변·도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트·로그 가림 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)에 있으며 `turns.message`와 transcript는 원문 그대로 보존된다.
 - **대화 기록·버퍼 세부 규칙**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행은 즉시 삭제되고(`werft_conversation_overheard_unlistened_dropped_total` 집계), 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다. 미정산 사용량 예약은 세션 비용 예산에 계속 합산되며 lease 만료 시 reconciler가 경고를 남긴다. 트레이스 내보내기 규칙은 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
@@ -199,20 +200,18 @@ Werft 밖에 이미 있는 사본은 삭제되지 않는다. 필요하면 각각
 - `v0.6.16`까지의 명령이 남긴 것은 reconciler가 대화마다 한 번 지운다. 지운 턴이 Slack에 올렸거나 올리려던 글의 발송 줄(`slack_outbox`), 지우던 때에 이미 끝난 루틴(정해진 시각마다 실행) 턴, 채널 첫 소개가 제안한 작업이다. 지우던 때에 돌고 있던 루틴 턴과, 지운 뒤에 대기열에 들어갔거나 움직인 것은 남는다.
 - 백업을 복원하면 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)대로 다시 지운다.
 
-## 끝을 모르는 예산 예약 풀기
+## 끝을 모르는 예산 예약
 
-lease(`5`분) 안에 사용량 보고가 없어 `unknown_at`으로 묶인 예산 예약 중, 끝난 턴의 예약과 턴 없는 판단·요약 호출의 예약은 호출 후 `1`시간이 지나면 reconciler가 추정 확정(`resolution: "estimated"`)으로 자동 정산한다. 턴 없는 판단·요약 호출은 요청 크기로 추정해, 보낸 바이트의 4분의 1을 입력 토큰으로 매기고 출력은 `0`으로 본다. 그 밖의 예약(`outcome_unknown` 턴, 턴이 지워진 m2 호출, 호출 종류가 없는 옛 행)은 운영자 CLI로 조회하고 푼다.
+lease(`5`분) 안에 사용량 보고가 없는 호출은 얼마를 썼는지 모른다. 예약한 금액은 묶인 채로 남고(`unknown_at`), reconciler가 아래 때에 저절로 쓴 것으로 처리한다. 사람이 할 일은 없다.
 
-```bash
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --refund --reason "provider never billed"
-```
+| 호출 | 처리하는 때 | 쓴 것으로 치는 금액 |
+| --- | --- | --- |
+| 취소되거나 실패한 턴의 호출 | 호출을 시작하고 `1`시간 뒤 | 예약한 금액 |
+| 턴 없는 판단·요약 호출 | 호출을 시작하고 `1`시간 뒤 | 요청 크기로 추정한 금액(보낸 바이트의 4분의 1이 입력 토큰, 출력은 `0`) |
+| 그 밖의 모든 호출 | 끝을 모르게 되고 하루 뒤 | 예약한 금액 |
 
-- `list`는 계정별 묶인 건수·금액·토큰과 오래된 예약 목록(기본 `100`, 최대 `1000`)을 읽기 전용으로 출력한다.
-- `resolve`는 한 번에 최대 `100`건씩 기본 `spent`로 확정하거나 `--refund --reason`으로 환불(`refunded`)하고 감사 receipt `resolve_unknown_budget`을 남긴다. 기록에는 사람 이름 대신 서버에서 실행했다는 것(`by: operator_cli`)이 남는다.
-- 푼 뒤에 늦은 사용량 보고가 도착하면 예약을 다시 열지 않고 차액을 `budget_adjustments`로 원래 달 계정에 한 번만 반영한다.
+- 처리한 금액은 예산과 사용량 화면에 똑같이 더해지고, 감사 기록 `resolve_unknown_budget`이 남는다.
+- 나중에 실제 사용량이 오면 그 금액으로 맞춘다. 차이는 호출했던 달의 예산에 한 번만 반영하고, 감사 기록 `adjust_unknown_budget`에 남긴다.
 
 ## 세션 이벤트 보관
 

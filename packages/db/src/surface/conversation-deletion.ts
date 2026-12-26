@@ -7,9 +7,9 @@ import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   advanceHiddenDeletion,
-  deleteProposalsOfHidden,
   deleteTopicContents,
   dropSummaryLinesOfHidden,
+  proposalsOfHidden,
   setHiddenDeletion,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -41,10 +41,7 @@ import {
   withdrawalUnkept,
 } from "./conversation-hiding.ts";
 import { type HidingPlace, leftUnsettled, topicsAt } from "./hiding-places.ts";
-import {
-  lookAroundPostKey,
-  lookAroundProposalKey,
-} from "./look-around-posts.ts";
+import { deleteLookAroundProposals } from "./look-around-posts.ts";
 
 // Deleting a hidden conversation for good: carried out by the reconciler days
 // after it was booked, and again in a database restored from a backup. Its
@@ -104,14 +101,7 @@ async function deleteContents(
           WHERE i.workspace_id = ${workspaceId}::uuid AND i.team_id = ${teamId})
         AND channel_id = ${channelId}
         AND (thread_ts = ${threadTs} OR slack_ts = ${threadTs})`);
-    const proposals = await deleteProposalsOfHidden(tx, hiddenId);
-    const cards = proposals.flatMap(({ id, run_id }) => [
-      lookAroundProposalKey(id),
-      lookAroundPostKey(run_id),
-    ]);
-    await tx.execute(sql`
-      UPDATE slack_outbox SET body = '{"text": ""}'::jsonb
-      WHERE dedupe_key = ANY(${`{${cards.join(",")}}`}::text[])`);
+    await deleteLookAroundProposals(tx, proposalsOfHidden(hiddenId));
     // One that failed keeps what Slack sent for some days.
     await tx.execute(sql`
       UPDATE slack_inbound_events SET payload = NULL

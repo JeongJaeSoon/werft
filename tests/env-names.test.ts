@@ -528,7 +528,7 @@ const ADDED: Readonly<Record<string, string>> = {
  */
 const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/api-settings.ts": 1,
-  "apps/control-host/src/api/catalog-config.ts": 4,
+  "apps/control-host/src/api/catalog-config.ts": 2,
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,

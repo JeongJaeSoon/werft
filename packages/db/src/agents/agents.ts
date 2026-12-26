@@ -757,6 +757,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             name: input.name,
             description: input.description ?? null,
             managingTeamId: input.managingTeam.id.toLowerCase(),
+            conversationShadowAwaitsInvite: true,
             createdBy: input.createdBy,
           })
           .onConflictDoNothing({

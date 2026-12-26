@@ -19,7 +19,7 @@ import {
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { lateReportJoin } from "../limits/index.ts";
+import { closedCallCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -119,9 +119,9 @@ function requesterOf(row: PageRow): ConversationTurnRequester {
     : { kind: row.requester_kind };
 }
 
-// A call an operator resolved costs what its late report said, as the usage
-// reads count it; that report's tokens are not split, so none are added.
-const lateReport = lateReportJoin(sql`cc.id`);
+// A call whose unknown end was closed costs what the usage reads count for it;
+// its tokens are not split into input and output, so none are added.
+const closedCall = closedCallCost({ id: sql`cc.id`, state: sql`cc.state` });
 
 const turnRows = (where: SQL, tail: SQL) => sql`
   SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
@@ -180,14 +180,14 @@ const turnRows = (where: SQL, tail: SQL) => sql`
         FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
       COALESCE(sum((cc.usage->>'outputTokens')::bigint)
         FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-      COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
-        FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
+      COALESCE(sum(COALESCE(cc.cost_usd, ${closedCall.costUsd}))
+        FILTER (WHERE cc.state = 'settled' OR ${closedCall.known}),
         0)::text AS cost_usd,
       count(*) FILTER (
         WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
-          AND NOT ${lateReport.reported}
+          AND NOT ${closedCall.known}
       ) AS unpriced_calls
-    FROM conversation_calls cc ${lateReport.join}
+    FROM conversation_calls cc ${closedCall.join}
     WHERE cc.conversation_turn_id = ct.id
   ) calls
   LEFT JOIN LATERAL (

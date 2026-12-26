@@ -225,6 +225,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### この版の migration [#이-판의-migration]
+
+`v0.6.19` より後の版の migrate Job は 40 個の migration を実行します。大きい表では時間がかかることがあるので、上げる前に[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration)で対象の表と削除するものを確認します。
+
 ### ユーザー変数の表と列を削除するリリース [#사용자-변수의-표와-열을-지우는-릴리스]
 
 `v0.6.19` の次の版の migrate Job が、廃止したユーザー変数の表とセッションの列を削除します。元に戻せません。**`v0.6.18` 以前からは先に `v0.6.19` へ上げ、この版から戻すときは `v0.6.19` にだけ戻します。** 理由と削除するものは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#사용자-변수의-표와-열을-지우는-릴리스)を参照してください。
@@ -258,6 +262,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 ### ログイン方法が確認されたかを見るリリース [#로그인-방법이-확인됐는지-보는-릴리스]
 
 `v0.6.19` の次の版から、前の版で既存のアカウントに追加で連携したログイン方法は、すべて **未確認** になります。**プライマリーオーナーは、上げる前に元の方法でログインできるか確認します。** ログインできない場合は、サーバーを管理する人が [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) で別の管理者を指定します。変わることと確認し直す方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)を参照してください。
+
+### すべてのエージェントが呼ばれると答えるリリース [#모든-에이전트가-부르면-답하는-릴리스]
+
+`v0.6.19` より後の版から、応答サーバーのある環境ではすべてのエージェントが呼ばれると答えます。移されるもの、ロールバック、なくなるサーバーコマンドは[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#모든-에이전트가-부르면-답하는-릴리스)を確認します。
 
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
@@ -326,15 +334,15 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 
 - 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。ネームスペースの ResourceQuota や LimitRange に引っかかると Pod の作成が拒否され、`helm --wait` が失敗することがある。
 - Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。`v0.6.18` の次の版からは読まれないので、その版が落ち着いたら Secret から消す。`v0.6.15` 以前で応答サーバーを使っている場合は、その版へ直接上げず、`v0.6.16` 以降を経由する。
-- 無効にするには、先に `on` か `shadow` のエージェントを **オフ** に下げる（この節の末尾）。そのうえで設置の values に `conversationRuntime.enabled=false` を置く。
+- 無効にするには、先に設置の values に `conversationRuntime.enabled=false` を置いてアップグレードする。そのうえで、エージェントをセッションを開いて答えるように下げる（この節の末尾）。ランタイムがあるうちに下げたエージェントは自動でまた上がる。
 - ランタイムが初めて api にターンを問い合わせると、会話ロールアウトの最初の段階が始まる。これを踏まえてアップグレードする。
 - Claude の worker イメージがない設置（一覧がすべて取り下げ済み）ではランタイムだけが外れ、`helm` の NOTES に理由が一行出る。
 - chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
 - 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
 - `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。`v0.6.18` までのランタイムは、値があればその間その値で動く。
-- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻す前に `on` か `shadow` のエージェントを **オフ** に下げる。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
+- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻したあとにエージェントを下げる（この節の末尾）。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
-ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
+ランタイムがないと、`on` のエージェントはメンションと DM に答えられない。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[応答サーバーを外した環境](/integrations/slack-use#no-response-server) の方法で `off` に下げる。ランタイムを無効にした後に作ったエージェントは自動では上がらない。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 

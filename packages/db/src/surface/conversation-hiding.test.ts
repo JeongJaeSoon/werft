@@ -778,7 +778,37 @@ describe("a request to hide", () => {
     ]);
   });
 
-  test("the engine is told how its person asks: in their language, else the one its agent is fixed to, and of no page in a channel's thread", async () => {
+  test("a turn nobody asked for speaks of hiding in the language of who wrote the post it answers", async () => {
+    const [ts, answered] = [thread(), thread()];
+    const at = await uncalledThread(ts);
+    const { workspaceId, agentId, member: writer, admin: starter } = world;
+    await db.execute(sql`
+      INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+        conversation_id, grade, slack_team_id, slack_channel_id, refs,
+        prompt_version, outcome, decision, reason, judged_at, target_ts,
+        turn_id)
+      VALUES (${randomUUID()}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
+        ${at.conversationId}::uuid, 'buffer_m1', ${HIDING_TEAM},
+        ${HIDING_CHANNEL}, ARRAY[${ts}, ${answered}], 3, 'judged', 'speak',
+        'needs_agent', now(), ${answered}, ${at.turnId}::uuid)`);
+    await firstPost(ts, starter);
+    await firstPost(answered, writer);
+    for (const [who, locale] of [
+      [starter, "ja"],
+      [writer, "ko"],
+    ] as const) {
+      await db.execute(sql`
+        UPDATE users SET locale = ${locale} WHERE id = ${idOf(who)}::uuid`);
+    }
+    const spoken = async () =>
+      (await createPostgresHideAskReader(db).ofTurn(at.turnId))?.locale;
+    expect(await spoken()).toBe("en");
+    await linked(starter);
+    await linked(writer);
+    expect(await spoken()).toBe("ko");
+  });
+
+  test("the engine is told how its person asks: in their language, else the one its agent is fixed to, with a mention in a channel, and of no page in its thread", async () => {
     const [dm, at] = [
       await hidingDm(db, world),
       await hidingThread(db, world, thread()),
@@ -788,15 +818,17 @@ describe("a request to hide", () => {
       await asks.ofTurn(at.turnId),
       await asks.ofTurn(dm.turnId),
       await asks.ofSession(at.sessionId),
+      await asks.ofSession(dm.sessionId),
     ];
     const speaks = (locale: string | null) =>
       db.execute(sql`
         UPDATE users SET locale = ${locale}
         WHERE id = ${idOf(world.member)}::uuid`);
     const inAll = (locale: UserLocale) => [
-      { locale, page: false },
-      { locale, page: true },
-      { locale, page: true },
+      { locale, page: false, mention: true },
+      { locale, page: true, mention: false },
+      { locale, page: true, mention: true },
+      { locale, page: true, mention: false },
     ];
     await speaks(null);
     expect(await told()).toEqual(inAll("en"));
@@ -813,7 +845,7 @@ describe("a request to hide", () => {
       WHERE agent_id = ${agentId}::uuid`);
     await db.execute(sql`
       UPDATE sessions SET agent_release_id = ${releaseId}
-      WHERE id = ${at.sessionId}::uuid`);
+      WHERE id IN (${at.sessionId}::uuid, ${dm.sessionId}::uuid)`);
     expect(await told()).toEqual(inAll("ja"));
     await speaks("ko");
     expect(await told()).toEqual(inAll("ko"));

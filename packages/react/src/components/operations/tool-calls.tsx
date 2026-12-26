@@ -1,12 +1,16 @@
 import { Badge, EmptyState, Skeleton, TableTime, Text } from "@werft-ai/ui";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
 import { useWerft } from "../../provider.tsx";
 import type { ToolCallsMessages } from "./messages.ts";
 import type { UsageToolCall } from "./tools.ts";
 import { useOperationsMessages } from "./use-messages.ts";
 
-const OUTCOME_BADGE = { ok: "green", failed: "red", unknown: "gray" } as const;
+export const OUTCOME_BADGE = {
+  ok: "green",
+  failed: "red",
+  unknown: "gray",
+} as const;
 
 export interface ToolCallsProps {
   /** `GET /v1/usage/tools/{name}/calls` `calls`; undefined while it is read. */
@@ -15,11 +19,19 @@ export interface ToolCallsProps {
   readonly failedOnly?: boolean | undefined;
   /** Placeholder rows while `calls` is read; the host says it is loading. */
   readonly loadingRows?: number | undefined;
+  /** A link of this look to the model call that asked for the tool. */
+  readonly modelCallLink?:
+    | ((link: {
+        readonly id: string;
+        readonly className: string;
+        readonly children: string;
+      }) => ReactNode)
+    | undefined;
   readonly messages?: Partial<ToolCallsMessages> | undefined;
 }
 
 const ROW =
-  "grid min-h-10 grid-cols-[1fr_auto_72px] items-center gap-3 border-b last:border-b-0";
+  "grid min-h-10 grid-cols-[1fr_auto_72px] items-center gap-3 border-b py-1 last:border-b-0";
 
 /**
  * One tool's calls in the sessions the viewer may read: the session, agent
@@ -30,6 +42,7 @@ export function ToolCalls({
   calls,
   failedOnly = false,
   loadingRows = 3,
+  modelCallLink,
   messages: override,
 }: ToolCallsProps): JSX.Element {
   const { messages, format } = useOperationsMessages("toolCalls", override);
@@ -80,6 +93,14 @@ export function ToolCalls({
                   {call.agent !== null && `${call.agent} · `}
                   <TableTime value={call.occurred_at} locale={locale} />
                 </Text>
+                {call.model_call_id === undefined
+                  ? null
+                  : modelCallLink?.({
+                      id: call.model_call_id,
+                      className:
+                        "w-fit text-caption text-link leading-4 no-underline hover:underline",
+                      children: messages.modelCall,
+                    })}
               </span>
               <span className="text-subtle-foreground tabular-nums">
                 {call.duration_ms === null

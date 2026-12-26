@@ -66,13 +66,12 @@ export function wireChannelReads(
       logger,
     }),
   });
-  const { outsidersIn, publicChannel } = wireChannelReadAudience(deps);
+  const { outsidersIn } = wireChannelReadAudience(deps);
   return {
     ...reads,
     recheck: gate.recheck,
     standing: gate.standing,
     outsidersIn,
-    publicChannel,
   };
 }
 
