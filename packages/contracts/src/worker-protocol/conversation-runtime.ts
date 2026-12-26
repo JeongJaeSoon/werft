@@ -1150,6 +1150,8 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   "not_found",
   "account_not_linked",
   "no_right",
+  // They asked for the look back, and may see the agent or its place no more.
+  "out_of_sight",
   // It is stopped, or on, already.
   "already_stopped",
   "already_on",

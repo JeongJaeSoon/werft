@@ -64,15 +64,19 @@ function turnKindOf(
  * The follow-up tool, as the control host answers it: the turn is the one
  * its lease names, the call counts as a tool call, and whether the turn may
  * set a follow-up where it is is judged by the server's values alone, never
- * by what the runtime was handed. A set replaces the thread's open one; one
- * refused because its chain waits for a person is kept, held with its note;
- * a cancel ends the open one, as the agent. While the pass wakes none
+ * by what the runtime was handed. A set replaces the thread's open one and a
+ * cancel ends it, as the agent, when the same person asked for it: another
+ * person's is neither moved nor taken back here. A set refused because its
+ * chain waits for a person is kept, held with its note. While the pass wakes none
  * (`FOLLOW_UP_WAKING`) a set is refused and nothing is kept, since it would
  * be a promise nobody keeps; one set before is still cancelled.
  */
 export function createFollowUpTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
-  followUps: Pick<FollowUpStore, "armingOf" | "armAtomic" | "cancelAtomic">;
+  followUps: Pick<
+    FollowUpStore,
+    "armingOf" | "armAtomic" | "cancelAtomic" | "openIn"
+  >;
   /** Whether another organization shares a channel turn's channel now. */
   sharingOf(
     turn: ConversationToolTurn,
@@ -121,17 +125,24 @@ export function createFollowUpTool(deps: {
       // The server's value; one it does not know is no person's call.
       const requesterKind = turn.requester
         .kind as ConversationTurnRequesterKind;
+      const askedBy =
+        kind === "woken"
+          ? arming.wokenFor
+          : requesterKind === "user" || requesterKind === "slack_user"
+            ? { kind: requesterKind, id: turn.requester.id }
+            : null;
       if (args.action === "cancel") {
-        const person =
-          (requesterKind === "user" || requesterKind === "slack_user") &&
-          kind === "called";
-        if (!person && kind !== "woken") return refused("tool_not_allowed");
+        if (askedBy === null) return refused("tool_not_allowed");
+        const thread = { agentId: turn.agentId, topicId: turn.topicId };
         const cancelled = await deps.followUps.cancelAtomic({
           workspaceId: turn.workspaceId,
-          target: { agentId: turn.agentId, topicId: turn.topicId },
+          target: { ...thread, asker: { askedBy, turnId: turn.turnId } },
           by: { kind: "agent" },
         });
-        return { outcome: cancelled === null ? "none_set" : "cancelled" };
+        if (cancelled !== null) return { outcome: "cancelled" };
+        return (await deps.followUps.openIn(thread))
+          ? refused("set_by_another")
+          : { outcome: "none_set" };
       }
       if (waking !== "on") return refused("tool_not_allowed");
       const sharing =
@@ -166,12 +177,6 @@ export function createFollowUpTool(deps: {
       if (setting.outcome === "refused" && hold === null) {
         return refused(setting.reason);
       }
-      const askedBy =
-        kind === "woken"
-          ? arming.wokenFor
-          : requesterKind === "user" || requesterKind === "slack_user"
-            ? { kind: requesterKind, id: turn.requester.id }
-            : null;
       // A call with no post to rest on, or no one who asked, is no person's.
       if (askedBy === null || arming.sourceTs === null) {
         return refused("tool_not_allowed");
@@ -204,7 +209,8 @@ export function createFollowUpTool(deps: {
             replaced_note: armed.replacedNote,
           };
         case "cancelled_by_person":
-          return refused("cancelled_by_person");
+        case "set_by_another":
+          return refused(armed.outcome);
         case "unknown_turn":
         case "not_holder":
           return { outcome: armed.outcome };

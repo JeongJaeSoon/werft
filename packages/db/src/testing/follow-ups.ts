@@ -8,7 +8,11 @@ import type {
   ConversationTurnLeaseId,
   SessionId,
 } from "@werft-ai/contracts";
-import type { FollowUpArm, FollowUpArmInput } from "@werft-ai/platform";
+import type {
+  FollowUpArm,
+  FollowUpArmInput,
+  FollowUpTurnAsker,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresFollowUpStore } from "../conversations/follow-ups.ts";
@@ -358,6 +362,12 @@ export async function followUpArm(
     await held.release();
   }
 }
+
+/** The Slack person every fixture turn and follow-up is for, asking again. */
+export const followUpAsker = (): FollowUpTurnAsker => ({
+  askedBy: { kind: "slack_user", id: FOLLOW_UP_ASKER },
+  turnId: randomUUID() as ConversationTurnId,
+});
 
 /** A set of a follow-up by `armedTurnId`, in an hour unless told. */
 export const followUpArmInput = (

@@ -43,6 +43,7 @@ import {
   type FollowUpWorld,
   followUpArm,
   followUpArmInput,
+  followUpAsker,
   followUpDueSince,
   followUpHeld,
   followUpPlace,
@@ -681,7 +682,7 @@ describe("waking a due follow-up", () => {
   const cancelInThread = () =>
     createPostgresToldFollowUps(db).cancelAtomic({
       workspaceId: world.workspaceId,
-      target: { agentId: world.agentId, topicId },
+      target: { agentId: world.agentId, topicId, asker: followUpAsker() },
       by: { kind: "agent" },
     });
   const outbox = async () =>

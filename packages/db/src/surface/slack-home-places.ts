@@ -125,7 +125,7 @@ export function createPostgresSlackHomePlaces(db: Database) {
                 AND f.agent_id = ${asked.agentId}::uuid
                 AND f.asked_by_kind = 'user'
                 AND f.asked_by_id = ${asked.userId}
-                AND f.state = 'pending' AND c.kind = 'channel'
+                AND f.ended_at IS NULL AND c.kind = 'channel'
                 AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'`),
           )
         : [];

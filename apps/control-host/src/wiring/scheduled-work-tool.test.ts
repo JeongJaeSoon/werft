@@ -131,6 +131,8 @@ async function said(
   person: Person,
   args: { action: "list" } | { action: "stop" | "resume"; id: string },
   followUps: "on" | "record" = "on",
+  /** Said to it in a direct message instead. */
+  dm = false,
 ) {
   await client.query(
     "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
@@ -147,12 +149,14 @@ async function said(
       ? { kind: "user", id: person.userId }
       : { kind: "slack_user", id: person.slackUserId },
     installationId: stage.installationId,
-    place: {
-      kind: "channel",
-      teamId: TEAM,
-      channelId: CHANNEL,
-      private: false,
-    },
+    place: dm
+      ? { kind: "dm", personUserId: person.userId }
+      : {
+          kind: "channel",
+          teamId: TEAM,
+          channelId: CHANNEL,
+          private: false,
+        },
     thread: { teamId: TEAM, channelId: CHANNEL, ts: THREAD_TS },
   };
   return wired()
@@ -295,6 +299,14 @@ beforeAll(async () => {
     credentialRef: `slack_app:${stage.slackAppId}/slack_bot_token`,
     status: "active",
   });
+  await schema.createPostgresSlackPeopleKindStore(db).rememberRead(
+    stage.installationId,
+    Object.values(people).map((one) => ({
+      slackUserId: one.slackUserId,
+      kind: one === people.guest ? ("guest" as const) : ("member" as const),
+    })),
+    new Date(),
+  );
 }, 60_000);
 
 afterAll(async () => {
@@ -585,6 +597,90 @@ describe("a look back", () => {
     }
     expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
     expect(await lines()).toEqual([]);
+  }, 30_000);
+
+  test("is stopped by its asker in words no more than by the button once the agent is not theirs to use, and they are told why", async () => {
+    await lines();
+    const id = await lookBack();
+    const scope = (to: "private" | "workspace") =>
+      client.query(
+        `INSERT INTO agent_usage (workspace_id, agent_id, scope)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (agent_id) DO UPDATE SET scope = excluded.scope`,
+        [stage.workspaceId, stage.agentId, to],
+      );
+    await scope("private");
+    try {
+      expect(await said(people.maker, { action: "stop", id })).toEqual({
+        outcome: "refused",
+        reason: "out_of_sight",
+      });
+      expect(await wired().pauser.stopLookBack(press(people.maker, id))).toBe(
+        "refused",
+      );
+      expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
+      expect(await lines()).toEqual([]);
+    } finally {
+      await scope("workspace");
+    }
+    expect(await said(people.maker, { action: "stop", id })).toEqual({
+      outcome: "stopped",
+    });
+  }, 30_000);
+
+  test("in a private channel is told in a direct message to who is in it; not to who left; and while Slack does not say, that some may be missing", async () => {
+    const kind = (to: "private_channel" | "public_channel") =>
+      client.query(
+        "UPDATE surface_bindings SET surface_kind = $2 WHERE agent_id = $1",
+        [stage.agentId, to],
+      );
+    const present = (members: Person[]) =>
+      schema.createPostgresChannelMemberStore(db).remember(
+        stage.installationId,
+        CHANNEL,
+        members.map(({ slackUserId }) => slackUserId),
+        new Date(),
+      );
+    const told = async () => {
+      const answer = await said(people.maker, { action: "list" }, "on", true);
+      return answer.outcome === "listed" ? JSON.parse(answer.text) : answer;
+    };
+    const stop = () => said(people.maker, { action: "stop", id }, "on", true);
+    const id = await lookBack("In private");
+    await kind("private_channel");
+    try {
+      const unread = await told();
+      expect(unread.may_be_missing).toBe(true);
+      expect(JSON.stringify(unread)).not.toContain(id);
+
+      await present([people.team]);
+      const out = await told();
+      expect(out).not.toHaveProperty("may_be_missing");
+      expect(JSON.stringify(out)).not.toContain(id);
+      expect(await stop()).toEqual({ outcome: "refused", reason: "not_found" });
+
+      await client.query("DELETE FROM slack_channel_member_cache");
+      await present([people.maker]);
+      const within = await told();
+      expect(within).not.toHaveProperty("may_be_missing");
+      expect(JSON.stringify(within)).toContain(id);
+      expect(await stop()).toEqual({ outcome: "stopped" });
+    } finally {
+      await kind("public_channel");
+      await client.query("DELETE FROM slack_channel_member_cache");
+    }
+  }, 30_000);
+
+  test("asked for by a Slack account linked to nobody is stopped in words by that account", async () => {
+    const id = await lookBack();
+    await client.query(
+      "UPDATE conversation_follow_ups SET asked_by_kind = 'slack_user', asked_by_id = $2 WHERE id = $1",
+      [id, people.unlinked.slackUserId],
+    );
+    expect(await said(people.unlinked, { action: "stop", id })).toEqual({
+      outcome: "stopped",
+    });
+    expect(await stateOf("conversation_follow_ups", id)).toBe("cancelled");
   }, 30_000);
 
   test("tells no other turn or thread the note of a turn that read another channel", async () => {

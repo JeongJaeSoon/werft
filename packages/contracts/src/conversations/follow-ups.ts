@@ -30,6 +30,9 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   // A person cancelled the follow-up that woke the turn: their cancel ends
   // the chain.
   "cancelled_by_person",
+  // Someone else asked for the thread's open one: it is neither replaced nor
+  // cancelled for this person.
+  "set_by_another",
   // Asked past `FOLLOW_UP_LATEST_MINUTES`.
   "too_far",
 ] as const;

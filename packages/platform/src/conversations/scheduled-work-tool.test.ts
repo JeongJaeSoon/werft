@@ -62,6 +62,7 @@ function rig(
     requester?: { kind: string; id: string };
     standing?: ScheduledWorkAsker["standing"];
     shown?: string[];
+    unread?: boolean;
     manages?: boolean;
     stop?: Awaited<ReturnType<ScheduledWorkAsker["stop"]>>;
     sharing?: SlackChannelSharing | null | "unbound";
@@ -71,7 +72,12 @@ function rig(
     zone?: string | null;
   } = {},
 ) {
-  const seen = { stopped: [] as string[], said: [] as [string, string][] };
+  const seen = {
+    stopped: [] as string[],
+    said: [] as [string, string][],
+    /** The private channels whose people were read first. */
+    read: [] as string[],
+  };
   const turn: ConversationToolTurn = {
     turnId: id() as ConversationTurnId,
     workspaceId: id(),
@@ -103,7 +109,13 @@ function rig(
     now: () => new Date("2026-12-26T00:00:00.000Z"),
     askerOf: async () => ({
       standing: options.standing ?? "confirmed",
-      shown: async () => new Set(options.shown ?? []),
+      shown: async (channels) => {
+        seen.read.push(...channels);
+        return {
+          ids: new Set(options.shown ?? []),
+          unread: options.unread ?? false,
+        };
+      },
       asked: ({ askedBy }) => askedBy.id === ASKER,
       manages: async () => options.manages ?? false,
       stop: async (one) => {
@@ -128,6 +140,7 @@ function rig(
     return JSON.parse(answer.text) as {
       covers: string;
       time_zone: string;
+      may_be_missing?: boolean;
       work: Record<string, unknown>[];
     };
   };
@@ -244,6 +257,15 @@ describe("what is told", () => {
     ]);
   });
 
+  test("who is in each private channel is read before the list, and one that could not be is said", async () => {
+    const read = rig(ALL, { place: DM });
+    expect(await read.list()).not.toHaveProperty("may_be_missing");
+    expect(read.seen.read).toEqual([HERE, "C0HIDDEN"]);
+    const unread = await rig(ALL, { place: DM, unread: true }).list();
+    expect(unread.may_be_missing).toBe(true);
+    expect(names(unread)).toEqual(["In a public channel"]);
+  });
+
   test("a direct message with a member who has not linked is told of public channels alone", async () => {
     const told = await rig(ALL, {
       place: DM,
@@ -288,7 +310,7 @@ describe("who may ask", () => {
     ] as const) {
       expect(await call(args)).toEqual({ outcome: "refused", reason } as never);
     }
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 });
 
@@ -298,7 +320,7 @@ describe("a stop in words", () => {
     expect(await call({ action: "stop", id: here.id })).toEqual({
       outcome: "stopped",
     });
-    expect(seen).toEqual({
+    expect(seen).toMatchObject({
       stopped: [here.id],
       said: [[here.id, "stopped"]],
     });
@@ -315,7 +337,7 @@ describe("a stop in words", () => {
     expect(answers).toEqual(
       answers.map(() => ({ outcome: "refused", reason: "not_found" })),
     );
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 
   test.each([
@@ -350,7 +372,7 @@ describe("a stop in words", () => {
     expect(await manager.call({ action: "stop", id: theirs.id })).toEqual({
       outcome: "asked",
     });
-    expect(manager.seen).toEqual({
+    expect(manager.seen).toMatchObject({
       stopped: [],
       said: [[theirs.id, "asked"]],
     });
@@ -359,7 +381,17 @@ describe("a stop in words", () => {
       outcome: "refused",
       reason: "no_right",
     });
-    expect(anyone.seen).toEqual({ stopped: [], said: [] });
+    expect(anyone.seen).toMatchObject({ stopped: [], said: [] });
+  });
+
+  test("their own out of their sight is refused with that reason, and no line says it stopped", async () => {
+    const mine = lookBack("Mine");
+    const { call, seen } = rig([mine], { stop: "out_of_sight" });
+    expect(await call({ action: "stop", id: mine.id })).toEqual({
+      outcome: "refused",
+      reason: "out_of_sight",
+    });
+    expect(seen.said).toEqual([]);
   });
 });
 
@@ -371,7 +403,7 @@ describe("turning back on in words", () => {
     expect(await call({ action: "resume", id: paused.id })).toEqual({
       outcome: "asked",
     });
-    expect(seen).toEqual({ stopped: [], said: [[paused.id, "asked"]] });
+    expect(seen).toMatchObject({ stopped: [], said: [[paused.id, "asked"]] });
   });
 
   test("one that is on already, and a stop of one that is paused, say so", async () => {
@@ -384,6 +416,6 @@ describe("turning back on in words", () => {
       outcome: "refused",
       reason: "already_stopped",
     });
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 });

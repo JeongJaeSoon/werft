@@ -70,7 +70,8 @@ function rig(
     sharing?: SlackChannelSharing | null | "unbound";
     budget?: typeof TAKES | null;
     arm?: (input: FollowUpArmInput) => FollowUpArm;
-    open?: boolean;
+    /** One is open in the thread: the asker's, or someone else's. */
+    open?: "theirs" | "another's";
     chain?: FollowUpChain;
     token?: ConversationRuntimeToken;
     /** `built`: as the constant of this build has it. */
@@ -123,10 +124,11 @@ function rig(
       },
       cancelAtomic: async (input) => {
         seen.cancelled.push(input);
-        return options.open === true
+        return options.open === "theirs"
           ? { followUp: {} as FollowUpRecord, turn: "none" }
           : null;
       },
+      openIn: async () => options.open !== undefined,
     },
     sharingOf: async () =>
       options.sharing === undefined ? "internal" : options.sharing,
@@ -225,14 +227,21 @@ describe("a person's call in a channel's thread", () => {
 
   test("cancels the thread's open follow-up as the agent, and says when none was set", async () => {
     const turn = person();
-    const open = rig(turn, { open: true });
+    const open = rig(turn, { open: "theirs" });
     expect(await open.call({ action: "cancel" })).toEqual({
       outcome: "cancelled",
     });
     expect(open.seen.cancelled).toEqual([
       {
         workspaceId: turn.workspaceId,
-        target: { agentId: turn.agentId, topicId: turn.topicId },
+        target: {
+          agentId: turn.agentId,
+          topicId: turn.topicId,
+          asker: {
+            askedBy: { kind: "user", id: turn.requester.id },
+            turnId: turn.turnId,
+          },
+        },
         by: { kind: "agent" },
       },
     ]);
@@ -242,11 +251,27 @@ describe("a person's call in a channel's thread", () => {
     });
     expect(none.seen.armed).toEqual([]);
   });
+
+  test("another person's open one is neither moved nor taken back, and they are told there is one", async () => {
+    const { call } = rig(person(), {
+      open: "another's",
+      arm: () => ({ outcome: "set_by_another" }),
+    });
+    for (const args of [SET, { action: "cancel" } as const]) {
+      expect(await call(args)).toEqual({
+        outcome: "refused",
+        reason: "set_by_another",
+      });
+    }
+  });
 });
 
 describe("while follow-ups are not woken", () => {
   test("a set is refused and writes nothing; one set before is still cancelled", async () => {
-    const { call, seen } = rig(person(), { waking: "record", open: true });
+    const { call, seen } = rig(person(), {
+      waking: "record",
+      open: "theirs",
+    });
     expect(await call(SET)).toEqual({
       outcome: "refused",
       reason: "tool_not_allowed",
@@ -407,11 +432,14 @@ describe("a woken turn", () => {
   });
 
   test("may cancel its thread's follow-up", async () => {
-    const { call } = rig(agentTurn(), {
+    const { call, seen } = rig(agentTurn(), {
       arming: { wokenFor: asker },
-      open: true,
+      open: "theirs",
     });
     expect(await call({ action: "cancel" })).toEqual({ outcome: "cancelled" });
+    expect(seen.cancelled).toMatchObject([
+      { target: { asker: { askedBy: asker } } },
+    ]);
   });
 });
 
