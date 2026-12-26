@@ -7,6 +7,7 @@ import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
   EgressForwardBinding,
+  EgressForwardFinding,
   EgressForwardMark,
   EgressForwardRead,
 } from "./ports/egress-forward.ts";
@@ -179,6 +180,21 @@ export function egressClientAddressOf(
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}` as EgressClientAddress;
 }
 
+/**
+ * What an admin's row for the very host opens. For a model connection's
+ * endpoint that opens it, with none of our keys, as far as that row says: a
+ * wildcard beside it adds nothing. Any other credential route keeps its
+ * address, as does a model endpoint only a wildcard or public web read names.
+ */
+export function openedByOwnRow(
+  found: Extract<EgressForwardFinding, { outcome: "listed" }>,
+) {
+  return (
+    found.exact ??
+    (found.allowedBy === undefined && !found.connectionOnly ? found : undefined)
+  );
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -292,15 +308,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           found.outcome === "unlisted" && found.blocked === true,
         );
       }
-      // An admin's row for a model connection's very endpoint opens it, with
-      // none of our keys, as far as that row says: a wildcard beside it adds
-      // nothing. Any other credential route keeps its address, as does a
-      // model endpoint only a wildcard or public web read names.
-      const own =
-        found.exact ??
-        (found.allowedBy === undefined && !found.connectionOnly
-          ? found
-          : undefined);
+      const own = openedByOwnRow(found);
       const direct =
         own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));

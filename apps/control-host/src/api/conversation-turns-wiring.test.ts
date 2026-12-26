@@ -109,7 +109,7 @@ test("a turn and a session are given how their person asks for a hide", async ()
     "workerStores(db, logger)",
   );
 
-  const hide = { locale: "ja", page: true } as const;
+  const hide = { locale: "ja", page: true, mention: true } as const;
   const read: string[] = [];
   const db = {
     execute: async (query: SQL) => {

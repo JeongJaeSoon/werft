@@ -75,6 +75,7 @@ import {
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
+import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -240,12 +241,7 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
-    // The session and the checkpoint revision this session's first checkpoint
-    // was copied from (session_forks); both null on every other session.
-    // Written with the row and never changed. No foreign key: the record
-    // outlives what the source keeps.
-    forkedFromSessionId: uuid("forked_from_session_id"),
-    forkedFromRevision: integer("forked_from_revision"),
+    ...beganFromColumns,
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -313,8 +309,8 @@ export const sessions = pgTable(
       .notNull()
       .default(0),
     // Every token of those same calls (input, cache writes and reads, output),
-    // whatever they cost. A provider_usage insert trigger (migration 0127)
-    // adds them, so every API build counts them. Compared against
+    // whatever they cost. The provider_usage triggers add them (a corrected
+    // row's again), so every API build counts them. Compared against
     // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()

@@ -430,18 +430,6 @@ export async function insertTurnCallIn(
 }
 
 /**
- * How long a call of no turn may stay in flight before the reconciler takes
- * its caller for gone. The caller waits CONVERSATION_CALL_TIMEOUT_MS (25 s)
- * and gives the call up itself. The proxy refuses a regrant once the token
- * expired (2 min from the issue); a regrant starts 30 s after the last one
- * ended and waits up to 12 s for the authorizer, so by its defaults an
- * exchange is cut by about 258 s from the issue (120 s, the last grant's
- * 12 s, three 30 + 12 s regrants of the grace). The provider exchange lease
- * (5 min) is past that, and is when markUnknown marks the end unknown too.
- */
-export const CONVERSATION_CALL_STALE_MS = PROVIDER_EXCHANGE_LEASE_MS;
-
-/**
  * An in-flight call ended with no report, under its budget lock: it leaves
  * the call limits' count, and its reservation stays held as of unknown end.
  */
@@ -686,7 +674,7 @@ export function createPostgresCallLedger(
           call.state === "resolved" ||
           (call.state === "timed_out" && reservation?.state === "resolved")
         ) {
-          // An operator closed it while its end was unknown: it stays closed,
+          // It was closed while its end was unknown: it stays closed,
           // and the report adds the call's one adjustment to its account,
           // and says what priced it: a report again answers with that.
           const adjusted = await settleBudgetIn(tx, {
@@ -876,7 +864,15 @@ export function createPostgresCallLedger(
         eq(conversationCalls.state, "in_flight"),
         // A turn's call streams as long as its turn runs.
         isNull(conversationCalls.conversationTurnId),
-        sql`${conversationCalls.startedAt} < ${fromDbNow(-CONVERSATION_CALL_STALE_MS)}`,
+        // Its caller waits CONVERSATION_CALL_TIMEOUT_MS (25 s) and gives the
+        // call up itself. The proxy refuses a regrant once the token expired
+        // (2 min from the issue); a regrant starts 30 s after the last one
+        // ended and waits up to 12 s for the authorizer, so by its defaults an
+        // exchange is cut by about 258 s from the issue (120 s, the last
+        // grant's 12 s, three 30 + 12 s regrants of the grace). The exchange
+        // lease (5 min) is past that, and is when markUnknown marks the end
+        // unknown too.
+        sql`${conversationCalls.startedAt} < ${fromDbNow(-PROVIDER_EXCHANGE_LEASE_MS)}`,
       );
       const found = await db
         .select({
@@ -941,9 +937,8 @@ export function createPostgresCallLedger(
  * How many holders of calls in flight whose end is unknown there are, a turn
  * for all its calls and a call of no turn for itself, leaving out the turns
  * `counted` is true of. Each holds a conversation cell until its calls are
- * settled by a late report, resolved by an operator, or settled by the
- * reconciler once a turn ended, or for a sized call of no turn once it is
- * past its lease and PROVIDER_CALL_MAX_MS (settleDeadUnknownBudget).
+ * settled by a late report or closed by the reconciler
+ * (settleDeadUnknownBudget).
  */
 export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
   SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int

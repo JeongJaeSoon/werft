@@ -147,6 +147,8 @@ export type SetSessionShareResult =
   | { outcome: "not_found" | "invalid_target" | "actor_inactive" }
   /** A preview session, which no one widens past its creator. */
   | { outcome: "preview_fixed" }
+  /** Handed work, seen as the session that handed it on is. */
+  | { outcome: "handed_fixed" }
   /** A private_channel session, whose channel alone says who sees it. */
   | { outcome: "channel_fixed" }
   /**

@@ -84,9 +84,13 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
   nextRunAt: (routine.nextRunAt ?? Date.now()) + DAY,
 });
 
-/** A routine (look-around on the world's agent unless told) with a run at the session's first turn. */
+/**
+ * A routine (look-around on the world's agent unless told) with a run at the
+ * session's first turn, opened at its time or by a person.
+ */
 async function routineRun(
   overrides: Partial<RoutineCreateInput> = {},
+  opened: "at its time" | "by a person" = "at its time",
 ): Promise<{ routineId: string; runId: string }> {
   const store = createPostgresRoutineStore(db);
   const routine = await store.create(
@@ -96,15 +100,34 @@ async function routineRun(
       ...overrides,
     }),
   );
-  const claim = await store.claim(startDue, { routineId: routine.id });
-  if (claim?.run == null) throw new Error("no run");
-  await store.attachRunSession(claim.run.id, {
+  const runId =
+    opened === "at its time"
+      ? (await store.claim(startDue, { routineId: routine.id }))?.run?.id
+      : await runByHand(routine.id);
+  if (runId === undefined) throw new Error("no run");
+  await store.attachRunSession(runId, {
     sessionId: world.sessionId,
     sessionTokensAtStart: 0,
     turnSequence: 1,
     noticeTs: null,
   });
-  return { routineId: routine.id, runId: claim.run.id };
+  return { routineId: routine.id, runId };
+}
+
+async function runByHand(routineId: string): Promise<string | undefined> {
+  const run = await createPostgresRoutineStore(db).runNowAudited(
+    world.workspaceId,
+    routineId,
+    { block: null, marks: [] },
+    {
+      principal: { ownerId: world.workspaceId },
+      receiptId: crypto.randomUUID(),
+      teamChangedAt: null,
+    },
+  );
+  return typeof run === "object" && run !== null && "runId" in run
+    ? run.runId
+    : undefined;
 }
 
 async function turn(
@@ -524,32 +547,37 @@ describe("a look-around run's turn", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("a change it reports later than now counts as now, so an early-expired proposal is not made again", async () => {
-    const { routineId, runId } = await routineRun();
-    const attemptId = crypto.randomUUID();
-    await turn("running", attemptId, { kind: "routine", id: routineId });
-    // Expired by a press before its time, so its expiry is still ahead.
-    await db.insert(taskProposals).values({
-      id: crypto.randomUUID() as TaskProposalId,
-      workspaceId: world.workspaceId,
-      agentId: world.agentId,
-      sourceKind: "look_around",
-      routineRunId: runId,
-      targetKey: JSON.stringify([ISSUES.id, "number", 7]) as never,
-      draft: { goal: "g", doneWhen: "d", repository: null },
-      state: "expired",
-      openedAt: new Date(Date.now() - DAY),
-      expiresAt: new Date(Date.now() + 3_600_000),
-      endedAt: new Date(),
-    });
-    expect(
-      await store().propose(
-        callOf(attemptId),
-        proposal({ change: { at: Date.now() + 2 * 3_600_000, undated: "" } }),
-      ),
-    ).toEqual({ outcome: "skipped", reason: "expired_without_change" });
-    expect(await rows()).toHaveLength(1);
-  });
+  test.each(["at its time", "by a person"] as const)(
+    "a change it reports later than now counts as now, so a run opened %s does not make an early-expired proposal again",
+    async (opened) => {
+      const { routineId, runId } = await routineRun({}, opened);
+      const attemptId = crypto.randomUUID();
+      await turn("running", attemptId, { kind: "routine", id: routineId });
+      // Expired by a press before its time, so its expiry is still ahead.
+      await db.insert(taskProposals).values({
+        id: crypto.randomUUID() as TaskProposalId,
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sourceKind: "look_around",
+        routineRunId: runId,
+        targetKey: JSON.stringify([ISSUES.id, "number", 7]) as never,
+        draft: { goal: "g", doneWhen: "d", repository: null },
+        state: "expired",
+        openedAt: new Date(Date.now() - DAY),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        endedAt: new Date(),
+      });
+      expect(
+        await store().propose(
+          callOf(attemptId),
+          proposal({
+            change: { at: Date.now() + 2 * 3_600_000, undated: "" },
+          }),
+        ),
+      ).toEqual({ outcome: "skipped", reason: "expired_without_change" });
+      expect(await rows()).toHaveLength(1);
+    },
+  );
 });
 
 describe("any other turn", () => {

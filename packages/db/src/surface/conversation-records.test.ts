@@ -15,9 +15,11 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { turnAnswerTexts } from "../conversations/input-texts.ts";
+import { createPostgresHandoffStore } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -31,10 +33,12 @@ import {
 } from "../testing/earlier-record-deletes.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   finishEarlierRecordDeletes,
   removeConversationRecords,
 } from "./conversation-records.ts";
+import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const WORKSPACE = randomUUID();
@@ -449,6 +453,74 @@ describe("a delete of a conversation's records", () => {
     });
     expect(await texts()).toEqual(["since"]);
     expect(await turnIds()).toEqual([since.turnId]);
+  });
+
+  test("work its turns handed to other agents ends and keeps no words; another conversation's goes on", async () => {
+    const asker = randomUUID();
+    await client.query(
+      "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'Asker')",
+      [asker, `${asker}@example.com`],
+    );
+    const receiver = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: WORKSPACE }),
+    );
+    const store = createPostgresHandoffStore(db, {
+      goesOn: () => sql<boolean>`false`,
+      placeOf: slackSessionPlaceParticipation.place,
+      conversationTurnRuns: async () => true,
+      onError: (_, error) => {
+        throw error;
+      },
+    });
+    for (const place of [DELETED, KEPT]) {
+      const { turnId } = await answered(place, "handed on");
+      const made = await store.hand({
+        workspaceId: WORKSPACE,
+        giverAgentId: AGENT,
+        receiverAgentId: receiver.agentId,
+        giver: {
+          at: "conversation",
+          conversationId: place.id,
+          topicId: place.topic,
+          turnId,
+          earlierTurnIds: [],
+          sourceTs: "1700000001.000001",
+          shareScope: null,
+          sources: null,
+          textAuthors: [],
+        },
+        asker: { userId: asker, auth: null },
+        personWroteAt: new Date(),
+        toldChannels: null,
+        title: "The numbers",
+        request: { text: "Add them up.", key: "call" },
+      });
+      expect(made.outcome).toBe("handed");
+    }
+    await removeConversationRecords(db, {
+      conversationId: DELETED.id,
+      upTo: new Date(Date.now() + 1_000).toISOString(),
+    });
+    const { rows } = await client.query(
+      `SELECT h.conversation_id, h.state, h.title, m.body
+       FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
+       ORDER BY h.created_at`,
+    );
+    expect(rows).toEqual([
+      {
+        conversation_id: DELETED.id,
+        state: "ended",
+        title: null,
+        body: null,
+      },
+      {
+        conversation_id: KEPT.id,
+        state: "opening",
+        title: "The numbers",
+        body: "Add them up.",
+      },
+    ]);
   });
 
   describe("what a delete by an earlier release left", () => {

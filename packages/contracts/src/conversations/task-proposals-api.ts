@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import {
   agentIdSchema,
@@ -72,6 +73,7 @@ export const openTaskProposalSchema = z
           .object({
             channel_id: slackChannelIdSchema,
             name: z.string().nullable(),
+            is_private: channelNameWithheldSchema,
           })
           .strict(),
       )

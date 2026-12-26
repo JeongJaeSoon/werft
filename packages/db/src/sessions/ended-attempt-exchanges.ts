@@ -7,13 +7,15 @@ import {
   type ProviderUsage,
   priceSettledUsage,
 } from "@werft-ai/platform";
+import { eq } from "drizzle-orm";
 import {
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { recordProviderUsageIn } from "./worker-unit-of-work.ts";
+import { providerExchanges } from "../schema.ts";
+import { recordProviderUsageIn } from "./usage-report.ts";
 
 /** One call of an ended attempt the reconciler settled as estimated. */
 export type EndedAttemptSettledLine = {
@@ -34,8 +36,8 @@ export type EndedAttemptSettledLine = {
  * it the reserve stays held for good and the session's later calls are
  * refused for spend it never made. Judged again under the exchange's lock, so
  * a report or another pass that came meanwhile settles it once; a report
- * after this one is refused as a conflict and adds nothing. A dry run says
- * what would be settled, priced as a metered session's, and changes nothing.
+ * after this one replaces the estimate. A dry run says what would be settled,
+ * priced as a metered session's, and changes nothing.
  */
 export async function settleEndedAttemptExchanges(
   db: Database,
@@ -103,6 +105,42 @@ export async function settleEstimatedIn(
       pricedBy: recorded.pricedBy,
     },
   };
+}
+
+/**
+ * Settles a call whose end stayed unknown at `costUsd`, what its budget held,
+ * as a report of its whole reserve would: the session's cost and the budget
+ * then say the same. In the caller's transaction, under the exchange's lock.
+ * False when no open row of the call is left.
+ */
+export async function settleAtHeldIn(
+  tx: Database,
+  call: { exchangeId: string; costUsd: number },
+): Promise<boolean> {
+  const [row] = await tx
+    .select({
+      sessionId: providerExchanges.sessionId,
+      attemptId: providerExchanges.attemptId,
+      reserve: providerExchanges.reserve,
+    })
+    .from(providerExchanges)
+    .where(eq(providerExchanges.exchangeId, call.exchangeId));
+  if (!row) return false;
+  const usage = { ...row.reserve, estimated: true };
+  const recorded = await recordProviderUsageIn(tx, {
+    exchangeId: call.exchangeId,
+    sessionId: row.sessionId,
+    attemptId: row.attemptId,
+    usage,
+    priceFor: (session) => ({
+      ...chargeSettledUsage(usage, session),
+      ...(session.unmetered
+        ? { convertedUsd: call.costUsd }
+        : { costUsd: call.costUsd }),
+    }),
+    priceVersion: PRICE_VERSION,
+  });
+  return recorded.outcome === "recorded" || recorded.outcome === "replayed";
 }
 
 function dryLine(row: {

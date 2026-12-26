@@ -1542,11 +1542,16 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     // Saved instructions that differ are looked at once, though nothing
     // changed; the same ones saved again are not.
     const save = (instructions: string) =>
-      createPostgresRoutineStore(db).saveInstructionsAudited(
+      createPostgresRoutineStore(db).saveAudited(
         fixture.workspaceId,
         routine.id,
-        instructions,
-        { principal: fixture.owner, receiptId: randomUUID() },
+        { instructions },
+        {
+          principal: fixture.owner,
+          receiptId: randomUUID(),
+          operation: "save_routine_instructions",
+          teamChangedAt: null,
+        },
       );
     for (const [instructions, opens] of [
       [INSTRUCTIONS, false],

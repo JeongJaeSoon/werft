@@ -406,9 +406,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         text,
         ...(blocks === undefined ? {} : { blocks }),
       });
-    // An empty list takes an earlier update's blocks off a labelled post.
+    // An empty list takes an earlier update's blocks off a labelled post, and
+    // off a line of handed-on work, which may show words no longer to be read.
     const textOnly =
-      label === undefined && claim.body.progress === undefined ? undefined : [];
+      label === undefined &&
+      claim.body.progress === undefined &&
+      claim.kind !== "handoff_line"
+        ? undefined
+        : [];
     let edited = await edit(
       presentation.kind === "blocks" ? presentation.blocks : textOnly,
     );
@@ -428,7 +433,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const refused = editRefusal(edited);
     if (refused === null) return edited;
-    if (refused === "frozen" || progress.reposted) return "stopped";
+    // A line of handed-on work may show words, which go into a post known to
+    // stand alone: one that Slack lost is not put up again.
+    if (
+      refused === "frozen" ||
+      progress.reposted ||
+      claim.kind === "handoff_line"
+    ) {
+      return "stopped";
+    }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };
@@ -675,7 +688,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       const settle = slackOutboxSettleFor(
         attempts,
         response,
-        claim.kind === "progress",
+        claim.progressKey != null,
       );
       return outcomeOf(
         edited &&

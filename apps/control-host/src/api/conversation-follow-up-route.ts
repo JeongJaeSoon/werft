@@ -5,6 +5,7 @@ import {
 import { conversationWaitToolArgsSchema } from "@werft-ai/contracts/conversation-waits";
 import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import {
+  type ConversationHandoffTools,
   type ConversationWaitTool,
   type FollowUpTool,
   SessionServiceError,
@@ -19,6 +20,7 @@ import {
 
 export type FollowUpToolCall = Pick<FollowUpTool, "call">;
 export type WaitToolCall = Pick<ConversationWaitTool, "call">;
+export type HandoffToolCall = Pick<ConversationHandoffTools, "call">;
 
 type Runtime = {
   /** Refuses a token used by another process than the one it was given to. */
@@ -80,6 +82,43 @@ export function registerFollowUpToolRoute(
         turnId: body.turn_id,
         leaseId: body.lease_id,
         args: body.args,
+      });
+      switch (answered.outcome) {
+        case "unknown_turn":
+        case "not_holder":
+        case "lease_expired":
+          throw turnRefused(answered.outcome);
+        default:
+          return jsonWithSchema(context, response, answered);
+      }
+    },
+  );
+}
+
+/** The tools that hand work on judge their own arguments, for the model to mend. */
+export function registerHandoffToolRoute(
+  router: ApiRouter,
+  handoffs: HandoffToolCall | undefined,
+  runtime: Runtime,
+): void {
+  router.post(
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/handoff-tool`,
+    async (context) => {
+      const { request, response } =
+        CONVERSATION_RUNTIME_ROUTES["/handoff-tool"];
+      const body = await parseJsonBody(context, request);
+      await runtime.ownProcess(context, body.runtime_id);
+      if (handoffs === undefined) {
+        return jsonWithSchema(context, response, NO_TOOL);
+      }
+      const answered = await handoffs.call({
+        runtimeId: body.runtime_id,
+        ...runtime.caller(context),
+        turnId: body.turn_id,
+        leaseId: body.lease_id,
+        tool: body.tool,
+        args: body.args,
+        requestId: context.get("requestId"),
       });
       switch (answered.outcome) {
         case "unknown_turn":

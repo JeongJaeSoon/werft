@@ -620,7 +620,7 @@ export function NewAgentFlow({
                 </Notice>
                 <FlowBudgetBanner agentId={context.agentId} />
                 <Suspense fallback={<Skeleton label={t("slack.working")} />}>
-                  <SlackConnect agentId={context.agentId} />
+                  <SlackConnect agentId={context.agentId} name={context.name} />
                 </Suspense>
                 <StepFooter>
                   <LaterLink agentId={context.agentId} />

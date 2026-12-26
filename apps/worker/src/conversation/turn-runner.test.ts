@@ -296,7 +296,7 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
 const live = () => new AbortController().signal;
 
 test("a new session's engine is told how the turn's person asks for a hide", async () => {
-  const hide_ask = { locale: "ja", page: false } as const;
+  const hide_ask = { locale: "ja", page: false, mention: true } as const;
   const carried = scripted([said("ok"), ended(), ended()]);
   await runnerOf(carried.module).run(
     conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),
@@ -691,6 +691,7 @@ describe("a conversation turn of an input tried before", () => {
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
         waitTool: async () => ({ outcome: "none_set" }),
+        handoffTool: async () => ({ outcome: "turn_not_held" }),
       }),
     });
 
@@ -1176,6 +1177,23 @@ describe("a conversation turn's repository read tools", () => {
     const given = { ...own(), wait_tools: ["wait_for", "a_later_wait"] };
     expect((await runner.run(given, live())).outcome).toBe("completed");
     const tools = [...READS, "wait_for", ...OWN];
+    expect(toolsOf(seen)).toEqual(tools);
+    expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
+  });
+
+  test("a turn given tools that hand work on has each as the control host describes it, and the topic's next turn without them goes on in no session that has", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const tool = {
+      name: "a_tool_of_the_control_hosts",
+      description: "Hands work on.",
+      input_schema: { type: "object" },
+    };
+    const given = { ...own(), handoff_tools: [tool] };
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const tools = [...READS, tool.name, ...OWN];
     expect(toolsOf(seen)).toEqual(tools);
     expect(seen.start?.config.tools).toEqual(named(tools));
     await runner.run({ ...own(), topic_session: "keep" }, live());

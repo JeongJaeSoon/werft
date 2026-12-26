@@ -855,15 +855,14 @@ grep -E '\((pass|fail|skip)\)' "$EVIDENCE/ci-<job>.log" | grep -F '<test name>'
 
 ## P-CONVERSATION-RUNTIME — 대화 런타임의 턴 하나
 
-전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고, 대화 스위치를 `on`까지 올린 뒤 멘션 하나를 보낸다. DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
+전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고 멘션 하나를 보낸다. 런타임이 있으면 에이전트는 몇 초 안에 저절로 부르면 답하게 된다(rollout `on`). DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
 
 ```sh
 # Actor: stack operator. a0_event·a0_mock·a0_sql은 P-A0의 것.
 PUB=$(a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[{name:"t2-runtime", bot_member:true, user_ids:["U0MOCK"]}]}')" | jq -r '.channels[0].id')
 ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$PUB\",\"mode\":\"on\",\"home\":true}"
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | tail -1
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | tail -1
+ap_web GET "/v1/agents/$AID/slack/proactive" | head -1   # switches_mention_path:false면 부르면 답한다
 a0_event "$AID" mention "$PUB" 2 "" 'GATE-SPEC {"id":"t2-verify","steps":[{"tool":"mcp__conversation__reply","input":{"body":"conversation runtime verify","reason":"asked directly"}}],"final":"done"}'
 a0_settle; sleep 5
 ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn
@@ -894,10 +893,8 @@ ap_as owner
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-off-1","body":"hello while off"}'
 ap_compose exec -T postgres psql -U postgres -d sessions -tA -c "select (select count(*) from conversations where agent_id='$AID'), (select count(*) from conversation_inputs where agent_id='$AID'), (select count(*) from conversation_turns where agent_id='$AID' and origin='m2')"
-# 2) 켜고 스위치를 shadow → on으로 올린 뒤 답하는 대본을 쓴다.
+# 2) 켜고 답하는 대본을 쓴다. 에이전트는 런타임이 있으면 저절로 부르면 답한다.
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
-ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}'
 SPEC='GATE-SPEC {"id":"t3-webdm","steps":[{"tool":"mcp__conversation__reply","input":{"body":"web dm answer","reason":"asked directly"}}],"final":"done"}'
 ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg b "$SPEC" '{topic_id:null,client_message_id:"t3-on-1",body:$b}')"
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {source, mirror, not_started, turns: [.turns[] | {attempt, state, decision, end_reason, answer}]}]'
@@ -915,7 +912,8 @@ ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns: [.turns[] | {state, waiting, end_reason}]}]'
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":false}'
 ap_web GET "/v1/agents/$AID/dm/topics/<topic_id>" | head -1 | jq -c '[.messages[] | {not_started, turns: [.turns[] | {state, end_reason}]}]'
-# 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다.
+# 5) 턴이 서지 않은 글: 스위치 shadow에서 쓰고 개인 대화를 끈다. 런타임이 있는 동안 내린 스위치는
+# 몇 초 안에 다시 on이 되므로, 4에서 런타임을 멈춘 지 3분 20초가 지난 뒤에 한다.
 ap_web PUT "/v1/agents/$AID/dm/settings" '{"dm_enabled":true}'
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}'
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-shadow","body":"written in shadow"}'

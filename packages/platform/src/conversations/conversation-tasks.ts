@@ -27,6 +27,7 @@ import {
   type UsableRepository,
   usableRepositories,
 } from "../catalog/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -35,7 +36,6 @@ import type {
 } from "../surface/ports/session-link-store.ts";
 import type { AnswerParts, AskedWords } from "./answer-words.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -612,9 +612,13 @@ function withAskedBack(message: string, askedBack: string | undefined) {
   return fitsSessionMessage(whole) ? whole : message;
 }
 
-/** The server's word to a session on what of its reading a search found. */
+/**
+ * The server's word to a session on what of its reading a search found. The
+ * channels are links by id: the text is kept, and a name in it would be read
+ * later by those a channel made private is not named to.
+ */
 function foundNote({ search, found_at }: AnswerChannelsRead): string {
-  const channels = search.map(({ id, name }) => `#${name ?? id}`).join(", ");
+  const channels = search.map(({ id }) => `<#${id}>`).join(", ");
   const at = found_at?.slice(0, 16).replace("T", " ");
   return `Part of the reading above was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }

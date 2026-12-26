@@ -22,6 +22,7 @@ import {
   type AuthorizationPolicy,
   type ConversationHidingService,
   type ConversationThreadReader,
+  channelNameGate,
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
@@ -80,6 +81,7 @@ export function conversationConsoleRoutes(deps: {
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
+  startChannels: SessionStartChannels;
   stoppedWaits: StoppedWaitService;
   endingNotices: EndingNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
@@ -137,6 +139,7 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
     postTexts,
     store: dms,
+    channelNames: channelNameGate(deps.startChannels),
   });
   // A message's first try starts here; the Slack role's pass ends it and
   // writes its next tries.

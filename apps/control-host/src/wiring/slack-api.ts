@@ -40,6 +40,7 @@ import {
   type ChannelMemberStore,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  channelNameGate,
   createSessionStop,
   createSurfaceBindingService,
   createTaskClose,
@@ -68,6 +69,7 @@ import {
   consolePostTexts,
 } from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
+import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
@@ -110,6 +112,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
@@ -478,7 +481,10 @@ export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
 }
 
 export interface SlackServicesStageDeps {
-  authorization: Param<typeof createSlackSecretService>["authorization"];
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "authorization" | "channelMembers"
+  >;
   appStore: SlackBotStageDeps["appStore"];
   secrets: SlackBotStageDeps["secrets"];
   config: SlackConfigStage;
@@ -625,7 +631,8 @@ export function inboxWithRequestTrace(
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
-  const { appStore, secrets, config, authorization } = deps;
+  const { appStore, secrets, config } = deps;
+  const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
     store: secrets(),
@@ -644,6 +651,7 @@ export function wireSlackServices(
     apps: appStore,
     secrets: secrets(),
     api: deps.botApi,
+    members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
   const lastNotice = createSlackLastNotice({
@@ -773,6 +781,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     waits: slackWaitTurner({ ...deps, links }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
+    handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
       inbox: inboxWithRequestTrace(
@@ -799,6 +808,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
 export function wireSlackPresses(
   deps: Omit<SlackInteractionsStageDeps, "answerPress" | "stops" | "tasks"> &
     Parameters<typeof slackApiOptions>[0] & {
+      startChannels: SessionStartChannels;
       interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
     },
 ) {
@@ -810,6 +820,7 @@ export function wireSlackPresses(
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
+    channelNames: channelNameGate(deps.startChannels),
   });
   return {
     interactions: wireSlackInteractions({

@@ -156,6 +156,7 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  editRoutineRequestSchema,
   effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
@@ -163,6 +164,7 @@ import {
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
+  egressRequestFileQuerySchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   endingNoticeParamsSchema,
@@ -297,6 +299,7 @@ import {
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
+  listSessionHandoffsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
   listSessionPushesResponseSchema,
@@ -488,6 +491,7 @@ import {
   routineDetailSchema,
   routineIdParamsSchema,
   routineReceiptResponseSchema,
+  runRoutineResponseSchema,
   type SessionScope,
   SLACK_APP_APPROVALS_PAGE_SIZE,
   SLACK_INSTALL_STATE_TTL_SECONDS,
@@ -716,6 +720,7 @@ const requestComponents = {
   RearmSessionWaitRequest: rearmSessionWaitRequestSchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
+  EgressRequestFileQuery: egressRequestFileQuerySchema,
   ListEgressRequestsQuery: listEgressRequestsQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
   ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
@@ -1109,6 +1114,7 @@ const responseComponents = {
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
   ListSessionCheckpointsResponse: listSessionCheckpointsResponseSchema,
+  ListSessionHandoffsResponse: listSessionHandoffsResponseSchema,
   ListTurnToolCallsResponse: listTurnToolCallsResponseSchema,
   ListAgentsResponse: listAgentsResponseSchema,
   CountAgentsResponse: countAgentsResponseSchema,
@@ -1306,6 +1312,8 @@ const responseComponents = {
   SetRoutineChannelsRequest: setRoutineChannelsRequestSchema,
   SetRoutineChannelsResponse: setRoutineChannelsResponseSchema,
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
+  EditRoutineRequest: editRoutineRequestSchema,
+  RunRoutineResponse: runRoutineResponseSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
@@ -1665,6 +1673,7 @@ const EXAMPLE_ROUTINE = {
   consecutive_misses: 0,
   created_by_user_id: EXAMPLE_USER_ID,
   created_at: "2026-12-14T02:10:00.000Z",
+  revision: 0,
 };
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
@@ -1793,8 +1802,6 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
   host: "registry.npmjs.org",
   port: 443,
   network: "public",
-  first_allowed_at: "2026-12-08T09:12:44.000Z",
-  last_at: "2026-12-11T02:40:05.000Z",
   connections: 412,
   bytes_sent: 183_204,
   bytes_received: 25_839_117,
@@ -1802,15 +1809,21 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
 const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
   ...EXAMPLE_EGRESS_ACCESS_LINE,
   agent_id: EXAMPLE_AGENT_ID,
+  first_on: "2026-12-08",
+  last_on: "2026-12-11",
   turns: 3,
 };
+const EGRESS_REQUEST_FILE =
+  "It is UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A path is cut at its `?`. The requests of sessions the caller may not view are not in it, not even as a total. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one.";
 const EXAMPLE_EGRESS_REQUEST = {
   id: "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
   agent_id: EXAMPLE_AGENT_ID,
+  agent_name: "Release helper",
   session_id: "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
   turn_id: "3",
   requester_kind: "user",
   requester_id: "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+  requester_name: "Kim Minji",
   connection_id: "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
   connection_name: "Metrics",
   identity: null,
@@ -2452,14 +2465,14 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   endpoint: "https://api.anthropic.com",
   billing: "per_token",
   auth_kind: "api_key",
-  models: ["claude-sonnet-5", "claude-haiku-5-5"],
+  models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
   model_families: null,
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
   disabled_at: null,
   model_billing: [
     {
-      model: "claude-sonnet-5",
+      model: "claude-sonnet-5-6",
       billing: "per_token",
       basis: "table",
       changed_by: null,
@@ -2527,10 +2540,10 @@ const EXAMPLE_SESSION_SUMMARY = {
     kind: "claude_agent_sdk",
     version: "0.2.1",
     connection_id: "anthropic-main",
-    model: "claude-sonnet-5",
+    model: "claude-sonnet-5-6",
     permission_mode: "auto",
   },
-  model: "claude-sonnet-5",
+  model: "claude-sonnet-5-6",
   repository_id: "sample-app",
   repository: {
     id: "sample-app",
@@ -4171,7 +4184,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List the Slack apps this console made in the workspace",
     description:
-      "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. Admins only; API keys are refused.",
+      "Every agent app and the account-link app the platform made here and still keeps (`creating`, `created` or `deleting`): the link app first, then agent apps by agent name. Manual apps and ones failed, abandoned or deleted are left out. Each agent app names its agent and whether the agent's bot is installed now. `left_in_slack` has the apps closed here that Werft could not take out of Slack and no longer tries to: an admin deletes each there, then calls `POST /v1/workspaces/{id}/slack/apps/{app_id}/cleanup`. One whose `secrets.slack_bot_token` is still stored has a bot token Slack did not confirm revoked, which may still work until the app is deleted. Admins only; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -4189,6 +4202,7 @@ export const API_ROUTE_DECLARATIONS = [
             },
           },
         ],
+        left_in_slack: [],
       },
     },
     errors: [401, 403, 404, 503],
@@ -4559,13 +4573,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Delete one of the workspace's Slack apps",
     description:
-      "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. A bot token that does not open on this server (sealed under another master key, or its stored value is damaged) does not stop the delete: it is dropped unopened like the other secrets, `auth.revoke` is never sent and is named failed, and `slack_cleanup.bot_token_unreadable` and the receipt's `bot_token_unreadable` are true: revoke the token in the app's settings in Slack. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.",
+      "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets but the bot token are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then Slack is asked to revoke the bot token (`auth.revoke`), which is dropped once Slack no longer takes it, and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps. While `slack_cleanup.retrying` is true Werft tries them again on its own, four more times over about three hours, a restart of the server included; false means an admin deletes the app in Slack's app management page and then calls `POST /v1/workspaces/{id}/slack/apps/{app_id}/cleanup`, which is where it stops at once when Slack refuses the delete or no config token works. Only when the revoke then got no answer is it tried again as often, alone, before the admin is waited for. While `auth.revoke` is among the failed steps the token may still work; deleting the app in Slack ends it too. Each try's outcome replaces the receipt's `slack_cleanup`. A bot token that does not open on this server (sealed under another master key, or its stored value is damaged) does not stop the delete: it is dropped unopened like the other secrets, `auth.revoke` is never sent and is named failed, and `slack_cleanup.bot_token_unreadable` and the receipt's `bot_token_unreadable` are true: revoke the token in the app's settings in Slack. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.",
     auth: "session",
     success: {
       status: 200,
       schema: "DeleteSlackAppResponse",
       description:
-        "Closed in Werft; the app as now stored, its secrets dropped. `slack_cleanup` is what Slack's side came to, null when the app was already deleted (nothing is tried again).",
+        "Closed in Werft; the app as now stored. `slack_cleanup` is what Slack's side came to, null when the app was already deleted.",
       example: {
         slack_app: {
           ...EXAMPLE_SLACK_APP,
@@ -4596,11 +4610,39 @@ export const API_ROUTE_DECLARATIONS = [
           failed_steps: [],
           message: null,
           bot_token_unreadable: false,
+          retrying: false,
         },
       },
     },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["SLACK_APP_CREATING"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
+    operationId: "recheckDeletedSlackApp",
+    tag: "Workspace settings",
+    summary: "Check a deleted Slack app again after removing it in Slack",
+    description:
+      "For an app in `left_in_slack` of `GET /v1/workspaces/{id}/slack/apps`: an admin deletes it in Slack's app management page, then calls this. Slack is asked once more to revoke the bot token and to delete the app, and an app Slack says is not there counts as done, whichever Slack user's config token asked. What fails without an answer is tried again on its own; what Slack refuses waits for the admin again. Writes a `recheck_slack_app_delete` receipt with the outcome. When nothing waits for an admin, nothing is tried and `slack_cleanup` is null. Admins only; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeleteSlackAppResponse",
+      description: "What the try came to.",
+      example: {
+        slack_app: { ...EXAMPLE_SLACK_APP, state: "deleted" },
+        slack_cleanup: {
+          outcome: "done",
+          failed_steps: [],
+          message: null,
+          bot_token_unreadable: false,
+          retrying: false,
+        },
+      },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -5275,7 +5317,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution settings for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`audit_export_enabled\` (default false) copies the installation's audit rows to the object store under \`audit-log/\`, those from before it was turned on too; saving true answers 400 (\`details.reason_code: object_store_disabled\`) where this API has no object store. \`audit_export\` is not a setting: how that copy stands. Its \`state\` is \`off\`, \`unavailable\` (no object store), \`waiting\` (on, and the reconciler has said nothing for 10 minutes), \`running\` or \`stopped\` (on, and nothing goes out since \`stopped_since\`), and \`reason\` says why it is unavailable or stopped: \`object_store_disabled\`, \`key_missing\` or \`key_differs\` (the reconciler has no export key, or not the one the database holds: run the migrate step again), \`object_store_failed\`, or \`rows_failed\` (the rows of some table could not be read or confirmed; the others go out). \`waiting_rows\` are the rows not copied yet (null while it is off), without those from before the start still to be counted while \`reading_earlier_rows\`. Absent from an API older than it. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. \`workspace_reuse\` is whether a session that rested comes back to the workspace volume it left where that still matches its checkpoint; off, no volume is marked and no mark is used. Read at each claim and each worker exit; absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`audit_export_enabled\` (default false) copies the installation's audit rows to the object store under \`audit-log/\`, those from before it was turned on too; saving true answers 400 (\`details.reason_code: object_store_disabled\`) where this API has no object store. \`audit_export\` is not a setting: how that copy stands. Its \`state\` is \`off\`, \`unavailable\` (no object store), \`waiting\` (on, and the reconciler has said nothing for 10 minutes), \`running\` or \`stopped\` (on, and nothing goes out since \`stopped_since\`), and \`reason\` says why it is unavailable or stopped: \`object_store_disabled\`, \`key_missing\` or \`key_differs\` (the reconciler has no export key, or not the one the database holds: run the migrate step again), \`object_store_failed\`, or \`rows_failed\` (the rows of some table could not be read or confirmed; the others go out). \`waiting_rows\` are the rows not copied yet (null while it is off), without those from before the start still to be counted while \`reading_earlier_rows\`. Absent from an API older than it. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. \`workspace_reuse\` is whether a session that rested comes back to the workspace volume it left where that still matches its checkpoint; off, no volume is marked and no mark is used. Read at each claim and each worker exit; absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. What an agent asks back about work another agent handed it is waited for as long. A session's \`permission_wait\` only shortens the first two. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
     auth: "session",
     success: {
       status: 200,
@@ -6626,7 +6668,7 @@ export const API_ROUTE_DECLARATIONS = [
             turn_id: "4",
             attempt_id: "att_01",
             committed_at: "2026-10-11T08:20:00Z",
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             current: true,
             retired: false,
             collected: false,
@@ -6668,6 +6710,69 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/handoffs",
+    operationId: "listSessionHandoffs",
+    tag: "Sessions",
+    summary: "The work agents handed each other in the session",
+    description:
+      "Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, and only `message_count` tells how much was said. An agent the caller is not told of has `agent_id` and `name` null and `agent_hidden` true. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.",
+    scope: "read",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListSessionHandoffsResponse",
+      description: "The session's handoffs as they stand now.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        received: null,
+        given: [
+          {
+            id: "5d1c8e2a-7f40-4b9d-8e63-0a2b4c6d8e1f",
+            state: "ended",
+            end_reason: "done",
+            readable: true,
+            title: "Release notes for 3.21",
+            giver: {
+              agent_id: EXAMPLE_AGENT_ID,
+              name: "Release helper",
+              session_id: EXAMPLE_SESSION_ID,
+              session_title: "Prepare 3.21",
+              turn_id: "1",
+            },
+            receiver: {
+              agent_id: "2b7e9c14-3a5d-4f80-9c21-6d8e0f1a2b3c",
+              name: "Docs keeper",
+              session: {
+                id: "9e3a5c71-0b2d-4f68-8a94-1c3e5d7f9b20",
+                status: "idle",
+                cost_usd: "0.580000",
+              },
+            },
+            created_at: "2026-10-11T08:00:09Z",
+            ended_at: "2026-10-11T08:14:30Z",
+            message_count: 2,
+            messages: [
+              {
+                id: "71f0a3c5-8d2e-4b6a-9c17-5e4d3f2a1b09",
+                kind: "request",
+                text: "Draft the release notes for 3.21. Customer-visible changes only.",
+                created_at: "2026-10-11T08:00:09Z",
+              },
+              {
+                id: "82a1b4d6-9e3f-4c7b-8d28-6f5e4a3b2c10",
+                kind: "result",
+                text: "The draft is written: 9 changes customers will see.",
+                created_at: "2026-10-11T08:14:30Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
   },
   {
     method: "post",
@@ -7412,7 +7517,14 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "ListSessionEgressAccessesResponse",
       description: "A page of the addresses the session reached.",
       example: {
-        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        items: [
+          {
+            ...EXAMPLE_EGRESS_ACCESS_LINE,
+            first_allowed_at: "2026-12-08T09:12:44.000Z",
+            turn_id: "2",
+            last_at: "2026-12-11T02:40:05.000Z",
+          },
+        ],
         next_cursor: null,
       },
     },
@@ -8649,7 +8761,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Delete an agent",
     description:
-      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
+      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its Slack app stays in Slack, cut off from Werft: call `deleteSlackApp` before this to delete the app too, along with what came from Slack through it. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. Writing to GitHub from them (a push, a pull request, a comment, a review, a merge or a workflow run) is refused the same way, a push approved before the deletion included. Their title and sharing can still change. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
     auth: "session",
     success: {
       status: 200,
@@ -8805,9 +8917,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "Metrics API",
@@ -8855,7 +8966,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -8872,7 +8982,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List API connections",
     description:
-      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8883,7 +8993,13 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c1",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: true,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8894,9 +9010,13 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: true,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
-            last_used_at: null,
+            updated_by_name: "Kim Minji",
+            last_used_on: "2026-12-20",
+            used_by: [{ agent_id: EXAMPLE_AGENT_ID, name: "Release helper" }],
+            replaced_by: [],
           },
         ],
       },
@@ -8911,9 +9031,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List an agent's API connections",
     description:
-      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand, never without a saved key (`has_key`), and in `closes_on_delete` whether deleting the connection would close it to the agent. `last_used_on` is the UTC date the key last went out for this agent. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "ListAgentApiConnectionsResponse",
@@ -8923,7 +9042,14 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c2",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: false,
+                open: false,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8934,8 +9060,11 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: false,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            updated_by_name: "Kim Minji",
+            last_used_on: null,
             level: "agent",
             overridden: false,
           },
@@ -8952,9 +9081,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Register an API connection for an agent",
     description:
-      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "METRICS_TOKEN",
@@ -8980,7 +9108,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
     auth: "session",
-    screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
       fields: [{ field_no: 1, value: "example-value-0000" }],
@@ -9003,7 +9130,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -9053,7 +9179,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressAccesses",
     tag: "Workspace settings",
     summary: "Network access: the addresses the workspace's sessions reached",
-    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_on\` and \`last_on\` (the UTC dates it was first and last reached), \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest date first, then by host and port. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressAccessesQuery",
     success: {
@@ -9087,7 +9213,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressRequests",
     tag: "Workspace settings",
     summary: "Network access: the requests sent to API connections' addresses",
-    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. The first page also names in \`requesters\` the people behind the lines the caller may view. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressRequestsQuery",
     success: {
@@ -9114,6 +9240,31 @@ export const API_ROUTE_DECLARATIONS = [
       description: "A page of the agent's requests.",
       example: { items: [EXAMPLE_EGRESS_REQUEST], next_cursor: null },
     },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-requests/file",
+    operationId: "downloadWorkspaceEgressRequests",
+    tag: "Workspace settings",
+    summary: "Network access: download the requests to API connections as CSV",
+    description: `Every line \`GET /v1/workspace/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-requests/file",
+    operationId: "downloadAgentEgressRequests",
+    tag: "Agents",
+    summary:
+      "Network access: download the agent's requests to API connections as CSV",
+    description: `Every line \`GET /v1/agents/{id}/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
     errors: [400, 401, 403, 404, 503],
   },
   {
@@ -11826,7 +11977,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn a routine on again",
     description:
-      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel the maker must also be in it now: otherwise 403 `not_channel_member`, or 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -11845,7 +11996,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set the public channels a look-around routine reads",
     description:
-      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     body: "SetRoutineChannelsRequest",
     requestExample: { channel_ids: ["C0123456789", "C0987654321"] },
@@ -11878,7 +12029,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Save a routine's instructions",
     description:
-      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
+      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
     auth: "session",
     body: "SaveRoutineInstructionsRequest",
     requestExample: {
@@ -11894,7 +12045,71 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}",
+    operationId: "editRoutine",
+    tag: "Agents",
+    summary: "Edit a routine",
+    description:
+      "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.",
+    auth: "session",
+    body: "EditRoutineRequest",
+    requestExample: {
+      name: "Yesterday's failed deploys",
+      instructions:
+        "Sum up yesterday's failed deploys and who is looking at each.",
+      schedule: { kind: "weekdays", time: "10:00" },
+      time_zone: "Asia/Seoul",
+      revision: 0,
+    },
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "Saved; the receipt that records it.",
+      example: {
+        routine: {
+          ...EXAMPLE_ROUTINE,
+          schedule: { kind: "weekdays", time: "10:00" },
+          next_run_at: "2026-12-15T01:00:00.000Z",
+          revision: 1,
+          held_reason: null,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/routines/{id}/run",
+    operationId: "runRoutine",
+    tag: "Agents",
+    summary: "Run a routine now",
+    description:
+      "Opens one run of the routine now, listed among its runs with `manual` true. Its next scheduled time stays as it is, and a paused routine stays paused. For whoever may edit the routine (`PUT /v1/routines/{id}`). What would stop a scheduled run stops this one too: the answer is 409 `AGENT_NOT_RUNNABLE` with the reason in `details.reason_code`, as a skipped run gives it, and no run is recorded. A run still open is `previous_run_open`, so two calls at once open one run. Only `unchanged` does not apply: a `look_around` routine looks again though nothing it watches changed. How the run ends does not count toward the runs in a row that pause a routine. A one-time routine that ended is 400 `no_run_left`; one still to come keeps its time, and a time that comes while this run is open waits for it to end. When the managing team changes meanwhile no run opens: 409 `REVISION_CONFLICT`, ask again. Writes a `run_routine` receipt, a failed one when no run opened. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 201,
+      schema: "RunRoutineResponse",
+      description: "The run opened; the receipt that records it.",
+      example: {
+        run_id: "7b2e4c90-1d5f-4a83-b6c7-0e9a3f8d2b14",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["AGENT_NOT_RUNNABLE", "REVISION_CONFLICT"] },
+    errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.",
+    },
     idempotent: false,
   },
   {
@@ -12148,7 +12363,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Resolve up to 50 Slack channel IDs by name",
     description:
-      "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.",
+      "Accepts comma-separated IDs only, with no cursor or full scan. Reads conversations.info concurrently and caches each app and channel for 60 seconds, coalescing concurrent reads. IDs Slack reports as missing or inaccessible return state and name unknown, and so does a private channel the caller is not in now or cannot be confirmed to be in. Transport failures and upstream errors answer 503 without caching; a revoked or invalid bot token answers 409 SLACK_NOT_INSTALLED. Slack rate limits answer 503 with Retry-After. Agent managers only.",
     auth: "session",
     query: "LookupSlackChannelsQuery",
     success: {
@@ -12281,7 +12496,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Change the agent's conversation switch",
     description:
-      "Sets the agent's conversation switch to `off`, `shadow` or `on`. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.",
+      "Sets the agent's conversation switch to `off`, `shadow` or `on`, for an install whose response servers are gone: at `off` the agent opens a session to answer a call. While a response server is there, the server raises an agent at `off` or `shadow` to `on` by itself, with speaking first turned off, so a value set here does not stay. In `shadow` the agent holds for judgment the messages its work path does not take: in a channel it listens to every message of (`free`), unmentioned messages and replies in threads not tied to its work; in any channel it listens to, replies in a thread it took part in lately that no work holds. Each one judged before it expires gets a judgment record; nothing is posted to Slack for them. Once raised, it posts one line in each such `free` channel it may post in, once per notice version that asks channels to be told again; the post can fail. In `on` the agent answers: a mention, a DM or a message M1 chose to step into gets a conversation turn, and a thread that picks no report mode hears its work as one progress message. `on` is taken from `shadow` only: from `off` it is refused 400 BAD_REQUEST with `details.reason_code` `rollout_on_requires_shadow`, and nothing changes. `rollout_on_unavailable`, which refused `on` before it opened, is no longer sent. Leaving `on` (to `shadow` or `off`) cancels the agent's Slack conversation turns no runtime has taken yet (they end as `rollout_lowered`, with no reply and no try again, and each Slack thread they were in (one with a thread ts) gets one line queued, in the agent's card language or else the product's, saying the agent is off; the line is sent after the change commits and its send can fail, and a thread with no Slack app to say it, or whose line cannot be queued, is counted in the receipt's `untold_threads` and leaves the change as it is); a turn already running and a task session go on to their end. A change into or out of `on` gives each open thread that took its report mode from the rollout (no mode of its own, and a DM or a channel that picks none) the mode it had: `per_step` going to `on`, `progress` leaving it. No approval is asked: the 409 answers this route gave while the Slack notice approval stood (`notice_not_approved`, `no_notice`, SLACK_NOT_INSTALLED) are no longer sent, and the switch no longer goes to `off` by itself. A change writes one `set_conversation_rollout` receipt in its transaction; setting the value it holds writes nothing. `off` removes every message the agent holds for judgment and stops new judgments; its judgment records and channel summaries stay. Answers the switch as GET does. Workspace admins only, not the agent's admins (403 with `details.reason_code` `workspace_admin_required`), with a web session only.",
     auth: "session",
     body: "SetConversationRolloutRequest",
     requestExample: { rollout: "on" },
@@ -12938,7 +13153,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create the agent's Slack app",
     description:
-      "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.",
+      "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain` (a read says so too), a workspace admin checks api.slack.com/apps, deletes any app made then, and retries with `replace_uncertain: true`. That retry takes `workspace.manage`, and its `recreate_slack_app` receipt says how it ended. An app Slack made that could not be recorded is deleted in Slack again. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.",
     auth: "session",
     body: "CreateSlackAppRequest",
     requestExample: { replace_uncertain: false },
@@ -14099,7 +14314,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "anthropic-main",
             kind: "anthropic",
             billing: "metered",
-            models: ["claude-sonnet-5", "claude-haiku-5-5"],
+            models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
             model_successors: {},
           },
         ],
@@ -14598,7 +14813,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         items: [
           {
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             input: 2,
             output: 10,
             cache_read: 0.1,
@@ -14606,7 +14821,7 @@ export const API_ROUTE_DECLARATIONS = [
             cache_write_long: 4,
             operator_connection: null,
             long_context: [],
-            speeds: { fast: 6 },
+            speeds: {},
             us_multiplier: 1.1,
             max_prompt_tokens: null,
           },
@@ -14667,7 +14882,7 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
-      models: ["claude-sonnet-5", "claude-haiku-5-5"],
+      models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
     },
     success: {
       status: 200,
@@ -14688,7 +14903,7 @@ export const API_ROUTE_DECLARATIONS = [
     description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (\`priced: false\` in the list); a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
-    requestExample: { model: "claude-sonnet-5", billing: "none" },
+    requestExample: { model: "claude-sonnet-5-6", billing: "none" },
     success: {
       status: 200,
       schema: "SettingsChangeResponse",
@@ -14697,7 +14912,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         ...SETTINGS_CHANGE_EXAMPLE("lite-internal"),
         warning: "paid_model_zeroed",
-        zeroed_models: ["claude-sonnet-5"],
+        zeroed_models: ["claude-sonnet-5-6"],
       },
     },
     errors: [400, 401, 403, 404, 409, 503],
@@ -14719,8 +14934,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         models: [
           {
-            id: "claude-sonnet-5",
-            display_name: "Claude Sonnet 5",
+            id: "claude-sonnet-5-6",
+            display_name: "Claude Sonnet 5.6",
             selected: true,
           },
           {
@@ -14729,7 +14944,7 @@ export const API_ROUTE_DECLARATIONS = [
             selected: false,
           },
         ],
-        missing: ["claude-sonnet-5-6"],
+        missing: ["claude-sonnet-5-5"],
         skipped: 0,
         truncated: false,
       },
@@ -15196,8 +15411,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         rows: [
           {
-            key: "claude-opus-5-5",
-            label: "claude-opus-5-5",
+            key: "claude-opus-5-6",
+            label: "claude-opus-5-6",
             session_count: 9,
             input_tokens: 182000,
             output_tokens: 64000,
@@ -15512,7 +15727,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Current outcome of an accepted command",
     description:
-      "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `push`: `{verdict, refusal, repository_id, git_commit, target_branch, previous_commit, remote_ref}` and more, one for each branch or tag of a session's `git push`; `verdict` is `allow` or `refuse`, a refused one is `failed` with the reason in `refusal` and `error`, and fields it never read are null. `actor` names who asked for the turn.\n- `request_push`, `resolve_push`, `decide_push`: no longer written, since a session pushes with git; ones written before still read, with `{push_request_id, action | decision, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always) for `update_pull_request`. That one also has `{state, changed}`: the pull request's state after the call, and whether the call closed or reopened it. A merged pull request is neither closed nor reopened: `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request of the session with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session, such as one it found open on the branch; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`, a server command an earlier release had) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for one made on the server by an earlier release; it is written only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (made on the server by an earlier release) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `set_agent_proactive`: `{agent_id, before, after, by, buffered_dropped}`; `before` and `after` are the states `off`, `waiting`, `listening` and `on` of the agent's speaking first, `by` is `web` (the receipt's `actor`), and `buffered_dropped` counts the held messages a turn off removed. A turn on that also raised the conversation switch writes a `set_conversation_rollout` receipt too.\n- `start_slack_app_approval`, `approve_slack_app`: `{slack_app_id, app_id, agent_id, scopes}`: someone went to Slack to approve the agent's app, and Slack's approval was stored; `scopes` are the bot scopes asked for, then the ones granted.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered; `notices_ended` is there, and true, only when the app was the workspace's own and was sending members notices until then. No token is in it.\n- `disconnect_slack_system_app`: `{slack_app_id, app_id}` when an admin, the receipt's `actor`, stopped the workspace's own Slack app from sending notices; `{app_id, team_id, via}` with `via` `slack` and no `actor` when the app was found removed, or its token revoked, in Slack.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` server command (`by` `operator_cli`, no `actor`; one an earlier release wrote names the admin the command was given) for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. So does one on a person's API key (`create_api_key`, `revoke_api_key`) to anyone but its owner and those who manage members, and one on a workspace's API connection has a null `name` and `hosts` for who does not manage the connections. It changes nothing.",
+      "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `push`: `{verdict, refusal, repository_id, git_commit, target_branch, previous_commit, remote_ref}` and more, one for each branch or tag of a session's `git push`; `verdict` is `allow` or `refuse`, a refused one is `failed` with the reason in `refusal` and `error`, and fields it never read are null. `actor` names who asked for the turn.\n- `request_push`, `resolve_push`, `decide_push`: no longer written, since a session pushes with git; ones written before still read, with `{push_request_id, action | decision, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always) for `update_pull_request`. That one also has `{state, changed}`: the pull request's state after the call, and whether the call closed or reopened it. A merged pull request is neither closed nor reopened: `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `close_pull_request`: the same fields, written when an admin closes a frozen session's pull request, and, like `reopen_pull_request`, by the agent's tool of that name in earlier versions.\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent merges a pull request of the session with the built-in `github` MCP server's `merge_pull_request`; `method` is the one used (`squash`, `merge` or `rebase`), or null when the pull request was already merged on the commit named (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session, such as one it found open on the branch; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the list of the session's agent settings, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's settings but allowed by the agent's active settings: the session takes those settings at its next turn and can attach it then, and only a preview session or one those settings could not be applied to needs a new session; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the id of the settings whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `share_session` written because a session's Slack channel changed between public and private: `{scope, previous_scope, reason, no_install, people_losing, by, run_id | event_id}`, with no `actor`. `reason` is `slack_channel_converted` (`by` `slack_event`), `operator_private_channel_migration` (`operator_cli`, a server command an earlier release had) or `daily_channel_kind_check` (`scheduled_check`, the check an installation setting schedules). `people_losing` is null where it was not counted.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for one made on the server by an earlier release; it is written only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`), `operator_cli` (made on the server by an earlier release) or `shadow_day` (no `actor`: a new agent's switch moving by itself, from `off` to `shadow` when a person first invites it to a channel with no guest or person of another organization, and from `shadow` to `on` a day after that invite, unless a person chose the switch meanwhile), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `set_agent_proactive`: `{agent_id, before, after, by, buffered_dropped}`; `before` and `after` are the states `off`, `waiting`, `listening` and `on` of the agent's speaking first, `by` is `web` (the receipt's `actor`), and `buffered_dropped` counts the held messages a turn off removed. A turn on that also raised the conversation switch writes a `set_conversation_rollout` receipt too.\n- `start_slack_app_approval`, `approve_slack_app`: `{slack_app_id, app_id, agent_id, scopes}`: someone went to Slack to approve the agent's app, and Slack's approval was stored; `scopes` are the bot scopes asked for, then the ones granted.\n- `delete_slack_app`:`{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable, retrying}` of the last try (a receipt of an earlier release has only the first one's, without `retrying`); `notices_ended` is there, and true, only when the app was the workspace's own and was sending members notices until then. No token is in it.\n- `disconnect_slack_system_app`: `{slack_app_id, app_id}` when an admin, the receipt's `actor`, stopped the workspace's own Slack app from sending notices; `{app_id, team_id, via}` with `via` `slack` and no `actor` when the app was found removed, or its token revoked, in Slack.\n- `recheck_slack_app_delete`:`{slack_app_id, app_id, kind, agent_id, slack_cleanup}`: an admin had a deleted app that was left in Slack checked again. `slack_cleanup` is as above, and later tries are written here instead of to the delete's receipt.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the reconciler (`by` `reconciler`, no `actor`) for each budget reservation of unknown end it settles, a day after its end became unknown at the latest; `resolution` is `estimated` (charged at what it held, or at an estimate from the size of the request). An earlier release's server command wrote `spent` (charged at what it held) or `refunded` (charged nothing, with its `reason`), `by` `operator_cli`. `target_ref` is the account's owner (an agent, a person or a team) or, with no account, the workspace.\n- `adjust_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, charged_cost_usd, charged_tokens, reported_cost_usd, reported_tokens, difference_cost_usd, difference_tokens}`, written when the real usage of a call charged by estimate came later, with the difference put on the account it was charged to (negative gives some back). `target_ref` is as above.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. So does one on a person's API key (`create_api_key`, `revoke_api_key`) to anyone but its owner and those who manage members, and one on a workspace's API connection has a null `name` and `hosts` for who does not manage the connections. It changes nothing.",
     scope: "read",
     success: {
       status: 200,

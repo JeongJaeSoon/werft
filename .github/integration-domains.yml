@@ -71,6 +71,13 @@ always_with:
       - packages/db/src/workspace-reclaim.integration.test.ts
       - tests/lease-clock.integration.test.ts
       - tests/scheduler-launch-claim.integration.test.ts
+  # The test reads the fixture through a path a script builds, which reach does
+  # not follow: a change to the fixture alone would pass without it.
+  - name: worker protocol baseline
+    when:
+      - tests/fixtures/worker-protocol-baseline.json
+    files:
+      - tests/worker-protocol-compat.test.ts
 domains:
   # The PostgreSQL stores and the queue: unit and integration suites.
   - domain: db
@@ -142,6 +149,8 @@ domains:
       packages/db/src/inbound/schema.test.ts: 16
       packages/db/src/migrate.integration.test.ts: 15
       packages/db/src/waits/wait-arm.test.ts: 15
+    reads_tree:
+      - packages/db/src/access-control/read-scope.test.ts
     paths:
       - packages/db/
       - packages/testkit/src/postgres.
@@ -779,6 +788,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/routine-instruction-writes.
       - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.

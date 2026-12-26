@@ -10,7 +10,6 @@ import {
   agentNameOf,
   CommitNoticeSender,
   createDatabaseAgentAuthority,
-  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -26,6 +25,7 @@ import {
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
+  createPostgresHandoffLineStore,
   createPostgresHideAsks,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
@@ -60,7 +60,7 @@ import {
   findLiveRole,
   getSlackAppSettings,
   lookAroundRead,
-  providerRefused,
+  raiseToAnswering,
   readSettingsGeneration,
   rolloutOf,
   sendNoticesAfterCommit,
@@ -93,8 +93,6 @@ import {
   registryCatalog,
   repositoryView,
   routeConversationTurn,
-  routineRunPlaces,
-  routineRunThreads,
   runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -160,6 +158,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -182,6 +181,7 @@ import {
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
 import { wireInbox } from "../wiring/waits.ts";
+import { slackAppCleanupStep } from "./app-cleanups.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -191,6 +191,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackHandoffWakes } from "./handoff-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
 import { slackMemberNoticeStep } from "./member-notices.ts";
@@ -205,7 +206,7 @@ import {
   slackRequestMarksStep,
 } from "./request-marks.ts";
 import { slackSessionServices } from "./session-services.ts";
-import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
@@ -807,7 +808,6 @@ export function slackRoutineRuns(deps: {
     }),
   );
   const apps = createPostgresSlackAppStore(db, deps.secretKey);
-  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -816,21 +816,10 @@ export function slackRoutineRuns(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
-    placeOf: routineRunPlaces({
-      holdOf: store.holdOf,
-      agents: createPostgresAgentStore(db),
-      identities: createPostgresAgentIdentityStore(db),
-      bindings,
-      places: createPostgresJudgmentBufferStore(db),
+    placeOf: wireRoutineRunPlaces({
+      db,
+      authorization,
       apps,
-      thread: routineRunThreads({
-        threads,
-        work: createPostgresBoundReplyStore(db),
-        sessions: store,
-        authorization,
-      }),
-      budgets: createPostgresAgentBudgetStore(db),
-      providerRefused: (call) => providerRefused(db, call),
       sharingOf: slackSharingNow({
         db,
         secretKey: deps.secretKey,
@@ -1286,6 +1275,7 @@ async function slackPass({
         foot,
         bindings: createPostgresSurfaceBindingStore(db),
         members,
+        handoffLines: createPostgresHandoffLineStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
         ...wireOutboxReadChecks(
           {
@@ -1352,6 +1342,11 @@ async function slackPass({
       logger,
       "thread waits",
     );
+    await slackFollowUpStep(
+      () => slackHandoffWakes(wakeDeps)({ deadline }),
+      logger,
+      "handoffs",
+    );
     await slackChannelIntroductionStep(
       () =>
         slackChannelIntroductions({
@@ -1365,6 +1360,10 @@ async function slackPass({
           claimMs: 2 * settings.passBudgetMs,
           openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackAnsweringStep(
+      () => raiseToAnswering(db, new Date(), settings.batchSize),
       logger,
     );
     await slackShadowDayStep(
@@ -1476,6 +1475,17 @@ async function slackPass({
           deadline,
           statusesFirst: nextStatusesFirst(),
         }),
+    );
+    // Last: no answer waits for an app being taken out of Slack.
+    await slackAppCleanupStep(
+      {
+        db,
+        secretKey,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      },
+      { limit: settings.batchSize, deadline },
     );
     return drain;
   } finally {

@@ -236,12 +236,13 @@ const CHANNEL_SKIP_WORDS = {
   unavailable: "it could not be read in time",
 } as const satisfies Record<LookAroundChannelSkip, string>;
 
+/** By its id alone, as a search's channels are told to a task. */
 function channelWords(
   channelId: string,
   read: LookAroundChannel | undefined,
   leftOut: number,
 ): string {
-  const named = `the Slack channel ${read?.name ? `#${read.name}` : channelId}`;
+  const named = `the Slack channel <#${channelId}>`;
   if (read === undefined || read.state !== "read") {
     const why = CHANNEL_SKIP_WORDS[read?.reason ?? "unavailable"];
     return `${named}, not read this time: ${why}`;
@@ -830,8 +831,11 @@ export async function runRoutinePass(
         await deps.turns.close(last.turnId, "stale");
       return fail(run, why, reason);
     };
-    // Stopped or deleted since the run opened: its session would be refused.
-    if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
+    // Stopped or deleted since the run opened. A person may start a paused
+    // one's run, so there only deleting it stops the run.
+    if (routine.state !== "on" && !(run.manual && routine.state === "paused")) {
+      return failOpen(`routine_${routine.state}`);
+    }
     const read = await deps.placeOf(routine);
     // Only a look-around's: it has no line in Slack to close.
     if (read.block === "sharing_unconfirmed") return skip(run, read.block);

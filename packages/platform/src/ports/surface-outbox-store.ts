@@ -58,31 +58,28 @@ export type SurfacePromptCard = {
  * whose send nobody can vouch for, a bot's mention the thread's bot-turn
  * limit stopped (no session then when the agent has none there), a worker's
  * wait for room, or a stop's answer. Nothing counts a failure by the kind,
- * only by how its send went. `input_notice`:
- * a request the session waits on, with the buttons that settle it. `notice`: a refusal,
- * ephemeral to the person who typed. `welcome`: a deployment's one message
- * in the agent's home channel, outside any thread (`threadTs` is "").
- * `instruction`: an input sent from the web or the API, shown in the thread
- * ahead of its answer. `model_notice`: a session's model left the agent's
- * allowed list or moved, or its worker image was retracted, told in the
- * session's thread with a link to the session; no person is sent one
- * directly, and a session with no thread is told on the web only.
- * `input_mirror`: a web input shown in Slack
- * as an `instruction` is, with no session; its post's ts becomes the input's
- * Slack alias, and its topic's when the topic had none (`threadTs` "" then).
- * `channel_notice`: the one line telling a channel the agent reads it, once
- * per agent, channel and notice version that asked for approval, outside any
- * thread (`threadTs` "").
- * `progress`: one update of a message edited in place (its `progressKey`):
- * the first goes as a new post, later ones edit it, at most one every
- * `SURFACE_PROGRESS_EDIT_INTERVAL_MS` and an install's edits one per
- * `SURFACE_PROGRESS_EDIT_SPACING_MS` on average, and an update a newer one overtakes
- * before it goes is dropped (`superseded`). A post Slack lost is put up
- * again once; after that the message stops (`progress_stopped`).
- * `reaction`: the one 👀 on the message `threadTs` names in `channelId`
- * (not a post: `body` is unused), keyed once per Slack team, channel and
- * message. Slack's `already_reacted` counts as sent; `slack_ts` is the
- * message reacted to.
+ * only by how its send went. `input_notice`: a request the session waits on,
+ * with the buttons that settle it. `notice`: a refusal, ephemeral to the
+ * person who typed. `welcome`: a deployment's one message in the agent's home
+ * channel, outside any thread (`threadTs` is ""). `instruction`: an input sent
+ * from the web or the API, shown in the thread ahead of its answer.
+ * `model_notice`: a session's model left the agent's allowed list or moved, or
+ * its worker image was retracted, told in the session's thread with a link to
+ * the session; no person is sent one directly, and a session with no thread is
+ * told on the web only. `input_mirror`: a web input shown in Slack as an
+ * `instruction` is, with no session; its post's ts becomes the input's Slack
+ * alias, and its topic's when the topic had none (`threadTs` "" then).
+ * `channel_notice`: the one line telling a channel the agent reads it, once per
+ * agent, channel and notice version that asked for approval, outside any thread
+ * (`threadTs` ""). `progress`: one update of a message edited in place (its
+ * `progressKey`): the first goes as a new post, later ones edit it, at most one
+ * every `SURFACE_PROGRESS_EDIT_INTERVAL_MS` and an install's edits one per
+ * `SURFACE_PROGRESS_EDIT_SPACING_MS` on average, and an update a newer one
+ * overtakes before it goes is dropped (`superseded`). A post Slack lost is put
+ * up again once; after that the message stops (`progress_stopped`).
+ * `reaction`: the one 👀 on the message `threadTs` names in `channelId` (not a
+ * post: `body` is unused), keyed once per Slack team, channel and message.
+ * Slack's `already_reacted` counts as sent; `slack_ts` is that message.
  * `conversation_reply`: a conversation turn's answer, the effect of its
  * "reply" decision, with no session: its turn (`conversationTurnId`)
  * names it, keyed once per turn. It goes in the turn's topic thread, never at
@@ -117,11 +114,11 @@ export type SurfacePromptCard = {
  * invited it to, the effect of its turn's "introduce" decision, with no
  * session: its turn (`conversationTurnId`) names it, keyed once per turn. It
  * goes at the top of the channel (`threadTs` ""), and its post's ts becomes
- * its topic's thread. Ends with the AI line.
- * `publish_notice`: the one card telling the team that manages an agent, in
- * the channel the team named for it, that the agent is published: with no
- * session, at the top of the channel (`threadTs` ""), keyed once per agent
- * (`publishNoticeKey`). Ends with the AI line.
+ * its topic's thread. Ends with the AI line. `publish_notice`: the one card
+ * telling the team that manages an agent, in the channel the team named for it,
+ * that the agent is published: with no session, at the top of the channel
+ * (`threadTs` ""), keyed once per agent (`publishNoticeKey`). Ends with the AI
+ * line.
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
@@ -162,6 +159,9 @@ export type SurfacePromptCard = {
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
  * still stands at that line and no other organization shares the channel.
+ * `handoff_line`: a look of a thread's one line on handed-on work, with no
+ * session, edited in place as `progress` is (`progressKey`). `body` holds no
+ * words of the work: what they are is read as it is sent.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -192,6 +192,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_proposal",
   "budget_notice",
   "finish_dm",
+  "handoff_line",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -235,6 +236,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
   finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
+  handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -526,10 +528,7 @@ export type SurfaceOutboxEntry = {
   sourcesTurn?: number | null;
   /** The web input an `input_mirror` row shows; absent or null otherwise. */
   inputId?: ConversationInputId | null;
-  /**
-   * An `input_mirror` row's value for this one request, sent as the post's
-   * message metadata so the post Slack sends back can name it.
-   */
+  /** An `input_mirror` row's value, in its post's metadata: Slack's echo names it. */
   correlationId?: SlackMirrorCorrelationId | null;
   /**
    * A row bound for this web input's mirror thread. Until the mirror's post
@@ -539,8 +538,8 @@ export type SurfaceOutboxEntry = {
    */
   heldForInputId?: ConversationInputId | null;
   /**
-   * The progress message a `progress` row updates; set on it alone. One key
-   * is one message across the installation: name it after what it reports.
+   * The message a `progress` or `handoff_line` row updates; set on those alone.
+   * One key is one message of the installation, named after what it reports.
    */
   progressKey?: string | null;
   /**

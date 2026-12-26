@@ -800,6 +800,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           batch.agentId,
           columns.target,
           judged,
+          "overheard",
         );
         // Let go of while it was judged, by an emergency stop or a channel no
         // longer heard: not answered, though the gate is open again.
@@ -1409,9 +1410,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           // (`btw`) goes to its work when no turn answers it.
           const owed =
             row.held && row.input_id !== null && columns.taskReplyKind !== "btw"
-              ? await owedAnswer(tx, row.agent_id, columns.target, [
-                  { inputId: row.input_id, ts: columns.target ?? "" },
-                ])
+              ? await owedAnswer(
+                  tx,
+                  row.agent_id,
+                  columns.target,
+                  [{ inputId: row.input_id, ts: columns.target ?? "" }],
+                  "in_thread",
+                )
               : undefined;
           if (
             ownsHeldText(row) &&

@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  queryOptions,
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
@@ -27,11 +28,9 @@ export function unverifiedApp(
 export const slackKey = (client: ApiClient, agentId: string) =>
   [...queryKeysOf(client).agent(agentId), "slack"] as const;
 
-export function useSlackState(agentId: string) {
-  const { client } = useWerft();
-  const key = slackKey(client, agentId);
-  const app = useQuery({
-    queryKey: [...key, "app"],
+export const slackAppQuery = (client: ApiClient, agentId: string) =>
+  queryOptions({
+    queryKey: [...slackKey(client, agentId), "app"],
     queryFn: () =>
       unwrap(
         client.GET("/v1/agents/{id}/slack/app", {
@@ -44,6 +43,11 @@ export function useSlackState(agentId: string) {
       unverifiedApp(query.state.data) ? UNVERIFIED_POLL_MS : false,
     retry: false,
   });
+
+export function useSlackState(agentId: string) {
+  const { client } = useWerft();
+  const key = slackKey(client, agentId);
+  const app = useQuery(slackAppQuery(client, agentId));
   const identities = useQuery(slackIdentitiesQuery(client, agentId));
   return { app, identities, key };
 }

@@ -40,6 +40,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
+import { channelText } from "../components/channel-text.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   HiddenTopicText,
@@ -507,8 +508,8 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
       ? t("dm.answer.channelsMore", { channels, count })
       : channels;
   };
-  const name = (channel: { id: string; name: string | null }) =>
-    `#${channel.name ?? channel.id}`;
+  const name = (channel: AnswerChannelsRead["search"][number]) =>
+    channelText(t, channel);
   return (
     <Text variant="meta" className="px-1 wrap-anywhere">
       {[

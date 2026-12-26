@@ -8,6 +8,7 @@ import type {
   OpenTaskProposal,
   TaskProposalStore,
 } from "../conversations/ports/task-proposal-store.ts";
+import { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -19,6 +20,7 @@ import { SessionServiceError } from "./service-errors.ts";
 function itemOf(
   row: OpenTaskProposal,
   routineShown: boolean,
+  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
 ): OpenTaskProposalItem {
   return {
     id: row.proposalId,
@@ -46,7 +48,10 @@ function itemOf(
       thread_ts: row.thread.threadTs,
       url: slackMessageUrl(row.thread.channelId, row.thread.threadTs),
     },
-    looked_at: row.lookedAt.map(({ id, name }) => ({ channel_id: id, name })),
+    looked_at: row.lookedAt.map((channel) => ({
+      channel_id: channel.id,
+      ...toldName(channel),
+    })),
     ...(row.unpostedReason && { unposted_reason: row.unpostedReason }),
     // Stays for a console older than this server.
     withheld: false,
@@ -64,6 +69,7 @@ function itemOf(
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
   proposals: Pick<TaskProposalStore, "openAgentIds" | "openPage" | "skip">;
+  channelNames: ChannelNameGate;
 }) {
   /** The person and what they may see, among the agents of their list. */
   async function reader(caller: Caller, agentId?: string, unposted = false) {
@@ -111,10 +117,22 @@ export function createTaskProposalListService(deps: {
           );
         }
       }
-      return {
-        items: page.items.map((row) =>
-          itemOf(row, read.get(row.agentId) === true),
+      const items = await Promise.all(
+        page.items.map(async (row) =>
+          itemOf(
+            row,
+            read.get(row.agentId) === true,
+            await channelNamesFor(
+              deps.channelNames,
+              caller,
+              row.agentId,
+              row.lookedAt,
+            ),
+          ),
         ),
+      );
+      return {
+        items,
         next_cursor: page.nextCursor,
       };
     },

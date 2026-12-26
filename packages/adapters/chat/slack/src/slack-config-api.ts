@@ -562,7 +562,12 @@ export interface SlackBotApi {
   channelInfo?(
     botToken: string,
     channelId: string,
-  ): Promise<{ id: string; name: string }>;
+  ): Promise<{
+    id: string;
+    name: string;
+    is_private: boolean;
+    is_mpim?: boolean | undefined;
+  }>;
   /**
    * `conversations.info`: a channel's name and whether it is private. A
    * missing flag is private, as in `listChannels`.
@@ -818,16 +823,16 @@ const conversationInfoAnswer = z.object({
   }),
 });
 
-const namedConversationAnswer = z.object({
-  channel: z.object({ id: slackId, name: z.string().min(1).max(255) }),
-});
-
 const channelNamedAnswer = z.object({
   channel: z.object({
     name: z.string().min(1).max(255),
     is_private: z.boolean().default(true),
     is_mpim: z.boolean().optional(),
   }),
+});
+
+const namedConversationAnswer = z.object({
+  channel: channelNamedAnswer.shape.channel.extend({ id: slackId }),
 });
 
 const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });

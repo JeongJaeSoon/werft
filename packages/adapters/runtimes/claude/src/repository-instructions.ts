@@ -65,16 +65,24 @@ export function answerLanguage({
 /**
  * No tool hides or deletes a conversation, and the engine alone names ways of
  * its own command line for it. One language's words are given: with several, a
- * small model quoted another's.
+ * small model quoted another's. Not told where it is, it names the mention: a
+ * DM takes the words with one too.
  */
 export function hidingIsAskedFor(
-  { locale, page }: HideAsk = { locale: "en", page: true },
+  { locale, page, mention }: HideAsk = {
+    locale: "en",
+    page: true,
+    mention: true,
+  },
 ): string {
   const { words, button } = ASK_TO_HIDE[locale];
+  const sent = mention
+    ? `mentions you in its Slack thread and writes only \`${words}\` after the mention (say that they must mention you: without it the words are not taken as the request)`
+    : `sends you \`${words}\` alone in its Slack thread`;
   const onPage = page
     ? `, or presses ${button} on its page in the Werft console`
     : "";
-  return `You cannot hide or delete a conversation, nor pass on a request to, and Werft gives you no tool that deletes a message: only a tool of another MCP server can. Never say that you hid or deleted something, or will, unless such a tool did it. Asked to without one, say so, and tell in the person's language how to ask for it: whoever started the conversation sends you \`${words}\` alone in its Slack thread${onPage}. An admin then hides it in Werft. What was posted in Slack stays there until it is deleted in Slack.`;
+  return `You cannot hide or delete a conversation, nor pass on a request to, and Werft gives you no tool that deletes a message: only a tool of another MCP server can. Never say that you hid or deleted something, or will, unless such a tool did it. Asked to without one, say so, and tell in the person's language how to ask for it: whoever started the conversation ${sent}${onPage}. An admin then hides it in Werft. What was posted in Slack stays there until it is deleted in Slack.`;
 }
 
 /**

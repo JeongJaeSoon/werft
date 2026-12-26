@@ -18,8 +18,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
+import { settleDeadUnknownBudget } from "../index.ts";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
-import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import { unknownPriceCallsIn } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -63,7 +63,7 @@ const usageOf = (model: string, inputTokens: number): ProviderUsage => ({
 const micro = (usd: string | number) => Math.round(Number(usd) * 1e6);
 
 // The conversation cost the breakdown reads against what the budget ledger
-// spent on the same calls: a late report on a call an operator resolved is
+// spent on the same calls: a call closed with no end and its late report are
 // in both, and a timed-out call keeps the cost incomplete.
 describe("the breakdown's conversation cost against the budget ledger", () => {
   let client: PGlite;
@@ -173,23 +173,22 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
           : { costUsd, pricedBy: "table" },
     });
 
-  // In flight past the lease with no report, marked unknown, and closed by
-  // the operator: spent charges what it held, refunded nothing.
-  async function resolved(model: string, resolution: "spent" | "refunded") {
+  // In flight past the lease with no report, and closed a day after its end
+  // was marked unknown, at what it held.
+  async function closedUnknown(model: string) {
     const call = await granted(model);
     await client.query(
       "UPDATE conversation_calls SET started_at = now() - interval '1 day' WHERE id = $1",
       [call.callId],
     );
     await store().markUnknown({ limit: 1_000, dryRun: false });
-    const lines = await resolveUnknownBudget(db, {
-      callIds: [call.callId],
-      resolution,
-      reason: resolution === "refunded" ? "provider refunded it" : null,
-      dryRun: false,
-      runId: randomUUID(),
-    });
-    expect(lines).toMatchObject([{ outcome: "resolved" }]);
+    await client.query(
+      "UPDATE budget_reservations SET unknown_at = now() - interval '25 hours' WHERE call_id = $1",
+      [call.callId],
+    );
+    expect(
+      await settleDeadUnknownBudget(db, { limit: 10, dryRun: false }),
+    ).toMatchObject([{ callId: call.callId, callKind: "conversation" }]);
     return call;
   }
 
@@ -250,21 +249,26 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     };
   };
 
-  test("a late report on a resolved call: the breakdown adds what it reported, the ledger's sum, and the cost is complete", async () => {
+  test("a call closed with no report costs what the ledger charged; its late report then replaces that on both sides", async () => {
     await limitCost(10);
     const settled = await granted(PRICED);
     expect(await report(settled, 100, 0.002)).toMatchObject({
       outcome: "settled",
     });
-    const closed = await resolved(PRICED, "spent");
-    // Resolved with no report adds 0 and keeps the cost incomplete, while
-    // the ledger holds what the resolve charged.
+    const closed = await closedUnknown(PRICED);
+    const { cost: charged } = await ledger();
+    expect(charged).toBeGreaterThan(2_000);
     expect(await conversation()).toEqual({
-      cost: 2_000,
-      incomplete: 1,
+      cost: charged,
+      incomplete: 0,
       calls: 2,
     });
-    expect((await ledger()).cost).toBeGreaterThan(2_000);
+    expect(await seriesAndPeople()).toEqual({
+      series: charged,
+      seriesIncomplete: 0,
+      people: charged,
+      peopleIncomplete: 0,
+    });
 
     expect(await report(closed, 300, 0.005)).toMatchObject({
       outcome: "settled",
@@ -295,12 +299,12 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     expect((await ledger()).cost).toBe(7_000);
   });
 
-  test("a late report of unknown price on a resolved call: no amount on either side, its tokens on the limit of unknown price", async () => {
+  test("a late report of unknown price on a closed call: no amount on either side, its tokens on the limit of unknown price", async () => {
     await limitCost(10);
     const settled = await granted(PRICED);
     await report(settled, 100, 0.002);
     // Asked for a priced model; the late answer names one nothing prices.
-    const closed = { ...(await resolved(PRICED, "spent")), model: UNPRICED };
+    const closed = { ...(await closedUnknown(PRICED)), model: UNPRICED };
     const before = await ledger();
     expect(await report(closed, 300)).toMatchObject({
       outcome: "settled",
@@ -313,7 +317,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       incomplete: 0,
       calls: 2,
     });
-    // What the resolution charged from the priced reserve gives way to the
+    // What the close charged from the priced reserve gives way to the
     // report: its amount is unknown, so in no sum.
     expect(before.cost).toBeGreaterThan(2_000);
     expect((await ledger()).cost).toBe(2_000);
@@ -332,19 +336,18 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     ).toBe(1);
   });
 
-  test("the budget judges by the adjustment too: a refunded call's late report past the limit refuses the next call", async () => {
-    // Room for one call's reserve ($0.056832), not for it on top of $0.05.
-    await limitCost(0.1);
-    const closed = await resolved(PRICED, "refunded");
-    expect((await ledger()).cost).toBe(0);
+  test("the budget judges by the adjustment too: a closed call's late report past the limit refuses the next call", async () => {
+    // Room for two calls' reserves ($0.056832 each), not for one on top of $0.07.
+    await limitCost(0.12);
+    const closed = await closedUnknown(PRICED);
     const fits = await issue(PRICED);
     if (fits.outcome !== "issued") throw new Error(fits.outcome);
     expect(await store().giveUpAtomic({ callId: fits.callId })).toEqual({
       outcome: "released",
     });
-    await report(closed, 300, 0.05);
-    expect((await ledger()).cost).toBe(50_000);
-    expect((await conversation()).cost).toBe(50_000);
+    await report(closed, 300, 0.07);
+    expect((await ledger()).cost).toBe(70_000);
+    expect((await conversation()).cost).toBe(70_000);
     expect(await issue(PRICED)).toMatchObject({
       outcome: "refused",
       by: "budget",

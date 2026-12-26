@@ -1,9 +1,18 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { ConfirmDialog, DangerZone, DangerZoneRow } from "@werft-ai/ui";
+import {
+  Checkbox,
+  ConfirmDialog,
+  DangerZone,
+  DangerZoneRow,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+} from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
@@ -11,6 +20,7 @@ import { useAdministersAgent } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
+import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
 /**
  * Last in the agent's settings, for whoever manages it: its emergency stop
@@ -35,15 +45,42 @@ export function AgentDangerZone({
   const zone = useRef<HTMLElement>(null);
   const canStop =
     useCanEmergencyStop(useAdministersAgent()) && agent.status !== "archived";
+  const appRead = useQuery({
+    ...slackAppQuery(client, agent.id),
+    enabled: confirming,
+  });
+  const slackApp = appRead.data?.slack_app;
+  // Only an app known to be of Werft's making is offered.
+  const deletableApp =
+    slackApp?.state === "created" && slackApp.created_by_token_user !== null
+      ? slackApp
+      : null;
+  const [withApp, setWithApp] = useState(false);
+  const appDeleted = useRef(false);
 
   const remove = useMutation<unknown, ApiError>({
-    mutationFn: () =>
-      unwrap(
+    mutationFn: async () => {
+      // The app first: nothing reaches it once its agent is gone.
+      if (withApp && deletableApp) {
+        await unwrap(
+          client.DELETE("/v1/workspaces/{id}/slack/apps/{app_id}", {
+            params: {
+              path: { id: agent.workspace_id, app_id: deletableApp.id },
+            },
+          }),
+        );
+        appDeleted.current = true;
+      }
+      return unwrap(
         client.DELETE("/v1/agents/{id}", {
           params: { path: { id: agent.id } },
         }),
-      ),
-    onMutate: () => setRefused(null),
+      );
+    },
+    onMutate: () => {
+      setRefused(null);
+      appDeleted.current = false;
+    },
     onSuccess: async () => {
       setConfirming(false);
       const keys = queryKeysOf(client);
@@ -57,7 +94,17 @@ export function AgentDangerZone({
     },
     onError: (error) => {
       setConfirming(false);
-      setRefused(refusalText(t, error, "agent.manage", role));
+      const reason = refusalText(t, error, "agent.manage", role);
+      setRefused(
+        appDeleted.current
+          ? t("agent.deleteOnlyAppDeleted", { reason })
+          : reason,
+      );
+      if (withApp) {
+        void queryClient.invalidateQueries({
+          queryKey: slackKey(client, agent.id),
+        });
+      }
     },
   });
 
@@ -91,7 +138,10 @@ export function AgentDangerZone({
           description={t("agent.deleteHint")}
           actionLabel={t("workspace.delete")}
           disabled={remove.isPending}
-          onAction={() => setConfirming(true)}
+          onAction={() => {
+            setWithApp(false);
+            setConfirming(true);
+          }}
         />
       </DangerZone>
       <ConfirmDialog
@@ -103,8 +153,26 @@ export function AgentDangerZone({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
+        // Not before it is known whether there is a choice to make.
+        confirmDisabled={appRead.isLoading}
         onConfirm={() => remove.mutate()}
-      />
+      >
+        {deletableApp ? (
+          <Field orientation="horizontal">
+            <Checkbox
+              checked={withApp}
+              disabled={remove.isPending}
+              onCheckedChange={(checked) => setWithApp(checked === true)}
+            />
+            <FieldContent>
+              <FieldLabel>{t("agent.deleteSlackApp")}</FieldLabel>
+              <FieldDescription>
+                {t("agent.deleteSlackAppHint")}
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        ) : null}
+      </ConfirmDialog>
     </>
   );
 }

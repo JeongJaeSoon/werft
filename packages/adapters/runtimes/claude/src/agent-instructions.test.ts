@@ -45,7 +45,7 @@ const appended = (agentInstructions?: string) =>
   ).systemPrompt;
 
 test("the words on hiding are as the start says its person asks, and outside the fingerprint", () => {
-  const hideAsk = { locale: "ja", page: false } as const;
+  const hideAsk = { locale: "ja", page: false, mention: true } as const;
   const plain = start();
   const asked: RuntimeStart = {
     ...plain,

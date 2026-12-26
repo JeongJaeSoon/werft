@@ -3,6 +3,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Button,
   ConfirmDialog,
   DangerZoneRow,
   FieldError,
@@ -10,6 +11,7 @@ import {
 } from "@werft-ai/ui";
 import { useHasPermission, useMe } from "../../../auth/guard.tsx";
 import { settingsLine } from "../../../components/settings-id.tsx";
+import { SlackAppCheck } from "../../../components/slack-app-check.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SLACK_WARNING_KEY, slackFailure } from "./shared.ts";
@@ -66,6 +68,40 @@ export function SlackTokenBlock({
         t("slack.configToken.askAdmin")
       )}
     </p>
+  );
+}
+
+/** An app whose creation was cut short; a workspace admin makes it again. */
+export function SlackAppCutShort({
+  slack: { connect, busy },
+  name,
+}: {
+  readonly slack: SlackApp;
+  /** The agent's name, which Slack would list the app under. */
+  readonly name: string;
+}) {
+  const { t } = useI18n();
+  const manageWorkspace = useHasPermission("workspace.manage");
+  return (
+    <SlackAppCheck
+      name={name}
+      action={
+        manageWorkspace ? (
+          <Button
+            type="button"
+            disabled={busy}
+            once={true}
+            onClick={() => connect.mutate()}
+          >
+            {t(connect.isPending ? "slack.working" : "slack.appCheck.recreate")}
+          </Button>
+        ) : null
+      }
+    >
+      {manageWorkspace
+        ? t("slack.appCheck.cutShort", { name })
+        : t("slack.appCheck.askAdmin")}
+    </SlackAppCheck>
   );
 }
 

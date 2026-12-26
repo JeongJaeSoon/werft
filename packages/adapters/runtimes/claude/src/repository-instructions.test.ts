@@ -74,7 +74,7 @@ describe("the words on hiding", () => {
     "%s: they give that language's words alone, and the button only where there is a page",
     (locale) => {
       const at = (page: boolean) =>
-        systemPromptAppend({ hideAsk: { locale, page } });
+        systemPromptAppend({ hideAsk: { locale, page, mention: !page } });
       expect(quoted(at(true))).toEqual([...said[locale]]);
       expect(quoted(at(false))).toEqual([said[locale][0]]);
       expect(at(false)).not.toContain("console");

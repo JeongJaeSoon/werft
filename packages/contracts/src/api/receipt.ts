@@ -145,6 +145,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // A Slack app deleted through the API: what it closed in Werft and how
   // the Slack side's cleanup went, never a token.
   "delete_slack_app",
+  // An admin's try at the Slack side of a delete that stopped, and what it
+  // came to.
+  "recheck_slack_app_delete",
+  // An admin's making a Slack app again in place of one whose creation was
+  // cut short, and how it ended.
+  "recreate_slack_app",
   // The workspace's own Slack app installed to send notices, or that ended;
   // members' linked accounts stay either way.
   "install_slack_system_app",
@@ -411,9 +417,13 @@ export const RECEIPT_OPERATION_VALUES = [
   // approval rows, never the notice's text.
   "approve_slack_notice",
   "revoke_slack_notice",
-  // An operator closing one budget reservation of unknown end, from the
-  // operator CLI: the call, its account, spent or refunded, and the reason.
+  // One budget reservation of unknown end closed by the reconciler (by an
+  // operator's command in an earlier release): the call, its account, what it
+  // held and what it was charged.
   "resolve_unknown_budget",
+  // The real usage of a call charged by estimate came late: what it was
+  // charged, what the report says and the difference put on its account.
+  "adjust_unknown_budget",
   // An agent's conversation switch changed: by a workspace admin in
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
@@ -484,6 +494,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "pause_routine",
   "resume_routine",
   "save_routine_instructions",
+  // Its name, instructions or schedule saved: which of them changed, never
+  // what they say.
+  "edit_routine",
+  // A run started by a person: the run, or why none opened.
+  "run_routine",
   "delete_routine",
   // The public channels a look-around routine watches, changed by a person:
   // their ids before and after.

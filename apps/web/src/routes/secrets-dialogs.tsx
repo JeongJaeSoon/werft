@@ -1,0 +1,722 @@
+import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import type { EgressDestination } from "@werft-ai/contracts";
+import {
+  Button,
+  Code,
+  ConfirmDialog,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  formatTableDateTime,
+  Input,
+  KeyValueList,
+  NativeSelect,
+  NativeSelectOption,
+  Text,
+} from "@werft-ai/ui";
+import { Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { queryKeysOf } from "../api/queries.ts";
+import { refusalText, useHasPermission } from "../auth/guard.tsx";
+import type { Outcome } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
+import { useScreenWrite } from "../components/screen-write.ts";
+import {
+  type Locale,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
+import { blockedOver } from "./network-access-rules.tsx";
+import {
+  covers,
+  neverUsed,
+  parseAddress,
+  type Secret,
+  sameAddress,
+  sameNames,
+  secretAddress,
+  secretAddresses,
+  secretKeys,
+  secretName,
+  type WorkspaceSecret,
+  withoutValue,
+} from "./secrets-data.ts";
+import { FormDialog } from "./settings-entries.tsx";
+
+/** Where the secrets are kept: null for the workspace. */
+export type SecretOwner = { readonly id: string; readonly name: string } | null;
+
+const BEARER = "Authorization: Bearer";
+
+/** When it was last changed and by whom. */
+export const changedText = (t: Translate, locale: Locale, secret: Secret) =>
+  `${formatTableDateTime(secret.updated_at, locale, {
+    now: Date.now(),
+    dateAlone: true,
+  })} · ${secret.updated_by_name ?? t("secrets.unknownPerson")}`;
+
+function refusalOf(
+  t: Translate,
+  error: ApiError,
+  owner: SecretOwner,
+  role: string | undefined,
+) {
+  if (error.code === "ALREADY_EXISTS") return t("secrets.error.taken");
+  if (error.code === "NOT_FOUND") return t("secrets.error.gone");
+  if (reasonCode(error) === "env_name_refused")
+    return t("secrets.error.reserved");
+  if (reasonCode(error) === "credential_route_host")
+    return t("secrets.error.takenAddress");
+  if (error.code === "BAD_REQUEST") return t("secrets.error.refused");
+  return refusalText(
+    t,
+    error,
+    owner === null ? "workspace.manage" : "agent.manage",
+    role,
+  );
+}
+
+/** A write to one place's secrets; the value typed is dropped with the dialog. */
+function useSecretWrite<V>(
+  owner: SecretOwner,
+  write: (client: ApiClient, variables: V) => Promise<unknown>,
+  onDone: () => void,
+) {
+  const [error, setError] = useState<string | null>(null);
+  const sent = useScreenWrite(
+    write,
+    {
+      refusal: (t, refused, role) => refusalOf(t, refused, owner, role),
+      // One made again is no longer among what a change of team cut.
+      reread: (client) => [
+        ...secretKeys(client),
+        ...(owner === null ? [] : [queryKeysOf(client).agent(owner.id)]),
+      ],
+      after: "settled",
+      gcTime: 0,
+    },
+    { onDone, onRefused: setError },
+  );
+  return {
+    error,
+    pending: sent.isPending,
+    send: (variables: V) => {
+      setError(null);
+      sent.mutate(variables);
+    },
+  };
+}
+
+function SecretValue({
+  name,
+  label,
+  hint,
+  problem,
+}: {
+  readonly name: string;
+  readonly label: string;
+  readonly hint: string;
+  readonly problem: MessageKey | undefined;
+}) {
+  const { t } = useI18n();
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Input
+        name={name}
+        type="password"
+        aria-required
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <FieldDescription>{hint}</FieldDescription>
+      <FieldError>{problem && t(problem)}</FieldError>
+    </Field>
+  );
+}
+
+type Problems = Readonly<Record<string, MessageKey>>;
+
+/** What is wrong with each field; the keyboard goes to the first one. */
+function useProblems() {
+  const [problems, setProblems] = useState<Problems>({});
+  const fields = useRef<HTMLDivElement>(null);
+  return {
+    problems,
+    fields,
+    /** Whether nothing is wrong. */
+    settle: (found: Record<string, MessageKey | null>) => {
+      const wrong = Object.entries(found).flatMap(([field, key]) =>
+        key === null ? [] : [[field, key] as const],
+      );
+      setProblems(Object.fromEntries(wrong));
+      fields.current
+        ?.querySelector<HTMLElement>(`[name="${wrong[0]?.[0]}"]`)
+        ?.focus();
+      return wrong.length === 0;
+    },
+    clear: (field: string) =>
+      setProblems((now) => {
+        const { [field]: gone, ...others } = now;
+        // The same object draws nothing: a draw between a select's input and
+        // change events would put its old choice back.
+        return gone === undefined ? now : others;
+      }),
+  };
+}
+
+// What each text must look like. Which names and headers Werft keeps for itself
+// is the server's to say, in its refusal.
+const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+const VALUE = /^[!-~]{8,4096}$/;
+const HEADER = /^[a-z0-9][a-z0-9_-]*$/;
+
+const valueProblem = (value: string): MessageKey | null =>
+  VALUE.test(value) ? null : "secrets.error.value";
+
+function AddSecret({
+  owner,
+  own,
+  workspace,
+  addresses,
+  opener,
+  onDone,
+  onClose,
+}: {
+  readonly owner: SecretOwner;
+  /** The secrets kept in the same place. */
+  readonly own: readonly Secret[];
+  /** For an agent, the workspace's, which its own replace. */
+  readonly workspace: readonly Secret[];
+  /** The addresses allowed or blocked apart; undefined until they are read. */
+  readonly addresses: readonly EgressDestination[] | undefined;
+  readonly opener: HTMLElement | null;
+  /** Told what was done, for the page to say. */
+  readonly onDone: (text: string) => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const opens = useHasPermission("workspace.manage");
+  const { problems, fields, settle, clear } = useProblems();
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [header, setHeader] = useState(false);
+  const { error, pending, send } = useSecretWrite(
+    owner,
+    (client, form: FormData) => {
+      const to = parseAddress(address);
+      const body = {
+        name: name.trim(),
+        hosts: to === null ? [] : [to],
+        fields: [
+          {
+            field_no: 1,
+            env_name: name.trim(),
+            value: String(form.get("value")),
+            ...(header
+              ? {
+                  placement: "header" as const,
+                  param_name: headerOf(form),
+                }
+              : { placement: "bearer" as const }),
+          },
+        ],
+      };
+      return owner === null
+        ? unwrap(client.POST("/v1/workspace/api-connections", { body }))
+        : unwrap(
+            client.POST("/v1/agents/{id}/api-connections", {
+              params: { path: { id: owner.id } },
+              body,
+            }),
+          );
+    },
+    () => {
+      onDone(t("secrets.form.saved", { name: name.trim() }));
+    },
+  );
+  const named = (secret: Secret) =>
+    secret.fields.some(({ env_name }) => env_name === name.trim());
+  const to = parseAddress(address);
+  const overridden = workspace.find(named);
+  const blocked =
+    to !== null &&
+    blockedOver({ agent_id: owner?.id ?? null, ...to }, addresses ?? []);
+  const open =
+    to !== null &&
+    (addresses?.some((row) => covers(row, to)) ||
+      (overridden?.opens_hosts === true &&
+        !withoutValue(overridden) &&
+        overridden.hosts.some((host) => sameAddress(host, to))));
+  return (
+    <FormDialog
+      open
+      onOpenChange={onClose}
+      opener={opener}
+      pending={pending}
+      title={t("secrets.add")}
+      description={
+        owner === null
+          ? t("secrets.add.workspace")
+          : t("secrets.add.agent", { agent: owner.name })
+      }
+      error={error}
+      submitLabel={t("secrets.form.save")}
+      pendingLabel={t("secrets.form.saving")}
+      onSubmit={(form) => {
+        const right = settle({
+          name: !NAME.test(name.trim())
+            ? "secrets.error.name"
+            : own.some(named)
+              ? "secrets.error.taken"
+              : null,
+          value: valueProblem(String(form.get("value"))),
+          address: to === null ? "secrets.error.address" : null,
+          header:
+            header && !HEADER.test(headerOf(form))
+              ? "secrets.error.header"
+              : null,
+        });
+        if (right) send(form);
+      }}
+    >
+      <div
+        ref={fields}
+        className="flex flex-col gap-4"
+        onInput={(event) => clear((event.target as HTMLInputElement).name)}
+      >
+        <Field>
+          <FieldLabel>{t("secrets.form.name")}</FieldLabel>
+          <Input
+            name="name"
+            className="font-mono"
+            placeholder="SERVICE_API_KEY"
+            aria-required
+            maxLength={64}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+          <FieldDescription>{t("secrets.form.nameHint")}</FieldDescription>
+          {overridden ? (
+            <FieldDescription role="status">
+              {t("secrets.form.overrides")}
+            </FieldDescription>
+          ) : null}
+          <FieldError>{problems.name && t(problems.name)}</FieldError>
+        </Field>
+        <SecretValue
+          name="value"
+          label={t("secrets.form.value")}
+          hint={t("secrets.form.valueHint")}
+          problem={problems.value}
+        />
+        <Field>
+          <FieldLabel>{t("secrets.form.address")}</FieldLabel>
+          <Input
+            name="address"
+            inputMode="url"
+            placeholder="api.example.com"
+            aria-required
+            autoComplete="off"
+            spellCheck={false}
+            value={address}
+            onChange={(event) => setAddress(event.currentTarget.value)}
+          />
+          <FieldDescription>{t("secrets.form.addressHint")}</FieldDescription>
+          {to === null ||
+          error !== null ||
+          addresses === undefined ||
+          (open && !blocked) ? null : (
+            <FieldDescription role="status">
+              {t(
+                opens && !blocked
+                  ? "secrets.form.opens"
+                  : "secrets.form.staysBlocked",
+              )}
+            </FieldDescription>
+          )}
+          <FieldError>{problems.address && t(problems.address)}</FieldError>
+        </Field>
+        <Field>
+          <FieldLabel>{t("secrets.form.placement")}</FieldLabel>
+          <NativeSelect
+            name="placement"
+            value={header ? "header" : "bearer"}
+            onChange={(event) =>
+              setHeader(event.currentTarget.value === "header")
+            }
+          >
+            <NativeSelectOption value="bearer">{BEARER}</NativeSelectOption>
+            <NativeSelectOption value="header">
+              {t("secrets.form.otherHeader")}
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        {header ? (
+          <Field>
+            <FieldLabel>{t("secrets.form.header")}</FieldLabel>
+            <Input
+              name="header"
+              placeholder="X-Api-Key"
+              aria-required
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <FieldError>{problems.header && t(problems.header)}</FieldError>
+          </Field>
+        ) : null}
+      </div>
+    </FormDialog>
+  );
+}
+
+const headerOf = (form: FormData) =>
+  String(form.get("header") ?? "")
+    .trim()
+    .toLowerCase();
+
+const placementText = (field: Secret["fields"][number]) =>
+  field.placement === "bearer" ? BEARER : (field.param_name ?? field.placement);
+
+/** A new value for a saved secret, or its end; nothing else of it changes. */
+function ChangeSecret({
+  owner,
+  secret,
+  opener,
+  onDelete,
+  onDone,
+  onClose,
+}: {
+  readonly owner: SecretOwner;
+  readonly secret: Secret;
+  readonly opener: HTMLElement | null;
+  readonly onDelete: () => void;
+  /** Told what was done, for the page to say. */
+  readonly onDone: (text: string) => void;
+  readonly onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { problems, fields, settle, clear } = useProblems();
+  const name = secretName(secret);
+  // An older API tells no field number, and a value goes nowhere without one.
+  const numbered = secret.fields.flatMap(({ field_no, env_name }) =>
+    field_no === undefined ? [] : [{ field_no, env_name }],
+  );
+  const { error, pending, send } = useSecretWrite(
+    owner,
+    (client, form: FormData) => {
+      const body = {
+        fields: numbered.map(({ field_no }) => ({
+          field_no,
+          value: String(form.get(`value-${field_no}`)),
+        })),
+      };
+      return owner === null
+        ? unwrap(
+            client.PUT("/v1/workspace/api-connections/{id}/key", {
+              params: { path: { id: secret.id } },
+              body,
+            }),
+          )
+        : unwrap(
+            client.PUT("/v1/agents/{id}/api-connections/{connection_id}/key", {
+              params: { path: { id: owner.id, connection_id: secret.id } },
+              body,
+            }),
+          );
+    },
+    () => {
+      onDone(t("secrets.form.saved", { name }));
+    },
+  );
+  return (
+    <FormDialog
+      open
+      onOpenChange={onClose}
+      opener={opener}
+      pending={pending}
+      title={name}
+      description={
+        neverUsed(secret)
+          ? t("secrets.unused", { address: secretAddresses(secret) })
+          : t(
+              withoutValue(secret)
+                ? "secrets.replace.first"
+                : "secrets.replace.description",
+            )
+      }
+      error={error}
+      submitLabel={t("secrets.replace.submit")}
+      pendingLabel={t("secrets.form.saving")}
+      blocked={numbered.length < secret.fields.length}
+      lead={
+        <Button
+          type="button"
+          variant="danger"
+          aria-disabled={pending || undefined}
+          onClick={() => {
+            if (!pending) onDelete();
+          }}
+        >
+          {t("secrets.delete")}
+        </Button>
+      }
+      onSubmit={(form) => {
+        const names = numbered.map(({ field_no }) => `value-${field_no}`);
+        const found = names.map((field) => [
+          field,
+          valueProblem(String(form.get(field))),
+        ]);
+        if (settle(Object.fromEntries(found))) send(form);
+      }}
+    >
+      <KeyValueList
+        variant="grid"
+        stack="sm"
+        items={[
+          {
+            label: t("secrets.form.address"),
+            value: (
+              <Code className="wrap-anywhere">{secretAddresses(secret)}</Code>
+            ),
+          },
+          {
+            label: t("secrets.form.placement"),
+            value: (
+              <Code className="wrap-anywhere">
+                {[...new Set(secret.fields.map(placementText))].join(", ")}
+              </Code>
+            ),
+          },
+          {
+            label: t("secrets.column.changed"),
+            value: changedText(t, locale, secret),
+          },
+        ]}
+      />
+      <div
+        ref={fields}
+        className="flex flex-col gap-4"
+        onInput={(event) => clear((event.target as HTMLInputElement).name)}
+      >
+        {numbered.map(({ field_no, env_name }) => (
+          <SecretValue
+            key={field_no}
+            name={`value-${field_no}`}
+            label={
+              numbered.length === 1
+                ? t("secrets.replace.value")
+                : t("secrets.replace.valueOf", { name: env_name })
+            }
+            hint={t("secrets.form.valueHint")}
+            problem={problems[`value-${field_no}`]}
+          />
+        ))}
+      </div>
+      <Text variant="meta">{t("secrets.replace.fixed")}</Text>
+    </FormDialog>
+  );
+}
+
+const names = (agents: WorkspaceSecret["used_by"]) =>
+  agents.map(({ name }) => name).join(", ");
+
+function DeleteSecret({
+  owner,
+  secret,
+  workspace,
+  fallbackFocus,
+  onDone,
+  onClose,
+}: {
+  readonly owner: SecretOwner;
+  readonly secret: Secret & Partial<WorkspaceSecret>;
+  readonly workspace: readonly Secret[];
+  /** The row's button is gone with the row, and the dialog before with its own. */
+  readonly fallbackFocus: () => HTMLElement | null;
+  /** Told what was done, for the page to say. */
+  readonly onDone: (text: string) => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const name = secretName(secret);
+  const { error, pending, send } = useSecretWrite(
+    owner,
+    (client, _: null) =>
+      owner === null
+        ? unwrap(
+            client.DELETE("/v1/workspace/api-connections/{id}", {
+              params: { path: { id: secret.id } },
+            }),
+          )
+        : unwrap(
+            client.DELETE("/v1/agents/{id}/api-connections/{connection_id}", {
+              params: { path: { id: owner.id, connection_id: secret.id } },
+            }),
+          ),
+    () => {
+      onDone(t("secrets.delete.done", { name }));
+    },
+  );
+  const { used_by = [], replaced_by = [] } = secret;
+  const under = workspace.find(
+    (other) =>
+      sameNames(other, secret) && !withoutValue(other) && !neverUsed(other),
+  );
+  // The server's answers: what stays open is the egress proxy's to judge.
+  const closing = secret.hosts.filter((host) => host.closes_on_delete);
+  const keeps = replaced_by.filter((agent) => !agent.closes_on_delete.length);
+  const shuts = replaced_by.filter((agent) => agent.closes_on_delete.length);
+  // Goes with no request now, so none goes without it after.
+  const idle = neverUsed(secret)
+    ? t("secrets.unused", { address: secretAddresses(secret) })
+    : withoutValue(secret) && t("secrets.delete.noValue");
+  const lines =
+    owner === null
+      ? [
+          idle || t("secrets.delete.workspace"),
+          used_by.length === 0
+            ? t("secrets.delete.usedByNone")
+            : t("secrets.delete.usedBy", { agents: names(used_by) }),
+          keeps.length > 0 &&
+            t("secrets.delete.keeps", { agents: names(keeps) }),
+          shuts.length > 0 &&
+            t("secrets.delete.shuts", {
+              agents: shuts
+                .map(
+                  (agent) =>
+                    `${agent.name} (${agent.closes_on_delete.map(secretAddress).join(", ")})`,
+                )
+                .join(", "),
+            }),
+        ]
+      : [
+          idle || t("secrets.delete.agent", { agent: owner.name }),
+          under
+            ? t("secrets.delete.back", { address: secretAddresses(under) })
+            : !idle && t("secrets.delete.without"),
+        ];
+  if (closing.length > 0)
+    lines.push(
+      t("secrets.delete.closes", {
+        address: closing.map(secretAddress).join(", "),
+      }),
+    );
+  for (const { stays_open_to: agents = [], ...host } of secret.hosts)
+    if (agents.length > 0)
+      lines.push(
+        t("secrets.delete.closesSome", {
+          address: secretAddress(host),
+          agents: names(agents),
+        }),
+      );
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => (open || pending ? null : onClose())}
+      title={t("secrets.delete.title", { name })}
+      consequence={
+        // Spans: the dialog says this in a paragraph, which holds no list.
+        <>
+          {lines.map(
+            (line) =>
+              line && (
+                <span key={line} className="mt-2 ml-5 list-item list-disc">
+                  {line}
+                </span>
+              ),
+          )}
+        </>
+      }
+      tone="danger"
+      busy={pending}
+      confirmLabel={t("secrets.delete")}
+      cancelLabel={t("common.cancel")}
+      fallbackFocus={fallbackFocus}
+      onConfirm={() => send(null)}
+    >
+      <FieldError>{error}</FieldError>
+    </ConfirmDialog>
+  );
+}
+
+type Dialog = "add" | { readonly change: string } | { readonly delete: string };
+
+/** The dialogs of one place's secrets, and the button that adds one. */
+export function useSecretDialogs(props: {
+  readonly owner: SecretOwner;
+  readonly own: readonly Secret[];
+  readonly workspace: readonly Secret[];
+  readonly addresses: readonly EgressDestination[] | undefined;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const [shown, setShown] = useState<Dialog | null>(null);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const show = (dialog: Dialog, from: HTMLElement) => {
+    props.onOutcome(null);
+    setOpener(from);
+    setShown(dialog);
+  };
+  const close = () => setShown(null);
+  const done = (text: string) => {
+    close();
+    props.onOutcome({ kind: "notice", text });
+  };
+  const picked = (id: string) => props.own.find((secret) => secret.id === id);
+  const changing =
+    shown !== null && shown !== "add" && "change" in shown
+      ? picked(shown.change)
+      : undefined;
+  const deleting =
+    shown !== null && shown !== "add" && "delete" in shown
+      ? picked(shown.delete)
+      : undefined;
+  return {
+    addButton: (variant: "default" | "outline") => (
+      <Button
+        ref={add}
+        type="button"
+        variant={variant}
+        onClick={(event) => show("add", event.currentTarget)}
+      >
+        <Plus aria-hidden="true" />
+        {t("secrets.add")}
+      </Button>
+    ),
+    change: (secret: Secret, from: HTMLElement) =>
+      show({ change: secret.id }, from),
+    dialogs: (
+      <>
+        {shown === "add" ? (
+          <AddSecret {...props} opener={opener} onDone={done} onClose={close} />
+        ) : null}
+        {changing ? (
+          <ChangeSecret
+            owner={props.owner}
+            secret={changing}
+            opener={opener}
+            onDelete={() => setShown({ delete: changing.id })}
+            onDone={done}
+            onClose={close}
+          />
+        ) : null}
+        {deleting ? (
+          <DeleteSecret
+            {...props}
+            secret={deleting}
+            fallbackFocus={() => (opener?.isConnected ? opener : add.current)}
+            onDone={done}
+            onClose={close}
+          />
+        ) : null}
+      </>
+    ),
+  };
+}

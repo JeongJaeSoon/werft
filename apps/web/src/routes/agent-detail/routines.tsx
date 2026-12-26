@@ -30,6 +30,7 @@ import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
@@ -77,6 +78,7 @@ const REFUSAL_REASON = {
   bad_day: "agent.routines.refused.schedule",
   bad_hours: "agent.routines.refused.schedule",
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
+  routine_changed: "agent.routines.refused.routine_changed",
 } as const satisfies Record<string, MessageKey>;
 
 export const labelOf = (
@@ -260,17 +262,15 @@ export function RoutinesTab({
   );
 }
 
-/** The channel's name where the reader may read it; its id otherwise. */
+/** The channel as the reader is told it; its id until then. */
 export function useChannelNames(
   agentId: string,
   manages: boolean,
   ids: readonly string[],
 ) {
+  const { t } = useI18n();
   const channels = useSlackChannelNames(agentId, ids, manages);
-  return (id: string) => {
-    const found = channels.data?.items.find((one) => one.id === id);
-    return found?.state === "known" ? `#${found.name}` : id;
-  };
+  return (id: string) => lookedUpText(t, channels.data?.items, id) ?? id;
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {

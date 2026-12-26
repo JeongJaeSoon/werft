@@ -169,8 +169,8 @@ export type RuntimeStartConfig = RuntimeMode & {
   agentInstructions?: string;
   /**
    * How the engine tells its person to ask for the conversation to be hidden,
-   * for the system prompt. Absent: in English, naming the console's page.
-   * Never part of a checkpoint's fingerprint.
+   * for the system prompt. Absent: in English, with the mention a channel
+   * needs and the console's page. Never part of a checkpoint's fingerprint.
    */
   hideAsk?: HideAsk;
   /**

@@ -286,6 +286,65 @@ describe("when the woken turn is handed out", () => {
   });
 });
 
+describe("a turn that another agent's words began, when it is handed out", () => {
+  /** The woken turn as one the asker's own request began, `via` an agent or not. */
+  async function begunFor(askedAs: Known, via: boolean) {
+    await admitGuests(true);
+    await happened("member");
+    await wake();
+    const [first, last] = await turnsOf(db, world.sessionId);
+    const { slack_user_kind: _, ...auth } = first?.requesterAuth as Record<
+      string,
+      unknown
+    >;
+    await db
+      .update(turns)
+      .set({
+        requesterKind: "user",
+        requesterId: idOf(world.asker),
+        requesterAuth: {
+          ...auth,
+          ...(askedAs === "never told" ? {} : { slack_user_kind: askedAs }),
+          ...(via ? { via: [{ agent_id: world.agentId }] } : {}),
+        } as never,
+      })
+      .where(eq(turns.id, last?.id ?? 0));
+  }
+
+  test.each<Case>([
+    { as: "member", now: "member", guests: "off", is: "member" },
+    { as: "member", now: "guest", guests: "on", is: "guest" },
+    { as: "member", now: "guest", guests: "off", is: "gone" },
+    { as: "member", now: "external", guests: "on", is: "gone" },
+    { as: "guest", now: "member", guests: "on", is: "guest" },
+    { as: "never told", now: "member", guests: "off", is: "member" },
+  ])(
+    "[보안] asked for by a $as, now a $now, guests $guests: $is",
+    async (one) => {
+      await begunFor(one.as, true);
+      await becomes(one);
+      const input = await handOut();
+      if (one.is === "gone") {
+        expect(input).toBeNull();
+        expect((await wokenTurn()).status).toBe("cancelled");
+        return;
+      }
+      expect(input).not.toBeNull();
+      expect(await turnKind()).toBe(one.is);
+      expect((await wokenTurn()).requesterAuth).toMatchObject({
+        via: [{ agent_id: world.agentId }],
+      });
+    },
+  );
+
+  test("one the person's own message began keeps what they were when they wrote", async () => {
+    await begunFor("member", false);
+    await slackSays("guest");
+    expect(await handOut()).not.toBeNull();
+    expect(await turnKind()).toBe("member");
+  });
+});
+
 test.each(["guest", "external", "member"] as const)(
   "[보안] a woken turn of a session told of other channels, its asker %s by the time it is handed out",
   async (now) => {

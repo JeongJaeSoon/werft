@@ -141,6 +141,10 @@ export const turnSummarySchema = z.object({
       "needs_input is derived when read, as for the session: a running turn with a pending request a client can still answer.",
   }),
   message: z.string(),
+  message_withheld: z.literal(true).optional().meta({
+    description:
+      "Present when `message` is empty because it holds what agents wrote in sessions the caller cannot see: what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs` gives such a handoff with `readable` false). The session's events then leave out what its handoff tools were given and returned. Absent otherwise, and from a server before the field.",
+  }),
   person_message: z.string().nullable().optional().meta({
     description:
       "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
@@ -170,6 +174,10 @@ export const turnSummarySchema = z.object({
       id: z.string().min(1),
       auth_method: z.string().min(1).nullable(),
       carried: z.boolean(),
+      by_agent: z.literal(true).optional().meta({
+        description:
+          "Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.",
+      }),
       name: z.string().min(1).optional().meta({
         description:
           "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",

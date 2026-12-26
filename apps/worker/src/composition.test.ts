@@ -751,7 +751,7 @@ describe("the claim's runtime config", () => {
   });
 
   test("runtimeStart passes on how the session's person asks for a hide", () => {
-    const hideAsk = { locale: "ko", page: true } as const;
+    const hideAsk = { locale: "ko", page: true, mention: true } as const;
     expect(
       runtimeStart(config, claude, { ...launch(), hideAsk }).config.hideAsk,
     ).toEqual(hideAsk);

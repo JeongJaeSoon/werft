@@ -46,6 +46,8 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_turn_sessions: "keep",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // No text; it is what the line in Slack loses the session's words by.
+  handoff_lines: "keep",
   // That it is hidden stays true of what the purge leaves.
   hidden_conversations: "keep",
   hidden_sessions: "keep",

@@ -449,9 +449,13 @@ async function agentInSlack(
       .where(eq(agents.id, agentId));
   }
   if (options.rollout !== undefined) {
+    // An agent whose first day is over.
     await db
       .update(agents)
-      .set({ conversationRollout: options.rollout })
+      .set({
+        conversationRollout: options.rollout,
+        conversationShadowAwaitsInvite: false,
+      })
       .where(eq(agents.id, agentId));
   }
   if (options.listen !== undefined) {
@@ -4137,6 +4141,26 @@ describe.each(ENGINES)(
       expect(agent?.rollout).toBe("on");
       return fixture;
     }
+
+    test("a new agent holds no unmentioned post until its first day begins, and holds them through the day", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const day = (awaitsInvite: boolean, since: Date | null) =>
+        db
+          .update(agents)
+          .set({
+            conversationShadowAwaitsInvite: awaitsInvite,
+            conversationShadowSince: since,
+          })
+          .where(eq(agents.id, fixture.agentId));
+      await day(true, null);
+      await deliver(fixture, message("100.000100"));
+      await drain(handler().handle);
+      expect(await heldTs(fixture)).toEqual([]);
+      await day(false, new Date());
+      await deliver(fixture, message("100.000200"));
+      await drain(handler().handle);
+      expect(await heldTs(fixture)).toEqual(["100.000200"]);
+    });
 
     test("an agent its shadow day turned on still holds no unmentioned post of a channel another organization shares", async () => {
       const fixture = await onByItsDay();
