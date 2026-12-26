@@ -267,6 +267,7 @@ export const TURN_SKELETON = {
   attempt_id: "keep",
   delivery_started_at: "keep",
   terminal_reason: { emptied: "NULL", unless: TURN_REASON_CODES },
+  error_code: "keep",
   outcome_unknown: "keep",
   created_at: "keep",
   actor_id: "keep",

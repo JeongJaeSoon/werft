@@ -172,6 +172,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "counts summed per name, model, status or duration": [
     "provider_usage_totals",
     "tool_call_outcomes",
+    "turn_failed_totals",
     "turn_settled_totals",
   ],
   "rows go once their work is done, or within about a day": [

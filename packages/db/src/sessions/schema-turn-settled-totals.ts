@@ -27,3 +27,10 @@ export const turnSettledTotals = pgTable(
     ),
   ],
 );
+
+// The failed ones of those by their error code, `none` for a turn without
+// one, kept by the same triggers: the two add up to the same turns.
+export const turnFailedTotals = pgTable("turn_failed_totals", {
+  errorCode: text("error_code").primaryKey(),
+  turns: bigint({ mode: "number" }).notNull(),
+});

@@ -236,6 +236,7 @@
 | `tool_calls` | `sessions` | Kiel |
 | `tool_descriptions` | `sessions` | Kiel |
 | `turn_continuations` | `sessions` | Kiel |
+| `turn_failed_totals` | `sessions` | Kiel. 실패로 끝난 턴을 오류 코드별로 더한 수. 코드가 없는 턴은 `none`이다. `turn_settled_totals`와 같은 trigger가 함께 올린다 |
 | `turn_settled_totals` | `sessions` | Kiel. 끝난 턴을 상태·길이 칸별로 더한 수. `turns`의 trigger가 그 턴을 쓰는 transaction에서 올리고, metrics 역할이 scrape 때 읽는다 |
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |

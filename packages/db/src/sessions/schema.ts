@@ -28,6 +28,7 @@ import {
   TOOL_AUDIT_SOURCE_VALUES,
   USAGE_TOOL_CALL_OUTCOME_VALUES,
 } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -584,6 +585,9 @@ export const turns = pgTable(
     attemptId: text("attempt_id"),
     deliveryStartedAt: timestamp("delivery_started_at", { withTimezone: true }),
     terminalReason: text("terminal_reason"),
+    // Written with `failed`: null for any other status, a failure the error
+    // table has no code of, and one written before the column.
+    errorCode: text("error_code").$type<ErrorCode>(),
     outcomeUnknown: boolean("outcome_unknown").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
