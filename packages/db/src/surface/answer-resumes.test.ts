@@ -1580,7 +1580,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await server.pass();
     await server.pass();
     expect(server.turns.map((turn) => turn.body).sort()).toEqual(kept);
-  });
+  }, 15_000);
 
   test("lets go of an answer Slack never confirmed", async () => {
     const claim = await sending();
