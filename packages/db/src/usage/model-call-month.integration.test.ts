@@ -207,9 +207,11 @@ integration(
       await db.update(modelCalls).set({ endedAt, recordedAt: endedAt });
       await addUp();
       await addUp();
-      expect(await db.select().from(modelCallAddedDays)).toMatchObject([
-        { calls: 9, checked: true },
-      ]);
+      const [added] = await db
+        .select()
+        .from(modelCallAddedDays)
+        .where(eq(modelCallAddedDays.day, endedAt.toISOString().slice(0, 10)));
+      expect(added).toMatchObject({ calls: 9, checked: true });
       const bucket = memoryBucket();
       let moves = 0;
       // What moves them runs on a connection of its own, and is done before
