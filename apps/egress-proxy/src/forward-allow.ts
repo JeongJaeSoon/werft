@@ -52,9 +52,10 @@ export type ForwardGrant = {
   rules?: EntryRule[];
   /**
    * API connections have keys for the address: each request is asked about,
-   * with the values of these headers (connection-request.ts).
+   * with the values of these headers (connection-request.ts). With
+   * `asksBeyondRules` so is one that no allow among `rules` takes.
    */
-  connection?: { headers: string[] };
+  connection?: { headers: string[]; asksBeyondRules?: true };
   /** Public web read opened it, so no one named this destination. */
   webRead?: true;
   /** The attempt only reads: no request that writes passes, whatever the entries allow. */
@@ -216,8 +217,10 @@ export function forwardAnswerOf(
   if (credentialHosts === null) return null;
   const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
   if (entryRules === null) return null;
-  const headers = (connection as { headers?: unknown } | null | undefined)
-    ?.headers;
+  const { headers, asks_beyond_rules } = (connection ?? {}) as {
+    headers?: unknown;
+    asks_beyond_rules?: unknown;
+  };
   if (
     connection !== undefined &&
     !(Array.isArray(headers) && headers.every((h) => typeof h === "string"))
@@ -234,7 +237,14 @@ export function forwardAnswerOf(
       ...(entryRules === undefined ? {} : { rules: entryRules }),
       ...(connection === undefined
         ? {}
-        : { connection: { headers: headers as string[] } }),
+        : {
+            connection: {
+              headers: headers as string[],
+              ...(asks_beyond_rules === true
+                ? { asksBeyondRules: true as const }
+                : {}),
+            },
+          }),
       ...(web_read === true ? { webRead: true as const } : {}),
       ...(reads_only === true ? { readsOnly: true as const } : {}),
     },

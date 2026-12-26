@@ -41,6 +41,7 @@ function app(overrides: Partial<ApiConnectionService> = {}) {
     registerRoutes: (router) =>
       registerApiConnectionRoutes(router, {
         create: async () => ({ id: connectionId }),
+        update: async () => ({ id: connectionId }),
         putKey: async () => ({ version: 1 }),
         remove: async () => ({ id: connectionId }),
         list: async () => ({ connections: [] }),
@@ -52,7 +53,7 @@ function app(overrides: Partial<ApiConnectionService> = {}) {
 
 function send(
   target: ReturnType<typeof app>,
-  method: "GET" | "POST" | "PUT" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
 ) {
@@ -152,6 +153,31 @@ test("[보안] rejects a malformed key request without echoing its input", async
   expect(called).toBe(false);
 });
 
+test("a change of the requests a key goes with reaches the service as sent, and one that names no methods is refused", async () => {
+  const asked: unknown[] = [];
+  const target = app({
+    update: async (_caller, id, request) => {
+      asked.push([id, request]);
+      return { id };
+    },
+  });
+  const one = `${base}/${connectionId}`;
+  const change = { methods: ["GET", "POST"], path_patterns: ["^/v1/"] };
+  const changed = await send(target, "PATCH", one, change);
+  expect(changed.status).toBe(200);
+  expect(await changed.json()).toEqual({ id: connectionId });
+  for (const body of [
+    { path_patterns: ["^/v1/"] },
+    { methods: ["TRACE"] },
+    { ...change, value: standIn },
+  ]) {
+    const refused = await send(target, "PATCH", one, body);
+    expect(refused.status).toBe(400);
+    expect((await refused.text()).includes(standIn)).toBe(false);
+  }
+  expect(asked).toEqual([[connectionId, change]]);
+});
+
 test("rejects invalid header names and the removed agent switch route", async () => {
   const target = app();
   const invalid = {
@@ -179,6 +205,7 @@ test("returns documented errors for refused callers, oversized requests, existin
     };
     return app({
       create: fail,
+      update: fail,
       putKey: fail,
       remove: fail,
       list: fail,
@@ -193,6 +220,7 @@ test("returns documented errors for refused callers, oversized requests, existin
       ["POST", path, registration],
       ["PUT", `${one}/key`, keyRequest],
       ["DELETE", one, undefined],
+      ...(level === null ? [["PATCH", one, { methods: null }] as const] : []),
     ] as const;
     for (const [code, status] of [
       ["FORBIDDEN", 403],
@@ -213,4 +241,6 @@ test("returns documented errors for refused callers, oversized requests, existin
       413,
     );
   }
+  const one = `${base}/${connectionId}`;
+  expect((await send(app(), "PATCH", one, oversized)).status).toBe(413);
 });
