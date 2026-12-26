@@ -27,6 +27,7 @@ import { launchRefusal } from "./launch-gate.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import { startFailure, startupReasonShown } from "./start-failures.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -94,22 +95,19 @@ function startupFailure(
 }
 
 /**
- * The attempt's release reason, bounded, when it is a refusal that every
- * later launch would repeat: an engine without a feature the settings need.
+ * Whether the attempt ended with a refusal that every later launch would
+ * repeat: an engine without a feature the settings need.
  */
-export async function unsupportedFeaturesEndReason(
+export async function endedUnsupported(
   tx: Database,
   attemptId: string,
-): Promise<string | null> {
+): Promise<boolean> {
   const [attempt] = await tx
     .select({ endReason: attempts.endReason })
     .from(attempts)
     .where(eq(attempts.id, attemptId))
     .limit(1);
-  const reason = attempt?.endReason ?? null;
-  return reason !== null && isUnsupportedFeaturesReason(reason)
-    ? boundedReason(reason)
-    : null;
+  return isUnsupportedFeaturesReason(attempt?.endReason ?? "");
 }
 
 /**
@@ -175,7 +173,7 @@ export async function recordStartupFailure(
       : {}),
     failures,
     limit: RESTORE_FAILURE_LIMIT,
-    reason,
+    reason: startupReasonShown(reason),
     retry_at: updated?.retryAt?.toISOString() ?? null,
   };
   await recordEvent(tx, {
@@ -310,7 +308,6 @@ export async function holdIncompatibleBeforeLaunch(
         subtype: "checkpoint_restore_failed",
         checkpoint_revision: input.checkpointRevision,
         detected_at: "launch",
-        detail: boundedReason(input.detail),
         failures,
         limit: RESTORE_FAILURE_LIMIT,
         reason: input.reason,
@@ -324,10 +321,7 @@ export async function holdIncompatibleBeforeLaunch(
     // checkpoint.
     const resumeFailed =
       session.admissionState === "resuming"
-        ? {
-            code: "CHECKPOINT_UNAVAILABLE" as const,
-            message: `the resume could not restore its checkpoint: ${boundedReason(input.detail)}`,
-          }
+        ? startFailure("CHECKPOINT_UNAVAILABLE")
         : null;
     if (resumeFailed !== null) {
       await tx
@@ -387,7 +381,9 @@ export function startupFailedAttention(
       startupFailure(session) === "restore"
         ? "RESTORE_FAILED"
         : "STARTUP_FAILED",
-    reason: session.restoreFailureReason ?? "execution_gone",
+    reason: startupReasonShown(
+      session.restoreFailureReason ?? "execution_gone",
+    ),
     failures: session.restoreFailureCount,
     retry_at: session.restoreRetryAt?.toISOString() ?? null,
   };

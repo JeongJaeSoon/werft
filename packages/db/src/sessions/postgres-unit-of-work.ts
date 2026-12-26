@@ -213,6 +213,7 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import { startFailureEventShown } from "./start-failures.ts";
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -1926,12 +1927,13 @@ export function createPostgresSessionReader(
           row.turn_sequence === null
             ? undefined
             : withheld.get(Number(row.turn_sequence));
+        const told = startFailureEventShown(neutral);
         const payload =
           deletedAt !== undefined
-            ? withheldEventPayload(neutral)
-            : owned.titleDeleted && neutral.event === "status"
-              ? withoutTitle(neutral)
-              : neutral;
+            ? withheldEventPayload(told)
+            : owned.titleDeleted && told.event === "status"
+              ? withoutTitle(told)
+              : told;
         if (payload !== stored.payload) {
           filledBytes +=
             byteLength(payload.data) - byteLength(stored.payload.data);

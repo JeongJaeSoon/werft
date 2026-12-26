@@ -111,9 +111,9 @@ import { sessionGitHubMcpOf } from "../github/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  catalogMismatchCause,
+  CATALOG_MISMATCH_CAUSE,
   countLaunchGiveUp,
-  modelRemovedCause,
+  MODEL_REMOVED_CAUSE,
   quarantineLaunch,
 } from "../scheduler/index.ts";
 import {
@@ -253,6 +253,7 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { standingRefusals } from "./standing-refusals.ts";
+import { logStartFailure, startFailure } from "./start-failures.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
@@ -1108,6 +1109,7 @@ async function giveUpOnCatalogMismatch(
   >,
   judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
+  gaveUp: (detail: string) => void,
 ): Promise<"catalog_mismatch" | "context_gap" | "followed" | null> {
   const { runnable } = input;
   const [session] = await tx
@@ -1222,8 +1224,9 @@ async function giveUpOnCatalogMismatch(
           ? `repository ${session.repositoryId ?? "(none)"} at the session's URL and branch is not in this host's catalog`
           : `runtime ${describeSpecRuntime(session)} of the session is not shipped by this host's worker images`;
   await countLaunchGiveUp(tx, launch.executionId, detail);
+  gaveUp(detail);
   if (removed === null) {
-    await quarantineLaunch(tx, ref, session.id, catalogMismatchCause(detail));
+    await quarantineLaunch(tx, ref, session.id, CATALOG_MISMATCH_CAUSE);
     return "catalog_mismatch";
   }
   // The stream and the thread say which model left and where to list it
@@ -1243,7 +1246,7 @@ async function giveUpOnCatalogMismatch(
     connectionId,
     turnId: waiting === undefined ? null : String(waiting.id),
   });
-  await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
+  await quarantineLaunch(tx, ref, session.id, MODEL_REMOVED_CAUSE);
   return "catalog_mismatch";
 }
 
@@ -1539,6 +1542,7 @@ export function createPostgresWorkerUnitOfWork(
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       let releasedAt: Date | null = null;
+      let gaveUp: Parameters<typeof logStartFailure>[1] | null = null;
       const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
@@ -1757,6 +1761,14 @@ export function createPostgresWorkerUnitOfWork(
                   { ...input, runnable },
                   judgedAt,
                   input.now,
+                  (detail) => {
+                    gaveUp = {
+                      session_id: launch.sessionId ?? "",
+                      execution_id: launch.executionId,
+                      launch_attempts: launch.launchAttempts + 1,
+                      detail,
+                    };
+                  },
                 );
           if (givenUp !== "followed") {
             return { outcome: givenUp ?? "no_session" };
@@ -1939,6 +1951,7 @@ export function createPostgresWorkerUnitOfWork(
         if (result.outcome === "context_gap") {
           logContextGap(options.logger, "claim");
         }
+        if (gaveUp !== null) logStartFailure(options.logger, gaveUp);
         if (result.outcome === "claimed" && releasedAt !== null) {
           const afterMs = input.now.getTime() - releasedAt.getTime();
           options.logger?.info("Session claimed again after a release", {
@@ -3123,6 +3136,7 @@ export function createPostgresWorkerUnitOfWork(
     async releaseAtomic(input: ReleaseInput): Promise<ReleaseResult> {
       const { fence, now } = input;
       let left: Awaited<ReturnType<typeof leaveUnsaved>> = null;
+      let startedUp = true;
       const result: ReleaseResult = await db.transaction(async (tx) => {
         // An expired lease on the current epoch may still release: the
         // worker is giving the binding up, which only advances the fence.
@@ -3134,6 +3148,10 @@ export function createPostgresWorkerUnitOfWork(
           const refused = await pauseRefusal(tx, fenced, pause);
           if (refused !== null) return refused;
         }
+        startedUp =
+          fenced.outcome !== "ok" ||
+          (fenced.session.admissionState !== "resuming" &&
+            fenced.session.restoreAttemptId !== fence.attemptId);
         left = await leaveUnsaved(tx, notices, fenced, input);
         const [attempt] = await tx
           .update(attempts)
@@ -3183,6 +3201,13 @@ export function createPostgresWorkerUnitOfWork(
         return { released: true };
       });
       if (left !== null) logLeftUnsaved(options.logger, input);
+      if (!startedUp && !input.drained) {
+        logStartFailure(options.logger, {
+          session_id: fence.sessionId,
+          attempt_id: fence.attemptId,
+          detail: input.reason,
+        });
+      }
       return result;
     },
 
@@ -3223,11 +3248,13 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             await failResume(tx, {
               sessionId: session.id,
-              error: {
-                code: "CHECKPOINT_UNAVAILABLE",
-                message: `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
-              },
+              error: startFailure("CHECKPOINT_UNAVAILABLE"),
               now,
+            });
+            logStartFailure(options.logger, {
+              session_id: session.id,
+              attempt_id: fence.attemptId,
+              detail: `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
             });
             return { outcome: "restore_mismatch" };
           }
@@ -3265,6 +3292,11 @@ export function createPostgresWorkerUnitOfWork(
           sessionId: session.id,
           error: input.error,
           now,
+        });
+        logStartFailure(options.logger, {
+          session_id: session.id,
+          attempt_id: fence.attemptId,
+          detail: input.error.message,
         });
         return { outcome: "ok", failed: true };
       });

@@ -721,6 +721,7 @@ export async function launchFailed(
   const fields = {
     ...fieldsOf(ref),
     error,
+    launch_attempts: execution.launchAttempts + 1,
     launch_failure_count: count,
     limit: launchFailureLimit,
     session_id: execution.sessionId,
@@ -791,6 +792,7 @@ async function startOf(
     logger.error("Launching execution failed; intent kept for retry", {
       ...fieldsOf(ref),
       error: messageOf(error),
+      launch_attempts: launch.launchAttempts + 1,
       session_id: sessionId,
     });
     if (countsAsLaunchFailure(error)) {

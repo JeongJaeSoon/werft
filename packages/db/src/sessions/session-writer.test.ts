@@ -30,7 +30,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
-  modelRemovedCause,
+  MODEL_REMOVED_CAUSE,
   quarantineLaunch,
 } from "../scheduler/launch-quarantine.ts";
 import * as schema from "../schema.ts";
@@ -722,7 +722,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       await sendInput(db, user, sessionId, "mine");
       const launch = await launchSession(db, { sessionId });
       await db.transaction((tx) =>
-        quarantineLaunch(tx, launch, sessionId, modelRemovedCause("left")),
+        quarantineLaunch(tx, launch, sessionId, MODEL_REMOVED_CAUSE),
       );
       expect(await stands()).toEqual(failed(2));
     });

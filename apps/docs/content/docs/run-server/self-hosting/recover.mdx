@@ -40,6 +40,8 @@ docker exec "$RECONCILER_CONTAINER" \
 
 worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30초, 60초 backoff 뒤 재시도하고, 3번째 실패에서 세션을 `recovery_required`로 멈춘다(`RESTORE_FAILED` 또는 `STARTUP_FAILED`, 이벤트 `checkpoint_restore_failed`·`startup_failed`).
 
+콘솔, API, Slack에는 시작하지 못한 까닭의 종류와 정해진 문장만 나온다. Docker나 Kubernetes, worker가 준 자세한 글은 서버 로그에만 있다. `session_id`로 찾으며, 띄우지 못한 것은 scheduler의 `Launching execution failed`·`Launch failed as many times as the limit allows`(`launch_attempts`가 시도 번호), 그 밖은 api의 `Session could not be started`(`attempt_id`)를 본다.
+
 | 상태 / `reason` | 원인 | 조치 |
 | --- | --- | --- |
 | `RESTORE_FAILED` (일시 장애 후 3회 실패) | 저장소·egress-proxy 일시 장애가 시작 예산(3600초, 1초~30초 재시도)을 넘김 | 외부 원인 수정 후 `retry_restore` |

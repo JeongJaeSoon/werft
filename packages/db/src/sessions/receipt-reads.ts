@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { receipts } from "../schema.ts";
+import { receiptErrorShown } from "./start-failures.ts";
 
 function receiptFields(row: typeof receipts.$inferSelect) {
   // A resource or user target (the interface-track routes, account recovery)
@@ -27,7 +28,7 @@ function receiptFields(row: typeof receipts.$inferSelect) {
     ...(row.actor === null ? {} : { actor: row.actor }),
     status: row.status,
     result: receiptResultShown(row) ?? null,
-    error: row.error ?? null,
+    error: receiptErrorShown(row) ?? null,
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
   };

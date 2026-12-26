@@ -40,6 +40,8 @@ Check recent results in `/tmp/reconciler-status.json` and `Reconciler pass compl
 
 If a worker exits before reporting ready or requesting input, the scheduler retries after 30s and 60s, then stops the session in `recovery_required` on the 3rd failure (`RESTORE_FAILED` or `STARTUP_FAILED`, events `checkpoint_restore_failed` / `startup_failed`).
 
+The console, the API and Slack say only which kind of failure kept the work from starting, in a fixed sentence. What Docker, Kubernetes or the worker said is in the server log alone. Find it by `session_id`: for a launch that failed, the scheduler's `Launching execution failed` and `Launch failed as many times as the limit allows` (`launch_attempts` is the attempt number); for the rest, the api's `Session could not be started` (`attempt_id`).
+
 | State / `reason` | Cause | Action |
 | --- | --- | --- |
 | `RESTORE_FAILED` (3 failures after transient outage) | Storage or egress-proxy outage exceeded the startup budget (3600s, 1s–30s backoff) | Fix external cause, then send `retry_restore` |

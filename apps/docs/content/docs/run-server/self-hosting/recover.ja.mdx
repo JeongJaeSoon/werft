@@ -40,6 +40,8 @@ docker exec "$RECONCILER_CONTAINER" \
 
 worker が ready 報告前または入力要求前に終了すると、scheduler は 30 秒・60 秒の backoff 後に再試行し、3 回目の失敗でセッションを `recovery_required` にして止めます（`RESTORE_FAILED` または `STARTUP_FAILED`、イベント `checkpoint_restore_failed`・`startup_failed`）。
 
+コンソール、API、Slack には、開始できなかった原因の種類と決まった文だけが表示されます。Docker や Kubernetes、worker が返した詳しい内容はサーバーログにだけ残ります。`session_id` で探し、起動できなかったものは scheduler の `Launching execution failed`・`Launch failed as many times as the limit allows`（`launch_attempts` が試行番号）、それ以外は api の `Session could not be started`（`attempt_id`）を見ます。
+
 | 状態 / `reason` | 原因 | 対応 |
 | --- | --- | --- |
 | `RESTORE_FAILED`（一時障害後の 3 回失敗） | ストレージ・egress-proxy の一時障害が起動予算（3600 秒、1 秒〜30 秒再試行）を超過 | 外部原因を直してから `retry_restore` |

@@ -13,7 +13,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { failResume, recordStatus } from "../sessions/index.ts";
+import { failResume, recordStatus, startFailure } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
 /** Why a launch was given up on, as the session's reader will see it. */
@@ -22,49 +22,33 @@ export type LaunchGiveUpCause = {
   code: Extract<ApiErrorCode, "LAUNCH_FAILED" | "CATALOG_MISMATCH">;
   /** On the failed turns. */
   terminalReason: "launch_failed" | "catalog_mismatch";
-  /** The receipt's error message, before the detail. */
-  receiptPrefix: string;
-  /** The resume receipt's error message, before the detail. */
-  resumePrefix: string;
-  /** What went wrong, as the operator will read it. */
-  detail: string;
   /** The queued input stays in line, for the launch after the cause is gone. */
   keepsInput?: true;
 };
 
-export function launchFailedCause(detail: string): LaunchGiveUpCause {
-  return {
-    code: "LAUNCH_FAILED",
-    terminalReason: "launch_failed",
-    receiptPrefix: "no worker could be launched for this input",
-    resumePrefix: "no worker could be launched to restore the checkpoint",
-    detail,
-  };
-}
+export const LAUNCH_FAILED_CAUSE: LaunchGiveUpCause = {
+  code: "LAUNCH_FAILED",
+  terminalReason: "launch_failed",
+};
 
-export function catalogMismatchCause(detail: string): LaunchGiveUpCause {
-  return {
-    code: "CATALOG_MISMATCH",
-    terminalReason: "catalog_mismatch",
-    receiptPrefix:
-      "the catalog no longer holds this session's connection, model or repository",
-    resumePrefix:
-      "the catalog no longer holds this session's connection, model or repository, so no worker may restore it",
-    detail,
-  };
-}
+export const CATALOG_MISMATCH_CAUSE: LaunchGiveUpCause = {
+  code: "CATALOG_MISMATCH",
+  terminalReason: "catalog_mismatch",
+};
 
 /**
  * The session's model left its connection's list. Listing it again is all
  * it takes to run, so what waits is kept: the next input runs it in order.
  */
-export function modelRemovedCause(detail: string): LaunchGiveUpCause {
-  return { ...catalogMismatchCause(detail), keepsInput: true };
-}
+export const MODEL_REMOVED_CAUSE: LaunchGiveUpCause = {
+  ...CATALOG_MISMATCH_CAUSE,
+  keepsInput: true,
+};
 
 /**
  * As `recordLaunchFailure` gives a launch up: counted, the credential
- * revoked, nothing left to rebuild.
+ * revoked, nothing left to rebuild. `detail` is for the operator, in the
+ * launch's own row; the session's readers are told the cause alone.
  */
 export async function countLaunchGiveUp(
   tx: Database,
@@ -126,10 +110,7 @@ export async function quarantineLaunch(
       .where(eq(unassignedSessions.sessionId, session.id));
     await failResume(tx, {
       sessionId: session.id,
-      error: {
-        code: cause.code,
-        message: `${cause.resumePrefix}: ${cause.detail}`,
-      },
+      error: startFailure(cause.code),
       now,
     });
   } else if (session) {
@@ -163,8 +144,7 @@ export async function quarantineLaunch(
         phase: "failed",
         extra: {
           admission_state: session.admissionState,
-          code: cause.code,
-          message: cause.detail,
+          ...startFailure(cause.code),
           failed_turn_count: failed,
         },
         turnRowId: null,
@@ -208,10 +188,7 @@ async function failQueuedInput(
       .update(receipts)
       .set({
         status: "failed",
-        error: {
-          code: cause.code,
-          message: `${cause.receiptPrefix}: ${cause.detail}`,
-        },
+        error: startFailure(cause.code),
         // `result` stays the acceptance response (receiptSchema.result).
         updatedAt: now,
       })
