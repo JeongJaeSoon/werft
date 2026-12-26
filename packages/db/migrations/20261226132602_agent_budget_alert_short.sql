@@ -1,0 +1,1 @@
+ALTER TABLE "agent_budget_alerts" ADD COLUMN "short" boolean DEFAULT false NOT NULL;
