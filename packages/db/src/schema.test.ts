@@ -216,6 +216,7 @@ describe("database schema", () => {
       "judgment_batches",
       "judgment_buffer_overflows",
       "judgment_channel_tallies",
+      "key_custody",
       "launch_plans",
       "linked_accounts",
       "login_methods",

@@ -258,7 +258,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_allow_requests: "host state scope reason",
   egress_bundle_entries: "kind host methods path_patterns network source",
   egress_bundles: "name note",
-  egress_cas: "state certificate fingerprint key_nonce key_ciphertext",
+  egress_cas:
+    "state certificate fingerprint key_nonce key_ciphertext wrapped_key key_ref",
   github_app_manifest_states: "state_hash owner_login",
   github_apps: "slug name html_url api_base permissions client_id",
   github_installation_snapshots: "installations",
@@ -269,6 +270,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
   invites: "email token_hash",
+  key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
   login_methods: "issuer subject email_at_link",
@@ -281,7 +283,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   repository_configs:
     "repository_id branch reason head_commit good_commit good_config",
   retired_catalog_mcp: "name url credential_ref",
-  secret_values: "owner_ref purpose nonce ciphertext last4",
+  secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",

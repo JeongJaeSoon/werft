@@ -1214,6 +1214,9 @@ export const egressCas = pgTable(
     keyVersion: integer("key_version"),
     keyNonce: bytea("key_nonce"),
     keyCiphertext: bytea("key_ciphertext"),
+    /** As `secret_values.wrapped_key` and `key_ref`. */
+    wrappedKey: text("wrapped_key"),
+    keyRef: text("key_ref"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1227,6 +1230,10 @@ export const egressCas = pgTable(
     check(
       "egress_cas_value_check",
       sql`${table.state} IN ('current', 'next', 'retired') AND (${table.state} = 'retired') = (${table.retiredAt} IS NOT NULL) AND (${table.state} = 'retired') = (${table.keyCiphertext} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyNonce} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyVersion} IS NULL)`,
+    ),
+    check(
+      "egress_cas_wrapped_key_check",
+      sql`(${table.wrappedKey} IS NULL) = (${table.keyRef} IS NULL) AND (${table.keyCiphertext} IS NOT NULL OR ${table.wrappedKey} IS NULL)`,
     ),
   ],
 );
