@@ -1,7 +1,14 @@
 // Files an agent picked for its answer, over the stored rows and what the api
 // and slack roles are wired with, to a stand-in Slack: the answer first, then
 // one post of the files, and nothing where the answer would not go.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AttemptId, SentFileFound, SessionId } from "@werft-ai/contracts";
@@ -154,20 +161,10 @@ const wired = () => {
   };
 };
 
-beforeEach(async () => {
+beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
-  seen = [];
-  logged = "";
-  slack = {
-    people: ["U0PERSON", "U0MATE"],
-    coders: ["U0PERSON"],
-    shared: false,
-    uploads: new Map(),
-    answers: {},
-  };
-  objects = new Map();
   await client.query(
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'sent', 'sent')",
     [WORKSPACE],
@@ -231,8 +228,27 @@ beforeEach(async () => {
   );
 }, 60_000);
 
-afterEach(async () => {
+afterAll(async () => {
   await client.close();
+});
+
+// One database for the file, without the rows of the test before.
+beforeEach(async () => {
+  seen = [];
+  logged = "";
+  slack = {
+    people: ["U0PERSON", "U0MATE"],
+    coders: ["U0PERSON"],
+    shared: false,
+    uploads: new Map(),
+    answers: {},
+  };
+  objects = new Map();
+  await client.exec(`
+    TRUNCATE sessions, slack_outbox, slack_outbox_rate_blocks,
+      slack_channel_member_cache CASCADE;
+    UPDATE surface_bindings
+      SET external_shared = false, external_shared_at = now()`);
 });
 
 type Work = {
@@ -942,6 +958,7 @@ test("a kind of row an image does not know waits, neither ended nor sent", async
   const at = await work();
   await answered(at, { "out/a.csv": "clear" });
   await pass();
+  // Last in the file: the database is without the check from here on.
   await client.exec(
     `ALTER TABLE slack_outbox DROP CONSTRAINT slack_outbox_kind_check;
      UPDATE session_sent_files SET next_at = now()`,

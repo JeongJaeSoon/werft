@@ -527,6 +527,7 @@ describe("PendingRequestRegistry", () => {
           workspace_restore: true,
           remote_base_restore: true,
           workspace_reuse: true,
+          file_check: true,
         });
       }
     });

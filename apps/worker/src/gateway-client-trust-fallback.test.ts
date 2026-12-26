@@ -131,6 +131,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       workspace_restore: true,
       remote_base_restore: true,
       workspace_reuse: true,
+      file_check: true,
     });
   });
 
@@ -174,6 +175,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -205,6 +207,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
@@ -260,6 +263,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -291,6 +295,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -322,6 +327,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
@@ -416,6 +422,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -448,6 +455,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
@@ -492,6 +500,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -523,6 +532,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
@@ -585,6 +595,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -617,6 +628,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -649,6 +661,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -680,6 +693,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
@@ -724,6 +738,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
       {
         approval_remember: true,
@@ -756,6 +771,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
       },
     ]);
   });
