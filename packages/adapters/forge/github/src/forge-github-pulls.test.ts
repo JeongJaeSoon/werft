@@ -840,6 +840,7 @@ describe("reading a pull request for the outcome refresher", () => {
           headSha,
           mergedAt: null,
           closedAt: null,
+          openedBy: "werft[bot]",
           mergeCommitSha: null,
           additions: 3,
           deletions: 1,

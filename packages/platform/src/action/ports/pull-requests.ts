@@ -68,6 +68,11 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     code: "PULL_REQUEST_MERGED",
     message: "The pull request was merged; it cannot be closed or reopened",
   },
+  pull_request_differs: {
+    code: "REVISION_CONFLICT",
+    message:
+      "The pull request of that number has another title, or was opened by someone else, than the call says; it was not closed",
+  },
   merge_blocked: {
     code: "PULL_REQUEST_MERGE_BLOCKED",
     message: "GitHub will not merge the pull request now",

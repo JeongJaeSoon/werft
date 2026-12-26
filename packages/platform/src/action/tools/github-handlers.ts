@@ -67,6 +67,9 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
       }),
     ),
 
+  close_other_pull_request: async ({ services, actor, sessionId }, body) =>
+    done(await services.pullRequests.closeOther(actor, sessionId, body)),
+
   merge_pull_request: async (
     { services, actor, sessionId },
     { number, ...body },

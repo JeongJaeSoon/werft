@@ -68,6 +68,8 @@ export type FakeGitHubPullRequest = {
   merge_uuid?: string;
   /** The App whose installation token opened it. */
   author_app_id: number;
+  /** The login it names as who opened it; the App's own when unset. */
+  user_login?: string;
   html_url: string;
   /** Each file's `status` in its files list; one modified file when unset. */
   file_statuses?: string[];
@@ -978,6 +980,7 @@ export async function startFakeGitHub(
       state: pull.state,
       title: pull.title,
       body: pull.body,
+      user: { login: pull.user_login ?? "werft[bot]" },
       head: {
         ref: pull.head,
         sha: pull.head_sha ?? "1".repeat(40),

@@ -73,6 +73,13 @@ export const WRITES_TO_AGENT: readonly string[] = [
   CONFIRMED_ANSWER_REQUEST_TOOL,
 ];
 
+/**
+ * The built-in `github` server's tool that closes a pull request the session
+ * did not open, as a request about it names it: which one it is, by its title
+ * and who opened it, is what a person decides on.
+ */
+export const CLOSE_OTHER_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__close_other_pull_request`;
+
 /** What such a request sends, and to whom: an agent, or who took a handoff. */
 export type WritingToAgent =
   | { agent_id: string; title: string; request: string }
@@ -101,12 +108,17 @@ export function writingToAgent(
     : null;
 }
 
-export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
+export const TOOL_DETAIL_NAMES = [
+  "change",
+  "reason",
+  "title",
+  "openedBy",
+] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
  * `change`: the file a tool writes. `reason`: what the agent wrote about why
- * it runs a command.
+ * it runs a command. `title` and `openedBy`: of the pull request it closes.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -249,6 +261,8 @@ function githubPresentation(
     }
     case "comment_pull_request":
       return onNumber("commentPullRequest");
+    case "close_other_pull_request":
+      return onNumber("closePullRequest");
     case "merge_pull_request":
       return onNumber("mergePullRequest");
     case "attach_repository":
@@ -277,6 +291,12 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
       break;
     case "NotebookEdit":
       found.push(["change", field(input, "notebook_path")]);
+      break;
+    case CLOSE_OTHER_PULL_REQUEST_TOOL:
+      found.push(
+        ["title", field(input, "title")],
+        ["openedBy", field(input, "opened_by")],
+      );
   }
   return found.flatMap(([name, value]) =>
     value

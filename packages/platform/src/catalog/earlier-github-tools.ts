@@ -50,6 +50,7 @@ export const GITHUB_TOOL_CHANGES: readonly {
       "get_ci_status",
     ],
   },
+  { added: ["close_other_pull_request"] },
 ];
 
 /** The switch a removed tool needed; one not named here needed none. */

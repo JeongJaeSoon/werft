@@ -1,5 +1,7 @@
 import {
   type AuthorizationReason,
+  type CloseOtherPullRequestRequest,
+  type CloseOtherPullRequestResponse,
   type CommentPullRequestRequest,
   type CommentPullRequestResponse,
   hasStructuredFields,
@@ -55,7 +57,7 @@ import {
   createPullRequestBodyBuilder,
   type PullRequestBodyDeps,
 } from "./pull-request-body.ts";
-import { readRecorded } from "./pull-request-read.ts";
+import { readablePullRequestText, readRecorded } from "./pull-request-read.ts";
 import { withPullRequestTail } from "./pull-request-tail.ts";
 import {
   cleanBody,
@@ -711,6 +713,90 @@ export function createPullRequestService(
     },
 
     closeForAdmin: createAdminClose({ authorization, store, forgeOf }),
+
+    /**
+     * Closes a pull request of the repository, the session's or not. The
+     * caller holds an approval for these very arguments, whose title and
+     * author are what was approved: GitHub's own have to be the same.
+     */
+    async closeOther(
+      actor: PushActor,
+      rawSessionId: string,
+      body: CloseOtherPullRequestRequest,
+    ): Promise<CloseOtherPullRequestResponse> {
+      const call = await begin(actor, rawSessionId, "close_pull_request");
+      const { sessionId } = call;
+      const { number } = body;
+      const repositoryId = await repositoryFor(
+        actor,
+        sessionId,
+        body.repository_id,
+        call.refuse,
+      );
+      const named = { repository_id: repositoryId, number };
+      const { forge } = await forgeFor(
+        actor,
+        sessionId,
+        repositoryId,
+        (refusal, extra, details) =>
+          call.refuse(refusal, { ...named, ...extra }, details),
+      );
+      let fields: Fields = named;
+      const refuse: Refuse = (refusal, extra, details) =>
+        call.refuse(refusal, { ...fields, ...extra }, details);
+      let url: string;
+      let state: ForgePullRequest["state"];
+      let changed: boolean;
+      try {
+        const { pullRequest: read } = await forge.getPullRequest(number);
+        url = read.url;
+        fields = { ...named, url, head: read.head, base: read.base };
+        const title = readablePullRequestText(read.title, redact);
+        const openedBy = read.openedBy ?? null;
+        if (
+          (body.title !== read.title.trim() && body.title !== title.trim()) ||
+          body.opened_by.toLowerCase() !== openedBy?.toLowerCase()
+        ) {
+          return await refuse(
+            "pull_request_differs",
+            {},
+            { title, opened_by: openedBy },
+          );
+        }
+        if (read.mergedAt !== null) {
+          return await refuse("pull_request_merged", { state: read.state });
+        }
+        changed = read.state === "open";
+        await call.recheck();
+        state = changed
+          ? (await forge.updatePullRequest(number, { state: "closed" })).state
+          : read.state;
+      } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
+        if (!isForgeFailure(error)) throw error;
+        return await refuse(
+          error instanceof GitHubCallError && error.status === 404
+            ? "no_pull_request"
+            : "forge_failed",
+        );
+      }
+      const receiptId = await store.recordStateChange({
+        ...call.receipt,
+        url,
+        result: {
+          ...EMPTY_RESULT,
+          ...fields,
+          verdict: "allow",
+          refusal: null,
+          created: false,
+          state,
+          changed,
+        },
+      });
+      return { ...named, url, state, changed, receipt_id: receiptId };
+    },
 
     /**
      * Merges a pull request of this session on the commit the caller looked

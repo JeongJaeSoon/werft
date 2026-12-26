@@ -7,6 +7,7 @@ import {
 import {
   SLACK_SUMMARY_MESSAGES,
   summarizeToolRequest,
+  summaryRows,
 } from "./slack-prompt-summary.ts";
 
 const REPO = "JeongJaeSoon/werft-sandbox";
@@ -90,6 +91,38 @@ describe("summarizeToolRequest", () => {
         { repository: "JeongJaeSoon/other" },
       ),
     ).toEqual({ verb: "저장소 붙이기", target: "JeongJaeSoon/other" });
+  });
+
+  test("closing somebody else's PR says which one: repository, number, title and who opened it", () => {
+    const said = (locale: "ko" | "en" | "ja") => {
+      const summary = summarizeToolRequest(
+        "mcp__github__close_other_pull_request",
+        githubInput("close_other_pull_request", {
+          number: 7,
+          title: "Try it",
+          opened_by: "octocat",
+        }),
+        { repository: REPO },
+        locale,
+      );
+      return summaryRows(
+        summary,
+        `${summary.verb}: ${summary.target}`,
+        (value) => value,
+      ).map((row) => (row as { text: string }).text);
+    };
+    expect(said("ko")).toEqual([
+      `PR 닫기: ${REPO} #7`,
+      "제목 · Try it\n연 사람 · octocat",
+    ]);
+    expect(said("en")).toEqual([
+      `Close a PR: ${REPO} #7`,
+      "Title · Try it\nOpened by · octocat",
+    ]);
+    expect(said("ja")).toEqual([
+      `PRをクローズ: ${REPO} #7`,
+      "タイトル · Try it\n作成者 · octocat",
+    ]);
   });
 
   test("opening a PR with no title is still summarized, not a generic line", () => {

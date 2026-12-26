@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type CloseOtherPullRequestRequest,
   effectiveGitHubPolicy,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
@@ -332,7 +333,7 @@ describe.each([
           refusal: "github_refused",
           reason_code: "not_own_pull_request",
           reason:
-            "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
+            "This session did not open the pull request, so this call neither merges nor closes it. `close_other_pull_request` closes it when a person asked for that; a merge is for a person to do on GitHub",
         },
       });
       expect(world.receipts.at(-1)).toMatchObject({
@@ -346,6 +347,139 @@ describe.each([
     }
     world.untouched();
     expect(world.pulls.get(3)).toMatchObject({ state: "open", mergedAt: null });
+  });
+
+  const closeOther = (
+    world: ReturnType<typeof attached>,
+    body: Partial<CloseOtherPullRequestRequest> = {},
+  ) =>
+    world.service.closeOther(actor, SESSION, {
+      repository_id: "app",
+      number: 3,
+      title: "Try it",
+      opened_by: "octocat",
+      ...body,
+    });
+  /** #3, opened by someone else, on a branch the session never pushed. */
+  const others = () => {
+    const world = attached({ own });
+    world.add({
+      number: 3,
+      head: "theirs",
+      title: "Try it ",
+      openedBy: "Octocat",
+    });
+    return world;
+  };
+
+  test("one it did not open is closed by its number, title and who opened it, and the receipt says who asked", async () => {
+    const world = others();
+    expect(await closeOther(world)).toEqual({
+      repository_id: "app",
+      number: 3,
+      url: "https://github.com/acme/app/pull/3",
+      state: "closed",
+      changed: true,
+      receipt_id: expect.any(String),
+    });
+    expect(world.calls).toEqual(["read 3", "update 3 closed"]);
+    expect(world.receipts.at(-1)).toMatchObject({
+      operation: "close_pull_request",
+      sessionId: SESSION,
+      actor: { principal: { kind: "api_key", id: "key-1" } },
+      result: {
+        verdict: "allow",
+        repository_id: "app",
+        number: 3,
+        head: "theirs",
+        state: "closed",
+        changed: true,
+      },
+    });
+    // Asked again, it is closed already.
+    expect(await closeOther(world)).toMatchObject({
+      state: "closed",
+      changed: false,
+    });
+    expect(world.calls.filter((call) => call.startsWith("update"))).toEqual([
+      "update 3 closed",
+    ]);
+  });
+
+  test("one it took over and pushed a commit to is closed the same way", async () => {
+    const world = await found();
+    world.pulls.set(3, {
+      ...(world.pulls.get(3) as NonNullable<
+        ReturnType<typeof world.pulls.get>
+      >),
+      openedBy: "octocat",
+    });
+    expect(await closeOther(world, { title: "t" })).toMatchObject({
+      state: "closed",
+      changed: true,
+    });
+  });
+
+  test("with another title, or another person who opened it, nothing is closed and GitHub's own are told", async () => {
+    for (const wrong of [
+      { title: "Try it again" },
+      { opened_by: "hubot" },
+      { title: "try it" },
+    ]) {
+      const world = others();
+      expect(await refusalOf(closeOther(world, wrong))).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: {
+          refusal: "pull_request_differs",
+          title: "Try it ",
+          opened_by: "Octocat",
+        },
+      });
+      expect(world.calls).toEqual(["read 3"]);
+      expect(world.pulls.get(3)?.state).toBe("open");
+    }
+    // One GitHub names nobody for is nobody's word to take.
+    const world = attached({ own });
+    world.add({ number: 3, title: "Try it" });
+    expect(await refusalOf(closeOther(world))).toMatchObject({
+      details: { refusal: "pull_request_differs", opened_by: null },
+    });
+    expect(world.pulls.get(3)?.state).toBe("open");
+  });
+
+  test("a merged one, one that is not there, and one GitHub does not close are each refused as that", async () => {
+    const merged = others();
+    merged.change(3, { state: "closed", mergedAt: "2026-11-08T00:00:00Z" });
+    expect((await refusalOf(closeOther(merged))).details).toMatchObject({
+      refusal: "pull_request_merged",
+    });
+    expect(
+      (await refusalOf(closeOther(others(), { number: 4 }))).details,
+    ).toMatchObject({ refusal: "no_pull_request" });
+    const failing = others();
+    failing.failing = "update";
+    expect((await refusalOf(closeOther(failing))).details).toMatchObject({
+      refusal: "forge_failed",
+    });
+    expect(failing.receipts.at(-1)).toMatchObject({
+      operation: "close_pull_request",
+      result: { verdict: "refuse", refusal: "forge_failed", number: 3 },
+    });
+  });
+
+  test("one in a repository off the agent's list is refused before GitHub is asked", async () => {
+    const world = others();
+    expect(
+      (
+        await refusalOf(
+          closeOther(world, { repository_id: "lib", number: 8, title: "t" }),
+        )
+      ).details,
+    ).toMatchObject({
+      refusal: "github_refused",
+      reason_code: "repository_not_allowed",
+    });
+    world.untouched();
   });
 
   test("one taken over is still changed, commented on and opened again", async () => {

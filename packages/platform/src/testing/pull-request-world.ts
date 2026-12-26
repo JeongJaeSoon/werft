@@ -174,7 +174,11 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     /** GitHub's pull requests, by number. */
     pulls: new Map<
       number,
-      ForgePullRequest & { title: string; body: string }
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy?: string | null;
+      }
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
@@ -246,7 +250,13 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     world.pulls.set(number, { ...pull, ...to });
   };
   const add = (
-    pull: Partial<ForgePullRequest & { title: string; body: string }> & {
+    pull: Partial<
+      ForgePullRequest & {
+        title: string;
+        body: string;
+        openedBy: string | null;
+      }
+    > & {
       number: number;
     },
   ) => {

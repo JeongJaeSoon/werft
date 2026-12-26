@@ -10,6 +10,8 @@ import {
   submitPullRequestReviewResponseSchema,
 } from "../api/github-work.ts";
 import {
+  closeOtherPullRequestRequestSchema,
+  closeOtherPullRequestResponseSchema,
   commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
   mergePullRequestRequestSchema,
@@ -261,6 +263,7 @@ export type RepositoryAttachFailure = z.infer<
 export const ACTION_CLASS_VALUES = [
   "pull_request.write",
   "pull_request.merge",
+  "pull_request.close_other",
   "review",
   "workflow",
   "repository.read",
@@ -361,6 +364,11 @@ type GitHubMcpToolDefinition = {
    */
   forAnyRequester?: true;
   /**
+   * An allow of the tool is for the one call it was asked about: none is
+   * offered, or kept, for the rest of the session.
+   */
+  allowedOneCallAtATime?: true;
+  /**
    * What the tool does, in terms of its fields, effects and purpose. Never an
    * instruction to the model: what to do next is the model's call, and what a
    * refusal means is its code.
@@ -406,7 +414,7 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Change a pull request this session opened or took over: its title, its content, or whether it is open. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Given any of `summary`, `changes`, `rationale`, `testing`, `notes` or `related`, the body is written again from those fields (a field left out is empty); `body` replaces the body as one text; `title` or `state` alone leaves the body. The platform's closing lines stay. `state` `closed` closes it without merging and leaves the branch, `open` opens it again; `changed` is false when it already was so. A merged one is refused with `pull_request_merged`. One this session took over is changed and opened again but not closed: that is refused with `github_refused` and `reason_code` `not_own_pull_request`, and a person can close it on GitHub.",
+      "Change a pull request this session opened or took over: its title, its content, or whether it is open. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Given any of `summary`, `changes`, `rationale`, `testing`, `notes` or `related`, the body is written again from those fields (a field left out is empty); `body` replaces the body as one text; `title` or `state` alone leaves the body. The platform's closing lines stay. `state` `closed` closes it without merging and leaves the branch, `open` opens it again; `changed` is false when it already was so. A merged one is refused with `pull_request_merged`. One this session took over is changed and opened again but not closed here: that is refused with `github_refused` and `reason_code` `not_own_pull_request`, and `close_other_pull_request` closes it.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
       ...TEXT_REFUSALS,
@@ -426,6 +434,24 @@ export const GITHUB_MCP_TOOLS = {
     description:
       "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead.",
     refusals: [...PULL_REQUEST_REFUSALS, ...TEXT_REFUSALS, "no_pull_request"],
+  },
+  close_other_pull_request: {
+    arguments: closeOtherPullRequestRequestSchema,
+    output: actionResultSchema(closeOtherPullRequestResponseSchema),
+    feature: null,
+    actionClass: "pull_request.close_other",
+    writesAtOnce: true,
+    allowedOneCallAtATime: true,
+    description:
+      "Close, without merging, a pull request this session did not open: one from another session or a person, or one this session took over or pushed commits to. It is for when a person asked in this conversation to close that pull request, and each call is approved on its own. The person approving is shown the repository, `number`, `title` and `opened_by`: `title` is the pull request's title and `opened_by` the login of who opened it, both exactly as `gh api repos/<owner>/<repo>/pulls/<number>` answers them (`title`, `user.login`). When either is not what GitHub has, nothing is closed and the call is refused with `pull_request_differs`, GitHub's own in `details`. `repository_id` is its repository; without it, the session's own. One in another repository is closed only while that repository is attached and the agent's settings allow it: otherwise the call is refused with `github_refused` and `reason_code` `repository_not_allowed`. The branch stays, and a person can open the pull request again on GitHub. `changed` is false when it already was closed; a merged one is refused with `pull_request_merged`. One this session opened is closed with `update_pull_request`.",
+    refusals: [
+      ...PULL_REQUEST_REFUSALS,
+      "no_pull_request",
+      "pull_request_merged",
+      "pull_request_differs",
+    ],
+    // As for `update_pull_request`.
+    refusalOverrides: { forge_failed: actionRefusalSpec("github") },
   },
   merge_pull_request: {
     arguments: mergePullRequestRequestSchema.extend(pullRequestNumber),
@@ -522,7 +548,7 @@ export type GitHubMcpTool = keyof GitHubMcpTools;
 
 type RequiredColumn = Exclude<
   keyof GitHubMcpToolDefinition,
-  "refusalOverrides" | "forAnyRequester"
+  "refusalOverrides" | "forAnyRequester" | "allowedOneCallAtATime"
 >;
 
 /** One field of every row, keyed by tool name, in the table's order. */
@@ -622,6 +648,17 @@ export function githubMcpRefusalSpec(
   return (
     GITHUB_MCP_REFUSAL_OVERRIDES[tool]?.[code as ActionRefusalCode] ??
     ACTION_REFUSAL_CODES[code as ActionRefusalCode]
+  );
+}
+
+/** Whether an allow of the tool of this engine name is for one call alone. */
+export function allowedOneCallAtATime(name: string): boolean {
+  const prefix = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__`;
+  const tool = name.startsWith(prefix) ? name.slice(prefix.length) : "";
+  return (
+    Object.hasOwn(GITHUB_MCP_TOOLS, tool) &&
+    (GITHUB_MCP_TOOLS[tool as GitHubMcpTool] as GitHubMcpToolDefinition)
+      .allowedOneCallAtATime === true
   );
 }
 

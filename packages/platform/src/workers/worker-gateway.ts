@@ -198,6 +198,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { keptRequestOf } from "./kept-request.ts";
 import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
@@ -2735,13 +2736,7 @@ export function createWorkerGateway(
             });
       const result = await requirePending().registerAtomic({
         fence,
-        turnId: request.turn_id,
-        requestId: request.request_id,
-        inputHash: request.input_hash,
-        request: request.request,
-        ...(request.announce === undefined
-          ? {}
-          : { announce: request.announce }),
+        ...keptRequestOf(request),
         ttlMs: () => {
           if ("error" in ttl) throw ttl.error;
           return ttl.ms;

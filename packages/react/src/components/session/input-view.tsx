@@ -11,6 +11,8 @@ export interface InputViewNames {
   readonly tool: string;
   readonly change: string;
   readonly reason: string;
+  readonly title: string;
+  readonly openedBy: string;
 }
 
 /**

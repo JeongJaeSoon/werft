@@ -158,7 +158,7 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
   pushed_ref_refused:
     "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
   not_own_pull_request:
-    "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
+    "This session did not open the pull request, so this call neither merges nor closes it. `close_other_pull_request` closes it when a person asked for that; a merge is for a person to do on GitHub",
 };
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>

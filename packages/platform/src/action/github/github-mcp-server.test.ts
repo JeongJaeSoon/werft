@@ -287,6 +287,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           answer("update", actor, sessionId, await readBody(), number),
         comment: async (actor, sessionId, number, { readBody }) =>
           answer("comment", actor, sessionId, await readBody(), number),
+        closeOther: async (actor, sessionId, body) =>
+          answer("closeOther", actor, sessionId, body, body.number),
         merge: async (actor, sessionId, number, { readBody }) => {
           if (control.mergeOffIn !== null) {
             control.pullRequestRefusal = {
@@ -497,6 +499,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
       "list_repositories",
       "attach_repository",
@@ -508,6 +511,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
       "dispatch_workflow",
       "rerun_workflow",

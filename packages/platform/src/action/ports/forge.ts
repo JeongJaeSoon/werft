@@ -43,6 +43,8 @@ export type ForgePullRequestDetail = ForgePullRequest & {
   title: string;
   /** As GitHub holds it; "" when it has none. */
   body: string;
+  /** The login of who opened it; null when GitHub names nobody. */
+  openedBy?: string | null;
   mergeCommitSha: string | null;
   /** GitHub's `mergeable_state`; absent or null reads as not mergeable. */
   mergeableState?: string | null;

@@ -1,15 +1,19 @@
 import {
+  CLOSE_OTHER_PULL_REQUEST_TOOL,
   isRecord,
   THREAD_POST_REQUEST_TOOL,
   writesToAgent,
 } from "@werft-ai/contracts";
 
 /**
- * Whether an allow sends on a text the person has to read whole: what another
- * agent is sent, or a post to the thread. It lies open from the start.
+ * Whether the person has to read the input whole to decide: what another agent
+ * is sent, a post to the thread, or which pull request of somebody else is
+ * closed. It lies open from the start.
  */
 export const readWhole = (tool: string): boolean =>
-  tool === THREAD_POST_REQUEST_TOOL || writesToAgent(tool);
+  tool === THREAD_POST_REQUEST_TOOL ||
+  tool === CLOSE_OTHER_PULL_REQUEST_TOOL ||
+  writesToAgent(tool);
 
 /**
  * A tool's input as the reader sees it: indented JSON, else its string. One

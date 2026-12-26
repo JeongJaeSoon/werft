@@ -106,6 +106,14 @@ const METHODS: {
           readBody: async () => ({ body: "Ready" }),
         }),
     },
+    closeOther: {
+      write: ({ pullRequests }, actor) =>
+        pullRequests.closeOther(actor, SESSION, {
+          number: PULL,
+          title: "Ready",
+          opened_by: "octocat",
+        }),
+    },
     closeForAdmin: {
       admin: ({ pullRequests }, actor) =>
         pullRequests.closeForAdmin(actor, SESSION, "Left the workspace"),

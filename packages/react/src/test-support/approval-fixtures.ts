@@ -19,6 +19,8 @@ export const MESSAGES: ApprovalRowMessages = {
     tool: "Tool",
     change: "Change",
     reason: "Why",
+    title: "Title",
+    openedBy: "Opened by",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",

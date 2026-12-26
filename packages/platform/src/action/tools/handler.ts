@@ -15,7 +15,7 @@ import type { GitHubWorkService } from "../github/github-work-service.ts";
 export type GitHubMcpServices = {
   pullRequests: Pick<
     PullRequestService,
-    "open" | "update" | "comment" | "merge"
+    "open" | "update" | "comment" | "closeOther" | "merge"
   >;
   githubWork: Pick<
     GitHubWorkService,

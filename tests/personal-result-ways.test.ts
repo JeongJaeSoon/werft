@@ -113,6 +113,7 @@ const GITHUB_WAYS: Record<string, string> = {
   open_pull_request: REPOSITORY,
   update_pull_request: REPOSITORY,
   comment_pull_request: REPOSITORY,
+  close_other_pull_request: REPOSITORY,
   merge_pull_request: REPOSITORY,
   dispatch_workflow: REPOSITORY,
   rerun_workflow: REPOSITORY,

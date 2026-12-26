@@ -154,6 +154,8 @@ export function InboxRequest({
                 tool: t("session.input.tool"),
                 change: t("session.input.change"),
                 reason: t("session.input.reason"),
+                title: t("session.input.title"),
+                openedBy: t("session.input.openedBy"),
               }}
               {...(readWhole(request.tool)
                 ? {}

@@ -177,6 +177,23 @@ export const updatePullRequestRequestSchema = z
     { message: "Give a title, a body, structured fields, a state or a mix" },
   );
 
+/**
+ * Closing a pull request the session did not open. `title` and `opened_by`
+ * are what the person deciding is shown, so they are part of what an approval
+ * is given for, and the server compares them with GitHub's before it closes.
+ */
+export const closeOtherPullRequestRequestSchema = z
+  .object({
+    ...inRepository,
+    number: pullRequestNumberSchema,
+    title: z.string().trim().min(1).max(PULL_REQUEST_TITLE_REQUEST_MAX),
+    opened_by: z.string().trim().min(1).max(100),
+  })
+  .strict();
+export type CloseOtherPullRequestRequest = z.infer<
+  typeof closeOtherPullRequestRequestSchema
+>;
+
 /** GitHub's merge methods, in the order one is picked when none is named. */
 export const PULL_REQUEST_MERGE_METHOD_VALUES = [
   "squash",
@@ -325,6 +342,19 @@ export const updatePullRequestResponseSchema = z.object({
   receipt_id: receiptIdSchema,
 });
 
+export const closeOtherPullRequestResponseSchema = z.object({
+  repository_id: z.string().min(1),
+  number: z.number().int().positive(),
+  url: z.url(),
+  // As GitHub left it, and whether this call closed it.
+  state: pullRequestStateSchema,
+  changed: z.boolean(),
+  receipt_id: receiptIdSchema,
+});
+export type CloseOtherPullRequestResponse = z.infer<
+  typeof closeOtherPullRequestResponseSchema
+>;
+
 export const commentPullRequestResponseSchema = z.object({
   pull_request: pullRequestSchema,
   comment: pullRequestCommentSchema,
@@ -351,6 +381,9 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "github_refused",
   // Closing or reopening a pull request that was merged.
   "pull_request_merged",
+  // Closing one the session did not open: its title or who opened it is not
+  // what the call, and so the person deciding, was given.
+  "pull_request_differs",
   // The branch, or its pull request, is on another commit than the one this
   // session pushed or the call names.
   "head_moved",
@@ -379,8 +412,8 @@ export const RETIRED_PULL_REQUEST_REFUSAL_VALUES = [
 /**
  * `result` of an `open_pull_request`, `update_pull_request`,
  * `comment_pull_request` or `merge_pull_request` receipt, and of the
- * `close_pull_request` an admin's close leaves. Fields the attempt never
- * learned are null.
+ * `close_pull_request` that an admin's close and the close of one the session
+ * did not open leave. Fields the attempt never learned are null.
  */
 export const pullRequestReceiptResultSchema = z.object({
   // Only on receipts from when a pull request came from a push request.

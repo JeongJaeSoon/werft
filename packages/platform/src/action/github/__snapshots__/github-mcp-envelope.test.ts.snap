@@ -276,7 +276,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Change a pull request this session opened or took over: its title, its content, or whether it is open. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` replaces the body as one text; \`title\` or \`state\` alone leaves the body. The platform's closing lines stay. \`state\` \`closed\` closes it without merging and leaves the branch, \`open\` opens it again; \`changed\` is false when it already was so. A merged one is refused with \`pull_request_merged\`. One this session took over is changed and opened again but not closed: that is refused with \`github_refused\` and \`reason_code\` \`not_own_pull_request\`, and a person can close it on GitHub. The text is checked for secrets before it goes to GitHub. Text that holds one is refused with \`secret_found\`, and \`details.places\` names the field, the line and the kind, never the value; a check that did not end is \`secret_check_unfinished\`. Either way nothing was written on GitHub, and the same call with the value taken out goes through.",
+    "description": "Change a pull request this session opened or took over: its title, its content, or whether it is open. \`number\` is the pull request's, and \`repository_id\` its repository; without it, the session's own. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` replaces the body as one text; \`title\` or \`state\` alone leaves the body. The platform's closing lines stay. \`state\` \`closed\` closes it without merging and leaves the branch, \`open\` opens it again; \`changed\` is false when it already was so. A merged one is refused with \`pull_request_merged\`. One this session took over is changed and opened again but not closed here: that is refused with \`github_refused\` and \`reason_code\` \`not_own_pull_request\`, and \`close_other_pull_request\` closes it. The text is checked for secrets before it goes to GitHub. Text that holds one is refused with \`secret_found\`, and \`details.places\` names the field, the line and the kind, never the value; a check that did not end is \`secret_check_unfinished\`. Either way nothing was written on GitHub, and the same call with the value taken out goes through.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -693,6 +693,156 @@ exports[`tools/list every tool has a description of its fields and an outputSche
               "required": [
                 "pull_request",
                 "comment",
+                "receipt_id",
+              ],
+              "type": "object",
+            },
+          },
+          "required": [
+            "ok",
+            "result",
+          ],
+          "type": "object",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": false,
+              "type": "boolean",
+            },
+            "refusal": {
+              "additionalProperties": false,
+              "properties": {
+                "by": {
+                  "enum": [
+                    "policy",
+                    "person",
+                    "platform",
+                    "github",
+                  ],
+                  "type": "string",
+                },
+                "code": {
+                  "pattern": "^[a-z][a-z0-9_]{1,63}$",
+                  "type": "string",
+                },
+                "details": {
+                  "additionalProperties": {},
+                  "propertyNames": {
+                    "type": "string",
+                  },
+                  "type": "object",
+                },
+                "retryable": {
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "code",
+                "by",
+                "retryable",
+              ],
+              "type": "object",
+            },
+          },
+          "required": [
+            "ok",
+            "refusal",
+          ],
+          "type": "object",
+        },
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "_meta": {
+      "class": "pull_request.close_other",
+    },
+    "description": "Close, without merging, a pull request this session did not open: one from another session or a person, or one this session took over or pushed commits to. It is for when a person asked in this conversation to close that pull request, and each call is approved on its own. The person approving is shown the repository, \`number\`, \`title\` and \`opened_by\`: \`title\` is the pull request's title and \`opened_by\` the login of who opened it, both exactly as \`gh api repos/<owner>/<repo>/pulls/<number>\` answers them (\`title\`, \`user.login\`). When either is not what GitHub has, nothing is closed and the call is refused with \`pull_request_differs\`, GitHub's own in \`details\`. \`repository_id\` is its repository; without it, the session's own. One in another repository is closed only while that repository is attached and the agent's settings allow it: otherwise the call is refused with \`github_refused\` and \`reason_code\` \`repository_not_allowed\`. The branch stays, and a person can open the pull request again on GitHub. \`changed\` is false when it already was closed; a merged one is refused with \`pull_request_merged\`. One this session opened is closed with \`update_pull_request\`.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647,
+          "type": "integer",
+        },
+        "opened_by": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+        },
+        "repository_id": {
+          "description": "The repository the call is about. Left out, the session's own.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "title": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "number",
+        "title",
+        "opened_by",
+      ],
+      "type": "object",
+    },
+    "name": "close_other_pull_request",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": true,
+              "type": "boolean",
+            },
+            "result": {
+              "additionalProperties": false,
+              "properties": {
+                "changed": {
+                  "type": "boolean",
+                },
+                "number": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "receipt_id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string",
+                },
+                "repository_id": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "state": {
+                  "enum": [
+                    "open",
+                    "closed",
+                  ],
+                  "type": "string",
+                },
+                "url": {
+                  "format": "uri",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "repository_id",
+                "number",
+                "url",
+                "state",
+                "changed",
                 "receipt_id",
               ],
               "type": "object",

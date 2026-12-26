@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { AgentGitHub } from "../agents/agents.ts";
 import { PULL_REQUEST_REFUSAL_VALUES } from "../api/pull-request.ts";
+import { CLOSE_OTHER_PULL_REQUEST_TOOL } from "../shared/present-action.ts";
 import { runtimeConfigSchema } from "../worker-protocol/index.ts";
 import {
   ACTION_REFUSAL_CODE_PATTERN,
@@ -10,6 +11,7 @@ import {
 import {
   ACTION_CLASS_VALUES,
   type ActionClass,
+  allowedOneCallAtATime,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_REFUSAL_OVERRIDES,
   GITHUB_MCP_TOOL_ARGUMENTS,
@@ -74,6 +76,7 @@ describe("the tool table", () => {
     "open_pull_request",
     "update_pull_request",
     "comment_pull_request",
+    "close_other_pull_request",
     "merge_pull_request",
     "dispatch_workflow",
     "rerun_workflow",
@@ -114,7 +117,21 @@ describe("the tool table", () => {
           ([tool, overrides]) => [tool, Object.keys(overrides ?? {})],
         ),
       ),
-    ).toEqual({ update_pull_request: ["forge_failed"] });
+    ).toEqual({
+      update_pull_request: ["forge_failed"],
+      close_other_pull_request: ["forge_failed"],
+    });
+  });
+
+  test("closing a pull request of somebody else is the one tool allowed a call at a time", () => {
+    expect(
+      githubMcpToolNames(TOOL_NAMES as GitHubMcpTool[]).filter(
+        allowedOneCallAtATime,
+      ),
+    ).toEqual([CLOSE_OTHER_PULL_REQUEST_TOOL]);
+    for (const other of ["close_other_pull_request", "Bash", "constructor"]) {
+      expect(allowedOneCallAtATime(other)).toBe(false);
+    }
   });
 
   test("keeps a refusal override only on a row that lists the code", () => {
@@ -172,6 +189,7 @@ describe("githubMcpTools", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "close_other_pull_request",
       "merge_pull_request",
       "list_repositories",
       "attach_repository",
