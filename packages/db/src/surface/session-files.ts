@@ -141,7 +141,8 @@ export function createPostgresSessionFiles(db: Database) {
     async kept(sessionId: string): Promise<ReadonlySet<string>> {
       const rows = rowsOf<{ id: string }>(
         await db.execute(
-          sql`SELECT DISTINCT id FROM (${filesOf(idOf(sessionId))}) f`,
+          sql`SELECT DISTINCT id FROM (${filesOf(idOf(sessionId))}) f
+            WHERE held IS NULL`,
         ),
       );
       return new Set(rows.map(({ id }) => id));

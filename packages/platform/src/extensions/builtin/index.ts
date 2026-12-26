@@ -47,7 +47,10 @@ export {
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
-export { threadFilesPart } from "./parts/thread-files.ts";
+export {
+  type ThreadFileLister,
+  threadFilesPart,
+} from "./parts/thread-files.ts";
 export {
   type ThreadPeopleReader,
   type ThreadPerson,

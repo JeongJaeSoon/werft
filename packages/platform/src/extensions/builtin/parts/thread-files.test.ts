@@ -1,23 +1,17 @@
 import { expect, test } from "bun:test";
-import type {
-  SessionThread,
-  ThreadFileReader,
-} from "../../../surface/ports/thread-files.ts";
-import { threadFilesPart } from "./thread-files.ts";
+import { type ThreadFileLister, threadFilesPart } from "./thread-files.ts";
 
 const CALL = { sessionId: "session-1", attemptId: "att-1", requestId: "req-1" };
 
 function world(
-  read: Awaited<ReturnType<ThreadFileReader["read"]>>,
+  read: Awaited<ReturnType<ThreadFileLister["list"]>>,
   has: readonly string[] = [],
   reachable = true,
 ) {
   const tools =
     threadFilesPart({
-      store: {
-        threadOf: async () => (reachable ? ({} as SessionThread) : null),
-      },
-      reader: { read: async () => read },
+      availableTo: async () => reachable,
+      list: async () => read,
       has: async (_session, id) => has.includes(id),
     }).tools ?? [];
   const run = async (name: string, args: object) => {

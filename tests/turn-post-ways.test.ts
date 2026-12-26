@@ -122,6 +122,8 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${db}/surface/channel-introduction-turns.ts`]: 1,
     // A session's own message and the replies taken together with it.
     [`${db}/surface/session-input-participation.ts`]: 1,
+    // An earlier message of a session's thread whose file its agent opened.
+    [`${db}/surface/thread-files.ts`]: 1,
   });
 });
 

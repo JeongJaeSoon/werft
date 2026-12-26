@@ -7,7 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
-import { sentFileCheck } from "./sent-files.ts";
+import { pathRefusal, sentFileCheck } from "./sent-files.ts";
 
 const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
 const VALUE = `made-up-${randomUUID()}`;
@@ -66,6 +66,20 @@ function stage(options: {
     run: (cancelled = () => false) => check(SCOPE, scrubber, cancelled),
   };
 }
+
+test("[보안] a path with a secret value is refused before the server hears of it, unnamed", () => {
+  const send = "mcp__werft__send_files";
+  const of = (tool: string, ...paths: unknown[]) =>
+    pathRefusal(tool, { paths }, scrubber);
+  for (const path of [`out/${VALUE}.csv`, `out/${VALUE}/a.csv`]) {
+    const refused = of(send, "out/ok.csv", path);
+    expect(refused).toStartWith("Refused");
+    expect(refused).not.toContain(VALUE);
+    expect(of("Read", path)).toBeNull();
+  }
+  expect(of(send, "out/ok.csv", 5)).toBeNull();
+  expect(pathRefusal(send, {}, scrubber)).toBeNull();
+});
 
 describe("the check of the files a turn's agent picked", () => {
   test("tells what each file is, and never the value", async () => {

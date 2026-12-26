@@ -14,6 +14,7 @@ import {
   repositoryCommandsPart,
   sendFilesPart,
   statusPart,
+  type ThreadFileLister,
   type ThreadPeopleReader,
   threadFilesPart,
   threadPeoplePart,
@@ -36,7 +37,7 @@ export type WerftMcpPartDeps = {
   repositoryCommands: RepositoryCommandStore;
   /** Absent where the install keeps no copies of a session's files. */
   fileSender?: FileSender;
-  threadFiles?: Parameters<typeof threadFilesPart>[0];
+  threadFiles?: ThreadFileLister;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;

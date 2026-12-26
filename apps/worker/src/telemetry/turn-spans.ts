@@ -1,4 +1,8 @@
-import type { SessionEventPayload } from "@werft-ai/contracts";
+import type {
+  ClaimTelemetry,
+  NextInputResponse,
+  SessionEventPayload,
+} from "@werft-ai/contracts";
 import {
   formatTraceparent,
   parseTraceparent,
@@ -116,6 +120,32 @@ export interface TurnStart {
    */
   readonly queued?: { readonly at: number; readonly until: number };
 }
+
+/** What `beginTurn` takes, as the turn's input and its claim tell it. */
+export const turnStart = (
+  input: NonNullable<NextInputResponse["input"]>,
+  telemetry: Extract<ClaimTelemetry, { enabled: true }>,
+  checkpointRevision: number | null,
+): [TurnStart, ContentPolicy] => [
+  {
+    turnId: input.turn_id,
+    message: input.message,
+    traceContext: input.trace_context,
+    checkpointRevision,
+    ...(input.queued_at === undefined
+      ? {}
+      : {
+          queued: {
+            at: Date.parse(input.queued_at),
+            until: Date.parse(input.delivery_started_at),
+          },
+        }),
+  },
+  {
+    mode: input.content_mode ?? telemetry.content_mode,
+    maxBytes: telemetry.content_max_bytes,
+  },
+];
 
 export interface SpanEmitterOptions {
   readonly tracer: Tracer;

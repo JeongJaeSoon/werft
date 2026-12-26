@@ -61,7 +61,11 @@ import {
   scrubbingLogger,
 } from "./secret-scrubber.ts";
 import { protectSession, type TelemetrySession } from "./telemetry/session.ts";
-import { type CheckpointSpan, NO_TURN_SPANS } from "./telemetry/turn-spans.ts";
+import {
+  type CheckpointSpan,
+  NO_TURN_SPANS,
+  turnStart,
+} from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
@@ -1381,24 +1385,7 @@ export class WorkerHost {
     const telemetry = claim?.telemetry;
     if (this.tracing !== undefined && telemetry?.enabled === true) {
       turn.spans = this.tracing.emitter.beginTurn(
-        {
-          turnId: input.turn_id,
-          message: input.message,
-          traceContext: input.trace_context,
-          checkpointRevision: this.checkpointRevision,
-          ...(input.queued_at === undefined
-            ? {}
-            : {
-                queued: {
-                  at: Date.parse(input.queued_at),
-                  until: Date.parse(input.delivery_started_at),
-                },
-              }),
-        },
-        {
-          mode: input.content_mode ?? telemetry.content_mode,
-          maxBytes: telemetry.content_max_bytes,
-        },
+        ...turnStart(input, telemetry, this.checkpointRevision),
       );
     }
     this.logger.info("worker.turn.started", {
@@ -1501,14 +1488,8 @@ export class WorkerHost {
 
   /** After the finalize, so its answer goes out while the files are checked. */
   private async checkSentFiles(turnId: string): Promise<void> {
-    const finalized = this.turns.at(-1);
-    if (
-      finalized?.turnId !== turnId ||
-      finalized.status !== "completed" ||
-      this.ownerLost
-    ) {
-      return;
-    }
+    const turn = this.ownerLost ? undefined : this.turns.at(-1);
+    if (turn?.turnId !== turnId || turn.status !== "completed") return;
     await this.options.sentFiles?.(
       { ...this.scope, turn_id: turnId },
       this.scrubber,

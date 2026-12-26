@@ -18,11 +18,12 @@ import {
   type SecretStore,
   type SurfaceAppStore,
   sessionObjectPrefix,
-  type threadFilesPart,
+  type ThreadFileLister,
   type WorkerSessionFiles,
 } from "@werft-ai/platform";
 import type { createCheckpointObjectStore } from "@werft-ai/storage";
 import { createSlackFileReader, slackBotToken } from "./chat-slack.ts";
+import { startSentFiles, wireSentFiles } from "./sent-files.ts";
 import { slackApiOptions, wireSlackThreadFiles } from "./slack-api.ts";
 
 /** Where a session's files are in the object store, one object a file. */
@@ -42,16 +43,40 @@ const storedAt = (key: string): SessionFileAnswer => ({
 type SessionFilesDeps = Parameters<typeof wireSessionFiles>[0];
 
 /**
+ * A session's files with Slack, both ways: what the agent's tools and the
+ * worker gateway have of them, and the loops that post those an agent sends.
+ */
+export function wireSlackFiles(
+  deps: Parameters<typeof startSentFiles>[0] &
+    Parameters<typeof wireWorkerSessionFiles>[0],
+  outputs: Parameters<typeof wireSentFiles>[1],
+  objects:
+    | Pick<
+        ReturnType<typeof createCheckpointObjectStore>,
+        "get" | "list" | "putImmutable"
+      >
+    | undefined,
+) {
+  const taken = wireWorkerSessionFiles(deps, objects);
+  const sent = wireSentFiles(deps.db, outputs, objects);
+  return {
+    tool: { ...taken.tool, ...sent.tool },
+    gateway: { ...taken.gateway, ...sent.gateway },
+    loops: startSentFiles(deps, objects),
+  };
+}
+
+/**
  * A session's files: what the agent's tools see its thread's with, and what
  * the worker gateway hands over. None where the install keeps no objects.
  */
-export function wireWorkerSessionFiles(
+function wireWorkerSessionFiles(
   deps: Omit<Parameters<typeof wireSlackThreadFiles>[0], "bindings"> & {
     db: Database;
   },
   objects: SessionFilesDeps["objects"] | undefined,
 ): {
-  tool: { threadFiles?: Parameters<typeof threadFilesPart>[0] };
+  tool: { threadFiles?: ThreadFileLister };
   gateway: { sessionFiles?: WorkerSessionFiles };
 } {
   if (objects === undefined) return { tool: {}, gateway: {} };
@@ -67,7 +92,12 @@ export function wireWorkerSessionFiles(
   return {
     tool: {
       threadFiles: {
-        ...thread,
+        availableTo: async (call) =>
+          (await thread.store.threadOf(call)) !== null,
+        list: async (call) => {
+          const at = await thread.store.threadOf(call);
+          return at && thread.reader.read(at);
+        },
         has: async (sessionId, fileId) =>
           (await files.reader(sessionId, fileId))?.held === null,
       },

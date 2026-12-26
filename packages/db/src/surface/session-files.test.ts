@@ -125,6 +125,7 @@ test("[보안] a held file is named to its turn and read by nobody, where an ima
   expect(await files().reader(sessionId, "F4")).toMatchObject({
     held: "outsider",
   });
+  expect(await files().kept(sessionId)).not.toContain("F4");
   // The column an image before the table reads every file of.
   const kept = await client.query<{ files: unknown }>(
     `SELECT files FROM slack_post_authors WHERE workspace_id = $1 AND ts = $2`,

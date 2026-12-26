@@ -157,7 +157,6 @@ import {
   derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
-  SKILL_DAILY_CHECK_PASS_MS,
   searchPasses,
   settingsJudgeConnections,
   turnNoApprover,
@@ -199,9 +198,9 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
-import { startSentFiles, wireSentFiles } from "../wiring/sent-files.ts";
-import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
+import { wireSlackFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
+import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   slackActiveReleaseWarning,
@@ -1576,16 +1575,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-// Skill trees and sessions' files live in the checkpoint bucket; without one
-// the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
-const dueReads = [
-  ...startDueReads(db, github, slackChannelMembers, logger),
-  ...startSentFiles(
-    { ...slackReads, access, consoleOrigin, secretKey },
-    skillObjects,
-  ),
-];
+const dueReads = startDueReads(db, github, slackChannelMembers, logger);
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -1663,14 +1653,18 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
-const sentFiles = wireSentFiles(db, checkpoints.outputs, skillObjects);
-const sessionFiles = wireWorkerSessionFiles(slackReads, skillObjects);
+// Kept in the checkpoint bucket; without one the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
+const slackFiles = wireSlackFiles(
+  { ...slackReads, access, consoleOrigin, secretKey },
+  checkpoints.outputs,
+  skillObjects,
+);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   {
     ...werftMcpStores(db, installationConfig, github, logger),
-    ...sentFiles.tool,
-    ...sessionFiles.tool,
+    ...slackFiles.tool,
     authorization,
   },
 );
@@ -1741,17 +1735,7 @@ const skillRepositories =
             fields,
           ),
       });
-if (skillRepositories !== undefined) {
-  // A repository's listing and every skill switched on in it, about once a day.
-  const daily = () => {
-    void skillRepositories.daily().catch((error: unknown) =>
-      logger.warn("The daily skill repository check failed", {
-        error_name: error instanceof Error ? error.name : typeof error,
-      }),
-    );
-  };
-  setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
-}
+startDailySkillCheck(skillRepositories, logger);
 const skillGitSources = createPostgresSkillGitSourceStore(db);
 const skills =
   skillObjects === undefined
@@ -1840,8 +1824,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
-  ...sessionFiles.gateway,
-  ...sentFiles.gateway,
+  ...slackFiles.gateway,
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2407,6 +2390,7 @@ onStopSignals(
         ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
+        ...slackFiles.loops,
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

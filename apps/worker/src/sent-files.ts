@@ -14,6 +14,28 @@ const CHECK_MS = 120_000;
 const PDF_TEXT_MAX_BYTES = 32 * 1024 * 1024;
 const TRIES = 3;
 
+/** The platform's tool that picks files, as the engine names it. */
+const SEND_FILES_TOOL = "mcp__werft__send_files";
+
+/**
+ * Why a call that picks files is refused before the server hears of it, or
+ * null. A picked path is shown on the session's page, so one with a secret
+ * value in it is kept nowhere.
+ */
+export function pathRefusal(
+  tool: string,
+  input: Record<string, unknown>,
+  scrubber: Pick<SecretScrubber, "scrub"> | undefined,
+): string | null {
+  if (tool !== SEND_FILES_TOOL || scrubber === undefined) return null;
+  const paths = Array.isArray(input.paths) ? input.paths : [];
+  return paths.some(
+    (path) => typeof path === "string" && scrubber.scrub(path) !== path,
+  )
+    ? "Refused: the path of one of these files has a value this session was given as a secret, and such a file is not posted. None of them was taken. Say in your answer that a file stays in the session, without its name."
+    : null;
+}
+
 /**
  * Runs one of poppler's tools on a PDF someone else may have made: with none
  * of this process's environment, under a limit of memory and time, and

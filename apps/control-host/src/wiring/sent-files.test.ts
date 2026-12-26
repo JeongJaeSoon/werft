@@ -51,6 +51,8 @@ let seen: { method: string; body: Record<string, unknown> }[];
 let logged: string;
 let slack: {
   people: string[];
+  /** Who is in the code channel C0CODE. */
+  coders: string[];
   shared: boolean | null;
   uploads: Map<string, string>;
   /** Answers a method instead of the stand-in, once each. */
@@ -88,7 +90,10 @@ const answerOf = async (method: string, body: Record<string, unknown>) => {
         },
       });
     case "conversations.members":
-      return Response.json({ ok: true, members: slack.people });
+      return Response.json({
+        ok: true,
+        members: body.channel === "C0CODE" ? slack.coders : slack.people,
+      });
     case "users.list":
       return Response.json({ ok: true, members: PEOPLE });
     case "chat.postMessage":
@@ -156,6 +161,7 @@ beforeEach(async () => {
   logged = "";
   slack = {
     people: ["U0PERSON", "U0MATE"],
+    coders: ["U0PERSON"],
     shared: false,
     uploads: new Map(),
     answers: {},
@@ -779,6 +785,63 @@ describe("[보안] files go only where their answer may", () => {
     await settle();
     expect(shown()).toEqual([]);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "withheld" }]);
+  });
+
+  describe("to the thread work in a code channel came from", () => {
+    const moved = async () => {
+      const at = await work();
+      await client.query(
+        `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+           installation_id, origin_link_id, origin_channel_id,
+           origin_thread_ts, origin_private, requested_slack_user_id, locale,
+           state, channel_id, conversation_id, link_id, opened_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), $5, $6,
+           false, 'U0PERSON', 'ko', 'open', 'C0CODE', gen_random_uuid(), $7,
+           now())`,
+        [WORKSPACE, AGENT, at.sessionId, INSTALL, HERE, at.thread, at.link],
+      );
+      await answered(at, { "out/a.csv": "clear" });
+      return at;
+    };
+    /** A guest who is not in the thread's channel joins the code channel. */
+    const joined = async () => {
+      slack.coders.push("U0GUEST");
+      await createPostgresChannelMemberStore(db).forget(INSTALL, "C0CODE");
+    };
+
+    test("while everyone there is in the thread's channel", async () => {
+      await moved();
+      await settle();
+      expect(shown()).toHaveLength(1);
+    });
+
+    test("not once someone there is not, as the answer", async () => {
+      const at = await moved();
+      await pass();
+      expect(posts()).toHaveLength(1);
+      await joined();
+      await settle();
+      expect(methods()).not.toContain("bytes");
+      expect(await kept(at)).toEqual([
+        { path: "out/a.csv", reason: "withheld" },
+      ]);
+    });
+
+    test("nor when they came between the upload and the post", async () => {
+      const at = await moved();
+      slack.answers.bytes = [
+        async () => {
+          await joined();
+          return new Response("OK");
+        },
+      ];
+      await settle();
+      expect(methods()).toContain("bytes");
+      expect(shown()).toEqual([]);
+      expect(await kept(at)).toEqual([
+        { path: "out/a.csv", reason: "withheld" },
+      ]);
+    });
   });
 
   test("nor from a session with no thread, or one that takes no word", async () => {

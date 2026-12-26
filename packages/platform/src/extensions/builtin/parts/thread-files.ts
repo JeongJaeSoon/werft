@@ -1,13 +1,29 @@
 import { turnFileIdSchema } from "@werft-ai/contracts";
 import { z } from "zod";
-import type {
-  ThreadFileReader,
-  ThreadFileStore,
-} from "../../../surface/ports/thread-files.ts";
 import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
 
 export const WERFT_THREAD_FILES_TOOL = "thread_files";
 export const WERFT_OPEN_THREAD_FILE_TOOL = "open_thread_file";
+
+export interface ThreadFileLister {
+  /** Whether the session has a thread its agent may open files of. */
+  availableTo(call: WerftMcpCall): Promise<boolean>;
+  /**
+   * The thread's files to open and how many stay closed; `more` when it goes
+   * on past what was read, null when it could not be read.
+   */
+  list(call: WerftMcpCall): Promise<{
+    files: {
+      id: string;
+      name: string | null;
+      post: { ts: string; slackUserId: string };
+    }[];
+    closed: number;
+    more: boolean;
+  } | null>;
+  /** Whether the session may read the file by now. */
+  has(sessionId: string, fileId: string): Promise<boolean>;
+}
 
 const LIST = [
   "The files people attached to earlier messages of this session's Slack thread, with who posted each and when.",
@@ -30,14 +46,8 @@ const said = (text: string, isError?: true) => ({
  * out, before the call to open it comes here (`WorkerSessionFiles.open`): the
  * tool tells where it is.
  */
-export function threadFilesPart(deps: {
-  store: Pick<ThreadFileStore, "threadOf">;
-  reader: ThreadFileReader;
-  /** Whether the session may read the file by now. */
-  has(sessionId: string, fileId: string): Promise<boolean>;
-}): WerftMcpPart {
-  const availableTo = async (call: WerftMcpCall) =>
-    (await deps.store.threadOf(call)) !== null;
+export function threadFilesPart(thread: ThreadFileLister): WerftMcpPart {
+  const availableTo = (call: WerftMcpCall) => thread.availableTo(call);
   return {
     tools: [
       {
@@ -46,8 +56,7 @@ export function threadFilesPart(deps: {
           description: LIST,
           input: z.strictObject({}),
           async call(_args, call) {
-            const thread = await deps.store.threadOf(call);
-            const read = thread && (await deps.reader.read(thread));
+            const read = await thread.list(call);
             if (read === null) {
               return said("The thread could not be read just now.", true);
             }
@@ -78,7 +87,7 @@ export function threadFilesPart(deps: {
           description: OPEN,
           input: z.strictObject({ id: turnFileIdSchema }),
           async call({ id }, call) {
-            return (await deps.has(call.sessionId, id))
+            return (await thread.has(call.sessionId, id))
               ? said(
                   `Opened. It is in \`$HOME/attachments/${id}/\`, by its own name.`,
                 )

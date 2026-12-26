@@ -3,6 +3,7 @@ import { SENT_FILE_CHECK_VALUES, SENT_FILES_MAX } from "../domain/sent-file.ts";
 import {
   TURN_FILE_HELD_VALUES,
   TURN_FILE_NOT_READ_VALUES,
+  turnFileIdSchema,
 } from "../domain/turn-file-unread.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
@@ -10,14 +11,8 @@ import { workerScopeSchema } from "./worker-scope.ts";
 // worker asks for each one it does not have, and reads the bytes from the
 // session's own object prefix.
 
-/** The largest file handed to a session, by the bytes that arrived. */
-export const TURN_FILE_MAX_BYTES = 64 * 1024 * 1024;
-
 /** Where a session's files are, under its object prefix. */
 export const TURN_FILES_OBJECT_DIRECTORY = "attachments";
-
-/** A file's id where it was posted; it names the file on disk and in store. */
-export const turnFileIdSchema = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
 
 export const turnFileSchema = z.object({
   id: turnFileIdSchema,
@@ -27,6 +22,16 @@ export const turnFileSchema = z.object({
   this_turn: z.literal(true).optional(),
 });
 export type TurnFile = z.infer<typeof turnFileSchema>;
+
+/**
+ * One file a turn's input named, to be read from the session's objects; with
+ * `open`, one of the session's thread its agent opens, the session's from the
+ * running turn on.
+ */
+export const sessionFileRequestSchema = workerScopeSchema
+  .extend({ file_id: turnFileIdSchema, open: z.literal(true).optional() })
+  .strict();
+export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 
 /** The forms a file is told apart by; an older worker names it on disk so. */
 export const TURN_FILE_KIND_VALUES = [

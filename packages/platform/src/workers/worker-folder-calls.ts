@@ -26,8 +26,12 @@ export function workerFolderCalls<Principal>(
   requireScope: (principal: Principal, scope: WorkerScope) => WorkerFence,
   owned: (fence: WorkerFence) => Promise<void>,
   deps: {
+    // Absent, no claim names a memory folder and `/memory-files` hands none:
+    // every engine's own memory stays off.
     memory?: WorkerMemory;
+    // Absent, a turn names no file attached to its message.
     sessionFiles?: WorkerSessionFiles;
+    // Absent, no turn has a file to check.
     sentFiles?: WorkerSentFiles;
   },
 ) {

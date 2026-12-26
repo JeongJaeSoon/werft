@@ -19,12 +19,7 @@ export type PdfText = (
   bounds: { maxBytes: number; deadline: number },
 ) => Promise<string | null>;
 
-class Ended extends Error {
-  constructor(readonly result: "secret" | "unchecked") {
-    super(result);
-  }
-}
-const unchecked = () => new Ended("unchecked");
+const unchecked = () => new Error("The file could not be checked");
 
 const PIECE = 1024 * 1024;
 // Longer than any secret a session is given, so none is cut in two unseen.
@@ -249,6 +244,12 @@ export async function scanFile(
   const bounds = by.bounds ?? SCAN_BOUNDS;
   let left = bounds.unpackedBytes;
   let parts = 0;
+  let secret = false;
+  const found = (seen: string) => {
+    if (!by.finds(seen)) return;
+    secret = true;
+    throw new Error("The file has a secret value");
+  };
 
   // The rest of the worker, its lease above all, goes on between two pieces.
   const breathe = async () => {
@@ -261,14 +262,14 @@ export async function scanFile(
     for (const piece of pieces) {
       seen += piece;
       // A cut is no word's end: a letter stands where the text goes on.
-      if (by.finds(`${before}${seen}x`)) throw new Ended("secret");
+      found(`${before}${seen}x`);
       if (seen.length > OVERLAP) {
         seen = seen.slice(-OVERLAP);
         before = "x";
       }
       await breathe();
     }
-    if (by.finds(before + seen)) throw new Ended("secret");
+    found(before + seen);
   };
   const unpack = async (
     run: typeof gunzip | typeof inflateRaw,
@@ -332,8 +333,8 @@ export async function scanFile(
     await look([file.name]);
     await visit(file.bytes, 0);
     return "clear";
-  } catch (error) {
+  } catch {
     // Bytes no reader here expected are a file that could not be checked.
-    return error instanceof Ended ? error.result : "unchecked";
+    return secret ? "secret" : "unchecked";
   }
 }

@@ -1,5 +1,13 @@
+import { z } from "zod";
+
 /** Files of one message a session takes; the rest are named with why. */
 export const MESSAGE_FILES_MAX = 20;
+
+/** The largest file handed to a session, by the bytes that arrived. */
+export const TURN_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+/** A file's id where it was posted; it names the file on disk and in store. */
+export const turnFileIdSchema = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
 
 /**
  * Why a file is never asked of the service it was posted in: decided as its

@@ -58,7 +58,7 @@ import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
-import { sentFileCheck } from "./sent-files.ts";
+import { pathRefusal, sentFileCheck } from "./sent-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import {
   createIngestTelemetry,
@@ -290,7 +290,13 @@ export function createWorkerHost(
     objectStoreAccess: objectToken,
     runtimes:
       overrides.runtimes ??
-      workerRuntimeRegistry(config, engines, turnFiles.beforeTool),
+      workerRuntimeRegistry(
+        config,
+        engines,
+        async (tool, input) =>
+          pathRefusal(tool, input, host?.secrets) ??
+          turnFiles.beforeTool(tool, input),
+      ),
     eventCodecFor,
     telemetry:
       overrides.telemetry ??
@@ -333,7 +339,7 @@ export function workerRuntimeRegistry(
     timeouts?: Pick<WorkerTimeouts, "toolUseFrameWaitMs">;
   },
   engines: EngineProcesses,
-  openFile: ToolPrecheck = async () => null,
+  precheckFiles: ToolPrecheck = async () => null,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   const precheckPush = createPushPrecheck(config.runtime.cwd);
@@ -346,7 +352,7 @@ export function workerRuntimeRegistry(
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
         precheckTool: async (tool, input) =>
-          (await precheckPush(tool, input)) ?? openFile(tool, input),
+          (await precheckPush(tool, input)) ?? precheckFiles(tool, input),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
