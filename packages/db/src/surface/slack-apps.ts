@@ -74,6 +74,7 @@ import {
   slackAppCleanupStore,
 } from "./slack-app-cleanups.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
+import { introductionOf, questionsOf } from "./slack-app-questions.ts";
 import { endBotToken } from "./slack-card-token.ts";
 
 type Row = typeof slackApps.$inferSelect;
@@ -362,6 +363,13 @@ async function agentForApp(
     .select({
       card: agentVersions.card,
       language: noticeLocale(sql`${agentReleases.id}`, sql`NULL`),
+      questions: questionsOf(
+        agentId,
+        introductionOf(
+          sql`${agentVersions.card}`,
+          sql`${agent.description}::text`,
+        ),
+      ),
     })
     .from(agentReleases)
     .innerJoin(agentVersions, eq(agentVersions.id, agentReleases.versionId))
@@ -383,6 +391,7 @@ async function agentForApp(
         ? role
         : (agent.description ?? ""),
     language: version?.language ?? null,
+    questions: version?.questions ?? null,
     active: true,
   };
 }
@@ -1026,6 +1035,7 @@ export function createPostgresSlackAppStore(
               slug: agent.slug,
               role: agent.role,
               language: agent.language ?? null,
+              questions: agent.questions ?? null,
             };
       });
     },

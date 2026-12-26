@@ -221,6 +221,8 @@ export {
   followUpHold,
 } from "./conversations/follow-up-rules.ts";
 export * from "./conversations/follow-up-tool.ts";
+export * from "./conversations/scheduled-work-tool.ts";
+export * from "./conversations/starter-questions.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
@@ -441,6 +443,7 @@ export * from "./sessions/session-ending-reads.ts";
 export * from "./sessions/output-service.ts";
 export * from "./sessions/turn-tool-calls.ts";
 export * from "./sessions/pending-service.ts";
+export * from "./sessions/requests-waiting-on.ts";
 export * from "./catalog/tool-names.ts";
 export * from "./action/change-request/pull-request-service.ts";
 export * from "./action/change-request/pull-request-text.ts";

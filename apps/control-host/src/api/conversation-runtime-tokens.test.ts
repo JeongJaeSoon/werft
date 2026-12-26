@@ -144,6 +144,9 @@ describe("the internal listener's runtime routes at start", () => {
             },
             followUpTool: { call: async () => ({ outcome: "none_set" }) },
             waitTool: { call: async () => ({ outcome: "none_set" }) },
+            scheduledWorkTool: {
+              call: async () => ({ outcome: "refused", reason: "not_found" }),
+            },
             handoffTools: { call: async () => ({ outcome: "unknown_turn" }) },
           },
         );

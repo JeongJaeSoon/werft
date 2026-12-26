@@ -107,6 +107,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/look-around-posts.ts#createPostgresLookAroundPosts":
     "its own post",
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
+  // And the line in the thread where one is stopped, by the same rule.
+  "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
 };
 
 /** The columns a turn's words are in, by table; `*` reads them all. */

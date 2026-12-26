@@ -157,6 +157,24 @@ describe("a look-around's line once it paused for ignored runs", () => {
     },
   );
 
+  test("a line that asks to stop a look back carries [Stop] for it alone", () => {
+    const id = crypto.randomUUID();
+    const claim = routineRow({ threadTs: THREAD_TS, text: "x", locale: "ko" });
+    claim.body = { ...claim.body, stop_follow_up_id: id };
+    const shown = slackOutboxPresentation(claim) as { blocks: unknown[] };
+    expect(shown.blocks.at(-1)).toEqual({
+      type: "actions",
+      elements: [
+        {
+          type: "button",
+          action_id: "follow_up.stop",
+          text: { type: "plain_text", text: "멈추기", emoji: false },
+          value: JSON.stringify({ t: id }),
+        },
+      ],
+    });
+  });
+
   test("a paused line with no routine to turn on carries no button", () => {
     const claim = routineRow({
       threadTs: "",

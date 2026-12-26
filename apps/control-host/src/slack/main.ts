@@ -165,6 +165,7 @@ import {
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
 } from "../wiring/slack-api.ts";
+import { slackRoleHome } from "../wiring/slack-home.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
 import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -473,7 +474,7 @@ export function slackSessionHandler(deps: {
   taskReplyWaitMs?: number | null;
   closeLinks?: boolean;
 }): SlackInboundHandler {
-  const { db, environment, logger } = deps;
+  const { db, environment, logger, secretKey } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
   const {
     authorization,
@@ -484,17 +485,19 @@ export function slackSessionHandler(deps: {
   } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
-  const { secretKey } = deps;
   const secrets = createPostgresSecretStore(db, secretKey);
   const consoleOrigin = consoleOriginFrom(environment);
   const identities = createPostgresAgentIdentityStore(db);
   const bindings = createPostgresSurfaceBindingStore(db);
+  const slackCalls = slackApiOptions({
+    ...deps,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+  });
   return wireSlackInbound({
     ...(deps.audienceCache === undefined
       ? {}
       : { audienceCache: deps.audienceCache }),
-    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    ...slackCalls,
     secrets,
     consoleOrigin,
     inbox: deps.inbox ?? createPostgresSlackInboundEventStore(db),
@@ -563,6 +566,16 @@ export function slackSessionHandler(deps: {
     welcomeOutbox: createPostgresSlackOutboxStore(db),
     homeAgents: createPostgresSlackAppStore(db, secretKey),
     homeReaders: createPostgresSlackOutboxStore(db),
+    home: slackRoleHome({
+      db,
+      authorization,
+      sessions,
+      channelMembers,
+      slackCalls,
+      secretKey,
+      consoleOrigin,
+      logger,
+    }),
     emojiAsks: createPostgresSlackEmojiStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
@@ -1137,6 +1150,7 @@ async function slackPass({
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
   const send = slackSend(otel);
+  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1206,8 +1220,7 @@ async function slackPass({
       botToken,
       authorization: wireAuthorization({
         db,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
+        ...calling,
         appStore: createPostgresSlackAppStore(db, secretKey),
         secrets: () => secrets,
         logger,
@@ -1250,8 +1263,7 @@ async function slackPass({
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.
     const members = wireSlackChannelMembers({
-      apiUrl: slackApiUrlFrom(environment),
-      ...send,
+      ...calling,
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
       store: createPostgresChannelMemberStore(db),
@@ -1284,8 +1296,7 @@ async function slackPass({
         ...wireOutboxReadChecks(
           {
             db,
-            apiUrl: slackApiUrlFrom(environment),
-            ...send,
+            ...calling,
             appStore: createPostgresSlackAppStore(db, secretKey),
             secrets: () => createPostgresSecretStore(db, secretKey),
             logger,
@@ -1330,8 +1341,7 @@ async function slackPass({
     );
     const linkedKinds = wireLinkedSlackKinds({
       db,
-      apiUrl: slackApiUrlFrom(environment),
-      ...send,
+      ...calling,
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
       logger,
@@ -1358,8 +1368,7 @@ async function slackPass({
           secretKey,
           catalog,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
           claimMs: 2 * settings.passBudgetMs,
           openForMs: taskProposalOpenForMs(db, logger),
@@ -1380,8 +1389,7 @@ async function slackPass({
           db,
           secretKey,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
         })({ limit: settings.batchSize }),
       logger,
@@ -1407,8 +1415,7 @@ async function slackPass({
           secretKey,
           outbox,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
         })({ limit: settings.batchSize }),
       logger,
@@ -1424,8 +1431,7 @@ async function slackPass({
         db,
         secretKey,
         config,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
+        ...calling,
         logger,
       }),
       logger,
@@ -1486,8 +1492,7 @@ async function slackPass({
       {
         db,
         secretKey,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
+        ...calling,
         logger,
       },
       { limit: settings.batchSize, deadline },

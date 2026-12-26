@@ -17,6 +17,7 @@ import {
   type ConversationTurnLimit,
   type ConversationTurnResult,
   FOLLOW_UP_WAKING,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type {
@@ -33,7 +34,10 @@ import {
 } from "./conversation-tools.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicSession, TopicSessions } from "./topic-sessions.ts";
-import type { ConversationRepositoryReadToolName } from "./turn-source.ts";
+import type {
+  ConversationActingTool,
+  ConversationRepositoryReadToolName,
+} from "./turn-source.ts";
 
 /** Runs one conversation turn to its end; never throws for a turn that failed. */
 export interface ConversationTurnRunner {
@@ -81,9 +85,17 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
-/** Whether a turn's engine is given the tool to wait with. */
-const turnWaits = (turn: ConversationRuntimeTurn) =>
-  turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL) === true;
+/** The tools a person's turn acts with before it decides, as far as named. */
+export const turnActingTools = (
+  turn: ConversationRuntimeTurn,
+): ConversationActingTool[] => [
+  ...(turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL)
+    ? ([CONVERSATION_WAIT_TOOL] as const)
+    : []),
+  ...(turn.scheduled_work_tools?.includes(SCHEDULED_WORK_TOOL)
+    ? ([SCHEDULED_WORK_TOOL] as const)
+    : []),
+];
 
 /** The tools a turn's engine hands work on with: all the turn carries. */
 const turnHandoffTools = (turn: ConversationRuntimeTurn) =>
@@ -97,7 +109,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
     ...[
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
-      ...(turnWaits(turn) ? [CONVERSATION_WAIT_TOOL] : []),
+      ...turnActingTools(turn),
       ...turnHandoffTools(turn).map(({ name }) => name),
       ...turnDecisionTools(turn),
     ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
@@ -131,8 +143,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, wait, handoff, repository and channel read tools: a turn on others
-// starts its own, so no turn is given a tool its requester is not.
+// decision, acting, handoff, repository and channel read tools: a turn on
+// others starts its own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -142,7 +154,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
-    turnWaits(turn),
+    turnActingTools(turn),
     turnHandoffTools(turn),
   ]);
 
@@ -411,7 +423,7 @@ export function createConversationTurnRunner(deps: {
                   turnDecisionTools(turn),
                   turnRepositoryReadTools(turn),
                   turnChannelReadTools(turn),
-                  turnWaits(turn),
+                  turnActingTools(turn),
                   turnHandoffTools(turn),
                 ),
               ],
