@@ -311,8 +311,10 @@ describe("ApprovalCard", () => {
     test("names the agent, holds the whole text, and says before the buttons what an allow does", () => {
       const view = drawn();
       expect(view.getByText("Reporter")).toBeTruthy();
-      const raw = view.container.querySelector("pre")?.textContent ?? "";
-      expect(raw).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${request}`);
+      const [, whole] = view.container.querySelectorAll("pre");
+      expect(whole?.textContent).toBe(
+        `agent_id: 019a\ntitle: Sales\nrequest:\n${request}`,
+      );
       const note = view.getByText("Not asked again");
       const allow = view.getByRole("button", { name: "Allow" });
       expect(
