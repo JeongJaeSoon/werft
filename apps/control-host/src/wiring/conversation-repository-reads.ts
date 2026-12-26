@@ -29,6 +29,7 @@ import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import {
   type SlackTimeZoneDeps,
   slackTimeZoneOf,
+  turnClockNotes,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
@@ -163,6 +164,7 @@ export function wireConversationReads(
       },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
+      clockNote: turnClockNotes(deps).ofConversation,
       logger: deps.logger,
     }),
     readTools: createConversationReadTools({

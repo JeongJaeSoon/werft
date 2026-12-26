@@ -11,11 +11,20 @@ import { agentsMdSchema } from "../shared/agent-card.ts";
 export const claimAgentsMdSchema = agentsMdSchema.optional();
 
 /**
- * `input.preface` of next-input: the agent's instructions changed since the
- * session's previous turn. The new text, or null when there are none now. The
- * worker puts it ahead of `message` for the engine; the turn's input stays as
- * it is.
+ * What next-input's `input` tells the engine beside the turn's own `message`,
+ * which stays as it is.
  */
-export const turnPrefaceSchema = z
-  .object({ agents_md: agentsMdSchema.nullable() })
-  .optional();
+export const turnToldFields = {
+  /**
+   * The agent's instructions changed since the session's previous turn. The
+   * new text, or null when there are none now. The worker puts it ahead of
+   * `message` for the engine.
+   */
+  preface: z.object({ agents_md: agentsMdSchema.nullable() }).optional(),
+  /**
+   * The time as the turn is handed out, in the zone its days are counted in.
+   * A worker older than the field drops it, and the engine's own date, off its
+   * machine's clock, is all the model has.
+   */
+  clock_note: z.string().min(1).max(1_024).optional(),
+};

@@ -87,6 +87,29 @@ export function zonedTimeText(at: Date, timeZone: string | null): string {
   return `${year}-${twoDigits(month)}-${twoDigits(day)} ${twoDigits(hour)}:${twoDigits(minute)} (${zone})`;
 }
 
+const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
+/**
+ * What a turn's engine is told of the time, in the zone its days are counted
+ * in; in UTC without one. The engine tells its model a date of its own, off
+ * the UTC clock of the machine it runs on, which this overrules.
+ */
+export function clockNote(at: Date, timeZone: string | null): string {
+  const zone = resolvedTimeZone(timeZone ?? "") ?? "UTC";
+  const { year, month, day } = localDateTimeAt(zone, at.getTime());
+  const weekday =
+    WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `It is now ${weekday}, ${zonedTimeText(at, zone)}. Go by this for "today", "yesterday", "tomorrow" and every other day or time that names no zone, over any other date you were given: the clock of the machine you run on is in UTC and can be on another day.`;
+}
+
 /**
  * The instant the zone's clock reads `local`. A wall time the zone skipped
  * (a spring-forward gap) lands as far past it as the gap is long; one it read

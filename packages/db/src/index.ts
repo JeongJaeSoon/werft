@@ -486,6 +486,10 @@ export {
 } from "./sessions/timed-park.ts";
 export * from "./slack-wake.ts";
 export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
+export {
+  clockOfConversationTurn,
+  clockOfSessionTurn,
+} from "./surface/turn-clock.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's

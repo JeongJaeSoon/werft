@@ -271,6 +271,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import { turnTold } from "./turn-told.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
@@ -520,6 +521,8 @@ export function createWorkerGateway(
     imagePackages?: ImagePackagesDeps;
     // Absent, a turn names no file attached to its message.
     sessionFiles?: WorkerSessionFiles;
+    // Absent, a turn is told nothing of the time.
+    clockNote?: (sessionId: string, turnId: string) => Promise<string>;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -2565,11 +2568,8 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
-              const files = result.input
-                ? await deps.sessionFiles?.upToTurn(
-                    fence.sessionId as SessionId,
-                    Number(result.input.turnId),
-                  )
+              const told = result.input
+                ? await turnTold(deps, fence.sessionId, result.input.turnId)
                 : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
@@ -2597,7 +2597,7 @@ export function createWorkerGateway(
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
-                      ...(files?.length ? { files } : {}),
+                      ...told,
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

@@ -1,7 +1,14 @@
-import { type Database, slackAskerOf, slackIdOfWaitAsker } from "@werft-ai/db";
-import type {
-  ConversationToolTurn,
-  WaitAskerTimeZone,
+import {
+  clockOfConversationTurn,
+  clockOfSessionTurn,
+  type Database,
+  slackAskerOf,
+  slackIdOfWaitAsker,
+} from "@werft-ai/db";
+import {
+  type ConversationToolTurn,
+  clockNote,
+  type WaitAskerTimeZone,
 } from "@werft-ai/platform";
 import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
@@ -58,6 +65,53 @@ export const waitAskerTimeZoneOf =
   (deps: SlackTimeZoneDeps): WaitAskerTimeZone =>
   (asker) =>
     profileTimeZone(deps, asker, () => slackIdOfWaitAsker(deps.db, asker), {
-      message: "Slack time zone not read for a wait or a reminder",
+      message: "Slack time zone not read for a wait, a reminder or a turn",
       fields: { agent_id: asker.agentId },
     });
+
+/** How long a turn being handed out waits for Slack to say a person's zone. */
+const TURN_ZONE_WAIT_MS = 2_000;
+
+/**
+ * What a turn is told of the time as it is handed out, on the clock of its
+ * routine or its person; in UTC when that is no one's, or not known in time.
+ */
+export function turnClockNotes(
+  deps: SlackTimeZoneDeps & { now?: () => Date; zoneWaitMs?: number },
+) {
+  const personZone = waitAskerTimeZoneOf(deps);
+  const noteOn = async (
+    reading: ReturnType<typeof clockOfSessionTurn>,
+  ): Promise<string> => {
+    const zone = reading
+      .then((clock) =>
+        clock === null
+          ? null
+          : "timeZone" in clock
+            ? clock.timeZone
+            : personZone(clock.person),
+      )
+      .catch((error: unknown) => {
+        deps.logger.warn("Time zone of a turn not read", {
+          error: error instanceof Error ? error.name : "error",
+        });
+        return null;
+      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(
+        () => resolve(null),
+        deps.zoneWaitMs ?? TURN_ZONE_WAIT_MS,
+      );
+    });
+    const known = await Promise.race([zone, late]);
+    clearTimeout(timer);
+    return clockNote(deps.now?.() ?? new Date(), known);
+  };
+  return {
+    ofSession: (sessionId: string, turnId: string) =>
+      noteOn(clockOfSessionTurn(deps.db, { sessionId, turnId })),
+    ofConversation: (turnId: string) =>
+      noteOn(clockOfConversationTurn(deps.db, turnId)),
+  };
+}

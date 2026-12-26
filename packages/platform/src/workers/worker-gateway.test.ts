@@ -454,6 +454,39 @@ describe("WorkerGateway", () => {
     expect(fenced).toBe(3);
   });
 
+  test("nextInput tells each turn the time as it is handed out, and nothing on a quiet poll", async () => {
+    const asked: string[] = [];
+    let quiet = false;
+    const instance = createWorkerGateway({
+      work: work({
+        async nextInputAtomic(input) {
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+            input: quiet ? null : GO(input.now),
+          };
+        },
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      clockNote: async (sessionId, turnId) => {
+        asked.push(`${sessionId} ${turnId}`);
+        return `note ${asked.length}`;
+      },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const next = async () => (await instance.nextInput(principal, scope)).input;
+    expect((await next())?.clock_note).toBe("note 1");
+    // The same session past midnight: read again, never kept.
+    expect((await next())?.clock_note).toBe("note 2");
+    quiet = true;
+    expect(await next()).toBeNull();
+    expect(asked).toEqual([`${scope.session_id} 1`, `${scope.session_id} 1`]);
+  });
+
   test("nextInput that cannot read the stall time hands out nothing and answers a retryable 503", async () => {
     let fenced = 0;
     const { instance } = gateway(

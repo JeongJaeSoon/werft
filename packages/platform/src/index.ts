@@ -257,6 +257,7 @@ export * from "./routines/routine-run-thread.ts";
 export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
+export { clockNote } from "./routines/zoned-time.ts";
 export { givingToolDefinitions } from "./handoffs/giving-tools.ts";
 export * from "./handoffs/handoff-line.ts";
 export * from "./handoffs/handoff-part.ts";

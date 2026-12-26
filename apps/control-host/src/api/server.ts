@@ -190,7 +190,6 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
-import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -215,6 +214,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
+import { wireWorkerTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
@@ -1788,7 +1788,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerStores(db, logger),
   memory: agentMemory,
-  ...wireWorkerSessionFiles(slackReads, skillObjects),
+  ...wireWorkerTurns(slackReads, slackBotApi, skillObjects),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,

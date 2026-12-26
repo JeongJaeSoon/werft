@@ -90,23 +90,24 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
 
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
-    const prelude = this.prelude;
+    const ahead = [this.prelude, input.note].filter(
+      (text) => text !== undefined,
+    );
     this.prelude = undefined;
     const attachments = input.attachments ?? [];
     const message: SDKUserMessage = {
       type: "user",
       message: {
         role: "user",
-        // With neither a prelude nor attachments the content stays the bare
-        // string, as every input was sent before them: its request bytes do not
-        // change.
+        // With nothing ahead of it and no attachments the content stays the
+        // bare string, as every input was sent before them: its request bytes
+        // do not change. The engine looks for a skill's name in the last block
+        // only, so what goes ahead is never joined to the message.
         content:
-          prelude === undefined && attachments.length === 0
+          ahead.length === 0 && attachments.length === 0
             ? input.message
             : [
-                ...(prelude === undefined
-                  ? []
-                  : [{ type: "text" as const, text: prelude }]),
+                ...ahead.map((text) => ({ type: "text" as const, text })),
                 { type: "text" as const, text: input.message },
                 ...attachments.map(({ title, text }) => ({
                   type: "document" as const,

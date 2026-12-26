@@ -56,7 +56,7 @@ import {
   turnIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
-import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { claimAgentsMdSchema, turnToldFields } from "./agents-md.ts";
 import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { approvalConfigFields } from "./approval-config.ts";
@@ -729,7 +729,7 @@ export const nextInputResponseSchema = z.object({
         .min(1)
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
-      preface: turnPrefaceSchema,
+      ...turnToldFields,
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),

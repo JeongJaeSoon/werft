@@ -20,6 +20,7 @@ export {
   routineCounts,
 } from "./routine-schedule.ts";
 export {
+  clockNote,
   localDateTimeAt,
   resolvedTimeZone,
   zonedTimeText,

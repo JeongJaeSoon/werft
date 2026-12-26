@@ -1,0 +1,104 @@
+import type { WaitAskerOfAgent } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
+import { wokenTurns } from "../conversations/index.ts";
+import { causeOfTurn } from "../github/index.ts";
+import type { Database } from "../queries.ts";
+import { agents, routines, sessions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/**
+ * Whose clock a turn's "today" is read on: a routine's own zone, or the zone
+ * of the person it works for. Null when it is no one's.
+ */
+export type TurnClock =
+  | { timeZone: string }
+  | { person: WaitAskerOfAgent }
+  | null;
+
+type Asker = { kind: string | null; id: string | null };
+
+function personOf(
+  at: { workspaceId: string; agentId: string },
+  { kind, id }: Asker,
+): TurnClock {
+  return id !== null && (kind === "user" || kind === "slack_user")
+    ? { person: { ...at, askedBy: { kind, id } } }
+    : null;
+}
+
+/**
+ * A session's turn is on the clock of the input that caused it: the agent's
+ * own turn after a routine's run is still that routine's.
+ */
+export async function clockOfSessionTurn(
+  db: Database,
+  input: { sessionId: string; turnId: string },
+): Promise<TurnClock> {
+  const cause = await causeOfTurn(db, {
+    sessionId: input.sessionId,
+    turn: { id: Number(input.turnId) },
+  });
+  if (cause === null) return null;
+  if (cause.kind === "routine") {
+    const [routine] = await db
+      .select({ timeZone: routines.timeZone })
+      .from(routines)
+      .where(sql`${routines.id}::text = ${cause.id}`)
+      .limit(1);
+    return routine ?? null;
+  }
+  const [agent] = await db
+    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
+    .from(sessions)
+    .innerJoin(agents, eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)))
+    .where(eq(sessions.id, input.sessionId));
+  return agent === undefined ? null : personOf(agent, cause);
+}
+
+/**
+ * A conversation turn is on the clock of whoever it answers, or was woken
+ * for. One nobody called for goes by the last person its topic answered.
+ */
+export async function clockOfConversationTurn(
+  db: Database,
+  turnId: string,
+): Promise<TurnClock> {
+  const [turn] = rowsOf<{
+    workspace_id: string;
+    agent_id: string;
+    kind: string | null;
+    id: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT t.workspace_id::text AS workspace_id, t.agent_id::text AS agent_id,
+        coalesce(woke.asked_by_kind, own.kind, before.kind) AS kind,
+        coalesce(woke.asked_by_id, own.id, before.id) AS id
+      FROM conversation_turns t
+      LEFT JOIN ${wokenTurns} woke ON woke.turn_id = t.id
+      LEFT JOIN LATERAL (${askerOf(sql`t`)}) own ON true
+      LEFT JOIN LATERAL (
+        SELECT asked.kind, asked.id
+        FROM conversation_turns earlier, LATERAL (${askerOf(sql`earlier`)}) asked
+        WHERE earlier.topic_id = t.topic_id AND earlier.id <> t.id
+          AND earlier.created_at <= t.created_at
+        ORDER BY earlier.created_at DESC LIMIT 1
+      ) before ON true
+      WHERE t.id = ${turnId}::uuid
+      LIMIT 1`),
+  );
+  return turn === undefined
+    ? null
+    : personOf(
+        { workspaceId: turn.workspace_id, agentId: turn.agent_id },
+        turn,
+      );
+}
+
+/** Who a turn's own row says asked for it: no row for a turn of no person. */
+const askerOf = (turn: ReturnType<typeof sql>) => sql`
+  SELECT CASE WHEN ${turn}.slack_subject ->> 'slackUserId' IS NOT NULL
+      THEN 'slack_user' ELSE ${turn}.requester_kind END AS kind,
+    coalesce(${turn}.slack_subject ->> 'slackUserId', ${turn}.requester_id) AS id
+  WHERE ${turn}.slack_subject ->> 'slackUserId' IS NOT NULL
+    OR ${turn}.requester_kind IN ('user', 'slack_user')`;

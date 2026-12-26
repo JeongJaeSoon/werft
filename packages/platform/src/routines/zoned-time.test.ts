@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  clockNote,
   instantOf,
   localDateTimeAt,
   resolvedTimeZone,
@@ -91,6 +92,55 @@ describe("zonedTimeText", () => {
     );
     expect(zonedTimeText(at, null)).toBe("2027-01-01 23:05 (UTC)");
     expect(zonedTimeText(at, "Nowhere/Land")).toBe("2027-01-01 23:05 (UTC)");
+  });
+});
+
+describe("clockNote", () => {
+  const said = (at: string, zone: string | null) =>
+    clockNote(new Date(at), zone).match(/^It is now (.+?\))\. /)?.[1];
+
+  test("says the zone's own day on both sides of its midnight and of UTC's", () => {
+    const table = [
+      // Tokyo's midnight, and 09:00 there, which is UTC's.
+      ["2026-12-26T14:59:00Z", "Saturday, 2026-12-26 23:59 (Asia/Tokyo)"],
+      ["2026-12-26T15:00:00Z", "Sunday, 2026-12-27 00:00 (Asia/Tokyo)"],
+      ["2026-12-26T21:04:00Z", "Sunday, 2026-12-27 06:04 (Asia/Tokyo)"],
+      ["2026-12-26T23:59:00Z", "Sunday, 2026-12-27 08:59 (Asia/Tokyo)"],
+      ["2026-12-27T00:00:00Z", "Sunday, 2026-12-27 09:00 (Asia/Tokyo)"],
+    ] as const;
+    expect(table.map(([at]) => said(at, "Asia/Tokyo"))).toEqual(
+      table.map(([, text]) => text),
+    );
+    // West of UTC the day is still the one before.
+    expect(said("2027-01-01T07:59:00Z", "America/Los_Angeles")).toBe(
+      "Thursday, 2026-12-31 23:59 (America/Los_Angeles)",
+    );
+  });
+
+  test("follows a zone's daylight saving: midnight comes an hour earlier in UTC in summer", () => {
+    const zone = "America/New_York";
+    expect([
+      said("2027-01-15T04:30:00Z", zone),
+      said("2027-07-15T04:30:00Z", zone),
+      // The spring change, 01:59 to 03:00, and the autumn one, 01:59 to 01:00.
+      said("2027-03-14T06:59:00Z", zone),
+      said("2027-03-14T07:00:00Z", zone),
+      said("2027-11-07T05:59:00Z", zone),
+      said("2027-11-07T06:00:00Z", zone),
+    ]).toEqual([
+      "Thursday, 2027-01-14 23:30 (America/New_York)",
+      "Thursday, 2027-07-15 00:30 (America/New_York)",
+      "Sunday, 2027-03-14 01:59 (America/New_York)",
+      "Sunday, 2027-03-14 03:00 (America/New_York)",
+      "Sunday, 2027-11-07 01:59 (America/New_York)",
+      "Sunday, 2027-11-07 01:00 (America/New_York)",
+    ]);
+  });
+
+  test("says UTC, by name, where the zone is not known", () => {
+    const at = "2026-12-26T21:04:00Z";
+    expect(said(at, null)).toBe("Saturday, 2026-12-26 21:04 (UTC)");
+    expect(said(at, "Nowhere/Land")).toBe("Saturday, 2026-12-26 21:04 (UTC)");
   });
 });
 

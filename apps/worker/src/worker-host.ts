@@ -21,6 +21,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import {
+  type AgentInput,
   type AgentRun,
   type EventCodec,
   isOwnershipLost,
@@ -1430,12 +1431,9 @@ export class WorkerHost {
         agentsMdPreface(input.preface),
         files,
       ].filter((line) => line !== undefined);
-      await this.deliver(
-        run,
-        turn,
-        [...lines, input.message].join("\n\n"),
-        checking,
-      );
+      const message = [...lines, input.message].join("\n\n");
+      const words = { message, note: input.clock_note };
+      await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();
         this.options.memory?.noticeSent();
@@ -1595,7 +1593,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    message: string,
+    words: Pick<AgentInput, "message" | "note">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;
@@ -1612,7 +1610,7 @@ export class WorkerHost {
       return;
     }
     const { uuid } = turn;
-    run.send({ message, uuid, ...this.approvals.carriedAnswers(turn) });
+    run.send({ ...words, uuid, ...this.approvals.carriedAnswers(turn) });
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
