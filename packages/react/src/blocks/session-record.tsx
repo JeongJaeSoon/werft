@@ -262,7 +262,9 @@ export function SessionRecord({
           what:
             item.kind === "lateForSlack"
               ? t("session.record.lateForSlack")
-              : item.text,
+              : item.kind === "unsentFiles"
+                ? t("session.unsentFiles.title")
+                : item.text,
           under: clock(item.at),
           signIn: item.kind === "notice" && item.signIn === true,
         });
