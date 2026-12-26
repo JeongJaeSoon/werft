@@ -129,20 +129,28 @@ export function createConversationHandoffTools(deps: {
           id,
         );
         const { open, told } = await toldOf(turn.turnId);
+        // A list has no words of the other agents, so nobody is asked for it.
+        const wordWithheld =
+          id !== undefined &&
+          given.some(({ word }) => word !== null) &&
+          (await readersOf(turn)) !== "company";
         // This turn keeps no read of a channel an earlier one read there.
         const shown = given.map(
-          (one): ShownHandoff =>
-            one.toldChannels === null ||
-            (open && toldCovers(told, one.toldChannels))
-              ? one
-              : { ...one, withheld: true },
+          (one): ShownHandoff => ({
+            ...one,
+            ...(wordWithheld && { wordWithheld }),
+            ...(one.toldChannels !== null &&
+              !(open && toldCovers(told, one.toldChannels)) && {
+                withheld: true,
+              }),
+          }),
         );
         const read = shown.flatMap((one) =>
           one.withheld
             ? []
             : [
                 ...(one.title === null ? [] : [one.titleSources]),
-                ...(id !== undefined && one.word?.told
+                ...(id !== undefined && !one.wordWithheld && one.word?.told
                   ? [one.word.sources]
                   : []),
               ],

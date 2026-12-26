@@ -259,7 +259,7 @@ const wired = (
 /** Calls a tool as the turn the session runs; the first text it answers. */
 export async function callTool(
   db: Database,
-  world: Pick<HandoffWorld, "sessions">,
+  world: Pick<HandoffWorld, "sessions"> & { place?: SessionPlaceObserver },
   sessionId: SessionId,
   name: string,
   args: Record<string, unknown> = {},
@@ -340,11 +340,11 @@ export const attachToThread = (
 
 const serverOf = (
   db: Database,
-  world: Pick<HandoffWorld, "sessions">,
+  world: Pick<HandoffWorld, "sessions"> & { place?: SessionPlaceObserver },
   warnings: unknown[] = [],
 ) =>
   createWerftMcpServer({
-    parts: [wired(db, world.sessions, warnings).tools],
+    parts: [wired(db, world.sessions, warnings, world.place).tools],
     version: "test",
     onInternalError: (error) => {
       throw error;

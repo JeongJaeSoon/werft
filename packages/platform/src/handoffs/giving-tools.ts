@@ -175,8 +175,15 @@ export function writingOf(text: string, ...names: string[]): HandoffWriting {
   return { text: kept, key };
 }
 
-/** `withheld`: it was told of a channel this turn has read nothing of. */
-export type ShownHandoff = GivenHandoff & { withheld?: true };
+/**
+ * `withheld`: it was told of a channel this turn has read nothing of.
+ * `wordWithheld`: not only the company reads what is answered there, or
+ * nobody knows.
+ */
+export type ShownHandoff = GivenHandoff & {
+  withheld?: true;
+  wordWithheld?: true;
+};
 
 const WITHHELD =
   "it was made from another channel's messages, which are not told on here";
@@ -196,9 +203,12 @@ function givenWords(one: ShownHandoff): string {
   return `Handoff ${one.id}, to ${quotedAgent(one.receiverAgentName)}, ${title}. ${is}`;
 }
 
-function wordOf({ withheld, word }: ShownHandoff): string {
+function wordOf({ withheld, wordWithheld, word }: ShownHandoff): string {
   if (word === null) return "It wrote nothing yet.";
   if (withheld) return `What it wrote is left out: ${WITHHELD}.`;
+  if (wordWithheld) {
+    return `What it wrote is left out: ${REFUSED.shared_channel}`;
+  }
   // What it was written from counts as read only in the turn that took it.
   if (!word.told) return "What it wrote comes to you in a message.";
   return word.text === null

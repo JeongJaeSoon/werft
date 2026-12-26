@@ -772,6 +772,32 @@ describe("what the giver's thread is shown of it", () => {
     );
   });
 
+  // An invitation another organization has yet to take is told as external.
+  test.each([
+    ["shared or invited", "external"],
+    ["not known", null],
+  ] as const)(
+    "[보안] %s: a later turn there reads that it is done, and why its words are left out",
+    async (_name, sharing) => {
+      const { thread, id } = await cameBack();
+      await h.wakes();
+      await w.runNext(REPLY);
+      await w.endings();
+      const later = await w.askedTurn(thread.topicId);
+      h.now.sharing = sharing;
+      const { text } = await read(later.turnId, { handoff_id: id });
+      expect(text).toContain("third quarter");
+      expect(text).toContain("It did the work.");
+      expect(text).toContain("another organization may read the channel");
+      expect(text).not.toContain("412");
+      expect((await read(later.turnId)).text).toContain(id);
+      h.now.sharing = "internal";
+      expect((await read(later.turnId, { handoff_id: id })).text).toContain(
+        "It came to 412.",
+      );
+    },
+  );
+
   test("[보안] work told of another channel is named without its words to a turn that did not read it", async () => {
     h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
     const { thread, id } = await cameBack();

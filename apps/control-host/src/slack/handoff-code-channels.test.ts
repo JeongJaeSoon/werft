@@ -464,6 +464,54 @@ describe("[보안] what comes back to a thread's session goes by who reads its c
     await later(MINUTE);
     expect(await giverTurns(sessionId)).toHaveLength(3);
   });
+
+  /** Told while the company alone read there; a later turn asks again. */
+  async function told() {
+    const work = await handed();
+    await c.comesBack(work.id);
+    await c.ends(work.sessionId, "It is in.");
+    await c.writes(work.sessionId, ORIGIN);
+    return work;
+  }
+
+  test("a later turn reads it again where the company alone reads", async () => {
+    const { sessionId, id } = await told();
+    expect(await c.reads(sessionId, id)).toContain(RESULT);
+  });
+
+  // An invitation another organization has yet to take is kept as shared.
+  test.each([
+    ["shared or invited", true, true],
+    ["not known", false, false],
+  ])(
+    "%s: a later turn reads that it is done, and why its words are left out",
+    async (_name, shared, heard) => {
+      const { sessionId, id } = await told();
+      await bound(shared, heard);
+      const text = await c.reads(sessionId, id);
+      expect(text).toContain(TITLE);
+      expect(text).toContain("It did the work.");
+      expect(text).toContain("another organization may read the channel");
+      expect(text).not.toContain(RESULT);
+      expect(await c.reads(sessionId)).toContain(id);
+    },
+  );
+
+  test("Slack is asked as a later turn reads it", async () => {
+    const { sessionId, id } = await told();
+    c.slack.heard = () => bound(true, true);
+    expect(await c.reads(sessionId, id)).not.toContain(RESULT);
+  });
+
+  test("what never came back there is not read there either", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.comesBack(id);
+    await c.writes(sessionId, ORIGIN);
+    const text = await c.reads(sessionId, id);
+    expect(text).toContain("another organization may read the channel");
+    expect(text).not.toContain(RESULT);
+  });
 });
 
 test("[보안] a pull request is linked in the code channel only while everyone there may read the work", async () => {
