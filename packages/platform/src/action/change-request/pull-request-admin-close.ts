@@ -81,7 +81,7 @@ export function createAdminClose({
     if (urls?.some((url) => !recorded.some((one) => one.url === url))) {
       throw new SessionServiceError(
         "PULL_REQUEST_MISSING",
-        "This session has no pull request at one of those addresses; none was closed",
+        "This session has no pull request at one of those addresses, so nothing was closed",
       );
     }
     for (const pullRequest of [...recorded].reverse()) {
