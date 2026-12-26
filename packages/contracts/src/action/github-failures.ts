@@ -115,7 +115,7 @@ const EN: Record<GitHubFailureWhy, string> = {
     "An earlier request to the same branch has not ended yet. Ask again once it has.",
   agent_deleted: "The agent was deleted.",
   session_stopped:
-    "The session was stopped, so this was not done. If you still need it once the stop is lifted, ask again.",
+    "The session is stopped, so nothing was written to GitHub. If you still need it once the session can be used again, ask again.",
   head_moved:
     "The branch no longer points at the pushed commit, so no pull request was recorded. Check the branch on GitHub.",
   closed_unrecorded:
@@ -185,7 +185,7 @@ const JA: Record<GitHubFailureWhy, string> = {
     "同じブランチへの前の依頼がまだ終わっていません。終わってからもう一度依頼してください。",
   agent_deleted: "エージェントが削除されました。",
   session_stopped:
-    "停止中のため、実行しませんでした。停止を解除したあとも必要なら、もう一度依頼してください。",
+    "セッションが停止しているため、GitHub には書き込みませんでした。セッションを再び使えるようになったあとも必要なら、もう一度依頼してください。",
   head_moved:
     "ブランチがpushしたcommitを指していないため、PRを記録しませんでした。GitHubでブランチを確認してください。",
   closed_unrecorded:

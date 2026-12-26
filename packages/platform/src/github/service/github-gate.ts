@@ -94,11 +94,20 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "review",
 ]);
 
-/** Why nothing of the session is written to GitHub now, whoever asks. */
-const writeStopOf = (context: GitHubSessionContext): GitHubRefusal | null =>
+/**
+ * Why nothing of the session is written to GitHub now, whoever asks. An
+ * admin's own close of a pull request goes through after an admin's end.
+ */
+const writeStopOf = (
+  context: GitHubSessionContext,
+  { adminClose, purpose }: GitHubWork,
+): GitHubRefusal | null =>
   context.agent?.deleted
     ? "agent_deleted"
-    : context.sourceDeleted || context.writesStopped
+    : context.sourceDeleted ||
+        context.writesStopped ||
+        (context.adminEnded &&
+          !(adminClose === true && purpose === "pull_request"))
       ? "session_stopped"
       : null;
 
@@ -315,6 +324,7 @@ export function createGitHubGate(deps: {
       const refuse = async (
         reason: GitHubRefusal,
         extra: Record<string, unknown> = {},
+        judged: GitHubSessionContext | null = context,
       ): Promise<never> => {
         const receiptId = await receipt(
           "failed",
@@ -329,6 +339,7 @@ export function createGitHubGate(deps: {
           offIn === "agent" || offIn === "ceiling" || offIn === "both"
             ? offIn
             : undefined,
+          reason === "session_stopped" && judged?.emergencyStopped === true,
         );
       };
 
@@ -338,7 +349,7 @@ export function createGitHubGate(deps: {
         githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
       ).includes("write");
       if (writes) {
-        const stopped = writeStopOf(context);
+        const stopped = writeStopOf(context, work);
         if (stopped !== null) return await refuse(stopped);
       }
       if (named === null) return await refuse("repository_not_allowed");
@@ -689,8 +700,8 @@ export function createGitHubGate(deps: {
             async () => {
               const now = await store.context(work.sessionId);
               const stopped =
-                now === null ? "session_stopped" : writeStopOf(now);
-              if (stopped !== null) await refuse(stopped);
+                now === null ? "session_stopped" : writeStopOf(now, work);
+              if (stopped !== null) await refuse(stopped, {}, now);
             },
             repo,
             gitCredential,

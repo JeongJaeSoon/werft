@@ -1295,6 +1295,58 @@ describe("an admin's close of a frozen session", () => {
     });
   });
 
+  test("names an emergency stop and the address, at the grant and at the send, and no other stop", async () => {
+    for (const [emergencyStopped, left] of [
+      [
+        true,
+        {
+          number: 7,
+          state: "open",
+          emergency_stopped: true,
+          url: "https://github.com/acme/app/pull/7",
+        },
+      ],
+      [false, { number: 7, state: "open" }],
+    ] as const) {
+      const world = opened({ frozen: true, authorization });
+      world.emergencyStopped = emergencyStopped;
+      world.gateRefusal = "session_stopped";
+      expect(await close(world)).toEqual({ pull_requests: [left] });
+      world.gateRefusal = null;
+      world.stoppedAtSend = true;
+      expect(await close(world)).toEqual({ pull_requests: [left] });
+    }
+  });
+
+  test("[보안] is an admin's own only from a signed-in console session", async () => {
+    const admin: Principal = {
+      kind: "user",
+      id: "user-1",
+      workspace_id: "ws-1",
+      role: "admin",
+      scopes: [],
+    };
+    for (const [principal, surface, own] of [
+      [admin, "web", true],
+      [admin, "api", undefined],
+      [actor.principal, "web", undefined],
+    ] as const) {
+      const world = opened({ frozen: true, authorization });
+      await world.service.closeForAdmin(
+        {
+          ...actor,
+          caller: {
+            ...actor.caller,
+            subject: { principal, surface: { kind: surface } },
+          },
+        },
+        SESSION,
+        "left",
+      );
+      expect(world.works.map(({ adminClose }) => adminClose)).toEqual([own]);
+    }
+  });
+
   test("closes nothing of a session that is not frozen, or is no longer by the time of the write", async () => {
     const active = opened({ authorization });
     await expect(close(active)).rejects.toMatchObject({ code: "NOT_FOUND" });

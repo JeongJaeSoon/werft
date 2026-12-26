@@ -351,8 +351,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
 
   const KO = "그동안 비공개 채널의 대화는 보이지 않을 수 있습니다.";
   const EN = "For now, conversations in private channels may not appear.";
-  const JA =
-    "その間、プライベートチャンネルの会話は表示されないことがあります。";
+  const JA = "その間、非公開チャンネルの会話は表示されないことがあります。";
   const WAIT = {
     ko: "1분쯤 뒤에 다시 확인합니다.",
     en: "Werft will check again in about a minute.",
@@ -386,7 +385,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
     [
       { cause: "disconnected" },
       {
-        ko: `Slack 앱의 연결이 해제되어 있습니다. ${KO} 관리자가 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.`,
+        ko: `Slack 앱의 연결이 해제되어 있습니다. ${KO} 어드민이 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.`,
         en: `The Slack app is disconnected. ${EN} Werft will check again after an admin reinstalls the app in the agent's Slack settings.`,
         ja: `Slack アプリの接続が解除されています。 ${JA} 管理者がエージェントの Slack 設定でアプリを再インストールすると、もう一度確認します。`,
       },
@@ -394,7 +393,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
     [
       { cause: "credentials" },
       {
-        ko: `Slack이 앱의 인증을 받아들이지 않았습니다. ${KO} 관리자에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청해 주세요.`,
+        ko: `Slack이 앱의 인증을 받아들이지 않았습니다. ${KO} 어드민에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청하세요.`,
         en: `Slack didn't accept the app's credentials. ${EN} Ask an admin to check the app's connection in the agent's Slack settings.`,
         ja: `Slack がアプリの認証を受け付けませんでした。 ${JA} エージェントの Slack 設定でアプリの接続を確認するよう、管理者に依頼してください。`,
       },
@@ -402,7 +401,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
     [
       { cause: "missing_scope" },
       {
-        ko: `Slack 앱에 채널 멤버를 읽을 권한이 없습니다. ${KO} 관리자에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청해 주세요.`,
+        ko: `Slack 앱에 채널 멤버를 읽을 권한이 없습니다. ${KO} 어드민에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청하세요.`,
         en: `The Slack app doesn't have permission to read channel members. ${EN} Ask an admin to update the app's permissions in the agent's Slack settings.`,
         ja: `Slack アプリにチャンネルメンバーを読み取る権限がありません。 ${JA} エージェントの Slack 設定でアプリの権限を更新するよう、管理者に依頼してください。`,
       },
@@ -428,7 +427,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
       {
         ko: "비공개 채널의 대화는 Slack 계정을 연결하면 보입니다. 연동 계정 보기",
         en: "Conversations in private channels appear once you link your Slack account. View linked accounts",
-        ja: "プライベートチャンネルの会話は、Slack アカウントを連携すると表示されます。 連携アカウントを見る",
+        ja: "非公開チャンネルの会話は、Slack アカウントを連携すると表示されます。 連携アカウントを見る",
       },
     ],
   ];
@@ -444,6 +443,23 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
     open({ cause: "not_linked" });
     const link = await screen.findByRole("link", { name: "연동 계정 보기" });
     expect(link.getAttribute("href")).toBe("/account#linked-accounts");
+  });
+
+  test("a person with no linked account closes that note, and one of a failed check has nothing to close", async () => {
+    let told: Told = { cause: "not_linked" };
+    const { services } = renderAt("/", {
+      [ME]: () => json(200, { ...memberMe(), slack_channel_members: told }),
+    });
+    const user = await setupUser();
+    await waitFor(() => expect(banner() === null).toBe(false));
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await waitFor(() => expect(banner() === null).toBe(true));
+    told = { cause: "credentials" };
+    await services.queryClient.refetchQueries({
+      queryKey: meQuery(services.client).queryKey,
+    });
+    await waitFor(() => expect(banner() === null).toBe(false));
+    expect(screen.queryByRole("button", { name: "닫기" }) === null).toBe(true);
   });
 
   test("it goes, with the lists read again, once the members are read", async () => {

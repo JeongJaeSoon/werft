@@ -86,6 +86,8 @@ export const membersKo = {
   "members.frozen.result.merged": "이미 병합됨",
   "members.frozen.result.open": "닫지 못함",
   "members.frozen.result.none": "닫을 pull request가 없습니다.",
+  "members.frozen.stopped":
+    "긴급 정지 중이라 여기서는 PR을 닫을 수 없습니다. GitHub에서 직접 닫을 수 있습니다.",
   "members.frozen.newTab": "(새 탭에서 열림)",
   "members.frozen.retry": "실패한 것 다시 시도",
   "members.frozen.done": "닫기",
@@ -265,6 +267,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.merged": "Already merged",
   "members.frozen.result.open": "Could not close",
   "members.frozen.result.none": "There was no pull request to close.",
+  "members.frozen.stopped":
+    "Pull requests can't be closed here during an emergency stop. You can close them on GitHub.",
   "members.frozen.newTab": "(opens in a new tab)",
   "members.frozen.retry": "Retry the failed ones",
   "members.frozen.done": "Done",
@@ -444,6 +448,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.merged": "マージ済み",
   "members.frozen.result.open": "クローズできませんでした",
   "members.frozen.result.none": "クローズする pull request はありません。",
+  "members.frozen.stopped":
+    "緊急停止中のため、ここでは PR をクローズできません。GitHub で直接クローズできます。",
   "members.frozen.newTab": "(新しいタブで開きます)",
   "members.frozen.retry": "失敗したものを再試行",
   "members.frozen.done": "閉じる",

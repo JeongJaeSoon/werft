@@ -26,8 +26,8 @@ import {
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
-  type GitHubGrant,
   GitHubUnavailableError,
+  type GitHubWork,
   githubRefusalCode,
   githubRefusalMessage,
 } from "../../github/ports/github-gate.ts";
@@ -326,6 +326,23 @@ export function createPullRequestService(
     );
   }
 
+  /** The forge of one piece of work, or the gate's own error. */
+  async function forgeOf(
+    actor: PushActor,
+    work: GitHubWork & { repositoryId: string },
+    refuse: Refuse,
+  ) {
+    const grant = await gate.grant({ ...work, ...receiptBy(actor) });
+    if (grant === null) return await refuse("no_forge");
+    const { repositoryId } = work;
+    const entry = Object.hasOwn(catalog.repositories, repositoryId)
+      ? catalog.repositories[repositoryId]
+      : undefined;
+    if (entry === undefined) return await refuse("catalog_changed");
+    const forge: PullRequestForge = grant.api;
+    return { forge, base: entry.branch, url: entry.url };
+  }
+
   async function forgeFor(
     actor: PushActor,
     sessionId: string,
@@ -336,15 +353,17 @@ export function createPullRequestService(
     // opened.
     ending?: { url: string },
   ) {
-    let grant: GitHubGrant | null;
     try {
-      grant = await gate.grant({
-        sessionId,
-        purpose,
-        repositoryId,
-        ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
-        ...receiptBy(actor),
-      });
+      return await forgeOf(
+        actor,
+        {
+          sessionId,
+          purpose,
+          repositoryId,
+          ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
+        },
+        refuse,
+      );
     } catch (error) {
       if (error instanceof GitHubGateError) {
         return await refusedByGate(error, refuse);
@@ -357,13 +376,6 @@ export function createPullRequestService(
       }
       throw error;
     }
-    if (grant === null) return await refuse("no_forge");
-    const entry = Object.hasOwn(catalog.repositories, repositoryId)
-      ? catalog.repositories[repositoryId]
-      : undefined;
-    if (entry === undefined) return await refuse("catalog_changed");
-    const forge: PullRequestForge = grant.api;
-    return { forge, base: entry.branch, url: entry.url };
   }
 
   /**
@@ -698,7 +710,7 @@ export function createPullRequestService(
       };
     },
 
-    closeForAdmin: createAdminClose({ authorization, store, forgeFor }),
+    closeForAdmin: createAdminClose({ authorization, store, forgeOf }),
 
     /**
      * Merges a pull request of this session on the commit the caller looked

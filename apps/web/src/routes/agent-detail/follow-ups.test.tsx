@@ -695,7 +695,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(reads()).toEqual(["open", "ended"]);
     const rows = await bodyRows(list, 5);
     expect(rows[4]?.textContent).toContain(
-      "12월 14일 · 요청한 사람의 권한이 없어졌습니다",
+      "12월 14일 · 요청한 사람이 에이전트를 쓸 수 없게 됐거나, 비공개 채널에 없었습니다",
     );
     expect(rows[3]?.textContent).toContain(
       "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",

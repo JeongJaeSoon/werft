@@ -254,21 +254,14 @@ const MEMBERS_SAID = {
 
 const MINUTE_MS = 60_000;
 
-function SlackChannelMembersNotice(props: { members: ChannelMembers }) {
+function SlackChannelMembersNotice({
+  cause,
+  again,
+}: {
+  cause: keyof typeof MEMBERS_SAID;
+  again: ChannelMembers["check_again_at"];
+}) {
   const { t, locale } = useI18n();
-  const { cause, check_again_at: again } = props.members;
-  if (cause === "not_linked") {
-    return (
-      <>
-        {t("shell.slackMembers.not_linked")}{" "}
-        <Link asChild underline="always">
-          <RouterLink to="/account" hash="linked-accounts">
-            {t("shell.slackMembers.not_linked.open")}
-          </RouterLink>
-        </Link>
-      </>
-    );
-  }
   // The minute after the wait ends: never one that has not come to its end.
   const time =
     again &&
@@ -370,6 +363,16 @@ export function InstallationNotices() {
     }).format(new Date(at));
   const { slack_account: slackAccount, slack_channel_members: slackMembers } =
     useSlackNotices();
+  const notLinked = slackMembers?.cause === "not_linked";
+  // It has no date, so one close lasts for the login.
+  const closeNotLinked = useLoginNotice(
+    "werft.slackNotLinkedNoticeClosed",
+    notLinked ? "not_linked" : undefined,
+  );
+  const uncheckedMembers =
+    slackMembers && slackMembers.cause !== "not_linked"
+      ? { cause: slackMembers.cause, again: slackMembers.check_again_at }
+      : undefined;
   const shown =
     lost ||
     closeGiven !== undefined ||
@@ -379,7 +382,8 @@ export function InstallationNotices() {
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined ||
-    slackMembers !== undefined;
+    closeNotLinked !== undefined ||
+    uncheckedMembers !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -484,14 +488,28 @@ export function InstallationNotices() {
           </Text>
         </Alert>
       ) : null}
-      {slackMembers ? (
+      {closeNotLinked ? (
+        <PersonalNotice
+          slot="slack-channel-members"
+          close={closeNotLinked}
+          closeLabel={t("shell.slackMembers.not_linked.close")}
+        >
+          {t("shell.slackMembers.not_linked")}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/account" hash="linked-accounts">
+              {t("shell.slackMembers.not_linked.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {uncheckedMembers ? (
         <Alert
           variant="amber"
           data-slot="slack-channel-members"
           className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
         >
           <Text className="text-foreground wrap-anywhere">
-            <SlackChannelMembersNotice members={slackMembers} />
+            <SlackChannelMembersNotice {...uncheckedMembers} />
           </Text>
         </Alert>
       ) : null}

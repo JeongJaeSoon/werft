@@ -38,7 +38,7 @@ const STOP_GRACE_SEC = 120;
 const INPUT_POLL_SEC = 20;
 const CUT_OFF_LINE = "The request before this one was cut off midway. It was:";
 const STOPPED_LINE =
-  "While this session was idle, the background work it had left running was stopped";
+  "The background work this session had left running was stopped after the last turn";
 const TERMINAL = [
   "completed",
   "failed",

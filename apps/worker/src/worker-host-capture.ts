@@ -108,6 +108,8 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /** One went out with an interrupted turn, and may not be stored yet. */
+  private interruptNoticeSent = false;
   /**
    * Commands a stop named before a drain cut it short, in the order they were
    * named; the one notice the drain's pass sends carries them too.
@@ -159,6 +161,22 @@ export class OwedCapture {
     if (ended.cut) return this.captureCut(run);
     if (ended.parked !== null) return this.capture(run, ended.parked);
     return ended.interrupted ? this.captureInterrupted(run) : this.capture(run);
+  }
+
+  /**
+   * Lets out what the engine said while the turn was closed. A notice of work
+   * stopped with the turn is stored before the next input is asked for: the
+   * gateway tells that input of it.
+   */
+  async releaseEvents(): Promise<void> {
+    const { publisher } = this.deps;
+    publisher?.release();
+    if (!this.interruptNoticeSent) return;
+    this.interruptNoticeSent = false;
+    // A publisher that failed has already failed the worker.
+    await this.deps
+      .untilAbandoned(publisher?.idle() ?? Promise.resolve())
+      .catch(() => {});
   }
 
   /**
@@ -980,7 +998,8 @@ export class OwedCapture {
       below.length + subagents > 0 &&
       (interrupted || !this.backgroundStopAnnounced)
     ) {
-      if (!interrupted) this.backgroundStopAnnounced = true;
+      if (interrupted) this.interruptNoticeSent = true;
+      else this.backgroundStopAnnounced = true;
       const named = [...new Set([...this.cutShortCommands, ...commands])];
       this.cutShortCommands = [];
       this.deps.publisher?.publish(

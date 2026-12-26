@@ -22,7 +22,7 @@ import { RESUME } from "./drain.ts";
  */
 const START_FAILURES = {
   LAUNCH_FAILED:
-    "The work environment did not start after several tries, so nothing ran. Why is not known here; the server log has it. Ask an admin to look, then try again.",
+    "The work environment did not start after several tries, so nothing ran. The server log has the reason. Ask an admin to look, then try again.",
   CATALOG_MISMATCH:
     "The session's model connection, model, repository or engine version is not available on this installation any more, so nothing ran. Once an admin makes it available again in the settings, try again.",
   CHECKPOINT_UNAVAILABLE:

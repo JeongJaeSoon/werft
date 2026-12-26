@@ -84,14 +84,15 @@ export const shellKo = {
   "shell.slackMembers.next.wait": "1분쯤 뒤에 다시 확인합니다.",
   "shell.slackMembers.next.at": "{time}에 다시 확인합니다.",
   "shell.slackMembers.next.disconnected":
-    "관리자가 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.",
+    "어드민이 에이전트의 Slack 설정에서 앱을 다시 설치하면 다시 확인합니다.",
   "shell.slackMembers.next.credentials":
-    "관리자에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청해 주세요.",
+    "어드민에게 에이전트의 Slack 설정에서 앱 연결을 확인해 달라고 요청하세요.",
   "shell.slackMembers.next.missing_scope":
-    "관리자에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청해 주세요.",
+    "어드민에게 에이전트의 Slack 설정에서 앱 권한을 갱신해 달라고 요청하세요.",
   "shell.slackMembers.not_linked":
     "비공개 채널의 대화는 Slack 계정을 연결하면 보입니다.",
   "shell.slackMembers.not_linked.open": "연동 계정 보기",
+  "shell.slackMembers.not_linked.close": "닫기",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.deletion":
     "삭제를 예약한 대화가 1개 있습니다. {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
@@ -230,6 +231,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.slackMembers.not_linked":
     "Conversations in private channels appear once you link your Slack account.",
   "shell.slackMembers.not_linked.open": "View linked accounts",
+  "shell.slackMembers.not_linked.close": "Close",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.deletion":
     "1 conversation is scheduled for deletion. Deletion begins on {when}, and you can cancel it until then.",
@@ -355,7 +357,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.slackMembers.unknown":
     "チャンネルメンバーを確認できませんでした。原因はまだわかりません。",
   "shell.slackMembers.meanwhile":
-    "その間、プライベートチャンネルの会話は表示されないことがあります。",
+    "その間、非公開チャンネルの会話は表示されないことがあります。",
   "shell.slackMembers.next.wait": "約1分後にもう一度確認します。",
   "shell.slackMembers.next.at": "{time} にもう一度確認します。",
   "shell.slackMembers.next.disconnected":
@@ -365,8 +367,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.slackMembers.next.missing_scope":
     "エージェントの Slack 設定でアプリの権限を更新するよう、管理者に依頼してください。",
   "shell.slackMembers.not_linked":
-    "プライベートチャンネルの会話は、Slack アカウントを連携すると表示されます。",
+    "非公開チャンネルの会話は、Slack アカウントを連携すると表示されます。",
   "shell.slackMembers.not_linked.open": "連携アカウントを見る",
+  "shell.slackMembers.not_linked.close": "閉じる",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.deletion":

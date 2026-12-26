@@ -1471,7 +1471,7 @@ export class WorkerHost {
       } finally {
         // Whatever the engine said after the terminal goes out now, as session
         // events, whether or not the turn made it to a finalize.
-        this.publisher?.release();
+        await this.owedCapture.releaseEvents();
       }
     } finally {
       unwatch?.();

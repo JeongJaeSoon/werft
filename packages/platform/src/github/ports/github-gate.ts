@@ -47,6 +47,11 @@ export type GitHubWork = {
    * opened for the session through (`ownPullRequest`).
    */
   pullRequestUrl?: string;
+  /**
+   * A workspace admin closes the pull request from the console, with a
+   * reason: an admin's end of the session does not refuse it. A stop does.
+   */
+  adminClose?: true;
   /** review only: what a refusal's receipt names. */
   review?: { number: number; commitId: string; event: GitHubReviewEvent };
   /**
@@ -144,7 +149,7 @@ export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
 export const SESSION_STOPPED_REFUSAL =
-  "The session is stopped, so this was not done on GitHub. Once the stop is lifted, ask for it again if it is still needed";
+  "The session is stopped, so this was not done on GitHub. If it is still needed once the session can be used again, ask for it again";
 
 /** The refusals whose message says what happened and who can do it instead. */
 const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
@@ -173,6 +178,8 @@ export class GitHubGateError extends Error {
     readonly receiptId: string | null,
     /** `merge_off` only: which side has merging off. */
     readonly offIn?: "agent" | "ceiling" | "both",
+    /** `session_stopped` only: an emergency stop holds the session. */
+    readonly emergencyStopped = false,
   ) {
     super(githubRefusalMessage(reasonCode));
   }
@@ -245,6 +252,13 @@ export type GitHubSessionContext = {
    * asks. Reads are judged as before.
    */
   writesStopped?: boolean;
+  /** What stops the writes is an emergency stop that holds now. */
+  emergencyStopped?: boolean;
+  /**
+   * An admin ended the session: nothing of it is written but what
+   * `GitHubWork.adminClose` lets through.
+   */
+  adminEnded?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;

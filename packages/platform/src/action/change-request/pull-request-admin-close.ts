@@ -5,12 +5,15 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  consoleUserOf,
   NOT_FOUND,
   requirePermitted,
 } from "../../access-control/index.ts";
 import {
   GitHubCallError,
   GitHubGateError,
+  GitHubUnavailableError,
+  type GitHubWork,
 } from "../../github/ports/github-gate.ts";
 import type {
   PullRequestReadable,
@@ -32,14 +35,13 @@ const LEFT_OPEN = Symbol("left open");
 export function createAdminClose({
   authorization,
   store,
-  forgeFor,
+  forgeOf,
 }: {
   readonly authorization: AuthorizationPolicy;
   readonly store: PullRequestStore;
-  readonly forgeFor: (
+  readonly forgeOf: (
     actor: PushActor,
-    sessionId: string,
-    repositoryId: string,
+    work: GitHubWork & { repositoryId: string },
     refuse: (
       refusal: PullRequestRefusal,
       fields?: Partial<PullRequestReceiptResult>,
@@ -68,6 +70,8 @@ export function createAdminClose({
     if (!(await store.isFrozenSession(actor.ownerId, sessionId))) {
       throw NOT_FOUND();
     }
+    // In a session an admin ended, only one pressed in the console goes out.
+    const onConsole = consoleUserOf(actor.caller) !== null;
     const closed: AdminClosePullRequestsResponse["pull_requests"] = [];
     const recorded = await store.listPullRequests(actor.ownerId, sessionId);
     for (const pullRequest of [...recorded].reverse()) {
@@ -90,10 +94,14 @@ export function createAdminClose({
         throw LEFT_OPEN;
       };
       try {
-        const { forge, url: repositoryUrl } = await forgeFor(
+        const { forge, url: repositoryUrl } = await forgeOf(
           actor,
-          sessionId,
-          repository_id,
+          {
+            sessionId,
+            purpose: "pull_request",
+            repositoryId: repository_id,
+            ...(onConsole && { adminClose: true }),
+          },
           failed,
         );
         const pr =
@@ -130,19 +138,26 @@ export function createAdminClose({
         closed.push({ number, state: outcome ?? "open" });
       } catch (error) {
         const gated = error instanceof GitHubGateError;
+        const unavailable = error instanceof GitHubUnavailableError;
         if (
           gated ||
+          unavailable ||
           error instanceof GitHubCallError ||
           error instanceof ForgeCredentialError
         ) {
           await (gated
             ? failed("github_refused", { reason_code: error.reasonCode })
-            : failed("forge_failed")
+            : failed(unavailable ? "no_forge" : "forge_failed")
           ).catch((left: unknown) => {
             if (left !== LEFT_OPEN) throw left;
           });
         } else if (error !== LEFT_OPEN) throw error;
-        closed.push({ number, state: "open" });
+        closed.push({
+          number,
+          state: "open",
+          ...(gated &&
+            error.emergencyStopped && { emergency_stopped: true, url }),
+        });
       }
     }
     return { pull_requests: closed };

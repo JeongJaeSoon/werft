@@ -58,15 +58,16 @@ export const OUTSIDE_UNKNOWN_LINE =
 export const NEW_REQUEST_LINE = "The new request:";
 
 /**
- * The line a turn's input starts with when the idle worker before it stopped
- * the background work the session had left running. Command names only.
+ * The line a turn's input starts with when the background work the session had
+ * left running was stopped before it: by an idle worker, or with a turn a
+ * person stopped. Command names only.
  */
 export function stoppedBackgroundLine(
   commands: readonly string[],
   onNewWorker = false,
 ): string {
   const named = commands.length === 0 ? "" : `: ${commands.join(", ")}`;
-  const stopped = `While this session was idle, the background work it had left running was stopped${named}.`;
+  const stopped = `The background work this session had left running was stopped after the last turn${named}.`;
   // NEW_WORKER_LINE, said ahead of it, already asks for it to be started.
   return onNewWorker
     ? stopped

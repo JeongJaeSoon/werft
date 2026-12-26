@@ -863,6 +863,23 @@ describe("the next turn's input after an idle worker stopped background work", (
     );
   });
 
+  test.each([A, B])(
+    "starts with the line, on worker %s, after a turn a person stopped with the work it left running",
+    async (by) => {
+      const sessionId = await sessionWith(A);
+      await turn(sessionId, 1, "interrupted", A);
+      await append(fenceOf(sessionId, A), [
+        stopped(1, ["npm"], "turn_interrupted"),
+      ]);
+
+      expect(await delivered(sessionId, 2, by)).toBe(
+        by === A
+          ? `${stoppedBackgroundLine(["npm"])}\n\nturn 2`
+          : `${NEW_WORKER_LINE}\n\n${stoppedBackgroundLine(["npm"], true)}\n\nturn 2`,
+      );
+    },
+  );
+
   test("is the turn's own input when nothing was stopped, or when a turn has run since", async () => {
     const plain = await sessionWith(A);
     await turn(plain, 1, "completed", A);

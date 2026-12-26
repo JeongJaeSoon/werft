@@ -10,6 +10,7 @@ import {
   callerFor,
   createGitHubGate,
   GitHubGateError,
+  type GitHubWork,
 } from "@werft-ai/platform";
 import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -18,7 +19,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
-import { createPostgresGitHubGateStore } from "../index.ts";
+import {
+  createPostgresGitHubGateStore,
+  createPostgresSessionControl,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -166,6 +170,25 @@ async function stage() {
     agentId,
     workspaceId,
     principal,
+    /** Ends the session: with a reason, as an admin does. */
+    end: async (adminReason?: string) => {
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      if (row === undefined) throw new Error("no session");
+      const ended = await createPostgresSessionControl(db).terminateAtomic({
+        principal: { ownerId: row.ownerId },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: row.revision,
+        reason: adminReason ?? null,
+        ...(adminReason === undefined ? {} : { adminReason }),
+        now: new Date(),
+      });
+      expect(ended.outcome).toBe("accepted");
+    },
     stops: {
       agent: {
         on: () => agent.stop({ ...by, reason: "a leak suspected" }),
@@ -218,6 +241,90 @@ const contextOf = async (sessionId: string) => {
   return context;
 };
 
+/** The gate over the staged rows, and a comment that goes through it. */
+async function commenting({
+  sessionId,
+  agentId,
+  workspaceId,
+}: Awaited<ReturnType<typeof stage>>) {
+  await db.insert(agentGitHubSettings).values({
+    agentId,
+    workspaceId,
+    repositories: ["sample-app"],
+    pushApproval: true,
+    features: GITHUB_FEATURES_NONE,
+    actionsAllow: [],
+  });
+  const sent: string[] = [];
+  const gate = createGitHubGate({
+    catalog: {
+      ...CATALOG,
+      repositories: {
+        "sample-app": {
+          url: "https://example.invalid/acme/app.git",
+          branch: "main",
+        },
+      },
+    } as never,
+    connections: () => ({
+      kind: "fixed",
+      connection: {
+        kind: "app",
+        githubCom: true,
+        appId: 7,
+        credential: async () => ({
+          credential: { username: "x", password: randomUUID() },
+          fresh: false,
+        }),
+        writeApi: (beforeWrite: () => Promise<void>) => ({
+          upsertComment: async () => {
+            await beforeWrite();
+            sent.push("comment");
+          },
+        }),
+      } as never,
+    }),
+    store: {
+      ...createPostgresGitHubGateStore(db),
+      // What the session may use is not under test; whether it is stopped
+      // comes from the rows.
+      context: async (id) => {
+        const context = await contextOf(id);
+        return {
+          ...context,
+          repository: {
+            url: "https://example.invalid/acme/app.git",
+            branch: "main",
+          },
+          repositoryCeiling: {
+            repository_ids: ["sample-app"],
+            github_app_repositories: "listed",
+          },
+          agent: context.agent && { ...context.agent, githubEnabled: true },
+        };
+      },
+    },
+  });
+  const comment = async (as: Partial<GitHubWork> = {}) => {
+    const grant = await gate.grant({
+      sessionId,
+      purpose: "pull_request",
+      actor: null,
+      ...as,
+    });
+    if (grant === null) throw new Error("no grant");
+    return () => grant.api.upsertComment(7, null, "text");
+  };
+  return { sent, comment };
+}
+
+const answerOf = (write: () => Promise<unknown>) =>
+  write().then(
+    () => "written",
+    (caught: unknown) =>
+      caught instanceof GitHubGateError ? caught.reasonCode : caught,
+  );
+
 describe("[보안] a session's writes to GitHub", () => {
   test.each(["agent", "channel", "workspace", "revoked execution"] as const)(
     "are stopped while its %s stop holds, and go on once it is lifted",
@@ -232,6 +339,66 @@ describe("[보안] a session's writes to GitHub", () => {
     },
     60_000,
   );
+
+  test("are refused once an admin ended it, each kind of them and one granted before", async () => {
+    const staged = await stage();
+    const { sent, comment } = await commenting(staged);
+    const waiting = await comment();
+    await staged.end("handed out what it should not");
+    const answers = [await answerOf(waiting)];
+    for (const purpose of [
+      "push",
+      "pull_request",
+      "merge",
+      "review",
+      "dispatch",
+      "rerun",
+    ] as const) {
+      answers.push(await answerOf(() => comment({ purpose })));
+    }
+    expect(answers).toEqual(Array(7).fill("session_stopped"));
+    expect(sent).toEqual([]);
+  }, 60_000);
+
+  test.each(["agent", "channel", "workspace", "revoked execution"] as const)(
+    "leave an admin's own close open after an admin's end, until a %s stop holds",
+    async (which) => {
+      const staged = await stage();
+      const { sent, comment } = await commenting(staged);
+      const close = () => comment({ adminClose: true }).then((send) => send());
+      await staged.stops[which].on();
+      await staged.end("handed out what it should not");
+      const refused = await close().catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        reasonCode: "session_stopped",
+        emergencyStopped: which !== "revoked execution",
+      });
+      expect(sent).toEqual([]);
+    },
+    60_000,
+  );
+
+  test("let an admin's own close, and no other write named one, through after an admin's end", async () => {
+    const staged = await stage();
+    const { sent, comment } = await commenting(staged);
+    await staged.end("handed out what it should not");
+    expect(
+      await answerOf(async () => (await comment({ adminClose: true }))()),
+    ).toBe("written");
+    expect(
+      await answerOf(() => comment({ adminClose: true, purpose: "merge" })),
+    ).toBe("session_stopped");
+    const refused = await comment().catch((error: unknown) => error);
+    expect(refused).toMatchObject({ emergencyStopped: false });
+    expect(sent).toEqual(["comment"]);
+  }, 60_000);
+
+  test("go on in a session its own people ended", async () => {
+    const { sessionId, end } = await stage();
+    await end();
+    const context = await contextOf(sessionId);
+    expect([context.writesStopped, context.adminEnded]).toEqual([false, false]);
+  }, 60_000);
 
   test("another agent's stop leaves them as they were", async () => {
     const { sessionId, workspaceId, principal } = await stage();
@@ -253,74 +420,9 @@ describe("[보안] a session's writes to GitHub", () => {
   }, 60_000);
 
   test("a grant taken before the stop writes nothing after it, and a new one writes once it is lifted", async () => {
-    const { sessionId, agentId, workspaceId, stops } = await stage();
-    await db.insert(agentGitHubSettings).values({
-      agentId,
-      workspaceId,
-      repositories: ["sample-app"],
-      pushApproval: true,
-      features: GITHUB_FEATURES_NONE,
-      actionsAllow: [],
-    });
-    const sent: string[] = [];
-    const gate = createGitHubGate({
-      catalog: {
-        ...CATALOG,
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/acme/app.git",
-            branch: "main",
-          },
-        },
-      } as never,
-      connections: () => ({
-        kind: "fixed",
-        connection: {
-          kind: "app",
-          githubCom: true,
-          appId: 7,
-          credential: async () => ({
-            credential: { username: "x", password: randomUUID() },
-            fresh: false,
-          }),
-          writeApi: (beforeWrite: () => Promise<void>) => ({
-            upsertComment: async () => {
-              await beforeWrite();
-              sent.push("comment");
-            },
-          }),
-        } as never,
-      }),
-      store: {
-        ...createPostgresGitHubGateStore(db),
-        // What the session may use is not under test; whether it is stopped
-        // comes from the rows.
-        context: async (id) => {
-          const context = await contextOf(id);
-          return {
-            ...context,
-            repository: {
-              url: "https://example.invalid/acme/app.git",
-              branch: "main",
-            },
-            repositoryCeiling: {
-              repository_ids: ["sample-app"],
-              github_app_repositories: "listed",
-            },
-            agent: context.agent && { ...context.agent, githubEnabled: true },
-          };
-        },
-      },
-    });
-    const comment = async () => {
-      const grant = await gate.grant({
-        sessionId,
-        purpose: "pull_request",
-        actor: null,
-      });
-      if (grant === null) throw new Error("no grant");
-      return () => grant.api.upsertComment(7, null, "text");
-    };
+    const staged = await stage();
+    const { stops } = staged;
+    const { sent, comment } = await commenting(staged);
     const waiting = await comment();
     await stops.agent.on();
     for (const refused of [waiting, comment]) {

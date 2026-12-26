@@ -2108,7 +2108,10 @@ describe("WorkerHost told to interrupt a turn with background work running", () 
   ];
 
   /** `alive` ends at the first signal, or never. */
-  async function interrupted(ends: boolean) {
+  async function interrupted(
+    ends: boolean,
+    gateway: FakeWorkerGateway = new FakeWorkerGateway(),
+  ) {
     const order: string[] = [];
     let alive = [4243];
     const engines: EngineExitWatch = {
@@ -2124,9 +2127,10 @@ describe("WorkerHost told to interrupt a turn with background work running", () 
     };
     const run = harness(interruptible, {
       engines,
+      gateway,
       wrapRun: withTaskStop((which) => order.push(which), 1),
     });
-    const { gateway, host, runtime } = run;
+    const { host, runtime } = run;
     gateway.enqueue("start a server, then wait");
     gateway.enqueue("go on");
     const loop = host.runLoop();
@@ -2159,6 +2163,38 @@ describe("WorkerHost told to interrupt a turn with background work running", () 
         commands: ["npm", "subagent"],
         reason: "turn_interrupted",
       },
+    ]);
+  }, 20_000);
+
+  test("asks for the next input only once the notice is stored", async () => {
+    const gateway = new FakeWorkerGateway();
+    const append = gateway.appendEvents.bind(gateway);
+    const nextInput = gateway.nextInput.bind(gateway);
+    const order: string[] = [];
+    Object.assign(gateway, {
+      appendEvents: async (request: Parameters<typeof append>[0]) => {
+        const notice = request.events.some(
+          ({ data }) =>
+            (data as Record<string, unknown>).subtype ===
+            "background_tasks_stopped",
+        );
+        if (notice) await Bun.sleep(100);
+        const answer = await append(request);
+        if (notice) order.push("notice stored");
+        return answer;
+      },
+      nextInput: async (request: Parameters<typeof nextInput>[0]) => {
+        order.push("input asked for");
+        return await nextInput(request);
+      },
+    });
+
+    await interrupted(true, gateway);
+
+    expect(order.slice(0, 3)).toEqual([
+      "input asked for",
+      "notice stored",
+      "input asked for",
     ]);
   }, 20_000);
 
@@ -2667,6 +2703,37 @@ describe("WorkerHost with a repository's start servers running", () => {
       "and again",
     ]);
   });
+
+  test("a turn a person stops takes them with it, and the next one is told to start them again", async () => {
+    const work = shells("bun dev");
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "delay", delayMs: 60_000 },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { engines: work.engines, wrapRun: work.wrapRun },
+    );
+    gateway.startCommands = ["bun dev"];
+    gateway.enqueue("start the dev server");
+    gateway.enqueue("go on");
+    const loop = host.runLoop();
+    await eventually(() => runtime.inputs.length === 1);
+    gateway.interrupt("1");
+
+    expect((await loop).turns.map(({ status }) => status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      "start the dev server",
+      restart("bun dev"),
+    ]);
+  }, 20_000);
 
   test("leaves input that comes during the capture after the stop to a new worker, which is told the commands anew", async () => {
     const work = shells("bun dev");

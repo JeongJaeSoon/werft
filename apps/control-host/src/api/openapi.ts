@@ -1546,7 +1546,7 @@ export type RouteDeclaration = {
 
 const CONFLICTS = [400, 401, 404, 409];
 const STOPPED_WRITES_NOTE =
-  "Here: an emergency stop of the agent, its channel or the workspace holds, or the session's execution is revoked, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the stop is lifted.";
+  "Here: an emergency stop of the agent, its channel or the workspace holds, the session's execution is revoked, or an admin ended the session, so nothing is written to GitHub from it (`reason_code: session_stopped`), whoever asks. Asked again right before the call is sent. Ask again once the session can be used again.";
 const WRITTEN_TO_GITHUB_NOTES = {
   SESSION_STOPPED: STOPPED_WRITES_NOTE,
   BAD_REQUEST:
@@ -6442,7 +6442,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Close a frozen session's open pull requests",
     description:
-      "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.",
+      "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. While an emergency stop holds or the session's execution is revoked nothing is written to GitHub, so each answers `open` until the stop is lifted; for an emergency stop it says so and gives the pull request's address. A session an admin ended has them closed only from the console. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.",
     auth: "session",
     body: "AdminClosePullRequestsRequest",
     requestExample: { justification: "Offboarding, ticket OPS-12" },

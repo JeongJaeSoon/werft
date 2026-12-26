@@ -218,10 +218,17 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     gateRefusal: options.gateRefusal ?? null,
     /** The gate, asked again as a write is to be sent, stops it. */
     stoppedAtSend: false,
+    /** What stops the session is an emergency stop. */
+    emergencyStopped: false,
   };
   const fail = (call: string) => {
     if (world.stoppedAtSend && call !== "find") {
-      throw new GitHubGateError("session_stopped", "gate-receipt");
+      throw new GitHubGateError(
+        "session_stopped",
+        "gate-receipt",
+        undefined,
+        world.emergencyStopped,
+      );
     }
     if (world.failing === true || world.failing === call) {
       throw new ForgeCredentialError("GitHub call failed (502)");
@@ -492,6 +499,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
           world.gateRefusal,
           "gate-receipt",
           options.offIn,
+          world.emergencyStopped,
         );
       }
       return {

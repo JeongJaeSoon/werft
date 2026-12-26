@@ -296,8 +296,11 @@ function ActDialog({
   });
   const busy = stop.isPending || close.isPending;
   const results = close.data?.pull_requests;
-  // Sending again only tries the ones still open.
-  const left = results?.some((pull) => pull.state === "open") === true;
+  // Sending again only tries the ones still open;
+  // while an emergency stop holds, that would not close them either.
+  const stopped = results?.some((pull) => pull.emergency_stopped) === true;
+  const left =
+    !stopped && results?.some((pull) => pull.state === "open") === true;
   const done = results !== undefined && !left;
   const confirm = () => {
     if (busy) return;
@@ -398,13 +401,29 @@ function ActDialog({
         <Text variant="meta">{t("members.frozen.result.none")}</Text>
       ) : null}
       {results === undefined ? null : (
-        <ul aria-live="polite">
-          {results.map((pull) => (
-            <li key={pull.number}>
-              #{pull.number} {t(RESULT[pull.state])}
-            </li>
-          ))}
-        </ul>
+        <div aria-live="polite">
+          {stopped ? <Text>{t("members.frozen.stopped")}</Text> : null}
+          <ul>
+            {results.map((pull) => (
+              <li key={pull.url ?? pull.number}>
+                #{pull.number} {t(RESULT[pull.state])}
+                {pull.emergency_stopped && pull.url ? (
+                  <>
+                    {" "}
+                    <TextLink
+                      underline="always"
+                      href={pull.url}
+                      target="_blank"
+                      newTabLabel={t("members.frozen.newTab")}
+                    >
+                      {t("session.changes.openOnGitHub")}
+                    </TextLink>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {failure ? <FormError>{t(errorKey(failure.code))}</FormError> : null}
     </ConfirmDialog>

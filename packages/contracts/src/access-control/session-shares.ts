@@ -234,7 +234,7 @@ export const listAuditTargetsResponseSchema = z
   })
   .strict();
 
-/** Numbers and states only: no title and no text of the session. */
+/** Numbers, links and states only: no title and no text of the session. */
 export const adminClosePullRequestsResponseSchema = z
   .object({
     pull_requests: z.array(
@@ -244,6 +244,14 @@ export const adminClosePullRequestsResponseSchema = z
           state: z.enum(["closed", "merged", "open"]).meta({
             description:
               "`open` when it could not be closed. Send the request again to try those.",
+          }),
+          emergency_stopped: z.literal(true).optional().meta({
+            description:
+              "An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.",
+          }),
+          url: z.url().optional().meta({
+            description:
+              "With `emergency_stopped`: where to close it on GitHub.",
           }),
         })
         .strict(),

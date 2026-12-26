@@ -219,6 +219,54 @@ describe("a disabled member's frozen sessions", () => {
     ).toHaveLength(2);
   });
 
+  test("during an emergency stop each one left open links to GitHub, and the dialog only closes", async () => {
+    const urls = ["app", "docs"].map(
+      (repository) => `https://github.com/acme/${repository}/pull/7`,
+    );
+    const { api } = renderAt(
+      PAGE,
+      routes({
+        [CLOSE]: () =>
+          json(200, {
+            pull_requests: [
+              ...urls.map((url) => ({
+                number: 7,
+                url,
+                state: "open",
+                emergency_stopped: true,
+              })),
+              { number: 8, url: `${urls[0]}8`, state: "merged" },
+            ],
+          }),
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION}의 PR 닫기` }),
+    );
+    const dialog = await giveReason(user, "PR 닫기");
+    expect(
+      await within(dialog).findByText(
+        "긴급 정지 중이라 여기서는 PR을 닫을 수 없습니다. GitHub에서 직접 닫을 수 있습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(dialog)
+        .getAllByRole("link", { name: /^GitHub에서 열기/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(urls);
+    expect(dialog.textContent).not.toContain("종료된 세션입니다");
+    expect(
+      within(dialog).queryByRole("button", { name: "실패한 것 다시 시도" }) ===
+        null,
+    ).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+    expect(
+      api.calls.filter((call) => call.path.endsWith("/close")),
+    ).toHaveLength(1);
+  });
+
   test("an empty list says so", async () => {
     renderAt(PAGE, routes({ [LIST]: listed([]) }));
     expect(await screen.findByText("얼린 세션이 없습니다.")).toBeDefined();
