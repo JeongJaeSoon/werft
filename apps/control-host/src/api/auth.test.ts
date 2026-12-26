@@ -311,6 +311,9 @@ class MemoryIdentityStore implements IdentityStore {
       ? this.slackEnded
       : null;
   }
+  async newAdminsToldTo() {
+    return [];
+  }
   async consumePasswordReset(
     input: ConsumePasswordResetInput,
   ): Promise<ConsumePasswordResetResult> {

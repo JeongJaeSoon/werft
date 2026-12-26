@@ -1,7 +1,9 @@
 // Test fixtures only: a workspace whose own Slack app is installed at a fake
 // Slack, with two linked admins to tell things to.
 import { randomBytes, randomUUID } from "node:crypto";
+import { scopesForRole } from "@werft-ai/contracts";
 import {
+  createPostgresInviteStore,
   createPostgresLoginMethodStore,
   createPostgresSecretStore,
   type Database,
@@ -19,7 +21,7 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
-import { SecretKey } from "@werft-ai/platform";
+import { callerFor, SecretKey, type UnrecordedAllow } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { eq } from "drizzle-orm";
 import { createSlackBotApi, slackBotToken } from "../../wiring/chat-slack.ts";
@@ -167,6 +169,40 @@ export function memberNoticeWorld() {
           workspaceId,
           newLoginMethodId: randomUUID(),
           requestId: randomUUID(),
+        });
+      },
+      /** `from` makes `to`, a member until then, an admin. */
+      makeAdmin: async (
+        allow: (by: {
+          workspaceId: string;
+          actorUserId: string;
+        }) => UnrecordedAllow,
+      ) => {
+        await db
+          .update(memberships)
+          .set({ role: "member" })
+          .where(eq(memberships.userId, to.id));
+        const actor = {
+          principal: callerFor(
+            {
+              kind: "user",
+              id: from.id,
+              workspace_id: workspaceId,
+              role: "admin",
+              scopes: [...scopesForRole("admin")],
+            },
+            { kind: "web" },
+            randomUUID(),
+          ),
+          workspaceId,
+          userId: from.id,
+        };
+        return createPostgresInviteStore(db).changeMemberRole({
+          decision: allow({ workspaceId, actorUserId: from.id }),
+          actor,
+          userId: to.id,
+          role: "admin",
+          receiptId: randomUUID(),
         });
       },
       /** The receipt an admin's revoke of the new owner's key leaves. */

@@ -49,6 +49,22 @@ const UNLINKED: MemberNotice = {
   kind: "login_method_unlinked",
   facts: { method: null },
 };
+const ADDED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: "지수", via: "role_change" },
+};
+const INVITED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: "지수", via: "invite" },
+};
+const OWN_INVITE: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: "지수", via: "own_invite" },
+};
+const RECOVERED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: null, via: "operator" },
+};
 
 const message = (
   notice: MemberNotice,
@@ -228,6 +244,66 @@ describe("what a notice says", () => {
       "ja",
       "ログイン方法の連携が解除されました\nあなたのアカウントからログイン方法（パスワード）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
     ],
+    [
+      ADDED,
+      "ko",
+      "새 어드민이 생겼습니다\n지수 님이 민호 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+    ],
+    [
+      ADDED,
+      "en",
+      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask them or another admin.",
+    ],
+    [
+      ADDED,
+      "ja",
+      "新しい管理者が追加されました\n지수 さんが민호 さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+    ],
+    [
+      INVITED,
+      "ko",
+      "새 어드민이 생겼습니다\n지수 님이 어드민으로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요.",
+    ],
+    [
+      INVITED,
+      "en",
+      "There is a new admin\n민호 joined as an admin, invited by 지수. If you didn't expect this, ask who invited them or another admin.",
+    ],
+    [
+      INVITED,
+      "ja",
+      "新しい管理者が追加されました\n지수 さんが管理者として招待した민호 さんが参加しました。心当たりがない場合は、招待した人か別の管理者に確認してください。",
+    ],
+    [
+      OWN_INVITE,
+      "ko",
+      "새 어드민이 생겼습니다\n회원님이 어드민으로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.",
+    ],
+    [
+      OWN_INVITE,
+      "en",
+      "There is a new admin\n민호 joined as an admin, invited by you. If you didn't send this invite, tell another admin right away.",
+    ],
+    [
+      OWN_INVITE,
+      "ja",
+      "新しい管理者が追加されました\nあなたが管理者として招待した민호 さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。",
+    ],
+    [
+      RECOVERED,
+      "ko",
+      "새 어드민이 생겼습니다\n서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+    ],
+    [
+      RECOVERED,
+      "en",
+      "There is a new admin\nThe server's operator made 민호 an admin. If you didn't expect this, ask the operator.",
+    ],
+    [
+      RECOVERED,
+      "ja",
+      "新しい管理者が追加されました\nサーバーの運用者が민호 さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
@@ -237,7 +313,9 @@ describe("what a notice says", () => {
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
-    const links = [KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN].map(
+    const links = [
+      ...[KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN, ADDED],
+    ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
     );
@@ -249,6 +327,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/account#login-methods`,
       `${CONSOLE}/settings/workspace/integrations/slack`,
       `${CONSOLE}/sessions/hidden/h1`,
+      `${CONSOLE}/members`,
     ]);
   });
 

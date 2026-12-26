@@ -181,6 +181,45 @@ function LoginMethodChanges(props: {
   });
 }
 
+/** An admin added: alone, and as one of several. */
+const ADDED_SAID = {
+  role_change: [
+    "shell.adminsAdded.role_change",
+    "shell.adminsAdded.many.role_change",
+  ],
+  invite: ["shell.adminsAdded.invite", "shell.adminsAdded.many.invite"],
+  own_invite: [
+    "shell.adminsAdded.own_invite",
+    "shell.adminsAdded.many.own_invite",
+  ],
+  operator: ["shell.adminsAdded.operator", "shell.adminsAdded.many.operator"],
+} as const;
+
+/** The same of the admins added, each with who added them. */
+function AdminsAdded(props: {
+  added: NonNullable<NonNullable<AuthMeResponse["user"]>["admins_added"]>;
+  when: (at: string) => string;
+}) {
+  const { t, locale } = useI18n();
+  const [latest, ...earlier] = props.added;
+  if (latest === undefined) return null;
+  if (earlier.length === 0) {
+    return t(ADDED_SAID[latest.via][0], {
+      when: props.when(latest.at),
+      name: latest.admin_name,
+      by: latest.by_name ?? "",
+    });
+  }
+  return t("shell.adminsAdded.many", {
+    count: props.added.length,
+    admins: new Intl.ListFormat(locale).format(
+      props.added.map(({ via, admin_name, by_name }) =>
+        t(ADDED_SAID[via][1], { name: admin_name, by: by_name ?? "" }),
+      ),
+    ),
+  });
+}
+
 type SlackNotices = Pick<
   AuthMeResponse,
   "slack_account" | "slack_channel_members"
@@ -354,6 +393,11 @@ export function InstallationNotices() {
     "werft.loginMethodsNoticeClosed",
     changes[0]?.at,
   );
+  const added = user?.admins_added ?? [];
+  const closeAdded = useLoginNotice(
+    "werft.adminsAddedNoticeClosed",
+    added[0]?.at,
+  );
   const when = (at: string) =>
     new Intl.DateTimeFormat(locale, {
       month: "long",
@@ -379,6 +423,7 @@ export function InstallationNotices() {
     closeSlackEnded !== undefined ||
     closeReleased !== undefined ||
     closeChanges !== undefined ||
+    closeAdded !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined ||
@@ -435,6 +480,18 @@ export function InstallationNotices() {
             <RouterLink to="/account" hash="login-methods">
               {t("shell.loginMethods.open")}
             </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {closeAdded ? (
+        <PersonalNotice
+          slot="admins-added"
+          close={closeAdded}
+          closeLabel={t("shell.adminsAdded.close")}
+        >
+          <AdminsAdded added={added} when={when} />{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/members">{t("shell.adminsAdded.open")}</RouterLink>
           </Link>
         </PersonalNotice>
       ) : null}

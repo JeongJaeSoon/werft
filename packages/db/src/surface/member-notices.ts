@@ -12,7 +12,11 @@ import {
   type MemberNoticeStore,
 } from "@werft-ai/platform";
 import { and, eq, lt, type SQL, sql } from "drizzle-orm";
-import { agentUsable, namedLoginMethod } from "../access-control/index.ts";
+import {
+  agentUsable,
+  namedLoginMethod,
+  newAdminTold,
+} from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
@@ -250,6 +254,9 @@ const owedByReceipt = sql`
            r.actor ->> 'actor_user_id',
            jsonb_build_object('method', ${namedLoginMethod(sql`r.result`)})
     WHERE r.operation IN ('link_login_method', 'unlink_login_method')
+    UNION ALL
+    SELECT 'admin_added', told.user_id::text, told.facts
+    FROM (${newAdminTold()}) told
   ) owed`;
 
 /** The notices of the workspaces' own Slack apps, and their one-time sends. */

@@ -258,6 +258,17 @@ export type PrimaryOwnerGiven = {
 };
 /** `byName` is null when nobody here did it: Slack ended the app's token. */
 export type NoticesEnded = { at: Date; byName: string | null };
+/**
+ * Who became an admin, and by whom: a person who changed their role or
+ * invited them, or with null the server's operator. `own_invite`: by an invite
+ * of the person who is told.
+ */
+export type NewAdminFacts = {
+  admin_name: string;
+  by_name: string | null;
+  via: "role_change" | "invite" | "own_invite" | "operator";
+};
+export type NewAdmin = NewAdminFacts & { at: Date };
 
 export interface IdentityStore {
   /** Owners whose account and membership are both enabled. */
@@ -309,6 +320,16 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<NoticesEnded | null>;
+  /**
+   * The admins made after `since` that this person, an admin, is told of,
+   * newest first: neither a role they changed, nor their own joining, nor
+   * those from before they were one.
+   */
+  newAdminsToldTo(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<NewAdmin[]>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.

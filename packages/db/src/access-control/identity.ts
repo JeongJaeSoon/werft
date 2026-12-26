@@ -65,6 +65,7 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
+import { newAdminResult } from "./new-admins.ts";
 import {
   recordPrimaryOwnerReset,
   resetVerdictOn,
@@ -316,6 +317,7 @@ export async function bootstrapAdmin(
           user_id: user.id,
           existing_user: restored !== undefined,
           sessions_revoked: revoked.length,
+          ...newAdminResult("admin", user.id, null),
         },
       });
     }
@@ -1094,6 +1096,43 @@ export async function lockSubjectAndProvider(
   return provider !== undefined;
 }
 
+/** For an account a provider's sign-in made: what a password accept writes. */
+async function insertInviteTaken(
+  tx: Database,
+  input: Pick<
+    InviteSignUpInput,
+    "receiptId" | "requestId" | "newUserId" | "issuer"
+  >,
+  invite: { id: string; workspaceId: string; role: string; invitedBy: string },
+): Promise<void> {
+  const { newUserId } = input;
+  const role = invite.role as MembershipRole;
+  await receiptWrites.insertRequestReceipt(tx, {
+    id: input.receiptId,
+    ownerId: invite.workspaceId,
+    requestId: parseRequestId(input.requestId),
+    actor: {
+      principal: { kind: "user", id: newUserId },
+      actor_user_id: newUserId,
+      agent_id: null,
+    },
+    operation: "accept_invite",
+    targetRef: {
+      resource: { kind: "invite", id: invite.id },
+      workspace_id: invite.workspaceId,
+    },
+    status: "succeeded",
+    result: {
+      user_id: newUserId,
+      role,
+      new_account: true,
+      login_method: "oidc",
+      issuer: input.issuer,
+      ...newAdminResult(role, newUserId, invite.invitedBy),
+    },
+  });
+}
+
 /**
  * The first-entry rules for an external login, first match wins: a linked
  * (issuer, subject) signs in as its user; otherwise an address the provider
@@ -1201,6 +1240,7 @@ export async function signInWithExternalIdentity(
             id: invites.id,
             workspaceId: invites.workspaceId,
             role: invites.role,
+            invitedBy: invites.invitedBy,
           })
           .from(invites)
           .where(
@@ -1277,30 +1317,7 @@ export async function signInWithExternalIdentity(
         .update(invites)
         .set({ acceptedAt: DB_NOW })
         .where(eq(invites.id, invite.id));
-      // The same receipt a password accept writes.
-      await receiptWrites.insertRequestReceipt(tx, {
-        id: input.receiptId,
-        ownerId: invite.workspaceId,
-        requestId: parseRequestId(input.requestId),
-        actor: {
-          principal: { kind: "user", id: input.newUserId },
-          actor_user_id: input.newUserId,
-          agent_id: null,
-        },
-        operation: "accept_invite",
-        targetRef: {
-          resource: { kind: "invite", id: invite.id },
-          workspace_id: invite.workspaceId,
-        },
-        status: "succeeded",
-        result: {
-          user_id: input.newUserId,
-          role: admission.role,
-          new_account: true,
-          login_method: input.kind,
-          issuer: input.issuer,
-        },
-      });
+      await insertInviteTaken(tx, input, invite);
     }
     const { expiresAt } = await insertWebSession(tx, {
       ...input.session,
@@ -1355,6 +1372,7 @@ export async function signUpWithInvite(
           email: invites.email,
           workspaceId: invites.workspaceId,
           role: invites.role,
+          invitedBy: invites.invitedBy,
         })
         .from(invites)
         .where(
@@ -1452,30 +1470,7 @@ export async function signUpWithInvite(
         .where(and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)))
         .returning({ id: invites.id });
       if (spent.length === 0) throw inviteExpiredWhileWaiting.abort();
-      // The same receipt a password accept writes.
-      await receiptWrites.insertRequestReceipt(tx, {
-        id: input.receiptId,
-        ownerId: invite.workspaceId,
-        requestId: parseRequestId(input.requestId),
-        actor: {
-          principal: { kind: "user", id: input.newUserId },
-          actor_user_id: input.newUserId,
-          agent_id: null,
-        },
-        operation: "accept_invite",
-        targetRef: {
-          resource: { kind: "invite", id: invite.id },
-          workspace_id: invite.workspaceId,
-        },
-        status: "succeeded",
-        result: {
-          user_id: input.newUserId,
-          role,
-          new_account: true,
-          login_method: "oidc",
-          issuer: input.issuer,
-        },
-      });
+      await insertInviteTaken(tx, input, invite);
       const { expiresAt } = await insertWebSession(tx, {
         ...input.session,
         userId: input.newUserId,

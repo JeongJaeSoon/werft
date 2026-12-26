@@ -1,0 +1,573 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  BootstrapDoneError,
+  type MembershipRole,
+  type NewAdminFacts,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  bootstrapAdmin,
+  signInWithExternalIdentity,
+  signUpWithInvite,
+} from "../access-control/identity.ts";
+import { createPostgresInviteStore } from "../access-control/invites.ts";
+import { newAdminsToldTo } from "../access-control/new-admins.ts";
+import { findPgError } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  invites,
+  linkedAccounts,
+  memberships,
+  receipts,
+  slackApps,
+  slackMemberNotices,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { seedLoginProvider } from "../testing/login-provider.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
+import { acting, idOf, person } from "../testing/people.ts";
+import { liveSetupLinkHash } from "../testing/setup-link.ts";
+import { createPostgresMemberNoticeStore } from "./member-notices.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "./slack-installations.ts";
+
+const TEAM = "T0TEAM";
+const APP = { appId: "A0OWN", teamId: TEAM };
+
+let client: PGlite;
+let db: Database;
+let workspaceId: string;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  workspaceId = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "Acme" });
+});
+afterEach(() => client.close());
+
+/** The workspace's own app, installed in its Slack team. */
+async function ownApp() {
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    kind: "link",
+    state: "created",
+    appId: APP.appId,
+    clientId: "1.own",
+    redirectUrl: "https://console.example.invalid/callback",
+  });
+  await registerSlackInstallation(db, { ...APP, workspaceId });
+  await verifySlackInstallation(db, { ...APP, botUserId: "B0OWN" });
+}
+
+async function link(userId: string) {
+  await db.insert(linkedAccounts).values({
+    id: randomUUID(),
+    workspaceId,
+    userId,
+    provider: "slack",
+    externalTenant: TEAM,
+    externalUserId: `U${userId.slice(0, 8).toUpperCase()}`,
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
+}
+
+type Person = Awaited<ReturnType<typeof someone>>;
+async function someone(name: string, role: MembershipRole, linked = true) {
+  const caller = await person(db, workspaceId, role);
+  const id = idOf(caller);
+  await db.update(users).set({ displayName: name }).where(eq(users.id, id));
+  if (linked) await link(id);
+  return { caller, id, name };
+}
+
+const changeRole = async (by: Person, to: Person, role: MembershipRole) => {
+  const actor = acting(by.caller);
+  const changed = await createPostgresInviteStore(db).changeMemberRole({
+    decision: allowFor(actor),
+    actor,
+    userId: to.id,
+    role,
+    receiptId: randomUUID(),
+  });
+  return changed.outcome;
+};
+
+async function invite(by: Person, email: string, role: MembershipRole) {
+  const actor = acting(by.caller);
+  const id = randomUUID();
+  const tokenHash = randomBytes(32);
+  const made = await createPostgresInviteStore(db).createInvite({
+    decision: allowFor(actor),
+    actor,
+    id,
+    email,
+    role,
+    tokenHash,
+    ttlMs: 60_000,
+    receiptId: randomUUID(),
+  });
+  expect(made.outcome).toBe("created");
+  return { id, email, tokenHash };
+}
+
+const session = () => ({
+  id: randomUUID(),
+  tokenHash: randomBytes(32),
+  ttlMs: 60_000,
+  userAgent: null,
+  maxLive: 5,
+});
+
+const accept = (
+  tokenHash: Uint8Array,
+  account: { existing: string } | { name: string },
+) =>
+  createPostgresInviteStore(db).acceptInvite({
+    tokenHash,
+    account:
+      "existing" in account
+        ? {
+            kind: "existing",
+            userId: account.existing,
+            verifiedPasswordHash: "argon2id$placeholder",
+          }
+        : {
+            kind: "new",
+            userId: randomUUID(),
+            passwordHash: "argon2id$placeholder",
+            displayName: account.name,
+            loginMethodId: randomUUID(),
+          },
+    session: session(),
+    receiptId: randomUUID(),
+    requestId: null,
+  });
+
+async function atProvider() {
+  const provider = await seedLoginProvider(db, {
+    issuer: "https://keycloak.example.invalid",
+  });
+  return {
+    provider: { id: provider.id, configRevision: provider.configRevision },
+    issuer: provider.issuer,
+    subject: randomUUID(),
+    newUserId: randomUUID(),
+    newLoginMethodId: randomUUID(),
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+    session: session(),
+  };
+}
+
+const signIn = async (
+  email: string,
+  name: string,
+  jitRole: MembershipRole | null,
+) =>
+  signInWithExternalIdentity(db, {
+    ...(await atProvider()),
+    kind: "oidc",
+    email,
+    displayName: name,
+    jitRole,
+    ownsEmail: true,
+  });
+
+/** Who gets a Slack message, and what it says: every one that is owed. */
+async function inSlack() {
+  const store = createPostgresMemberNoticeStore(db);
+  await store.collect(50);
+  const sent = [];
+  for (;;) {
+    const claim = await store.claim();
+    if (claim === null) break;
+    await store.settle(claim, { status: "sent", slackTs: "1.0" });
+    const [to] = await db
+      .select({ name: users.displayName })
+      .from(slackMemberNotices)
+      .innerJoin(users, eq(users.id, slackMemberNotices.userId))
+      .where(eq(slackMemberNotices.id, claim.id));
+    sent.push([to?.name, claim.kind, claim.facts]);
+  }
+  return sent.sort();
+}
+
+const inConsole = async (to: { id: string }, since = new Date(0)) =>
+  (await newAdminsToldTo(db, workspaceId, to.id, since)).map(
+    ({ at, ...facts }) => {
+      expect(at).toBeInstanceOf(Date);
+      return facts;
+    },
+  );
+
+const idByName = async (name: string) => {
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.displayName, name));
+  return { id: row?.id ?? "" };
+};
+
+/** Of Kim, whom Park invited: to the other admins, and to Park. */
+const INVITE: NewAdminFacts = {
+  admin_name: "Kim",
+  by_name: "Park",
+  via: "invite",
+};
+const OWN_INVITE: NewAdminFacts = { ...INVITE, via: "own_invite" };
+const INVITED = [
+  ["Lee", "admin_added", INVITE],
+  ["Park", "admin_added", OWN_INVITE],
+];
+
+describe("each way to become an admin is told to the admins", () => {
+  test("a role changed by an admin, but not to that admin or to a member", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const lee = await someone("Lee", "admin");
+    const kim = await someone("Kim", "member");
+    const member = await someone("Choi", "member");
+    expect(await changeRole(park, kim, "admin")).toBe("changed");
+    const facts: NewAdminFacts = {
+      admin_name: "Kim",
+      by_name: "Park",
+      via: "role_change",
+    };
+    expect(await inSlack()).toEqual([
+      ["Kim", "admin_added", facts],
+      ["Lee", "admin_added", facts],
+    ]);
+    expect(await inConsole(kim)).toEqual([facts]);
+    expect(await inConsole(lee)).toEqual([facts]);
+    expect(await inConsole(park)).toEqual([]);
+    expect(await inConsole(member)).toEqual([]);
+  });
+
+  test("an invite, once it is accepted and not when it is sent", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const lee = await someone("Lee", "admin");
+    const { tokenHash } = await invite(park, "kim@example.invalid", "admin");
+    expect(await inSlack()).toEqual([]);
+    expect(await inConsole(lee)).toEqual([]);
+    expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
+      outcome: "accepted",
+      role: "admin",
+    });
+    // Linked before the notices go out: it is not for want of a way to reach
+    // them that the person who joined gets none.
+    const kim = await idByName("Kim");
+    await link(kim.id);
+    expect(await inSlack()).toEqual(INVITED);
+    expect(await inConsole(lee)).toEqual([INVITE]);
+    expect(await inConsole(park)).toEqual([OWN_INVITE]);
+    expect(await inConsole(kim)).toEqual([]);
+  });
+
+  test("an invite of somebody who is no admin any more, or has left, is told to the rest by their name", async () => {
+    await ownApp();
+    const lee = await someone("Lee", "admin");
+    for (const leaves of [false, true]) {
+      const park = await someone("Park", "admin");
+      const { tokenHash } = await invite(
+        park,
+        `${randomUUID()}@example.invalid`,
+        "admin",
+      );
+      await db
+        .update(memberships)
+        .set(leaves ? { disabledAt: new Date() } : { role: "member" })
+        .where(eq(memberships.userId, park.id));
+      expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
+        outcome: "accepted",
+        role: "admin",
+      });
+      expect(await inSlack()).toEqual([["Lee", "admin_added", INVITE]]);
+      if (!leaves) expect(await inConsole(park)).toEqual([]);
+    }
+    expect(await inConsole(lee)).toEqual([INVITE, INVITE]);
+  });
+
+  test("an invite taken by signing in with the invited address", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    await someone("Lee", "admin");
+    const { email } = await invite(park, "kim@example.invalid", "admin");
+    expect(await signIn(email, "Kim", null)).toMatchObject({
+      outcome: "signed_in",
+      via: "invite",
+      role: "admin",
+    });
+    expect(await inSlack()).toEqual(INVITED);
+    expect(await inConsole(await idByName("Kim"))).toEqual([]);
+  });
+
+  test("an invite taken by its link through a sign-in service", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    await someone("Lee", "admin");
+    const { id } = await invite(park, "kim@example.invalid", "admin");
+    expect(
+      await signUpWithInvite(db, {
+        ...(await atProvider()),
+        inviteId: id,
+        name: "Kim",
+        vouchedEmail: null,
+      }),
+    ).toMatchObject({ outcome: "signed_in", via: "invite", role: "admin" });
+    expect(await inSlack()).toEqual(INVITED);
+    expect(await inConsole(await idByName("Kim"))).toEqual([]);
+  });
+
+  test("a suspended person an invite brings back as an admin", async () => {
+    const park = await someone("Park", "admin");
+    const kim = await someone("Kim", "member");
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, kim.id));
+    const { tokenHash } = await invite(
+      park,
+      `${kim.id}@example.invalid`,
+      "admin",
+    );
+    expect(await accept(tokenHash, { existing: kim.id })).toMatchObject({
+      outcome: "accepted",
+      role: "admin",
+    });
+    expect(await inConsole(park)).toEqual([OWN_INVITE]);
+    expect(await inConsole(kim)).toEqual([]);
+  });
+
+  test("the admin the server's operator recovers", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const recover = async () =>
+      bootstrapAdmin(db, {
+        requestId: null,
+        setupTokenHash: await liveSetupLinkHash(db),
+        userId: randomUUID(),
+        email: "kim@example.invalid",
+        displayName: "Kim",
+        passwordHash: "argon2id$placeholder",
+        loginMethodId: randomUUID(),
+        workspaceId: randomUUID(),
+        workspaceSlug: "ws",
+        workspaceName: "ws",
+        receiptId: randomUUID(),
+      });
+    // While there is an admin to tell, nobody is recovered.
+    await expect(recover()).rejects.toBeInstanceOf(BootstrapDoneError);
+    expect(await inConsole(park)).toEqual([]);
+
+    // Only a workspace the triggers no longer keep has no live admin.
+    await client.exec("SET session_replication_role = replica");
+    await client.exec("UPDATE memberships SET disabled_at = now()");
+    await client.exec("SET session_replication_role = origin");
+    const { user, recovered } = await recover();
+    expect(recovered).toBe(true);
+    await link(user.id);
+    const facts: NewAdminFacts = {
+      admin_name: "Kim",
+      by_name: null,
+      via: "operator",
+    };
+    expect(await inSlack()).toEqual([["Kim", "admin_added", facts]]);
+    expect(await inConsole(user)).toEqual([facts]);
+
+    // One suspended when it happened is not told once they are back.
+    await db
+      .update(memberships)
+      .set({ disabledAt: null })
+      .where(eq(memberships.userId, park.id));
+    expect(await inSlack()).toEqual([]);
+  });
+});
+
+describe("what makes nobody an admin is told to nobody", () => {
+  test("a member joining by themselves, or by an invite", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const lee = await someone("Lee", "admin");
+    expect(
+      await signIn("choi@example.invalid", "Choi", "member"),
+    ).toMatchObject({ via: "jit", role: "member" });
+    const { tokenHash } = await invite(park, "kim@example.invalid", "member");
+    expect(await accept(tokenHash, { name: "Kim" })).toMatchObject({
+      outcome: "accepted",
+      role: "member",
+    });
+    expect(await inSlack()).toEqual([]);
+    expect(await inConsole(lee)).toEqual([]);
+  });
+
+  test("no sign-in service may let people join by themselves as admins", async () => {
+    // Joining by themselves writes no receipt, so nobody would be told.
+    const refused = await seedLoginProvider(db, {
+      issuer: "https://keycloak.example.invalid",
+      allowedDomains: ["example.invalid"],
+      jitRole: "admin" as "member",
+    }).then(
+      () => null,
+      (error: unknown) => findPgError(error, "23514")?.constraint,
+    );
+    expect(refused).toBe("login_providers_jit_role_check");
+  });
+
+  test("the same change again, an admin made a member, an admin's own invite", async () => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const lee = await someone("Lee", "admin");
+    const kim = await someone("Kim", "admin");
+    expect(await changeRole(park, kim, "admin")).toBe("unchanged");
+    expect(await changeRole(park, kim, "member")).toBe("changed");
+    // An invite from before they joined some other way.
+    const tokenHash = randomBytes(32);
+    await db.insert(invites).values({
+      id: randomUUID(),
+      workspaceId,
+      email: `${lee.id}@example.invalid`,
+      role: "admin",
+      tokenHash,
+      invitedBy: park.id,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect(await accept(tokenHash, { existing: lee.id })).toMatchObject({
+      outcome: "accepted",
+      role: "admin",
+    });
+    expect(await inSlack()).toEqual([]);
+    expect(await inConsole(lee)).toEqual([]);
+  });
+});
+
+test("a person is told once, and of no admin made before they were one", async () => {
+  await ownApp();
+  const park = await someone("Park", "admin");
+  const lee = await someone("Lee", "admin");
+  const kim = await someone("Kim", "member");
+  const choi = await someone("Choi", "member");
+  await changeRole(park, kim, "admin");
+  expect(await inSlack()).toHaveLength(2);
+  expect(await inSlack()).toEqual([]);
+
+  await changeRole(park, choi, "admin");
+  const facts: NewAdminFacts = {
+    admin_name: "Choi",
+    by_name: "Park",
+    via: "role_change",
+  };
+  expect(await inSlack()).toEqual([
+    ["Choi", "admin_added", facts],
+    ["Kim", "admin_added", facts],
+    ["Lee", "admin_added", facts],
+  ]);
+  expect(await inConsole(choi)).toEqual([facts]);
+  expect((await inConsole(lee)).map((one) => one.admin_name)).toEqual([
+    "Choi",
+    "Kim",
+  ]);
+  expect(await inConsole(lee, new Date(Date.now() + 60_000))).toEqual([]);
+});
+
+test("another workspace's admins are told nothing", async () => {
+  const park = await someone("Park", "admin");
+  const kim = await someone("Kim", "member");
+  const elsewhere = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
+  const other = idOf(await person(db, elsewhere, "admin"));
+  const both = await someone("Lee", "admin");
+  await db
+    .insert(memberships)
+    .values({ workspaceId: elsewhere, userId: both.id, role: "admin" });
+  await changeRole(park, kim, "admin");
+  const since = new Date(0);
+  expect(await inConsole(both)).toHaveLength(1);
+  expect(await newAdminsToldTo(db, elsewhere, both.id, since)).toEqual([]);
+  expect(await newAdminsToldTo(db, elsewhere, other, since)).toEqual([]);
+  expect(await newAdminsToldTo(db, workspaceId, other, since)).toEqual([]);
+});
+
+test("with no linked account, or no app, it is in the console alone", async () => {
+  const park = await someone("Park", "admin");
+  const lee = await someone("Lee", "admin", false);
+  const kim = await someone("Kim", "member", false);
+  await changeRole(park, kim, "admin");
+  expect(await inSlack()).toEqual([]);
+  expect(await db.$count(slackMemberNotices)).toBe(0);
+  expect(await inConsole(lee)).toHaveLength(1);
+
+  await ownApp();
+  await changeRole(park, kim, "member");
+  await changeRole(park, kim, "admin");
+  expect(await inSlack()).toEqual([]);
+  const skipped = await db
+    .select({ code: slackMemberNotices.errorCode })
+    .from(slackMemberNotices)
+    .where(eq(slackMemberNotices.status, "skipped"));
+  expect(skipped).toEqual([{ code: "not_linked" }, { code: "not_linked" }]);
+  expect(await inConsole(lee)).toHaveLength(2);
+});
+
+test("a role changes even while no notice can be kept", async () => {
+  await ownApp();
+  const park = await someone("Park", "admin");
+  await someone("Lee", "admin");
+  const kim = await someone("Kim", "member");
+  await client.exec(
+    "ALTER TABLE slack_member_notices RENAME TO slack_member_notices_away",
+  );
+  expect(await changeRole(park, kim, "admin")).toBe("changed");
+  await expect(inSlack()).rejects.toThrow();
+  const [now] = await db
+    .select({ role: memberships.role })
+    .from(memberships)
+    .where(eq(memberships.userId, kim.id));
+  expect(now?.role).toBe("admin");
+  await client.exec(
+    "ALTER TABLE slack_member_notices_away RENAME TO slack_member_notices",
+  );
+  expect(await inSlack()).toHaveLength(2);
+});
+
+test("a receipt from before the notice says nothing of a new admin", async () => {
+  await ownApp();
+  const park = await someone("Park", "admin");
+  const lee = await someone("Lee", "admin");
+  const kim = await someone("Kim", "admin");
+  await db.insert(receipts).values({
+    id: randomUUID(),
+    ownerId: workspaceId,
+    operation: "change_member_role",
+    targetRef: { user_id: kim.id, workspace_id: workspaceId },
+    status: "succeeded",
+    result: { from: "member", to: "admin" },
+    actor: { actor_user_id: park.id, agent_id: null },
+  });
+  expect(await inSlack()).toEqual([]);
+  expect(await inConsole(lee)).toEqual([]);
+  expect(
+    await db.$count(
+      receipts,
+      and(
+        eq(receipts.ownerId, workspaceId),
+        eq(receipts.operation, "change_member_role"),
+      ),
+    ),
+  ).toBe(1);
+});

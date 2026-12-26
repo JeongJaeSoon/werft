@@ -462,6 +462,30 @@ export const authMeResponseSchema = z
           )
           .exactOptional(),
         /**
+         * For an admin: the admins added in the last 14 days, newest first,
+         * but a role they changed, their own joining by an invite and those
+         * from before they were an admin. The console shows a notice from it.
+         * `by_name` is who changed the role or sent the invite, null for the
+         * server's operator. `own_invite` is an invite they sent.
+         */
+        admins_added: z
+          .array(
+            z
+              .object({
+                at: z.iso.datetime(),
+                admin_name: displayNameSchema,
+                by_name: displayNameSchema.nullable(),
+                via: z.enum([
+                  "role_change",
+                  "invite",
+                  "own_invite",
+                  "operator",
+                ]),
+              })
+              .strict(),
+          )
+          .exactOptional(),
+        /**
          * The login that sent this request. A notice of what was done with
          * the person's account is closed for one login alone.
          */

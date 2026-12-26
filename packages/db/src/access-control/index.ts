@@ -73,6 +73,7 @@ export {
   lockTeamsForRule,
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
+export { newAdminTold } from "./new-admins.ts";
 export {
   actorStillMember,
   holdWorkspaceSettings,

@@ -18096,6 +18096,14 @@ export interface components {
                     change: "linked" | "unlinked";
                     method: string | null;
                 }[];
+                admins_added?: {
+                    /** Format: date-time */
+                    at: string;
+                    admin_name: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "role_change" | "invite" | "own_invite" | "operator";
+                }[];
                 /** Format: uuid */
                 login_session_id?: string;
             } | null;

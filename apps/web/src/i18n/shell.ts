@@ -126,6 +126,22 @@ export const shellKo = {
   "shell.loginMethods.many.unlinked": "{name} 해제",
   "shell.loginMethods.open": "내 로그인 수단 보기",
   "shell.loginMethods.close": "닫기",
+  "shell.adminsAdded.role_change":
+    "{when}에 {by} 님이 {name} 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+  "shell.adminsAdded.invite":
+    "{when}에 {by} 님이 어드민으로 초대한 {name} 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요.",
+  "shell.adminsAdded.own_invite":
+    "{when}에 회원님이 어드민으로 초대한 {name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.",
+  "shell.adminsAdded.operator":
+    "{when}에 서버 운영자가 {name} 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+  "shell.adminsAdded.many":
+    "어드민이 {count}번 추가되었습니다: {admins}. 모르는 일이 있다면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+  "shell.adminsAdded.many.role_change": "{name} 님({by} 님이 변경)",
+  "shell.adminsAdded.many.invite": "{name} 님({by} 님이 초대)",
+  "shell.adminsAdded.many.own_invite": "{name} 님(회원님이 초대)",
+  "shell.adminsAdded.many.operator": "{name} 님(서버 운영자가 지정)",
+  "shell.adminsAdded.open": "구성원 보기",
+  "shell.adminsAdded.close": "닫기",
   "shell.keysRevoked.one": "어드민이 내 API 키를 폐기했습니다: {name}",
   "shell.keysRevoked.many": "어드민이 내 API 키 {count}개를 폐기했습니다.",
   "shell.keysRevoked.open": "내 API 키 보기",
@@ -265,6 +281,22 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.loginMethods.many.unlinked": "{name} disconnected",
   "shell.loginMethods.open": "See my sign-in methods",
   "shell.loginMethods.close": "Close",
+  "shell.adminsAdded.role_change":
+    "{by} made {name} an admin on {when}. If you didn't expect this, ask them or another admin.",
+  "shell.adminsAdded.invite":
+    "{name} joined as an admin on {when}, invited by {by}. If you didn't expect this, ask who invited them or another admin.",
+  "shell.adminsAdded.own_invite":
+    "{name} joined as an admin on {when}, invited by you. If you didn't send this invite, tell another admin now.",
+  "shell.adminsAdded.operator":
+    "The server's operator made {name} an admin on {when}. If you didn't expect this, ask the operator.",
+  "shell.adminsAdded.many":
+    "Admins were added {count} times: {admins}. If you didn't expect one of these, ask who added them or another admin.",
+  "shell.adminsAdded.many.role_change": "{name} (changed by {by})",
+  "shell.adminsAdded.many.invite": "{name} (invited by {by})",
+  "shell.adminsAdded.many.own_invite": "{name} (invited by you)",
+  "shell.adminsAdded.many.operator": "{name} (set by the server's operator)",
+  "shell.adminsAdded.open": "See members",
+  "shell.adminsAdded.close": "Close",
   "shell.keysRevoked.one": "An admin revoked your API key: {name}",
   "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
   "shell.keysRevoked.open": "See my API keys",
@@ -404,6 +436,22 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.loginMethods.many.unlinked": "{name} の解除",
   "shell.loginMethods.open": "自分のログイン方法を見る",
   "shell.loginMethods.close": "閉じる",
+  "shell.adminsAdded.role_change":
+    "{when}に{by} さんが{name} さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+  "shell.adminsAdded.invite":
+    "{when}に、{by} さんが管理者として招待した{name} さんが参加しました。心当たりがない場合は、招待した人か別の管理者に確認してください。",
+  "shell.adminsAdded.own_invite":
+    "{when}に、あなたが管理者として招待した{name} さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。",
+  "shell.adminsAdded.operator":
+    "{when}にサーバーの運用者が{name} さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+  "shell.adminsAdded.many":
+    "管理者が {count} 回追加されました: {admins}。心当たりのないものがある場合は、追加した人か別の管理者に確認してください。",
+  "shell.adminsAdded.many.role_change": "{name} さん（{by} さんが変更）",
+  "shell.adminsAdded.many.invite": "{name} さん（{by} さんが招待）",
+  "shell.adminsAdded.many.own_invite": "{name} さん（あなたが招待）",
+  "shell.adminsAdded.many.operator": "{name} さん（サーバーの運用者が設定）",
+  "shell.adminsAdded.open": "メンバーを見る",
+  "shell.adminsAdded.close": "閉じる",
   "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
   "shell.keysRevoked.many":
     "管理者があなたの API キー {count} 件を失効しました。",

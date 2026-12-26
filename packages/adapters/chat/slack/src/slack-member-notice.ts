@@ -21,6 +21,7 @@ import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 const LOGIN_METHODS_PATH = "/account#login-methods";
+const MEMBERS_PATH = "/members";
 
 export type NoticeWords = {
   title: string;
@@ -49,6 +50,12 @@ const method = (
   >,
   password: string,
 ) => facts.method ?? password;
+
+/** How somebody became an admin, in the words given for that way. */
+const added = (
+  { facts }: Extract<MemberNotice, { kind: "admin_added" }>,
+  words: Record<typeof facts.via, (name: string, by: string | null) => string>,
+) => words[facts.via](facts.admin_name, facts.by_name);
 
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.
@@ -101,6 +108,22 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`,
             link: "내 로그인 수단 열기",
             path: LOGIN_METHODS_PATH,
+          };
+        case "admin_added":
+          return {
+            title: "새 어드민이 생겼습니다",
+            body: added(notice, {
+              role_change: (name, by) =>
+                `${by} 님이 ${name} 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.`,
+              invite: (name, by) =>
+                `${by} 님이 어드민으로 초대한 ${name} 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요.`,
+              own_invite: (name) =>
+                `회원님이 어드민으로 초대한 ${name} 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요.`,
+              operator: (name) =>
+                `서버 운영자가 ${name} 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.`,
+            }),
+            link: "구성원 열기",
+            path: MEMBERS_PATH,
           };
         case "app_disconnected":
           return {
@@ -170,6 +193,22 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open my sign-in methods",
             path: LOGIN_METHODS_PATH,
           };
+        case "admin_added":
+          return {
+            title: "There is a new admin",
+            body: added(notice, {
+              role_change: (name, by) =>
+                `${by} made ${name} an admin. If you didn't expect this, ask them or another admin.`,
+              invite: (name, by) =>
+                `${name} joined as an admin, invited by ${by}. If you didn't expect this, ask who invited them or another admin.`,
+              own_invite: (name) =>
+                `${name} joined as an admin, invited by you. If you didn't send this invite, tell another admin right away.`,
+              operator: (name) =>
+                `The server's operator made ${name} an admin. If you didn't expect this, ask the operator.`,
+            }),
+            link: "Open members",
+            path: MEMBERS_PATH,
+          };
         case "app_disconnected":
           return {
             title: "Slack notices are off",
@@ -237,6 +276,22 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             body: `あなたのアカウントからログイン方法（${method(notice, "パスワード")}）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`,
             link: "自分のログイン方法を開く",
             path: LOGIN_METHODS_PATH,
+          };
+        case "admin_added":
+          return {
+            title: "新しい管理者が追加されました",
+            body: added(notice, {
+              role_change: (name, by) =>
+                `${by} さんが${name} さんを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。`,
+              invite: (name, by) =>
+                `${by} さんが管理者として招待した${name} さんが参加しました。心当たりがない場合は、招待した人か別の管理者に確認してください。`,
+              own_invite: (name) =>
+                `あなたが管理者として招待した${name} さんが参加しました。招待した覚えがない場合は、すぐに別の管理者に知らせてください。`,
+              operator: (name) =>
+                `サーバーの運用者が${name} さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。`,
+            }),
+            link: "メンバーを開く",
+            path: MEMBERS_PATH,
           };
         case "app_disconnected":
           return {

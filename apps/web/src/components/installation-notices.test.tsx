@@ -219,6 +219,17 @@ describe("the banners each login closes for itself", () => {
     })),
   });
 
+  const added = (
+    ...admins: [string, "role_change" | "invite" | "own_invite" | "operator"][]
+  ): Partial<User> => ({
+    admins_added: admins.map(([admin_name, via]) => ({
+      at: AT,
+      admin_name,
+      by_name: via === "operator" ? null : "지수",
+      via,
+    })),
+  });
+
   test.each([
     [
       "a way to sign in connected",
@@ -234,6 +245,36 @@ describe("the banners each login closes for itself", () => {
       "several changes, each named",
       changed(["unlinked", null], ["linked", "Google"]),
       "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기",
+    ],
+    [
+      "an admin another admin made",
+      added(["민호", "role_change"]),
+      `${WHEN}에 지수 님이 민호 님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "an admin who joined by an invite",
+      added(["민호", "invite"]),
+      `${WHEN}에 지수 님이 어드민으로 초대한 민호 님이 가입했습니다. 모르는 일이라면 초대한 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "an admin who joined by the reader's own invite",
+      added(["민호", "own_invite"]),
+      `${WHEN}에 회원님이 어드민으로 초대한 민호 님이 가입했습니다. 직접 초대하지 않았다면 바로 다른 어드민에게 알리세요. 구성원 보기`,
+    ],
+    [
+      "an admin the server's operator made",
+      added(["민호", "operator"]),
+      `${WHEN}에 서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "several admins, each with who made them",
+      added(
+        ["민호", "role_change"],
+        ["유나", "invite"],
+        ["도윤", "own_invite"],
+        ["서준", "operator"],
+      ),
+      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
     ],
     [
       "a transfer, with a password",
@@ -266,6 +307,7 @@ describe("the banners each login closes for itself", () => {
     ["a transfer", given(true)],
     ["the Slack app's end", ended("김도현")],
     ["a way to sign in connected", changed(["linked", "Google"])],
+    ["an admin added", added(["민호", "role_change"])],
   ])("%s closed in one login still shows in another", async (_label, told) => {
     const user = await setupUser();
     const here = open(told as Partial<User>);

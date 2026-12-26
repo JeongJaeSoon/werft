@@ -3,6 +3,7 @@ import type {
   HiddenConversationReason,
   UserLocale,
 } from "@werft-ai/contracts";
+import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
 
 /**
  * What the workspace's own Slack app tells one person in a direct message.
@@ -25,6 +26,8 @@ export type MemberNotice =
    */
   | { kind: "login_method_linked"; facts: { method: string | null } }
   | { kind: "login_method_unlinked"; facts: { method: string | null } }
+  /** To every admin but the one who changed the role, or joined by an invite. */
+  | { kind: "admin_added"; facts: NewAdminFacts }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -73,6 +76,7 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   primary_owner_given: true,
   login_method_linked: true,
   login_method_unlinked: true,
+  admin_added: true,
   app_disconnected: true,
   conversation_hidden: true,
   conversation_hidden_yours: true,
