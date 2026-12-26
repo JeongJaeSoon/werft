@@ -141,7 +141,7 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 | `AWS_REGION`, `S3_BUCKET` | 準備した AWS bucket のリージョンと名前 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | bucket 最小権限の API 認証情報 |
 
-`EGRESS_AUTHORIZER_TOKEN` か `POSTGRES_APP_PASSWORD` が `infra/compose.core.yml` に書かれたローカルスタック用の既定値だと、api は起動を拒否し、変えるべき変数と値を作るコマンドをログに書きます（値は書きません）。例外は `INSTALLATION_PROFILE=test` の試験スタックだけです。
+`EGRESS_AUTHORIZER_TOKEN` か `POSTGRES_APP_PASSWORD` が `infra/compose.core.yml` に書かれたローカルスタック用の既定値だと、api は起動を拒否し、変えるべき変数と値を作るコマンドをログに書きます（値は書きません）。DB 所有者のパスワード `POSTGRES_PASSWORD` が空か、そのファイルの既定値だと、migrate は何も変えずに止まります。例外は `INSTALLATION_PROFILE=test` の試験スタックだけです。すでに動いている設置では、[DB の中のパスワードを先に変える手順](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스)に従います。
 
 `PLATFORM_SECRET_KEY` を失うと保存済み認証情報を読めなくなるため別途安全にバックアップします。この設置ではキーを `PLATFORM_SECRET_KEY` 変数で渡すためファイル指定の `PLATFORM_SECRET_KEY_FILE` を併用しません（両方に異なる値があると api と slack が起動しません）。モデルキーは設置後にコンソールのモデル接続から登録するため `ANTHROPIC_API_KEY` は空のままにします。
 

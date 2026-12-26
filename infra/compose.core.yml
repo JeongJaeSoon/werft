@@ -174,6 +174,9 @@ services:
       # role that owns the tables, makes it and grants it rows and nothing
       # else, after every migration.
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
+      # Unless it is test, migrate refuses a blank or default
+      # POSTGRES_PASSWORD; scripts/local.sh passes test.
+      INSTALLATION_PROFILE: ${INSTALLATION_PROFILE:-}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
       # Nor read by any role: the console holds them. Passed one release more
       # for migrate, which carries TRACE_CONTENT_MODE and

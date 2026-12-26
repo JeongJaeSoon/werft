@@ -76,6 +76,7 @@ echo "\${PLATFORM_SECRET_KEY-unset}" | awk '{ print ($0 == "unset" ? $0 : length
 t=unset; [ -z "\${EGRESS_AUTHORIZER_TOKEN+x}" ] || t=\${#EGRESS_AUTHORIZER_TOKEN}
 p=unset; [ -z "\${POSTGRES_APP_PASSWORD+x}" ] || p=\${#POSTGRES_APP_PASSWORD}
 echo "$t $p" >> "${dir}/stack-secrets-env"
+echo "\${INSTALLATION_PROFILE-unset}" >> "${dir}/profile-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
   *" exec -T -e DEMO_KEY_SCOPES="*" fake-git bun -e "*)
@@ -1040,6 +1041,32 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
       ).exitCode,
     ).toBe(0);
     expect(await upSecrets()).toBe("48 32");
+  });
+
+  test("up tells migrate the stack is a test one, unless the shell or .env names the profile", async () => {
+    await writeFile(config, rendered("local"));
+    const dotenv = join(dir, "profile.env");
+    const env = {
+      AGENT_PLATFORM_STATE_DIR: join(dir, "profile-state"),
+      AGENT_PLATFORM_DOTENV: dotenv,
+      INSTALLATION_PROFILE: undefined,
+      STUB_API: "127.0.0.1:43123",
+    };
+    const passed = async (shell: Record<string, string>, file: string) => {
+      await writeFile(dotenv, file);
+      expect(
+        (await run(["up", "--fake-model"], { ...env, ...shell })).exitCode,
+      ).toBe(0);
+      const docker = await calls("docker-calls");
+      const up = docker.map((call) => / up -d\b/.test(call)).lastIndexOf(true);
+      return (await calls("profile-env"))[up];
+    };
+    expect(await passed({}, "")).toBe("test");
+    expect(await passed({ INSTALLATION_PROFILE: "production" }, "")).toBe(
+      "production",
+    );
+    // compose reads .env itself; an export here would override it.
+    expect(await passed({}, "INSTALLATION_PROFILE=production\n")).toBe("unset");
   });
 
   test(".env lines are read as compose reads them: an empty value gets one made, an export line's value is left to compose", async () => {

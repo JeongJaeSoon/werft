@@ -13,7 +13,11 @@ import {
   type Migration,
   readMigrations,
 } from "./migration-journal.ts";
-import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+import {
+  connectionPassword,
+  createEnforcedPool,
+  type PoolTimeouts,
+} from "./pool.ts";
 import * as schema from "./schema.ts";
 import { noteFreshDatabase } from "./sessions/fresh-database.ts";
 
@@ -379,6 +383,27 @@ async function createJournalTable(client: SqlConnection): Promise<void> {
   `);
 }
 
+/** What infra/compose.core.yml falls back to for POSTGRES_PASSWORD. */
+export const COMPOSE_DEFAULT_OWNER_PASSWORD = "dev";
+
+/**
+ * Refuses a Compose installation whose database owner has a blank password
+ * or the one compose.core.yml ships, unless it is a test stack. The chart
+ * and an outside database pass APP_DATABASE_URL and are not asked: their
+ * owner is not Compose's to set. Says what to change, never the value.
+ */
+function requireOwnerPassword(environment: NodeJS.ProcessEnv): void {
+  if (environment.APP_DATABASE_URL || !environment.POSTGRES_APP_PASSWORD)
+    return;
+  if (environment.INSTALLATION_PROFILE?.trim() === "test") return;
+  const password = connectionPassword(environment.DATABASE_URL ?? "");
+  if (password !== undefined && password !== COMPOSE_DEFAULT_OWNER_PASSWORD)
+    return;
+  throw new Error(
+    `Refusing to migrate, nothing was changed: the database owner's password (POSTGRES_PASSWORD) is blank or the compose file's public default. Change it in the database first, then in the setting; the setting alone leaves migrate unable to connect. 1) make a value: openssl rand -hex 16. 2) type it at the prompt of: docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\\password"'. 3) set POSTGRES_PASSWORD to the same value and start again. No data is lost. A test stack sets INSTALLATION_PROFILE=test instead`,
+  );
+}
+
 /** `db:migrate`, the one-shot step: its lines name it werft-migrate. */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
@@ -391,6 +416,7 @@ export async function main(
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required to run database migrations");
   }
+  requireOwnerPassword(environment);
   const { adopted, applied, total } = await migrateDatabase(databaseUrl);
   const pool = createEnforcedPool(
     databaseUrl,

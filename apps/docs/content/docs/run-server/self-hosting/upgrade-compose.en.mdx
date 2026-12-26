@@ -135,6 +135,33 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0621-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.21`
+
+<a id="db-소유자-암호의-기본값을-거절하는-릴리스" />
+#### Release that refuses the default database owner password
+
+If the database owner's password, `POSTGRES_PASSWORD`, is blank or the local-stack default in `infra/compose.core.yml`, migrate stops without changing anything. Installations made with `init-config`, installations on an outside database, and Kubernetes installations have nothing to do. This change has no database migration.
+
+An installation that has been running on the default changes it in the order below, before the upgrade or after migrate has stopped. **Change the password in the database first and the setting second.** With the setting alone changed, the database still has the old password and migrate cannot connect. Your data stays, and the apps connect as another role, so you can do this while they run.
+
+1. Make a new value.
+
+```bash
+openssl rand -hex 16
+```
+
+2. Change the password in the database from the postgres container. At the prompt, enter the value from step 1 twice. The value does not reach the command line or the logs.
+
+```bash
+docker exec -it '<postgres-container>' \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'
+```
+
+3. Set `POSTGRES_PASSWORD` in the env file to the same value and start the installation again. The postgres container is recreated; its volume stays.
+
+If you changed the setting first and migrate stopped with `password authentication failed`, do step 2 with the value now in the setting and start again. When you go back to an earlier release, keep the new password.
+
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`
 

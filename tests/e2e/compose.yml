@@ -64,6 +64,9 @@ services:
   fake-mcp:
     ports:
       - "127.0.0.1::4021"
+  migrate:
+    environment:
+      INSTALLATION_PROFILE: test
   api:
     restart: "no"
     ports: !override
