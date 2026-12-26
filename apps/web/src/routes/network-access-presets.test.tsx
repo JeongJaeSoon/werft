@@ -101,7 +101,7 @@ async function importSets(names: readonly string[], scope?: string) {
 }
 
 describe("허용 주소 [묶음 가져오기]", () => {
-  test("새 버전을 바로 받는다는 말은 대기 기간이 없는 세 묶음에만 붙는다", async () => {
+  test("새 버전을 기다리는 기간이 적용되지 않는다는 말은 그런 세 묶음에만 붙는다", async () => {
     renderAt(PAGE, routes([]));
     const user = await setupUser();
     await user.click(
@@ -109,7 +109,7 @@ describe("허용 주소 [묶음 가져오기]", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "묶음 가져오기" });
     const said = within(dialog).getAllByText(
-      /새 버전을 기다리지 않고 바로 받습니다/,
+      /새 버전을 기다리는 기간이 적용되지 않습니다/,
     );
     expect(said.map((line) => line.textContent?.split(" ")[0])).toEqual([
       "Cargo",

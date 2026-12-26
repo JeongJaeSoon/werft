@@ -169,7 +169,7 @@ export const ko = {
   "limits.packageAge.hint":
     "npm, PyPI, RubyGems, Go의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 내려받기와 직접 넣은 허용 주소에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -421,7 +421,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.packageAge.hint":
     "A new npm, PyPI, RubyGems or Go version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "A younger version is left out of listings and refused for download. Does not apply to crates.io, Maven, GitHub downloads or allowed addresses you add yourself. 0 holds none back. A save applies within 10 seconds.",
+    "A younger version is left out of listings and refused for download. Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub. 0 holds none back. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -675,9 +675,9 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
   "limits.packageAge.hint":
-    "npm、PyPI、RubyGems、Go の新しい版は、この期間の後にダウンロードできます。",
+    "npm、PyPI、RubyGems、Go の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub のダウンロードと、自分で追加した許可アドレスには適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",

@@ -94,7 +94,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent admin or an admin turns it off | Turn off "Package registries" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
-New versions from public registries are served after `7` days by default. From the crates.io, Maven Central and GitHub downloads sets, and from allowed addresses you add yourself, new versions download right away, with no wait. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+New versions from public registries are served after `7` days by default. The period still applies when a public registry's address is among the allowed addresses. It does not apply to downloads from anywhere else, such as crates.io, Maven Central or GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 
