@@ -8789,8 +8789,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       );
       await outboxPass({ mayReadFinished });
     };
+    // To the person's id, or in the app's DM with them.
     const told = () =>
-      posted().filter(({ channelId }) => channelId.startsWith("U"));
+      posted().filter(({ channelId }) => /^[UD]/.test(channelId));
+    const dmOf = (slackUserId: string) => `D${slackUserId.slice(1)}`;
     const toldPeople = () =>
       told()
         .map(({ channelId }) => channelId)
@@ -8814,7 +8816,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
 
       await finish(sessionId);
       await pass();
-      expect(toldPeople()).toEqual([PERSON, STRANGER]);
+      expect(toldPeople()).toEqual([dmOf(PERSON), dmOf(STRANGER)]);
       const [answer] = posted().filter(
         ({ channelId }) => channelId === CHANNEL,
       );
@@ -8843,7 +8845,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(told()).toEqual([]);
       await bell(fixture);
       await pass();
-      expect(toldPeople()).toEqual([PERSON]);
+      expect(toldPeople()).toEqual([dmOf(PERSON)]);
     });
 
     test("work that left its thread is told of to no one, whenever the bell was put on", async () => {
@@ -8895,7 +8897,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       try {
         await finish(sessionId);
         await pass();
-        expect(toldPeople()).toEqual([PERSON]);
+        expect(toldPeople()).toEqual([dmOf(PERSON)]);
       } finally {
         slack.conversations.splice(slack.conversations.indexOf(room), 1);
         slack.channels.delete(CHANNEL);

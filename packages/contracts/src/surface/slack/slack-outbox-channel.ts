@@ -3,8 +3,9 @@ export const SLACK_USER_CHANNEL_CODE = "user_channel";
 
 /**
  * A Slack user id (`U…`, or `W…` on Enterprise Grid) as an outbox row's channel
- * would have chat.postMessage open a direct message the person never started,
- * and the agent opens none first. The kinds below go that way, each to a person
+ * is a direct message the person never started, and the agent opens none
+ * first. The kinds below go that way, in the app's own DM with the person where
+ * the sender may open it (`im:write`), each to a person
  * who is of the work: an approval wait's reminder (`approval_dm`)
  * to an approver, as the approver table has them told of a parked request,
  * the line to an agent's admin that its sessions ran at a lower level

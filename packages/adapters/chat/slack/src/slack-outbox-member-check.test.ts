@@ -207,7 +207,7 @@ describe("an approval wait's DM that carries its private channel", () => {
     const t = setup();
     const sent = await drain(t, dm({ channelOf: t.inside.id }));
     expect(sent.memberReads).toBe(1);
-    expect(sent.posted).toEqual(["U0ADMIN"]);
+    expect(sent.posted).toEqual(["D0ADMIN"]);
     expect(sent.settlements).toMatchObject([{ status: "sent" }]);
     // The list read is kept for the next pass, the reconciler's included.
     expect(t.kept.get(`${INSTALL}/${t.inside.id}`)).toContain("U0ADMIN");
@@ -283,7 +283,7 @@ describe("an approval wait's DM that carries its private channel", () => {
     const t = setup();
     const sent = await drain(t, dm());
     expect(sent.memberReads).toBe(0);
-    expect(sent.posted).toEqual(["U0ADMIN"]);
+    expect(sent.posted).toEqual(["D0ADMIN"]);
   });
 });
 

@@ -94,7 +94,8 @@ export const SLACK_FEATURES = {
   reactions: { scopes: ["reactions:write"], events: [] },
   /**
    * Opens the app's DM with a person who wrote to the agent from the web
-   * first, to mirror that message there; nothing else opens one.
+   * first, to mirror that message there, and with a person the agent has a
+   * notice for, to post it there; nothing else opens one.
    */
   direct_messages: { scopes: ["im:write"], events: [] },
   /**
