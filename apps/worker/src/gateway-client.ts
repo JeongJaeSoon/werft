@@ -59,10 +59,13 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type SentFilesRequest,
+  type SentFilesResponse,
   type SessionFileAnswer,
   type SessionFileRequest,
   type StartupReportRequest,
   type StartupReportResponse,
+  sentFilesResponseSchema,
   sessionFileAnswerSchema,
   startupReportResponseSchema,
   type WorkerCapabilities,
@@ -116,6 +119,7 @@ const REFUSABLE_CAPABILITIES = [
   "agents_md",
   "session_environment",
   "session_shell_environment",
+  "file_check",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -337,6 +341,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   sessionFile(request: SessionFileRequest): Promise<SessionFileAnswer> {
     return this.post("/session-file", request, sessionFileAnswerSchema);
+  }
+
+  sentFiles(request: SentFilesRequest): Promise<SentFilesResponse> {
+    return this.post("/sent-files", request, sentFilesResponseSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {

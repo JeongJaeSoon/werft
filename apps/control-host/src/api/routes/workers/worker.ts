@@ -269,6 +269,7 @@ export function registerWorkerRoutes(
   call("/session-file", (principal, body) =>
     gateway.sessionFile(principal, body),
   );
+  call("/sent-files", (principal, body) => gateway.sentFiles(principal, body));
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),
   );

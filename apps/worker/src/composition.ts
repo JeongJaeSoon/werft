@@ -57,6 +57,7 @@ import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
+import { sentFileCheck } from "./sent-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import {
   createIngestTelemetry,
@@ -247,6 +248,7 @@ export function createWorkerHost(
       objects,
       warn: (message, fields) => logger.warn(message, fields),
     }),
+    sentFiles: sentFileCheck({ gateway, objects, warn }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,

@@ -198,6 +198,12 @@ export const workerCapabilitiesSchema = z
      * instructions.
      */
     agents_md: z.literal(true).optional(),
+    /**
+     * The worker checks the files a turn's agent picked to send (`/sent-files`)
+     * before any goes out. The agent of a worker without the key has no tool
+     * to pick one with.
+     */
+    file_check: z.literal(true).optional(),
   })
   .strict();
 

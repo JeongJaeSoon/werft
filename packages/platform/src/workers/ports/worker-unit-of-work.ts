@@ -259,6 +259,8 @@ export type ClaimInput = {
   // It also announced `werft_mcp`, so it can report how their commands went.
   // A worker that cannot is never counted as silent.
   reportsRepositoryCommands?: true;
+  // The worker announced `file_check`: its agent may pick files to send.
+  checksFiles?: true;
   // The fingerprints of the authorities the claim hands the worker
   // (`egress_trust`), kept on the attempt as what it trusts; absent when it
   // hands none.

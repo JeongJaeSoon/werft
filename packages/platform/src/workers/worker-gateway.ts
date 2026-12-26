@@ -228,6 +228,7 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type { WorkerSentFiles } from "./ports/sent-files.ts";
 import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -548,6 +549,8 @@ export function createWorkerGateway(
     memory?: WorkerMemory;
     // Absent, a turn names no file attached to its message.
     sessionFiles?: WorkerSessionFiles;
+    // Absent, no turn has a file to check.
+    sentFiles?: WorkerSentFiles;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;

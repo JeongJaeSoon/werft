@@ -1487,6 +1487,7 @@ export class WorkerHost {
       unwatch?.();
       clearTurnTimers(turn);
       await this.settleMemory(turn.turnId, input.memory_access);
+      await this.checkSentFiles(turn.turnId);
       // After the checkpoint and the finalize, so `werft.checkpoint` is inside
       // the root; sending starts at once and waits for nobody.
       turn.spans.end({
@@ -1496,6 +1497,23 @@ export class WorkerHost {
       });
       this.tracing?.flush();
     }
+  }
+
+  /** After the finalize, so its answer goes out while the files are checked. */
+  private async checkSentFiles(turnId: string): Promise<void> {
+    const finalized = this.turns.at(-1);
+    if (
+      finalized?.turnId !== turnId ||
+      finalized.status !== "completed" ||
+      this.ownerLost
+    ) {
+      return;
+    }
+    await this.options.sentFiles?.(
+      { ...this.scope, turn_id: turnId },
+      this.scrubber,
+      () => this.stopping !== undefined || this.ownerLost,
+    );
   }
 
   /**

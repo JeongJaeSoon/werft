@@ -89,6 +89,8 @@ import {
 } from "./repository-pins.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
+  sentFilesRequestSchema,
+  sentFilesResponseSchema,
   sessionFileAnswerSchema,
   turnFileIdSchema,
   turnFileSchema,
@@ -1826,6 +1828,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-file": {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
+  },
+  "/sent-files": {
+    request: sentFilesRequestSchema,
+    response: sentFilesResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

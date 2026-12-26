@@ -1,0 +1,125 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type {
+  SentFilesRequest,
+  SentFilesResponse,
+  WorkerScope,
+} from "@werft-ai/contracts";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { SecretScrubber } from "@werft-ai/system";
+import { sentFileCheck } from "./sent-files.ts";
+
+const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
+const VALUE = `made-up-${randomUUID()}`;
+const scrubber = new SecretScrubber([VALUE]);
+
+function stage(options: {
+  objects?: Record<string, string>;
+  fails?: (call: number) => Error | undefined;
+  noRoute?: boolean;
+  checkMs?: number;
+}) {
+  const objects = options.objects ?? {};
+  const asked: SentFilesRequest[] = [];
+  const warned: unknown[] = [];
+  const check = sentFileCheck({
+    gateway: options.noRoute
+      ? {}
+      : {
+          async sentFiles(request): Promise<SentFilesResponse> {
+            asked.push(request);
+            const error = options.fails?.(asked.length);
+            if (error !== undefined) throw error;
+            return {
+              files:
+                request.found === undefined
+                  ? [...Object.keys(objects), "gone"].map((key) => ({
+                      id: `id-${key}`,
+                      path: `out/${key}`,
+                      key,
+                    }))
+                  : [],
+            };
+          },
+        },
+    objects: {
+      async get(key) {
+        const text = objects[key];
+        if (text === undefined) throw new Error("no such object");
+        return new TextEncoder().encode(text);
+      },
+    },
+    warn: (message, fields) => warned.push([message, fields]),
+    pdfText: async () => null,
+    checkMs: options.checkMs ?? 30_000,
+  });
+  return {
+    asked,
+    warned,
+    run: (cancelled = () => false) => check(SCOPE, scrubber, cancelled),
+  };
+}
+
+describe("the check of the files a turn's agent picked", () => {
+  test("tells what each file is, and never the value", async () => {
+    const { asked, warned, run } = stage({
+      objects: {
+        "a.csv": "a,b",
+        "b.csv": `key,${VALUE}`,
+        "c.pdf": "%PDF-1.7",
+      },
+    });
+    await run();
+    expect(asked).toEqual([
+      SCOPE,
+      {
+        ...SCOPE,
+        found: [
+          { id: "id-a.csv", found: "clear" },
+          { id: "id-b.csv", found: "secret" },
+          { id: "id-c.pdf", found: "unchecked" },
+          { id: "id-gone", found: "unchecked" },
+        ],
+      },
+    ]);
+    expect(JSON.stringify([asked, warned])).not.toContain(VALUE);
+  });
+
+  test("out of time or cancelled, what is left is unchecked", async () => {
+    for (const { checkMs, cancelled } of [
+      { checkMs: -1, cancelled: false },
+      { checkMs: 30_000, cancelled: true },
+    ]) {
+      const { asked, run } = stage({ objects: { "a.csv": "a" }, checkMs });
+      await run(() => cancelled);
+      expect(asked[1]?.found?.map((file) => file.found)).toEqual([
+        "unchecked",
+        "unchecked",
+      ]);
+    }
+  });
+
+  test("a server without the route is asked once", async () => {
+    const { asked, run } = stage({
+      fails: () =>
+        new WorkerGatewayRequestError(404, null, "no such route", false),
+    });
+    await run();
+    await run();
+    expect(asked).toHaveLength(1);
+    await stage({ noRoute: true }).run();
+  });
+
+  test("a cut call is made again, and one that never answers ends in a warning", async () => {
+    const once = stage({
+      objects: { "a.csv": "a" },
+      fails: (call) => (call === 1 ? new Error("cut") : undefined),
+    });
+    await once.run();
+    expect(once.asked).toHaveLength(3);
+    const never = stage({ fails: () => new Error("cut") });
+    await never.run();
+    expect(never.asked).toHaveLength(3);
+    expect(never.warned).toHaveLength(1);
+  });
+});

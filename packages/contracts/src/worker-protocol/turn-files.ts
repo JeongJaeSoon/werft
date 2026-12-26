@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { SENT_FILE_CHECK_VALUES, SENT_FILES_MAX } from "../domain/sent-file.ts";
 import {
   TURN_FILE_HELD_VALUES,
   TURN_FILE_NOT_READ_VALUES,
 } from "../domain/turn-file-unread.ts";
+import { workerScopeSchema } from "./worker-scope.ts";
 
 // Files a person attached to a message a turn takes. The turn names them; the
 // worker asks for each one it does not have, and reads the bytes from the
@@ -52,3 +54,36 @@ export const sessionFileAnswerSchema = z.discriminatedUnion("outcome", [
   }),
 ]);
 export type SessionFileAnswer = z.infer<typeof sessionFileAnswerSchema>;
+
+/** What a worker found of a file its agent picked to send. */
+export const SENT_FILE_FOUND_VALUES = [
+  "clear",
+  ...SENT_FILE_CHECK_VALUES,
+] as const;
+export type SentFileFound = (typeof SENT_FILE_FOUND_VALUES)[number];
+
+/**
+ * A completed turn's worker asks which files its agent picked, and once more
+ * with `found`, what it made of each.
+ */
+export const sentFilesRequestSchema = workerScopeSchema
+  .extend({
+    found: z
+      .array(
+        z
+          .object({ id: z.uuid(), found: z.enum(SENT_FILE_FOUND_VALUES) })
+          .strict(),
+      )
+      .max(SENT_FILES_MAX)
+      .optional(),
+  })
+  .strict();
+export type SentFilesRequest = z.infer<typeof sentFilesRequestSchema>;
+
+/** The files left to check, each as the turn's checkpoint stored it. */
+export const sentFilesResponseSchema = z.object({
+  files: z.array(
+    z.object({ id: z.uuid(), path: z.string().min(1), key: z.string().min(1) }),
+  ),
+});
+export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;

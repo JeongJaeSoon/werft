@@ -87,4 +87,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-checkpoints.ts takes a sealed volume as it is, where the claim
   // hands its seal and the disk answers to it.
   workspace_reuse: true,
+  // sent-files.ts checks the files a turn's agent picked to send, once the
+  // turn is finalized.
+  file_check: true,
 };

@@ -36,6 +36,8 @@ import type {
   RepositoryPinsResponse,
   RestorePlanRequest,
   RestorePlanResponse,
+  SentFilesRequest,
+  SentFilesResponse,
   SessionFileAnswer,
   SessionFileRequest,
   StartupReportRequest,
@@ -152,6 +154,12 @@ export interface WorkerGatewayClient {
    * worker without it reads none.
    */
   sessionFile?(request: SessionFileRequest): Promise<SessionFileAnswer>;
+  /**
+   * The files a completed turn's agent picked to send, and, asked again with
+   * `found`, what the worker made of each. Optional, as `memoryFiles`: the
+   * files a worker without it leaves unchecked are not sent.
+   */
+  sentFiles?(request: SentFilesRequest): Promise<SentFilesResponse>;
   /**
    * Hands in what a turn changed in the agent's memory folder, after that
    * turn's finalize was taken. Optional, as `memoryFiles`: without it a

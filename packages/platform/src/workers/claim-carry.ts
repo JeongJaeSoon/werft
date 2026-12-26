@@ -46,6 +46,7 @@ export function claimCapabilitiesOf(
   | "remoteBaseRestore"
   | "sessionEnvironment"
   | "reportsRepositoryCommands"
+  | "checksFiles"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
@@ -56,6 +57,7 @@ export function claimCapabilitiesOf(
       "reportsRepositoryCommands",
       capabilities?.session_environment && capabilities.werft_mcp,
     ),
+    ...on("checksFiles", capabilities?.file_check),
     ...on("workspaceMcp", capabilities?.workspace_mcp),
     ...on("workspaceMcpWide", capabilities?.workspace_mcp_wide),
     ...on("workspaceMcpOrdered", capabilities?.workspace_mcp_ordered),
