@@ -199,8 +199,8 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_proposal",
   "budget_notice",
   "finish_dm",
-  "file_post",
   "handoff_line",
+  "file_post",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 

@@ -10,6 +10,7 @@ import {
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
+import { SURFACE_OUTBOX_KIND_VALUES } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
@@ -55,6 +56,36 @@ describe("database schema", () => {
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
+  });
+
+  test("the Slack outbox takes a row of every kind and of no other", async () => {
+    const { client } = await migratedDatabase();
+    // The rows a post names are not what is under test.
+    await client.exec("SET session_replication_role = replica");
+    const post = (kind: string) =>
+      client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           slack_user_id, input_id, progress_key, conversation_turn_id)
+         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+           gen_random_uuid(), gen_random_uuid(), $1::text, 'C0ROOM',
+           CASE WHEN $1 = 'channel_introduction' THEN '' ELSE '1.1' END,
+           '{"text":"x"}', $1,
+           CASE WHEN $1 = 'notice' THEN 'U0PERSON' END,
+           CASE WHEN $1 = 'input_mirror' THEN gen_random_uuid() END,
+           CASE WHEN $1 IN ('progress', 'handoff_line') THEN 'line' END,
+           CASE WHEN $1 IN ('conversation_reply', 'task_proposal',
+             'routine_proposal') THEN gen_random_uuid() END)`,
+        [kind],
+      );
+    for (const kind of SURFACE_OUTBOX_KIND_VALUES) await post(kind);
+    const { rows } = await client.query<{ kind: string }>(
+      "SELECT kind FROM slack_outbox",
+    );
+    expect(rows.map(({ kind }) => kind).sort()).toEqual(
+      [...SURFACE_OUTBOX_KIND_VALUES].sort(),
+    );
+    await expect(post("other")).rejects.toThrow("slack_outbox_kind_check");
   });
 
   test("grants hold only actions the contract defines", () => {

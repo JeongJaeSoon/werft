@@ -40,8 +40,8 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "look_around_proposal",
     "budget_notice",
     "finish_dm",
-    "file_post",
     "handoff_line",
+    "file_post",
   ]);
 });
 
@@ -98,7 +98,7 @@ test("a person's words, a reaction, a routine's line, a budget line, a post of f
     "listen_change",
     "budget_notice",
     "finish_dm",
-    "file_post",
     "handoff_line",
+    "file_post",
   ]);
 });
