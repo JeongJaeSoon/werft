@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { TurnSummary } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
+import { callerFor } from "../access-control/policy.ts";
 import { withOwnRefusals } from "./own-refusals.ts";
+import { sessionReads } from "./session-reads.ts";
 
 const asker = crypto.randomUUID();
 const by = (actor: Record<string, unknown> | undefined) =>
@@ -35,3 +37,39 @@ test("what was told of a refused MCP call is read by the person who asked for th
     ).toBeUndefined();
   }
 });
+
+const theirTurn = turn({ kind: "user", id: asker });
+const reads = sessionReads(
+  {
+    authorization: { authorize: async () => ({ outcome: "allow" }) },
+    catalog: { repositories: {} },
+    reader: {
+      listTurns: async () => ({ items: [theirTurn], next_cursor: null }),
+      getTurn: async () => theirTurn,
+    },
+  } as never,
+  { runtimeFor: () => null } as never,
+);
+const person = (id: string) =>
+  callerFor(
+    { kind: "user", id, workspaceId: "workspace" } as never,
+    { kind: "web" },
+    "request",
+  );
+
+test.each([
+  ["one turn", (reader: Caller) => reads.getTurn(reader, "session", "1")],
+  [
+    "the list of turns",
+    async (reader: Caller) =>
+      (await reads.listTurns(reader, "session", { limit: 10 })).items[0],
+  ],
+] as const)(
+  "%s read by anyone else holds no refused MCP call, and read by who asked it does",
+  async (_name, read) => {
+    expect(await read(person(asker))).toHaveProperty("mcp_refusals");
+    const others = await read(person(crypto.randomUUID()));
+    expect(others).toMatchObject({ turn_id: "1" });
+    expect(others).not.toHaveProperty("mcp_refusals");
+  },
+);

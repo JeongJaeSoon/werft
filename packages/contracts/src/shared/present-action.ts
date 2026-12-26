@@ -78,7 +78,8 @@ const URL_PATH_MAX = 40;
 const EXCERPT_LINES = 3;
 const EXCERPT_MAX = 300;
 const GITHUB = `${MCP_TOOL_PREFIX}github__`;
-const THREAD_POST = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
+/** The tool that posts to a session's thread, as a request about it names it. */
+export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
 
 const clip = (value: string, max: number) => {
   const chars = [...value];
@@ -289,7 +290,7 @@ function lineOf(
       return of("readWebPage", webTarget(field(input, "url")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
-    case THREAD_POST:
+    case THREAD_POST_REQUEST_TOOL:
       return of("postToThread", null, content(input, "text"));
   }
   const github = githubPresentation(tool, input, context);

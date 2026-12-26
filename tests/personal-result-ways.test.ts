@@ -10,13 +10,25 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
 import { GITHUB_MCP_FIXED_TOOLS } from "../packages/contracts/src/action/github-mcp.ts";
+import { scopesForRole } from "../packages/contracts/src/index.ts";
+import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
 import type { Database } from "../packages/db/src/queries.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import { createPostgresSlackOutboxStore } from "../packages/db/src/surface/slack-outbox.ts";
 import {
+  type Caller,
+  callerFor,
+} from "../packages/platform/src/access-control/index.ts";
+import { ownAccountMode } from "../packages/platform/src/extensions/index.ts";
+import {
+  type MemoryTurnPlace,
+  turnMemoryAccess,
+} from "../packages/platform/src/memory/index.ts";
+import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { createSessionOutputService } from "../packages/platform/src/sessions/output-service.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -152,6 +164,88 @@ const READER_WAYS: Record<string, string> = {
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
 };
+
+/** What carries a session's work on past the session, each held by a test here. */
+const PAST_THE_SESSION = {
+  "the agent's memory": "a private session writes none",
+  "its artifacts": SEEN,
+  "its person sharing it": "a private session is never widened",
+  "a fork of it": "no route or screen starts one",
+  "a write to another MCP server":
+    "that server's tool settings, then the engine's auto mode",
+};
+
+test(`the agent's memory: ${PAST_THE_SESSION["the agent's memory"]}`, () => {
+  const place: MemoryTurnPlace = {
+    agentAccess: "read_write",
+    ceiling: "read_write",
+    scope: "workspace",
+    requesterKind: "user",
+    slackUserKind: "member",
+    companyOnly: true,
+    askedInside: true,
+    turnOrigin: "other",
+    preview: false,
+    conversation: false,
+    earlierBelowReadWrite: false,
+  };
+  expect(turnMemoryAccess(place)).toBe("read_write");
+  expect(turnMemoryAccess({ ...place, scope: "private" })).toBe("read_only");
+});
+
+test(`its artifacts: ${PAST_THE_SESSION["its artifacts"]}`, async () => {
+  const read: string[] = [];
+  const outputs = createSessionOutputService({
+    sessions: {
+      getSession: async () => {
+        throw new Error("not theirs to see");
+      },
+    },
+    source: {
+      readOutputs: async () => {
+        read.push("list");
+        return { status: "none" };
+      },
+      openOutput: async () => {
+        read.push("open");
+        throw new Error("opened");
+      },
+      listCheckpoints: async () => null,
+    },
+  });
+  const other = {} as Caller;
+  const theirs = SESSION as string;
+  await expect(outputs.listOutputs(other, theirs)).rejects.toThrow(
+    "not theirs to see",
+  );
+  await expect(outputs.openOutput(other, theirs, "a.md")).rejects.toThrow(
+    "not theirs to see",
+  );
+  expect(read).toEqual([]);
+});
+
+test(`a fork of it: ${PAST_THE_SESSION["a fork of it"]}`, async () => {
+  const callers: string[] = [];
+  for (const folder of ["packages", "apps"]) {
+    for (const path of await typescriptFiles(
+      join(root, folder),
+      (name) => !/\.test\.tsx?$/.test(name) && !name.endsWith(".d.ts"),
+    )) {
+      if (/\bcreateSessionForks\b/.test(await readFile(path, "utf8"))) {
+        callers.push(relative(root, path).split(sep).join("/"));
+      }
+    }
+  }
+  expect(callers).toEqual(["packages/platform/src/sessions/session-forks.ts"]);
+});
+
+// The GitHub server's tools are above; every other server's are its own.
+test(`a write to another MCP server: ${PAST_THE_SESSION["a write to another MCP server"]}`, () => {
+  expect(ownAccountMode("auto")).toBe(true);
+  for (const mode of ["bypassPermissions", "plan", undefined]) {
+    expect(ownAccountMode(mode)).toBe(false);
+  }
+});
 
 test("each file that reads what a session said is listed with whom it is read for", async () => {
   const from = join(root, "packages");
@@ -319,6 +413,37 @@ async function goes(kind: SurfaceOutboxKind, to = [ADMIN, "U0JUN"]) {
   });
   return claimed.map((row) => row.kind).includes(kind);
 }
+
+test(`its person sharing it: ${PAST_THE_SESSION["its person sharing it"]}`, async () => {
+  const person = callerFor(
+    {
+      kind: "user",
+      id: PERSON as string,
+      workspace_id: WORKSPACE as string,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  for (const to of [
+    { scope: "workspace" as const, userIds: [] },
+    { scope: "people" as const, userIds: [ADMIN as string] },
+  ]) {
+    expect(
+      await createPostgresSessionShareStore(db).set({
+        principal: person,
+        ownerId: WORKSPACE as string,
+        workspaceId: WORKSPACE as string,
+        sessionId: SESSION as string,
+        ...to,
+        teamIds: [],
+        updatedBy: PERSON as string,
+        receiptId: crypto.randomUUID(),
+      }),
+    ).toEqual({ outcome: "private_fixed" });
+  }
+});
 
 test.each([...SURFACE_OUTBOX_KIND_VALUES])(
   "a line of the kind %s that names the session goes as listed",

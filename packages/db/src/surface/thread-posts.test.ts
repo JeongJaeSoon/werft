@@ -8,7 +8,13 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId } from "@werft-ai/contracts";
+import {
+  deriveRuntimeSpec,
+  type SessionId,
+  type SpecSource,
+} from "@werft-ai/contracts";
+import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -158,6 +164,34 @@ const post = (
   requestId = REQUEST,
 ) => posts().post({ ...of, requestId, text });
 
+/** `by` allows a call that posts `text`, once, as the attempt's turn asked. */
+const approve = (
+  of: { sessionId: string; attemptId: string },
+  text: string,
+  by = OWNER,
+) =>
+  client.query(
+    `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     FROM turns WHERE session_id = $1 AND status = 'running'`,
+    [
+      of.sessionId,
+      crypto.randomUUID(),
+      THREAD_POST_REQUEST_TOOL,
+      approvalInputHash(THREAD_POST_REQUEST_TOOL, { text }),
+      JSON.stringify({
+        principal: {
+          kind: "user",
+          id: by,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [],
+        },
+        surface: { kind: "web" },
+      }),
+    ],
+  );
+
 const outboxRows = async () =>
   (
     await client.query<Record<string, unknown>>(
@@ -171,6 +205,22 @@ const receiptRows = async () =>
     )
   ).rows;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** A line to the session's requester alone, in the thread. */
+const toOwner = (of: { sessionId: string }, dedupeKey: string) => ({
+  workspaceId: WORKSPACE,
+  agentId: AGENT,
+  appId: SLACK_APP,
+  installationId: INSTALL,
+  kind: "notice" as const,
+  channelId: "C0ROOM",
+  threadTs: "1700000000.000100",
+  surfaceUserId: "U0MINJI",
+  sessionId: of.sessionId,
+  sessionLinkId: null,
+  body: { text: "A line." },
+  dedupeKey,
+});
 
 describe("a post of a session attached to a thread", () => {
   test("is one row for that thread, with no link, and one receipt that holds no text", async () => {
@@ -189,7 +239,8 @@ describe("a post of a session attached to a thread", () => {
         slack_user_id: null,
         session_id: of.sessionId,
         session_link_id: null,
-        body: { text, locale: "ko" },
+        // Nobody read it first, so it goes where no guest is as it is sent.
+        body: { text, locale: "ko", members_only: true },
         dedupe_key: `thread_post:C0ROOM:1700000000.000100:${of.sessionId}:${sha(text)}`,
         status: "pending",
       },
@@ -258,9 +309,8 @@ describe("a post of a session attached to a thread", () => {
     ["pending", 2, "ratelimited", "1 minute"],
     ["pending", 3, "internal_error", "10 seconds"],
     ["sending", 1, null, null],
-    ["uncertain", 1, "lease_expired", null],
   ] as const) {
-    test(`the same text again, while its row is ${status} after ${attempts} tries, is told it was posted`, async () => {
+    test(`the same text again, while its row is ${status} after ${attempts} tries, is told it was taken before`, async () => {
       const of = await session();
       expect(await post(of, "The summary.")).toBe("posted");
       await client.query(
@@ -274,6 +324,62 @@ describe("a post of a session attached to a thread", () => {
       expect(await receiptRows()).toHaveLength(1);
     });
   }
+
+  test("the same text again, of a send Slack never confirmed, is told nothing is known of it, and is not sent twice", async () => {
+    const of = await session();
+    expect(await post(of, "The summary.")).toBe("posted");
+    await client.query("UPDATE slack_outbox SET status = 'uncertain'");
+    expect(await post(of, "The summary.")).toBe("unsure");
+    expect((await outboxRows()).map((row) => row.status)).toEqual([
+      "uncertain",
+    ]);
+  });
+
+  test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {
+    const text = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const of = await session();
+    expect(await post(of, text)).toBe("masked");
+    await reviewAll(true);
+    await approve(of, text);
+    expect(await post(of, text)).toBe("masked");
+    expect(await outboxRows()).toEqual([]);
+    const receipts = await receiptRows();
+    expect(
+      receipts.map(({ status, result }) => [
+        status,
+        (result as { reason: string }).reason,
+      ]),
+    ).toEqual([["failed", "post_masked"]]);
+    expect(JSON.stringify(receipts)).not.toMatch(/desk|password|April/);
+    await reviewAll(false);
+    expect(await post(of, "Two people join in April")).toBe("posted");
+  });
+
+  test("goes no more once the message that asked for it is deleted", async () => {
+    const of = await session();
+    const ts = "1700000000.000200";
+    await client.query("UPDATE turns SET sources = $2 WHERE session_id = $1", [
+      of.sessionId,
+      JSON.stringify({
+        direct: [{ team_id: "T0ACME", channel_id: "C0ROOM", ts }],
+        inherited: [],
+      }),
+    ]);
+    expect(await post(of, "The summary.")).toBe("posted");
+    await client.query(
+      "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'C0ROOM', $2, now())",
+      [WORKSPACE, ts],
+    );
+    const outbox = createPostgresSlackOutboxStore(db);
+    const [row] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+    if (row === undefined) throw new Error("the post was not claimed");
+    expect(await outbox.beginSend(row)).toBe("voided_by_delete");
+    expect((await outboxRows()).map(({ status }) => status)).toEqual([
+      "voided_by_delete",
+    ]);
+    expect(await post(of, "The summary.")).toBe("undelivered");
+    await client.query("DELETE FROM deleted_sources");
+  });
 
   test("another text is another post, and another session's same text is its own", async () => {
     const of = await session();
@@ -338,20 +444,7 @@ describe("a turn that ended with nothing on its way to the thread", () => {
       locale: "ko",
     });
     const outbox = createPostgresSlackOutboxStore(db);
-    await outbox.enqueue({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      appId: SLACK_APP,
-      installationId: INSTALL,
-      kind: "notice",
-      channelId: "C0ROOM",
-      threadTs: "1700000000.000100",
-      surfaceUserId: "U0MINJI",
-      sessionId: of.sessionId,
-      sessionLinkId: null,
-      body: { text: "Nothing was posted." },
-      dedupeKey: `thread_post_none:${of.sessionId}:1`,
-    });
+    await outbox.enqueue(toOwner(of, `thread_post_none:${of.sessionId}:1`));
     expect(await unposted()).toEqual([]);
     expect(
       (await outbox.claim({ limit: 10, leaseMs: 30_000 })).map((row) => [
@@ -369,6 +462,45 @@ describe("a turn that ended with nothing on its way to the thread", () => {
     await client.query("UPDATE slack_outbox SET status = 'failed'");
     expect(await unposted()).toHaveLength(1);
   });
+
+  test.each([
+    ["Slack never confirmed", "uncertain", "lease_expired", "unconfirmed"],
+    ["Slack refused", "failed", "channel_not_found", "failed"],
+    ["a guest's coming in stopped", "failed", "outsiders_present", "guest"],
+  ])(
+    "a post %s is told of once, however late it ended",
+    async (_name, status, code, end) => {
+      const of = await session();
+      await post(of, "One.");
+      await post(of, "Two.");
+      await ended(of, "status = 'completed'");
+      await client.query(
+        "UPDATE turns SET ended_at = now() - interval '2 hours'",
+      );
+      const {
+        rows: [lost],
+      } = await client.query<{ id: string }>(
+        "UPDATE slack_outbox SET status = $1, error_code = $2 WHERE body ->> 'text' = 'One.' RETURNING id",
+        [status, code],
+      );
+      const id = lost?.id ?? "";
+      expect(await unposted()).toMatchObject([
+        { sessionId: of.sessionId, turn: 1, post: { id, end } },
+      ]);
+      // Nothing is told of while a stopped channel would drop the line.
+      await client.query(
+        "UPDATE surface_bindings SET emergency_stopped_at = now(), emergency_stop_reason = 'test', mode = 'off'",
+      );
+      expect(await unposted()).toEqual([]);
+      await client.query(
+        "UPDATE surface_bindings SET emergency_stopped_at = NULL, emergency_stop_reason = NULL, mode = 'on'",
+      );
+      await createPostgresSlackOutboxStore(db).enqueue(
+        toOwner(of, `thread_post_end:${id}`),
+      );
+      expect(await unposted()).toEqual([]);
+    },
+  );
 
   test("is not told of twice when its person was told the post was held back", async () => {
     const of = await session();
@@ -686,6 +818,69 @@ describe("a post's row when it is claimed", () => {
     expect(await claimed()).toEqual([]);
   });
 
+  test("does not go to a channel another organization shares by then, and its person is told once it is closed", async () => {
+    const of = await session();
+    await post(of, "The summary.");
+    await heard("external");
+    expect(await claimed()).toEqual([]);
+    await outbox().closeUnaddressed();
+    // Closed for good, though nobody shares the channel later.
+    await heard("internal");
+    await outbox().closeUnaddressed();
+    expect(await claimed()).toEqual([]);
+    expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
+      { sessionId: of.sessionId, post: { end: "failed" } },
+    ]);
+  });
+
+  describe("closed by an older image, which knows no such row", () => {
+    const closedByOlder = (age = "1 minute") =>
+      client.query(
+        "UPDATE slack_outbox SET status = 'failed', error_code = 'not_addressed', created_at = now() - $1::interval",
+        [age],
+      );
+    const both = async () => {
+      const of = await session();
+      await post(of, "The summary.");
+      await outbox().enqueue(toOwner(of, `line:${of.sessionId}`));
+      return of;
+    };
+
+    test("a post and a line to its person wait again at the next pass, and nobody is told the post was lost", async () => {
+      await both();
+      await closedByOlder();
+      expect(await unpostedAttachedTurns(db, 10)).toEqual([]);
+      await outbox().closeUnaddressed();
+      expect((await claimed()).map(([kind]) => kind).sort()).toEqual([
+        "notice",
+        "thread_post",
+      ]);
+    });
+
+    test("each waits again when it is written once more", async () => {
+      const of = await both();
+      await closedByOlder();
+      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await outbox().enqueue(toOwner(of, `line:${of.sessionId}`))).toBe(
+        "enqueued",
+      );
+      expect((await outboxRows()).map(({ status }) => status)).toEqual([
+        "pending",
+        "pending",
+      ]);
+    });
+
+    test("a post of more than a day ago does not go any more, and its person is told", async () => {
+      await both();
+      await closedByOlder("25 hours");
+      await outbox().closeUnaddressed();
+      expect(await claimed()).toEqual([]);
+      expect(await unpostedAttachedTurns(db, 10)).toMatchObject([
+        { post: { end: "failed" } },
+      ]);
+    });
+  });
+
   test("of a session attached to no thread never goes, whatever wrote it", async () => {
     const of = await session(false);
     await client.query(
@@ -718,6 +913,21 @@ describe("the way a session posts, worked out again at every call", () => {
       )
     ).rows[0]?.at;
   const SECRET_TEXT = "The salary table: Dana 9,000.";
+  /** A release whose engine judges with auto mode (`permissionModeOf`). */
+  const AUTO_SPEC: SpecSource = {
+    derivation_version: 2,
+    runtime: { kind: "claude_agent_sdk", version: "0.3.319" },
+    connection: {
+      id: "conn-1",
+      kind: "anthropic",
+      endpoint: "https://api.anthropic.com",
+      billing: "per_token",
+    },
+    model: "claude-sonnet-5",
+    permission_mode: "default",
+    tools: [],
+    repository_mode: "none",
+  };
 
   test("after the review switch is turned on, a call of the engine that listed the tool as allowed posts nothing: no post row, one refusal receipt, one line to the requester alone that holds nothing of the text, and its attempt asked to go", async () => {
     const of = await session();
@@ -843,12 +1053,61 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await listed(of)).toBe("review");
     expect(await unmarked(of.sessionId)).toBeNull();
 
+    await approve(of, "The summary.");
     expect(await post(of, "The summary.")).toBe("posted");
 
-    expect((await outboxRows()).map((row) => row.kind)).toEqual([
-      "thread_post",
+    // Read by its person first, so a guest there does not hold it.
+    expect((await outboxRows()).map((row) => [row.kind, row.body])).toEqual([
+      ["thread_post", { text: "The summary.", locale: "ko" }],
     ]);
     expect(await askedToGoAt(of.attemptId)).toBeNull();
+  });
+
+  test("under review a call with no approval of its text by its person posts nothing, and an approval posts once", async () => {
+    const of = await session();
+    await reviewAll(true);
+    expect(await listed(of)).toBe("review");
+
+    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+    await approve(of, "Another text.");
+    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+    await approve(of, SECRET_TEXT, crypto.randomUUID());
+    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+    expect(await outboxRows()).toEqual([]);
+    const receipts = await receiptRows();
+    expect(
+      receipts.map(({ status, result }) => [
+        status,
+        (result as { reason: string }).reason,
+      ]),
+    ).toEqual([["failed", "post_unapproved"]]);
+    expect(JSON.stringify(receipts)).not.toContain("salary");
+
+    await approve(of, SECRET_TEXT);
+    expect(await post(of, SECRET_TEXT)).toBe("posted");
+    // Used up: were the post gone, the same call would need another.
+    await client.query("DELETE FROM slack_outbox");
+    expect(await post(of, SECRET_TEXT)).toBe("unapproved");
+    await client.query("DELETE FROM approval_spends");
+    await client.query("DELETE FROM pending_requests");
+  });
+
+  test("an engine in auto mode is held to an approval under review too", async () => {
+    const of = await session();
+    await client.query(
+      "UPDATE sessions SET spec_source = $2, spec_source_digest = $4, runtime_spec = $3, spec_digest = $4 WHERE id = $1",
+      [
+        of.sessionId,
+        JSON.stringify(AUTO_SPEC),
+        JSON.stringify(deriveRuntimeSpec(AUTO_SPEC)),
+        sha("any"),
+      ],
+    );
+    await reviewAll(true);
+    await listed(of);
+    expect(await post(of, "The summary.")).toBe("unapproved");
+    await approve(of, "The summary.");
+    expect(await post(of, "The summary.")).toBe("posted");
   });
 
   test("a way that turned looser changes nothing for the engine that asks: the switch off again, its call posts and its attempt stays", async () => {

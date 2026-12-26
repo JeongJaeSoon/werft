@@ -3,6 +3,7 @@ import {
   THREAD_POST_REQUEST_TOOL,
   type ThreadPostHold,
 } from "@werft-ai/platform";
+import { redactValue } from "@werft-ai/system";
 import { slackAnswerBlocks, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPrompt } from "./slack-prompts.ts";
 import {
@@ -18,6 +19,7 @@ const SESSION = crypto.randomUUID();
 const VALUE = JSON.stringify({ s: SESSION, r: "toolu_1" });
 const WEB = `https://console.example/sessions/${SESSION}`;
 const REASON = "Names a person's salary";
+const MASKED = "Wi-Fi password: ask the desk\nTwo people join in April";
 const { guard } = slackOutboxGuard({
   kind: "notice",
   channelId: "C0ROOM",
@@ -177,6 +179,15 @@ describe("the card of a call of the post tool", () => {
     const { shown } = cardOf(asked({ text }));
     expect(shown).toEqual(slackAnswerBlocks({ text: guard(text) }) as Block[]);
     expect(JSON.stringify(shown)).not.toContain("<!channel>");
+  });
+
+  test.each([
+    ["with a part hidden from people", redactValue({ text: MASKED })],
+    ["Slack would show nothing of", { text: "**@channel**" }],
+  ])("a post %s gets no button to post it", (_name, input) => {
+    const { blocks, actions } = cardOf(asked(input));
+    expect(actions).toEqual(ON_THE_WEB);
+    expect(JSON.stringify(blocks)).not.toContain(TOO_LONG);
   });
 
   test("an input that is not one text gets no button to post it, and is not called long", () => {

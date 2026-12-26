@@ -76,7 +76,8 @@ export type AccountAskChosen = AskPlace & {
 
 /**
  * A turn of a session attached to a thread that ended with nothing posted
- * there, for the line that tells its person so.
+ * there, or a post of one that did not get there, for the line that tells its
+ * person so.
  */
 export type AttachedTurnUnposted = Pick<
   AskPlace,
@@ -89,7 +90,14 @@ export type AttachedTurnUnposted = Pick<
   | "threadTs"
 > & {
   sessionId: string;
-  turn: number;
+  /** Null for a post made in no turn known. */
+  turn: number | null;
+  /**
+   * The post, when it is one that did not get there: `failed` for good,
+   * `guest` when one had come into the channel, or `unconfirmed` when Slack
+   * never said whether it took it.
+   */
+  post?: { id: string; end: "failed" | "guest" | "unconfirmed" };
   /** Its one reader's own language. */
   locale: UserLocale | null;
 };

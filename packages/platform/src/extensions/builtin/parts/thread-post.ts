@@ -1,4 +1,3 @@
-import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import { z } from "zod";
 import type {
   ThreadPostChannels,
@@ -12,9 +11,8 @@ import {
   werftTool,
 } from "../part.ts";
 
+export { THREAD_POST_REQUEST_TOOL } from "@werft-ai/contracts";
 export const THREAD_POST_TOOL = "post_to_thread";
-/** The post tool as an engine lists it, and as a request about it names it. */
-export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${THREAD_POST_TOOL}`;
 /** The longest text a post takes: what one Slack message holds. */
 export const THREAD_POST_TEXT_MAX = 40_000;
 
@@ -31,11 +29,18 @@ const DELIVERY =
 
 // What the model is told. Fixed sentences: nothing read for the post is in them.
 const SAID: Record<ThreadPostOutcome, string> = {
-  posted: "Posted to the thread.",
+  posted:
+    "Accepted: the text is on its way to the thread. The requester is told if it does not get there.",
   duplicate:
-    "This text was already posted to the thread. It was not posted again.",
+    "This text was accepted for the thread before. It is not posted again.",
   undelivered:
-    "Not posted: this text was sent to the thread before and Slack did not take it. It is not sent again. Tell the requester it was not posted.",
+    "Not posted: this text was accepted before and did not get to the thread. It is not sent again. Tell the requester it was not posted.",
+  unsure:
+    "This text was sent to the thread before, and Slack never confirmed it, so whether it is there is not known. It is not sent again. The requester is told to look.",
+  masked:
+    "Not posted: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part and post that.",
+  unapproved:
+    "Not posted: the requester approves each post of this session, and there is no approval of this text that was not used already.",
   not_attached: "Not posted: this session is attached to no thread to post to.",
   fenced: "Not posted: this run no longer holds the session.",
   external:
@@ -54,13 +59,14 @@ const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
 /**
  * The tool an attached personal session posts its results to its thread
  * with. It is `judged`: the engine's permission stage decides each call (auto
- * mode's classifier, or the requester), and nothing here reads what the text
- * says. What is checked here is the place alone: the session is attached,
- * its thread's channel is not shared with another organization, and the same
- * text was not posted before. And who judges: while the session posts after
- * its requester's review, the tool is listed marked so the engine asks them
- * about every call, and a call of an engine that listed it unmarked posts
- * nothing (the store's `listed` and `post`).
+ * mode's classifier, or the requester), and nothing here judges what the text
+ * says. What is checked here is the place: the session is attached, its
+ * thread's channel is not shared with another organization, and the same text
+ * was not posted before; and that none of the text is hidden from those who
+ * are shown it. And who judges: while the session posts after its requester's
+ * review, the tool is listed marked so the engine asks them about every call,
+ * and a call with no approval of theirs posts nothing (the store's `listed`
+ * and `post`).
  */
 export function threadPostPart(deps: {
   posts: ThreadPostStore;

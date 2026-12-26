@@ -37,21 +37,30 @@ export type ThreadPostTarget = {
 };
 
 /**
- * `duplicate`: the session posted this text to its thread before, and
- * nothing more goes. `undelivered`: the session posted this text before and
- * Slack never took it; a failed send is never sent again, so neither is
- * this. `not_attached`: the session is attached to no thread,
+ * `posted`: the text is queued for the thread. `duplicate`: the session
+ * posted this text to its thread before, and nothing more goes.
+ * `undelivered`: the session posted this text before and it never got to the
+ * thread; a post that ended so is never sent again, so neither is this.
+ * `unsure`: the session posted this text before and Slack never confirmed
+ * it; it is not sent again. `not_attached`: the session is attached to no
+ * thread,
  * or its requester is gone. `fenced`: the attempt no longer runs the session.
  * `external`: another organization shares the thread's channel.
  * `unconfirmed`: Slack never said, or said too long ago, that none does.
  * `unreviewed`: the session posts after its requester's review now, and the
  * attempt's engine listed the tool when it did not, so nobody was asked
- * about this call.
+ * about this call. `masked`: part of the text is hidden wherever a person is
+ * shown it (`redactValue`), so nobody could read all that would be posted.
+ * `unapproved`: the session posts after its requester's review, and no
+ * approval of theirs for this text is left to use.
  */
 export type ThreadPostOutcome =
   | "posted"
   | "duplicate"
   | "undelivered"
+  | "unsure"
+  | "masked"
+  | "unapproved"
   | "not_attached"
   | "fenced"
   | "external"
@@ -82,7 +91,11 @@ export type ThreadPostStore = {
    * attempt listed the tool as `allow` posts nothing once it is `review`
    * (`unreviewed`). That refusal leaves its receipt and one line to the
    * requester alone, which holds nothing of the text, and asks that the
-   * attempt's engine be started again before the session's next turn.
+   * attempt's engine be started again before the session's next turn. Any
+   * other call under `review` uses up one approval the requester gave for
+   * this text. A post no person approved is sent only where nobody is a guest
+   * as it goes. A text part of which is hidden from people is never posted,
+   * and its receipt does not say which part.
    */
   post(input: ThreadPostCall & { text: string }): Promise<ThreadPostOutcome>;
 };

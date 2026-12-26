@@ -55,7 +55,7 @@ export const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
  * requester only, in that thread, while their Slack account in the thread's
  * team is still linked.
  */
-export const ownerOfAttachedThread = (row: SQL) => sql`EXISTS (
+const ownerOfAttachedThread = (row: SQL) => sql`EXISTS (
   SELECT 1 FROM thread_personal_sessions p
   JOIN slack_installations pi ON pi.id = p.installation_id
   JOIN linked_accounts la ON la.workspace_id = p.workspace_id
@@ -75,13 +75,34 @@ export const ownerOfAttachedThread = (row: SQL) => sql`EXISTS (
  * (ThreadPersonalSession) to that very thread: while the attachment stands,
  * and to no other thread or channel.
  */
-export const attachedThreadOf = (row: SQL) => sql`EXISTS (
+const attachedThreadOf = (row: SQL) => sql`EXISTS (
   SELECT 1 FROM thread_personal_sessions p
   WHERE p.session_id = ${row}.session_id
     AND p.installation_id = ${row}.installation_id
     AND p.channel_id = ${row}.channel_id
     AND p.thread_ts = ${row}.thread_ts
 )`;
+
+/**
+ * Outbox row `row`'s channel is known to be shared with another organization.
+ * What is not known is asked of Slack as the row is sent.
+ */
+const sharedOutside = (row: SQL) => sql`EXISTS (
+  SELECT 1 FROM surface_bindings b
+  WHERE b.surface = 'slack' AND b.agent_id = ${row}.agent_id
+    AND b.external_surface_id = ${row}.channel_id AND b.revoked_at IS NULL
+    AND b.surface_kind IS DISTINCT FROM 'dm' AND b.external_shared
+)`;
+
+/**
+ * Whether outbox row `row`, of a session with no link, goes: only one of a
+ * session attached to a thread (ThreadPersonalSession). Its posts go to that
+ * thread, and any other line to its requester alone.
+ */
+export const attachedRowGoes = (row: SQL) => sql`CASE ${row}.kind
+  WHEN 'thread_post' THEN ${attachedThreadOf(row)} AND NOT ${sharedOutside(row)}
+  WHEN 'notice' THEN ${ownerOfAttachedThread(row)}
+  ELSE false END`;
 
 /** SurfaceOutboxStore.unpromptedOwnerRequests. */
 export async function unpromptedOwnerRequests(

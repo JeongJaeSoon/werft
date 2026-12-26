@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  givenSubjectSchema,
   parseRequestId,
   slackAccountUsedLine,
   slackOwnAccountText,
@@ -9,10 +10,14 @@ import {
 import {
   personalPostMode,
   type StoredSourceSet,
+  THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TOOL,
   type ThreadPostMode,
+  type ThreadPostOutcome,
   type ThreadPostStore,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
+import { redactValue } from "@werft-ai/system";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -33,8 +38,10 @@ import {
   requestAttemptRelaunch,
   runningTurnId,
   sessionsJoined,
+  spendCallApproval,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
 
@@ -176,6 +183,61 @@ async function madeOf(
   };
 }
 
+/** What became of the same text posted before; null when it was not. */
+async function postedBefore(
+  tx: Database,
+  dedupeKey: string,
+): Promise<ThreadPostOutcome | null> {
+  const [earlier] = await tx
+    .select({ status: slackOutbox.status })
+    .from(slackOutbox)
+    .where(eq(slackOutbox.dedupeKey, dedupeKey));
+  switch (earlier?.status) {
+    case undefined:
+      return null;
+    case "uncertain":
+      return "unsure";
+    case "failed":
+      if ((await reopenClosedByOlderImage(tx, dedupeKey)) === 0) {
+        return "undelivered";
+      }
+      await wakeSlack(tx, "outbox");
+      return "posted";
+    case "voided_by_delete":
+      return "undelivered";
+    default:
+      return "duplicate";
+  }
+}
+
+/**
+ * Whether the session's requester approved this very text, which uses the
+ * approval up. One kept for later calls approves none of them: each post is
+ * read before it goes.
+ */
+async function requesterApproved(
+  tx: Database,
+  to: AttachedThread,
+  call: { sessionId: string; attemptId: string; text: string },
+): Promise<boolean> {
+  const approval = await spendCallApproval(tx, {
+    sessionId: call.sessionId,
+    attemptId: call.attemptId,
+    tool: THREAD_POST_REQUEST_TOOL,
+    inputHash: approvalInputHash(THREAD_POST_REQUEST_TOOL, {
+      text: call.text,
+    }),
+    askedInAuto: true,
+  });
+  if (approval.kind !== "spent") return false;
+  const giver = givenSubjectSchema.safeParse(approval.allow.subject);
+  if (!giver.success) return false;
+  const { actor_user_id, principal } = giver.data;
+  const userId =
+    actor_user_id ?? (principal?.kind === "user" ? principal.id : null);
+  return userId === to.requesterUserId;
+}
+
 /**
  * The one line a held-back post leaves its requester, to them alone in the
  * thread and once for the attempt's turn. Nothing of the text is in it.
@@ -281,47 +343,37 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           channel_id: to.channelId,
           thread_ts: to.threadTs,
         };
+        const refuse = (reason: string, message: string) =>
+          insertRequestReceipt(tx, {
+            ...receipt,
+            id: refusalId([attemptId, turnId, reason]),
+            status: "failed",
+            result: { ...result, reason },
+            error: { code: "FORBIDDEN", message },
+          }).onConflictDoNothing();
         // Read here, in the post's own transaction: a channel another
         // organization came to share since the request takes no post.
         const place = await sessionSlackPlace(tx, { ...to, sessionId });
         if (place !== "internal") {
           const refused = place === "external" ? "external" : "unconfirmed";
-          const reason = `thread_place_${refused}`;
-          await insertRequestReceipt(tx, {
-            ...receipt,
-            id: refusalId([attemptId, turnId, reason]),
-            status: "failed",
-            result: { ...result, reason },
-            error: {
-              code: "FORBIDDEN",
-              message:
-                refused === "external"
-                  ? "The thread's channel is shared with another organization"
-                  : "Slack did not confirm that the thread's channel is not shared with another organization",
-            },
-          }).onConflictDoNothing();
+          await refuse(
+            `thread_place_${refused}`,
+            refused === "external"
+              ? "The thread's channel is shared with another organization"
+              : "Slack did not confirm that the thread's channel is not shared with another organization",
+          );
           return refused;
         }
+        const mode = await postModeNow(tx, to);
         // The way the session posts, worked out again at every call. The
         // attempt's engine listed the tool unmarked and keeps that entry, so
         // nobody was asked about this call: once the session posts after
         // review, it posts nothing, whatever the turn or the text.
-        if (
-          to.unmarkedAttemptId === attemptId &&
-          (await postModeNow(tx, to)) === "review"
-        ) {
-          const reason = "post_unreviewed";
-          await insertRequestReceipt(tx, {
-            ...receipt,
-            id: refusalId([attemptId, turnId, reason]),
-            status: "failed",
-            result: { ...result, reason },
-            error: {
-              code: "FORBIDDEN",
-              message:
-                "The session's posts wait for its requester's review, and nobody was asked about this call",
-            },
-          }).onConflictDoNothing();
+        if (to.unmarkedAttemptId === attemptId && mode === "review") {
+          await refuse(
+            "post_unreviewed",
+            "The session's posts wait for its requester's review, and nobody was asked about this call",
+          );
           await tellRequesterUnreviewed(tx, to, {
             sessionId,
             attemptId,
@@ -329,7 +381,26 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           });
           return "unreviewed";
         }
+        // What a person is shown of a call is this redacted copy: with a part
+        // of it hidden, nobody can read all that would be posted.
+        if (redactValue({ text: input.text }).text !== input.text) {
+          await refuse(
+            "post_masked",
+            "Part of the text is hidden from the people it is shown to",
+          );
+          return "masked";
+        }
         const dedupeKey = threadPostDedupeKey({ ...to, ...input });
+        const before = await postedBefore(tx, dedupeKey);
+        if (before !== null) return before;
+        const reviewed = await requesterApproved(tx, to, input);
+        if (mode === "review" && !reviewed) {
+          await refuse(
+            "post_unapproved",
+            "The session's posts wait for its requester's review, and no approval of this text is left to use",
+          );
+          return "unapproved";
+        }
         const made = await madeOf(tx, to, { sessionId, turnId });
         const [row] = await tx
           .insert(slackOutbox)
@@ -350,6 +421,9 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
               text: input.text,
               ...made.foot,
               ...(to.locale === null ? {} : { locale: to.locale }),
+              // Nobody read it first: a guest who comes in before it is
+              // sent stops it.
+              ...(reviewed ? {} : { members_only: true as const }),
             },
             sources: made.sources,
             sourcesTurn: turnId === null ? null : Number(turnId),
@@ -357,15 +431,8 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           })
           .onConflictDoNothing({ target: slackOutbox.dedupeKey })
           .returning({ id: slackOutbox.id });
-        if (!row) {
-          // Pending, sending or uncertain may yet be (or be) in the thread;
-          // a failed row is the outbox's end and is never sent again.
-          const [earlier] = await tx
-            .select({ status: slackOutbox.status })
-            .from(slackOutbox)
-            .where(eq(slackOutbox.dedupeKey, dedupeKey));
-          return earlier?.status === "failed" ? "undelivered" : "duplicate";
-        }
+        // Another call queued it meanwhile.
+        if (!row) return "duplicate";
         await insertRequestReceipt(tx, {
           ...receipt,
           id: randomUUID(),

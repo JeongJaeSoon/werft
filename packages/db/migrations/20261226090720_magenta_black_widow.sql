@@ -8,9 +8,11 @@
 -- VALID, dropped first in the same statement so no write lands between, then
 -- validated in a statement of its own. The ALTERs would queue writers behind
 -- them while they wait on another session's lock, so that wait ends. An older
--- image leaves a thread_post row pending. No image before this one writes a
--- question, so the unique index finds no pair. Every statement may run again
--- after a failure part way.
+-- image sends no thread_post row and closes it as not_addressed, with the lines
+-- to its session's requester; this image has those of the last day wait again,
+-- and tells the requester of an older post. The outbox's new index finds both.
+-- No image before this one writes a question, so the unique index finds no
+-- pair. Every statement may run again after a failure part way.
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "attempts" ADD COLUMN IF NOT EXISTS "relaunch_requested_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "thread_personal_sessions" ADD COLUMN IF NOT EXISTS "unmarked_attempt_id" text;--> statement-breakpoint
@@ -28,4 +30,6 @@ DROP INDEX CONCURRENTLY IF EXISTS "mcp_account_asks_turn_server_idx";--> stateme
 CREATE UNIQUE INDEX CONCURRENTLY "mcp_account_asks_turn_server_idx" ON "mcp_account_asks" USING btree ("session_id","turn_sequence","server_id");--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "mcp_account_asks_todo_idx";--> statement-breakpoint
 CREATE INDEX CONCURRENTLY "mcp_account_asks_todo_idx" ON "mcp_account_asks" USING btree ("opened_at") WHERE "mcp_account_asks"."state" = 'needed' OR ("mcp_account_asks"."state" = 'chosen' AND "mcp_account_asks"."carried_out_at" IS NULL);--> statement-breakpoint
-DROP INDEX CONCURRENTLY IF EXISTS "mcp_account_asks_session_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "mcp_account_asks_session_idx";--> statement-breakpoint
+DROP INDEX CONCURRENTLY IF EXISTS "slack_outbox_attached_end_idx";--> statement-breakpoint
+CREATE INDEX CONCURRENTLY "slack_outbox_attached_end_idx" ON "slack_outbox" USING btree ("created_at") WHERE "slack_outbox"."session_link_id" IS NULL AND "slack_outbox"."kind" IN ('thread_post', 'notice') AND "slack_outbox"."status" IN ('failed', 'uncertain');

@@ -15,7 +15,7 @@ import {
   slackMcpAskCard,
 } from "./slack-account-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { sessionUrl } from "./slack-outbox-render.ts";
+import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 
 /** How long a channel Slack says nothing of is asked about again. */
@@ -43,7 +43,8 @@ const lineOf = (text: string) => ({
  * what they chose where the press that chose it could not. One who chose
  * here before is not asked again: an allowed server goes on in their own
  * session, a declined one gets a line that says so. So does one whose own
- * session ended a turn with nothing posted.
+ * session ended a turn with nothing posted, or whose post did not get to the
+ * thread.
  */
 export function createSlackAccountAskPass(deps: {
   store: Pick<
@@ -92,17 +93,27 @@ export function createSlackAccountAskPass(deps: {
 
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
     const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
+    const locale = turn.locale ?? DEFAULT_USER_LOCALE;
+    const said = lineOf(
+      turn.post?.end === "unconfirmed"
+        ? SLACK_OUTBOX_MESSAGES[locale].uncertain
+        : slackOwnAccountText(
+            locale,
+            turn.post === undefined
+              ? "silent"
+              : turn.post.end === "guest"
+                ? "changed"
+                : "dropped",
+            web === undefined ? {} : { web },
+          ),
+    );
     await deps.outbox.enqueue({
-      ...alone(
-        turn,
-        lineOf(
-          slackOwnAccountText(turn.locale ?? DEFAULT_USER_LOCALE, "silent", {
-            ...(web === undefined ? {} : { web }),
-          }),
-        ),
-      ),
+      ...alone(turn, said),
       sessionLinkId: null,
-      dedupeKey: `thread_post_none:${turn.sessionId}:${turn.turn}`,
+      dedupeKey:
+        turn.post === undefined
+          ? `thread_post_none:${turn.sessionId}:${turn.turn}`
+          : `thread_post_end:${turn.post.id}`,
     });
   }
 

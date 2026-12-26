@@ -225,7 +225,12 @@ describe("the post tool of the werft server", () => {
   test("posts the text as given, for the grant's session and attempt, and says so", async () => {
     const { call, posted, asked } = posting();
     expect(await call({ text: "  The **summary**.\n" })).toEqual({
-      content: [{ type: "text", text: "Posted to the thread." }],
+      content: [
+        {
+          type: "text",
+          text: "Accepted: the text is on its way to the thread. The requester is told if it does not get there.",
+        },
+      ],
     });
     expect(posted).toEqual([
       {
@@ -238,6 +243,20 @@ describe("the post tool of the werft server", () => {
     // A channel Slack lately said is not shared is not asked about again.
     expect(asked).toEqual([]);
   });
+
+  test.each([
+    ["unsure", "whether it is there is not known"],
+    ["masked", "Write it again without that part"],
+    ["unapproved", "there is no approval of this text"],
+  ] as const)(
+    "a post the store answers with %s is told as no post, with why",
+    async (outcome, why) => {
+      const result = await posting({ outcome }).call({ text: "The summary." });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain(why);
+      expect(result.content[0]?.text).not.toContain("Accepted");
+    },
+  );
 
   test("takes no thread, channel or session: such an argument is refused, and nothing is posted", async () => {
     for (const extra of [
@@ -340,20 +359,20 @@ describe("the post tool of the werft server", () => {
       content: [
         {
           type: "text",
-          text: "This text was already posted to the thread. It was not posted again.",
+          text: "This text was accepted for the thread before. It is not posted again.",
         },
       ],
     });
   });
 
-  test("the same text again, after Slack never took it, is told as not posted, with an error", async () => {
+  test("the same text again, of a post that never got there, is told as not posted, with an error", async () => {
     const { call } = posting({ outcome: "undelivered" });
     expect(await call({ text: "hello" })).toEqual({
       isError: true,
       content: [
         {
           type: "text",
-          text: "Not posted: this text was sent to the thread before and Slack did not take it. It is not sent again. Tell the requester it was not posted.",
+          text: "Not posted: this text was accepted before and did not get to the thread. It is not sent again. Tell the requester it was not posted.",
         },
       ],
     });

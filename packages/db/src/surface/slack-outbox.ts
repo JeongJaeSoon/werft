@@ -140,6 +140,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
+import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -214,9 +215,8 @@ import {
   workReportsOf,
 } from "./slack-outbox-entry.ts";
 import {
-  attachedThreadOf,
+  attachedRowGoes,
   conversationScopeOf,
-  ownerOfAttachedThread,
   unpromptedOwnerRequests,
 } from "./slack-owner-prompts.ts";
 import {
@@ -362,12 +362,7 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  -- A session attached to a thread has no link (ThreadPersonalSession): its
-  -- posts go to that thread, and any other line to its requester alone.
-  )) OR (${row}.session_link_id IS NULL AND CASE ${row}.kind
-    WHEN 'thread_post' THEN ${attachedThreadOf(row)}
-    WHEN 'notice' THEN ${ownerOfAttachedThread(row)}
-    ELSE false END))
+  )) OR (${row}.session_link_id IS NULL AND ${attachedRowGoes(row)}))
 )`;
 };
 
@@ -896,7 +891,11 @@ export function createPostgresSlackOutboxStore(
           .values({ ...values, ...place, sources, id: randomUUID() })
           .onConflictDoNothing({ target: t.dedupeKey })
           .returning({ id: t.id });
-        return row ? "enqueued" : "duplicate";
+        return row ||
+          (input.kind === "notice" &&
+            (await reopenClosedByOlderImage(tx, input.dedupeKey)) > 0)
+          ? "enqueued"
+          : "duplicate";
       });
     },
 
@@ -1994,6 +1993,7 @@ export function createPostgresSlackOutboxStore(
     async closeUnaddressed() {
       await detachLinks(db);
       return db.transaction(async (tx) => {
+        await reopenClosedByOlderImage(tx);
         const late = lateAnswer(
           outboxRow('"slack_outbox"'),
           expression(sql`"slack_outbox".session_id`),
@@ -2009,7 +2009,7 @@ export function createPostgresSlackOutboxStore(
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
             ) THEN ${SLACK_OUTBOX_APP_DELETED}
             WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
-            ELSE 'not_addressed' END`,
+            ELSE ${closedAs(outboxRow('"slack_outbox"'))} END`,
             // Kept on the row, as the event itself may be archived.
             body: sql`${t.body} || jsonb_strip_nulls(
               jsonb_build_object('late_event_id', ${late}::text))`,

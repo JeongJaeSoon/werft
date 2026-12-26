@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
+import {
+  type SessionEvent,
+  THREAD_POST_REQUEST_TOOL,
+  type TurnCompactionReport,
+} from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -684,6 +688,19 @@ class ClaudeContractRun implements AgentRun {
         behavior: "deny",
         message:
           "The AskUserQuestion arguments are not a question that can be shown",
+      };
+    }
+    // An allow posts the text as the model wrote it, and the person would be
+    // shown it with a part hidden: they are not asked, and nothing is posted.
+    if (
+      request.tool === THREAD_POST_REQUEST_TOOL &&
+      view.kind === "permission" &&
+      approvalInputHash(request.tool, view.display) !== inputHash
+    ) {
+      return {
+        behavior: "deny",
+        message:
+          "Not posted, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part and post that.",
       };
     }
     // What the person is offered is the redacted copy; what the engine is

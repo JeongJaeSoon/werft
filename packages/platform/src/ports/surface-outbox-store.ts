@@ -423,8 +423,9 @@ export type SurfaceOutboxBody = {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send.
+   * other than its own, and on a `thread_post` no person approved: it goes up
+   * only where nobody is a guest or of another organization, judged at each
+   * try to send.
    */
   members_only?: true;
   /**
