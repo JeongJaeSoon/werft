@@ -38,6 +38,7 @@ function handing(
       text: JSON.stringify({ posts: [{ text: found }] }),
     }),
     decisionTool: async () => ({ outcome: "accepted" }),
+    followUpTool: async () => ({ outcome: "none_set" }),
     waitTool: async () => ({ outcome: "none_set" }),
     scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
     async handoffTool(of, call) {

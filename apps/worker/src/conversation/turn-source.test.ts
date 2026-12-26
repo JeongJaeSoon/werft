@@ -125,6 +125,7 @@ describe("HttpConversationTurnSource", () => {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "follow_up_tools",
           "wait_tools",
           "scheduled_work_tools",
           "handoff_tools",

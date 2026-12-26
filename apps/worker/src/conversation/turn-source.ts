@@ -7,6 +7,7 @@ import {
   type CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
+  type ConversationFollowUpToolResponse,
   type ConversationHandoffToolResponse,
   type ConversationReadTool,
   type ConversationReadToolResponse,
@@ -27,6 +28,10 @@ import type {
   CONVERSATION_WAIT_TOOL,
   ConversationWaitToolArgs,
 } from "@werft-ai/contracts/conversation-waits";
+import type {
+  FOLLOW_UP_TOOL,
+  FollowUpToolArgs,
+} from "@werft-ai/contracts/follow-ups";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { isTransientStatus } from "../gateway-client.ts";
 import { messageOf } from "../message-of.ts";
@@ -34,8 +39,9 @@ import { messageOf } from "../message-of.ts";
 /** A repository read tool the control host serves now, by name. */
 export type ConversationRepositoryReadToolName =
   (typeof CONVERSATION_TURN_REPOSITORY_READ_TOOLS)[number];
-/** A tool a person's turn acts with before its decision, by name. */
+/** A tool a turn acts with before its decision, by name. */
 export type ConversationActingTool =
+  | typeof FOLLOW_UP_TOOL
   | typeof CONVERSATION_WAIT_TOOL
   | typeof SCHEDULED_WORK_TOOL;
 /** One read call: a read tool takes no argument, the others their own. */
@@ -83,6 +89,12 @@ export interface ConversationTurnSource {
     decision: ConversationDecision,
     signal: AbortSignal,
   ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }>;
+  /** One follow-up tool call, as readTool. */
+  followUpTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: FollowUpToolArgs,
+    signal: AbortSignal,
+  ): Promise<ConversationFollowUpToolResponse | { outcome: "turn_not_held" }>;
   /** One wait tool call, as readTool. */
   waitTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
@@ -191,6 +203,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "follow_up_tools",
           "wait_tools",
           "scheduled_work_tools",
           "handoff_tools",
@@ -255,6 +268,14 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     return this.callTool("/decision-tool", turn, { decision }, signal);
   }
 
+  async followUpTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: FollowUpToolArgs,
+    signal: AbortSignal,
+  ): Promise<ConversationFollowUpToolResponse | { outcome: "turn_not_held" }> {
+    return this.callTool("/follow-up-tool", turn, { args }, signal);
+  }
+
   async waitTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
     args: ConversationWaitToolArgs,
@@ -285,6 +306,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     Path extends
       | "/read-tool"
       | "/decision-tool"
+      | "/follow-up-tool"
       | "/wait-tool"
       | "/scheduled-work-tool"
       | "/handoff-tool",

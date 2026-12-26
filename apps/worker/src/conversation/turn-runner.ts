@@ -16,10 +16,10 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
-  FOLLOW_UP_WAKING,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   AgentInputAttachment,
   RuntimeModule,
@@ -85,10 +85,13 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
-/** The tools a person's turn acts with before it decides, as far as named. */
+/** The tools a turn acts with before it decides, as far as named. */
 export const turnActingTools = (
   turn: ConversationRuntimeTurn,
 ): ConversationActingTool[] => [
+  ...(turn.follow_up_tools?.includes(FOLLOW_UP_TOOL)
+    ? ([FOLLOW_UP_TOOL] as const)
+    : []),
   ...(turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL)
     ? ([CONVERSATION_WAIT_TOOL] as const)
     : []),
@@ -128,6 +131,9 @@ export const CONVERSATION_TURN_INSTRUCTIONS =
 export const UNCALLED_TURN_INSTRUCTIONS =
   "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
+/** The same for a turn that may set one more look at its thread. */
+export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
+
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
@@ -159,20 +165,21 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
   ]);
 
 /**
- * What a turn that can answer is told of a later time while nothing wakes it
- * at one: to promise no such thing, and what to do instead, naming only the
- * tools in `tools`. Null once follow-ups are woken, for a turn that only
+ * What a turn that can answer is told of a later time when it was not given
+ * the follow-up tool: to promise no such thing, and what to do instead, naming
+ * only the tools in `tools`. Null for a turn with that tool, for one that only
  * works or stays quiet, and for one nobody called, which is told its own
  * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
-export function laterInstructions(
-  tools: readonly string[],
-  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
-): string | null {
+export function laterInstructions(tools: readonly string[]): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
   const drafts = has("propose_routine");
-  if (waking === "on" || !has("reply") || (has("propose_task") && !drafts)) {
+  if (
+    has(FOLLOW_UP_TOOL) ||
+    !has("reply") ||
+    (has("propose_task") && !drafts)
+  ) {
     return null;
   }
   return [
@@ -200,7 +207,13 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
     ...(later === null ? [] : [{ text: later }]),
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")
-      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      ? [
+          {
+            text: turnActingTools(turn).includes(FOLLOW_UP_TOOL)
+              ? UNCALLED_FOLLOW_UP_INSTRUCTIONS
+              : UNCALLED_TURN_INSTRUCTIONS,
+          },
+        ]
       : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []

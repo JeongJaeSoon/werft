@@ -37,10 +37,19 @@ import {
   conversationWaitToolArgsSchema,
 } from "@werft-ai/contracts/conversation-waits";
 import {
+  FOLLOW_UP_TOOL,
+  followUpToolArgsSchema,
+} from "@werft-ai/contracts/follow-ups";
+import {
   conversationRepositoryReadSchema,
   REPOSITORY_PATH_CHARS,
 } from "@werft-ai/contracts/repository-reads";
 import type { LocalTool, LocalToolServer } from "@werft-ai/runtime-core";
+import {
+  FOLLOW_UP_TOOL_DESCRIPTION,
+  FOLLOW_UP_TOOL_INPUT_SCHEMA,
+  followUpToolAnswer,
+} from "./follow-up-tool.ts";
 import {
   SCHEDULED_WORK_TOOL_DESCRIPTION,
   SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
@@ -508,6 +517,7 @@ export class ConversationTools {
       ConversationTurnSource,
       | "readTool"
       | "decisionTool"
+      | "followUpTool"
       | "waitTool"
       | "scheduledWorkTool"
       | "handoffTool"
@@ -604,21 +614,24 @@ export class ConversationTools {
       inputSchema: DECISION_INPUT_SCHEMAS[tool],
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
-    const acts: LocalTool[] = acting.map((tool) =>
-      tool === CONVERSATION_WAIT_TOOL
-        ? {
-            name: tool,
-            description: WAIT_TOOL_DESCRIPTION,
-            inputSchema: WAIT_TOOL_INPUT_SCHEMA,
-            call: (signal, input) => this.wait(key, input, signal),
-          }
-        : {
-            name: tool,
-            description: SCHEDULED_WORK_TOOL_DESCRIPTION,
-            inputSchema: SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
-            call: (signal, input) => this.scheduledWork(key, input, signal),
-          },
-    );
+    const act: Record<ConversationActingTool, Omit<LocalTool, "name">> = {
+      [FOLLOW_UP_TOOL]: {
+        description: FOLLOW_UP_TOOL_DESCRIPTION,
+        inputSchema: FOLLOW_UP_TOOL_INPUT_SCHEMA,
+        call: (signal, input) => this.followUp(key, input, signal),
+      },
+      [CONVERSATION_WAIT_TOOL]: {
+        description: WAIT_TOOL_DESCRIPTION,
+        inputSchema: WAIT_TOOL_INPUT_SCHEMA,
+        call: (signal, input) => this.wait(key, input, signal),
+      },
+      [SCHEDULED_WORK_TOOL]: {
+        description: SCHEDULED_WORK_TOOL_DESCRIPTION,
+        inputSchema: SCHEDULED_WORK_TOOL_INPUT_SCHEMA,
+        call: (signal, input) => this.scheduledWork(key, input, signal),
+      },
+    };
+    const acts: LocalTool[] = acting.map((name) => ({ name, ...act[name] }));
     const handing: LocalTool[] = handoffs.map(
       ({ name, description, input_schema: inputSchema }) => ({
         name,
@@ -629,7 +642,7 @@ export class ConversationTools {
     );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-9:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-10:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}`,
       tools: [
         ...reads,
         ...repositories,
@@ -690,6 +703,47 @@ export class ConversationTools {
       );
     }
     return this.read(key, { tool, args: parsed.data.args }, signal);
+  }
+
+  private async followUp(
+    key: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const turn = this.held.get(key);
+    if (turn === undefined) {
+      return { text: "No turn is running in this session.", isError: true };
+    }
+    const parsed = followUpToolArgsSchema.safeParse(input);
+    if (!parsed.success) {
+      return invalidCall(
+        FOLLOW_UP_TOOL,
+        parsed.error.issues.map((issue) => issue.path),
+      );
+    }
+    const args = parsed.data;
+    const told = this.told.get(key);
+    // As a wait's note: it outlives the turn, and people see it.
+    if (
+      args.action === "set" &&
+      told !== undefined &&
+      copiesMessage(args.note, told.found, told.said)
+    ) {
+      return {
+        text: `Not set: \`note\` copies ${COPIED_TEXT_RUN} characters or more in a row of a post search_channels found. Write it in your own words and call ${FOLLOW_UP_TOOL} again.`,
+        isError: true,
+      };
+    }
+    try {
+      return followUpToolAnswer(
+        await this.source.followUpTool(turn, args, signal),
+      );
+    } catch {
+      return {
+        text: `The call did not arrive, so it may not be done; call ${FOLLOW_UP_TOOL} again.`,
+        isError: true,
+      };
+    }
   }
 
   private async wait(

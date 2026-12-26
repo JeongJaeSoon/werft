@@ -38,6 +38,7 @@ function waiting(answer: () => Answer = () => ({ outcome: "none_set" })) {
       text: JSON.stringify({ posts: [{ text: found }] }),
     }),
     decisionTool: async () => ({ outcome: "accepted" }),
+    followUpTool: async () => ({ outcome: "none_set" }),
     async waitTool(of, args) {
       calls.push({ of, args });
       return answer();
