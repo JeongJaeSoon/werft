@@ -5349,7 +5349,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getMonitoring",
     tag: "Installation settings",
     summary: "Where the server's logs, metrics and traces are sent",
-    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment and nobody has saved another. The connection is the whole installation's.`,
+    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment, still to that address, and sends traces alone. The connection is the whole installation's.`,
     auth: "session",
     success: {
       status: 200,

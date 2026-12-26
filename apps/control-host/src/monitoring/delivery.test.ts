@@ -11,6 +11,7 @@ import {
   partialSuccess,
 } from "../testing/monitoring.ts";
 import type { Delivery, Receiver } from "./delivery.ts";
+import { headersOfLine } from "./destinations.ts";
 import { environmentCollector } from "./environment.ts";
 
 const BODY = new Uint8Array([1, 2, 3]);
@@ -445,8 +446,16 @@ describe("the collector the environment names", () => {
       {
         ...carried,
         environmentUrl: null,
-        credential: { headers: { Authorization: "Bearer other" } },
+        credential: { headers: { Authorization: "Bearer typed" } },
       },
+      "traces",
+      BODY,
+      "w1",
+    );
+    await deliver(
+      receiver(custom("https://collector.example.com/elsewhere"), {
+        credential: { headers: { Authorization: "Bearer other" } },
+      }),
       "traces",
       BODY,
       "w1",
@@ -461,7 +470,18 @@ describe("the collector the environment names", () => {
       ["tenant-install", "k1"],
       ["tenant-install", "stored"],
       ["tenant-install", "k1"],
+      // Typed in the console, at the environment's own address.
+      ["tenant-w1", undefined],
       [undefined, undefined],
     ]);
   });
+});
+
+test("[보안] a typed header may not be one the request itself is made of", () => {
+  for (const name of ["Host", "host", "Content-Length", "Transfer-Encoding"])
+    expect([name, headersOfLine(`${name}: other.example`)]).toEqual([
+      name,
+      null,
+    ]);
+  expect(headersOfLine("X-Key: k")).toEqual({ "X-Key": "k" });
 });

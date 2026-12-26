@@ -189,15 +189,49 @@ test("the environment's collector is carried over once, with traces alone, and n
   expect(await store.read()).toBeNull();
 });
 
-test("a connection saved in the console is no longer the environment's", async () => {
+test("a carried connection stays the environment's while its address does and its credential was not taken off", async () => {
+  const url = "http://otel-collector:4318/v1/traces";
+  const there = target("http://otel-collector:4318");
+  await store.carry({ target: there, url, headers: null });
+  const after = async (
+    change: Partial<Parameters<MonitoringStore["save"]>[0]>,
+  ) => {
+    const ifRevision = await revision();
+    expect(await save({ target: there, ifRevision, ...change })).toBe("saved");
+    return (await store.read())?.environmentUrl;
+  };
+  expect(await after({ signals: ["traces", "logs"] })).toBe(url);
+  // Taken off, the environment's own may not be sent in its stead.
+  expect(await after({ credential: null })).toBeNull();
+});
+
+test("one sent to another address is the environment's no more, nor when it comes back", async () => {
+  const there = target("http://otel-collector:4318");
   await store.carry({
-    target: target("http://otel-collector:4318"),
+    target: there,
     url: "http://otel-collector:4318/v1/traces",
     headers: null,
   });
+  for (const next of [target("http://elsewhere:4318"), there]) {
+    await save({ target: next, ifRevision: await revision() });
+    expect((await store.read())?.environmentUrl).toBeNull();
+  }
+});
+
+test("a carried connection with no credential keeps none, and stays the environment's", async () => {
+  const there = target("http://otel-collector:4318");
+  const url = "http://otel-collector:4318/v1/traces";
+  await store.carry({ target: there, url, headers: null });
   expect((await store.open())?.credential).toBeNull();
-  await save({ credential: "keep", ifRevision: await revision() });
-  expect((await store.read())?.environmentUrl).toBeNull();
+  await save({
+    target: there,
+    credential: "keep",
+    ifRevision: await revision(),
+  });
+  expect(await store.open()).toMatchObject({
+    credential: null,
+    environmentUrl: url,
+  });
 });
 
 test("with no workspace yet, nothing is carried and a later start may", async () => {

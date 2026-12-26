@@ -333,7 +333,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `TRACE_INSTALL_TENANT` | なし | ワークスペースなし span のテナント値 |
 | `TRACE_TENANT_HEADERS_FILE` | なし | ワークスペース別ヘッダー JSON ファイル（mode `600` 必須、最優先） |
 
-`TRACE_TENANT_*` のヘッダーは、接続のアドレスが `OTEL_EXPORTER_OTLP_*` のアドレスと同じときだけ付きます。コンソールでアドレスを変えた後も使うには、環境変数のアドレスも新しいアドレスに合わせます。
+`TRACE_TENANT_*` のヘッダーは、接続のアドレスが `OTEL_EXPORTER_OTLP_*` のアドレスと同じときだけ付きます。トークンや送信項目だけを変えて保存してもそのまま付き、テスト送信にも同じように付きます。コンソールでアドレスを変えた後も使うには、環境変数のアドレスも新しいアドレスに合わせます。
 
 `TRACE_TENANT_HEADERS_FILE` の形式（秘密値のためリポジトリに置かない）：
 

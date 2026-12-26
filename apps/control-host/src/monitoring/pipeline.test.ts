@@ -179,9 +179,9 @@ test("the environment's collector is sent each workspace's spans apart, under it
     TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
     TRACE_INSTALL_TENANT: "install",
   });
-  for (const environmentUrl of [environment?.storedUrl ?? null, null]) {
+  for (const endpoint of [ENDPOINT, `${ENDPOINT}/other`]) {
     const { net, tracer, pipeline, start } = process(
-      connectionOf(["traces"], { environmentUrl }),
+      connectionOf(["traces"], { target: { destination: "custom", endpoint } }),
       environment,
     );
     await start();
@@ -197,9 +197,9 @@ test("the environment's collector is sent each workspace's spans apart, under it
         async () => {},
       );
     await pipeline.close();
-    // One saved in the console is one address for all, with no such header.
+    // Another address is one for all, with no such header.
     expect(net.received.map(({ headers }) => headers["x-scope-orgid"])).toEqual(
-      environmentUrl === null ? [undefined] : ["w1", "w2", "install"],
+      endpoint === ENDPOINT ? ["w1", "w2", "install"] : [undefined],
     );
   }
 });

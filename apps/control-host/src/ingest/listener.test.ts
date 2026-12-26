@@ -4,6 +4,7 @@ import {
   type IngestSizes,
   type LogRecord,
   type OtlpResource,
+  otlpLogOf,
   turnTraceId,
 } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
@@ -1324,12 +1325,38 @@ describe("log lines", () => {
     const [record, resource] = lines[0] ?? [];
     expect(record).toMatchObject({
       message: SAID,
-      fields: { prompt: SAID },
       session_id: "forged-session",
     });
     expect(resource).toMatchObject({
       "service.name": "werft-scheduler",
       "service.instance.id": instance,
+    });
+  });
+
+  test("[보안] what a worker wrote goes out in no field or error of another process's line", async () => {
+    const { handler, lines } = setup({ services: { own: "werft-scheduler" } });
+    const theirs = line({ message: "Execution resource failed" });
+    const body = line({
+      message: "Execution resource failed",
+      error: {
+        kind: "Error",
+        message: theirs,
+        stack: theirs,
+        source: SAID,
+        source_code: SAID,
+        causes: [{ kind: SAID, message: theirs }],
+      },
+      fields: { log_tail: theirs, exit_code: 1, nested: { tail: SAID } },
+    });
+    expect((await handler(postLines(body, "own"))).status).toBe(204);
+    const [record, resource] = lines[0] ?? [];
+    if (record === undefined || resource === undefined)
+      throw new Error("no line was taken");
+    const sent = otlpLogOf(record, resource);
+    expect(JSON.stringify(sent)).not.toContain(SAID);
+    expect(sent).toMatchObject({
+      body: "Execution resource failed",
+      attributes: { "werft.exit_code": 1, "exception.type": "Error" },
     });
   });
 

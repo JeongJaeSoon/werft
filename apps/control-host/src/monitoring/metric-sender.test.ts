@@ -267,3 +267,46 @@ test("what one process alone counts is sent each minute under its own name, whoe
   await beat({ ...connection, revision: connection.revision + 1 });
   expect(sent).toHaveLength(1);
 });
+
+test("[데이터] of what one process alone counts, what the receiver may have taken is not told again", async () => {
+  await connect(DELTA);
+  const connection = await store.open();
+  if (connection === null) throw new Error("not connected");
+  for (const [untaken, expected] of [
+    [true, [5, 7]],
+    [false, [5, 2]],
+  ] as const) {
+    let count = 5;
+    let now = 0;
+    let fails = true;
+    const sent: (number | undefined)[] = [];
+    const beat = createOwnMetrics({
+      families: () => familiesOf(count),
+      resource: {},
+      startedMs: 0,
+      now: () => now,
+      send: async (_connection, body) => {
+        sent.push(turnsIn(body)[0]?.value);
+        return fails
+          ? {
+              ok: false,
+              failure: { reason: "timed_out", status: null },
+              again: true,
+              untaken,
+              retryAfterMs: null,
+            }
+          : { ok: true };
+      },
+    });
+    count = 0;
+    await beat(connection);
+    count = 5;
+    now = METRICS_EVERY_MS;
+    await beat(connection);
+    fails = false;
+    count = 7;
+    now *= 2;
+    await beat(connection);
+    expect(sent).toEqual([...expected]);
+  }
+});

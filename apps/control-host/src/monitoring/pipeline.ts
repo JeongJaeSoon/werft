@@ -28,7 +28,7 @@ import {
   type Deliver,
   type Delivery,
   type EnvironmentCollector,
-  isEnvironments,
+  keepsTenantsApart,
   type Receiver,
 } from "./delivery.ts";
 import { createOwnMetrics, sendSharedMetrics } from "./metric-sender.ts";
@@ -209,7 +209,11 @@ export function createMonitoringPipeline(options: {
     sizeOf: ({ name, attributes, events, links, status }) =>
       256 + roughBytes([name, attributes, status, events, links]),
     async send(batch) {
-      if (!deps || !connection || !isEnvironments(connection, deps.environment))
+      if (
+        !deps ||
+        !connection ||
+        !keepsTenantsApart(connection, deps.environment)
+      )
         return deliverNow("traces", encodeSpans(batch));
       // The environment's collector may keep workspaces apart by a header.
       const groups = new Map<string | undefined, ReadableSpan[]>();

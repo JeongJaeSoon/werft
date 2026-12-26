@@ -26,6 +26,11 @@ import { createLogger, processResource } from "@werft-ai/observability";
 import { createAuthorizationPolicy, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import type { EnvironmentCollector } from "../../../monitoring/delivery.ts";
+import {
+  environmentCollector,
+  environmentTarget,
+} from "../../../monitoring/environment.ts";
 import {
   createMonitoringPipeline,
   type MonitoringPipeline,
@@ -98,13 +103,15 @@ beforeEach(async () => {
     resource: processResource({ service: "werft-api", version: "1" }),
     sharedResource: processResource({ service: "werft", version: "1" }),
   });
-  await pipeline.start({
-    store,
-    deliver: net.deliverFrom(),
-    environment: null,
-    sharedFamilies: async () => [],
-    ownFamilies: () => [],
-  });
+  await pipeline.start(sending(null));
+});
+
+const sending = (environment: EnvironmentCollector | null) => ({
+  store,
+  deliver: net.deliverFrom(environment),
+  environment,
+  sharedFamilies: async () => [],
+  ownFamilies: () => [],
 });
 
 afterEach(async () => {
@@ -477,6 +484,59 @@ test("disconnecting stops the sending and deletes the key", async () => {
   await pipeline.close();
   expect(asked()).toEqual([]);
   expect((await ask("DELETE")).status).toBe(200);
+});
+
+test("the environment's tenant header goes with a test and with real traces alike, while the address is the environment's", async () => {
+  const named = environmentCollector({
+    OTEL_TRACES_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.corp:4318",
+    TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
+    TRACE_INSTALL_TENANT: "install",
+  });
+  if (named === null) throw new Error("a collector was named");
+  await store.carry({
+    target: environmentTarget(named),
+    url: named.storedUrl,
+    headers: { "X-Key": newKey() },
+  });
+  await pipeline.start(sending(named));
+  const { connect, read, ask } = api();
+  const tenants = () =>
+    net.received
+      .splice(0)
+      .filter(({ url }) => url.endsWith("/v1/traces"))
+      .map(({ headers }) => headers["x-scope-orgid"]);
+  /** The same of what is sent through the connection there is. */
+  const real = async () => {
+    const connection = await store.open();
+    if (connection === null) throw new Error("not connected");
+    const body = new Uint8Array([1]);
+    expect(await net.deliverFrom(named)(connection, "traces", body)).toEqual({
+      ok: true,
+    });
+    return tenants();
+  };
+
+  for (const change of [
+    { signals: ["logs", "traces"] },
+    { credential: `X-Key: ${newKey()}` },
+  ]) {
+    expect(await connect({ target: CUSTOM, ...change })).toMatchObject({
+      outcome: "connected",
+    });
+    expect(tenants()).toEqual(["install"]);
+    expect(await real()).toEqual(["install"]);
+    await ask("POST");
+    expect(tenants()).toEqual(["install"]);
+  }
+
+  const elsewhere = { ...CUSTOM, endpoint: "http://other.corp:4318" };
+  expect(
+    await connect({ target: elsewhere, credential: `X-Key: ${newKey()}` }),
+  ).toMatchObject({ outcome: "connected" });
+  expect(tenants()).toEqual([undefined]);
+  expect(await real()).toEqual([undefined]);
+  expect((await read())?.from_environment).toBe(false);
 });
 
 test("[보안] the key is in no answer, line of the log or receipt, though the receiver says it back", async () => {

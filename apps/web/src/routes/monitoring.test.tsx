@@ -189,6 +189,17 @@ describe("the card", () => {
     expect(screen.getAllByText(/^마지막 전송/)).toHaveLength(3);
   });
 
+  test("where logs may be chosen, a link says what they contain", async () => {
+    renderAt(PAGE, server(connectionOf(COLLECTOR)));
+    await press("변경");
+    const link = await screen.findByRole("link", {
+      name: /^로그에 담기는 내용/,
+    });
+    expect(link.getAttribute("href")).toBe(
+      "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/data-locations/#sent-logs",
+    );
+  });
+
   test("a connection moved from the environment says so", async () => {
     renderAt(
       PAGE,

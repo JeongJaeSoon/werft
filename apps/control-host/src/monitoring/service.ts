@@ -5,11 +5,12 @@ import type {
   MonitoringResponse,
   TestMonitoringResponse,
 } from "@werft-ai/contracts";
-import type {
-  MonitoringCredential,
-  MonitoringRecord,
-  MonitoringStore,
-  OpenMonitoringRecord,
+import {
+  carriedUrlAfter,
+  type MonitoringCredential,
+  type MonitoringRecord,
+  type MonitoringStore,
+  type OpenMonitoringRecord,
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
@@ -47,7 +48,10 @@ export function monitoringView(record: MonitoringRecord): MonitoringConnection {
         at: failure.at.toISOString(),
       },
     })),
-    from_environment: record.environmentUrl !== null,
+    // Its notice says that traces alone go.
+    from_environment:
+      record.environmentUrl !== null &&
+      record.signals.every(({ signal }) => signal === "traces"),
     updated_at: record.updatedAt.toISOString(),
   };
 }
@@ -154,17 +158,28 @@ export function createMonitoringService(deps: {
       const refusal = await refusalOf(request, credential.use);
       if (refusal) return refusal;
 
+      const change: Pick<
+        Parameters<MonitoringStore["save"]>[0],
+        "target" | "signals" | "credential"
+      > = {
+        target,
+        signals,
+        credential: credential.keep ? "keep" : credential.use,
+      };
+      // Sent as it will be once saved, or a test would prove another request.
       const results = await pipeline.test(
-        { target, credential: credential.use, environmentUrl: null },
+        {
+          target,
+          credential: credential.use,
+          environmentUrl: carriedUrlAfter(before, change),
+        },
         signals,
       );
       if (results.some(({ failure }) => failure !== null))
         return { outcome: "failed", results };
 
       const saved = await store.save({
-        target,
-        signals,
-        credential: credential.keep ? "keep" : credential.use,
+        ...change,
         ifRevision: before?.revision ?? null,
         audit,
       });

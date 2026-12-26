@@ -37,7 +37,9 @@ export function environmentCollector(
 /** The same as the console would show it: an address of the installation's own. */
 export const environmentTarget = ({
   storedUrl,
-}: Pick<EnvironmentCollector, "storedUrl">): MonitoringTarget => ({
+}: Pick<EnvironmentCollector, "storedUrl">): MonitoringTarget & {
+  destination: "custom";
+} => ({
   destination: "custom",
   endpoint: storedUrl.replace(/\/v1\/traces\/?$/, "").replace(/\/+$/, ""),
 });

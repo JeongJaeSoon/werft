@@ -5,6 +5,7 @@ export {
   telemetrySenderOf,
 } from "./sender-tokens.ts";
 export {
+  carriedUrlAfter,
   createPostgresMonitoringStore,
   type MonitoringAudit,
   type MonitoringCredential,

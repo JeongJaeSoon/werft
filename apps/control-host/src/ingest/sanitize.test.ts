@@ -102,6 +102,13 @@ describe("[보안] a conversation's or code's words", () => {
     expect(named("x".repeat(128))).toHaveLength(128);
     expect(named("x".repeat(129))).toBeUndefined();
   });
+
+  test("an email address or a path is no name", () => {
+    for (const value of ["someone@example.invalid", "src/orders.ts", "/root"])
+      expect(
+        run({ attributes: [["gen_ai.tool.name", value]] }).attributes,
+      ).not.toHaveProperty(["gen_ai.tool.name"]);
+  });
 });
 
 test("another process of the server keeps its span, under the name of its token", () => {

@@ -118,6 +118,27 @@ export type MonitoringStore = {
   keepTold(turn: number, told: unknown): Promise<boolean>;
 };
 
+/**
+ * The environment's address a changed connection is still carried from: the
+ * one it had, while it goes to the same place. Not once its credential was
+ * taken off, or the environment's headers would be sent in its stead.
+ */
+export const carriedUrlAfter = (
+  before:
+    | (Pick<MonitoringRecord, "environmentUrl"> & {
+        target: MonitoringTarget | null;
+      })
+    | null
+    | undefined,
+  after: { target: MonitoringTarget; credential: unknown },
+): string | null =>
+  after.credential !== null &&
+  before?.target?.destination === "custom" &&
+  after.target.destination === "custom" &&
+  before.target.endpoint === after.target.endpoint
+    ? before.environmentUrl
+    : null;
+
 const slotIn = (workspaceId: string) => ({
   workspaceId,
   owner: { kind: "monitoring" as const, id: SOURCE },
@@ -307,7 +328,7 @@ export function createPostgresMonitoringStore(
         const values = {
           target,
           signals: ordered(signals),
-          environmentUrl: null,
+          environmentUrl: carriedUrlAfter(before, { target, credential }),
           hasCredential,
         };
         const [saved] = await tx

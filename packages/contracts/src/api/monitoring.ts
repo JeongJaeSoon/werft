@@ -154,7 +154,7 @@ export const monitoringConnectionSchema = z.strictObject({
   /** The latest of the signals'. */
   last_sent_at: timestampSchema.nullable(),
   signals: z.array(monitoringSignalStateSchema).min(1),
-  /** Carried over from the server's environment and not changed since. */
+  /** Carried over from the server's environment, and sends traces alone. */
   from_environment: z.boolean(),
   updated_at: timestampSchema,
 });

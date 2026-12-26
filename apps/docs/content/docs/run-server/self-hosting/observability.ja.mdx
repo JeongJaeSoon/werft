@@ -126,7 +126,7 @@ stdout ログは行ごとに JSON 一件を出力し、トップレベルに `ti
 
 | 項目 | 内容 |
 | --- | --- |
-| ログ | API、Slack、scheduler、reconciler、egress proxy は、標準出力に書く[構造化ログ](#구조화-로그-형식)と同じ行を送ります。worker と応答サーバーの行は、レベル、イベント名、番号、エラーのコードと種類だけを送ります |
+| ログ | API、Slack、scheduler、reconciler、egress proxy は、[構造化ログ](#구조화-로그-형식)の行から[決まった項目](/run-server/self-hosting/data-locations#sent-logs)だけを送ります。リポジトリ名、エージェントがリクエストしたアドレスのホスト、Slack のチャンネルと人の ID が含まれます。エラーの文章は標準出力にだけ残ります。worker と応答サーバーの行は、レベル、イベント名、番号、エラーのコードと種類だけを送ります |
 | メトリクス | [`/metrics` の指標](/run-server/self-hosting/reference/metrics#otlp-이름)を 60 秒ごとに送ります。セッションや人の番号は載せません |
 | トレース | ターン、モデル呼び出し、ツール、API リクエスト、Slack 処理の名前、時刻、長さ、状態、番号、トークン数 |
 

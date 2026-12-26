@@ -5,6 +5,7 @@ import {
   type LogRecord,
 } from "@werft-ai/system/log-record";
 import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
+import { WORD } from "./sent-fields.ts";
 
 /**
  * Which parts of a line of the session worker or the conversation runtime
@@ -45,10 +46,6 @@ export const WORKER_ERROR_PARTS = {
   causes: "withheld",
   stack: "withheld",
 } as const satisfies Record<keyof LogError, "sent" | "withheld">;
-
-// A name or a number: nothing with a space in it, so no sentence, and too
-// short for a line of code.
-const WORD = /^[A-Za-z0-9_.:-]{1,80}$/;
 
 const wordsOf = (
   given: Readonly<Record<string, unknown>>,

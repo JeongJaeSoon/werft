@@ -20,6 +20,8 @@ export const monitoringKo = {
   "monitoring.signal.logs": "로그",
   "monitoring.signal.metrics": "메트릭",
   "monitoring.signal.traces": "트레이스",
+  "monitoring.logs.contents": "로그에 담기는 내용",
+  "monitoring.newTab": "(새 탭에서 열림)",
 
   "monitoring.state.none": "연결 안 됨",
   "monitoring.state.connected": "연결됨",
@@ -145,6 +147,8 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.signal.logs": "Logs",
   "monitoring.signal.metrics": "Metrics",
   "monitoring.signal.traces": "Traces",
+  "monitoring.logs.contents": "What the logs contain",
+  "monitoring.newTab": "(opens in a new tab)",
 
   "monitoring.state.none": "Not connected",
   "monitoring.state.connected": "Connected",
@@ -272,6 +276,8 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.signal.logs": "ログ",
   "monitoring.signal.metrics": "メトリクス",
   "monitoring.signal.traces": "トレース",
+  "monitoring.logs.contents": "ログに含まれる内容",
+  "monitoring.newTab": "（新しいタブで開きます）",
 
   "monitoring.state.none": "未接続",
   "monitoring.state.connected": "接続済み",

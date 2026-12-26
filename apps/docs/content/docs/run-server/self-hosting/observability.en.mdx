@@ -126,7 +126,7 @@ Conversations, code, prompts and tool input and output are never sent, whatever 
 
 | Item | Content |
 | --- | --- |
-| Logs | The API, Slack, scheduler, reconciler and egress proxy send the same lines they write to standard output as [structured logs](#구조화-로그-형식). Lines of workers and response servers carry only the level, event name, ids, and error code and kind |
+| Logs | The API, Slack, scheduler, reconciler and egress proxy send [a fixed set of fields](/run-server/self-hosting/data-locations#sent-logs) from each line of their [structured logs](#구조화-로그-형식). These include repository names, the hosts agents asked for, and the ids of Slack channels and people. The text of an error stays in standard output. Lines of workers and response servers carry only the level, event name, ids, and error code and kind |
 | Metrics | [The metrics of `/metrics`](/run-server/self-hosting/reference/metrics#otlp-이름), every 60 seconds. No session or person ids |
 | Traces | Name, time, duration, status, ids and token counts of turns, model calls, tools, API requests and Slack processing |
 

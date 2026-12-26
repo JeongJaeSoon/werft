@@ -9,6 +9,7 @@ import {
   type PinnedRequest,
 } from "../api/oidc/provider-http.ts";
 import { headersOf, signalUrlOf } from "./destinations.ts";
+import { environmentTarget } from "./environment.ts";
 
 const TIMEOUT_MS = 10_000;
 const LONGEST_RETRY_AFTER_MS = 60_000;
@@ -117,6 +118,20 @@ export const isEnvironments = (
   receiver.environmentUrl === environment?.storedUrl;
 
 /**
+ * Whether a connection goes to the address the environment names now, carried
+ * over or typed in the console. Only there do the headers that keep
+ * workspaces apart go.
+ */
+export const keepsTenantsApart = (
+  { target }: Pick<Receiver, "target">,
+  environment: EnvironmentCollector | null,
+): environment is EnvironmentCollector =>
+  environment !== null &&
+  target.destination === "custom" &&
+  new URL(target.endpoint).href ===
+    new URL(environmentTarget(environment).endpoint).href;
+
+/**
  * One OTLP request, to an address judged as it is sent to.
  *
  * What a person registered is held to what a model connection is: public or
@@ -190,7 +205,9 @@ export function createDeliver(deps: {
           method: "POST",
           headers: {
             ...headersOf(target, signal, credential),
-            ...(operators ? environment.tenantHeaders(workspaceId) : {}),
+            ...(signal === "traces" && keepsTenantsApart(receiver, environment)
+              ? environment.tenantHeaders(workspaceId)
+              : {}),
             "content-type": "application/x-protobuf",
             "user-agent": "werft",
           },

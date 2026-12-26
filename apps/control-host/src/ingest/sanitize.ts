@@ -14,8 +14,9 @@ import type { IngestGrant } from "./ports.ts";
 
 const NAMES: ReadonlySet<string> = new Set(Object.values(SPAN_NAMES));
 
-// No space in it, so no sentence, and too short for a line of code.
-const WORD = /^[\w.:@/+-]{1,128}$/;
+// No space in it, so no sentence, too short for a line of code, and neither a
+// path nor an email address.
+const WORD = /^[\w.:+-]{1,128}$/;
 
 function clean(attributes: IngestAttributes): IngestAttributes {
   return Object.fromEntries(

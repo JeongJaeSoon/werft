@@ -33,12 +33,14 @@ import {
   Skeleton,
   StatusText,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { docsSiteUrl } from "../docs-site.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
 import {
@@ -681,6 +683,17 @@ function ConnectionForm({
         <FieldError id={`${id}-signals-error`}>
           {errors.get("signals")}
         </FieldError>
+        {signals.some((one) => one === "logs") ? (
+          <Text as="div" variant="sub">
+            <TextLink
+              href={`${docsSiteUrl(locale)}run-server/self-hosting/data-locations/#sent-logs`}
+              target="_blank"
+              newTabLabel={t("monitoring.newTab")}
+            >
+              {t("monitoring.logs.contents")}
+            </TextLink>
+          </Text>
+        ) : null}
       </fieldset>
       <div role="alert" className="empty:hidden">
         {failed || refused ? (

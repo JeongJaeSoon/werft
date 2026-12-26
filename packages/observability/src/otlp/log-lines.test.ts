@@ -35,6 +35,14 @@ describe("[보안] a worker's line on its way out", () => {
     });
   });
 
+  test("a name goes only up to eighty characters", () => {
+    const eventOf = (event: string) =>
+      withoutWords({ timestamp: AT, level: "info", message: SAID, event })
+        .event;
+    expect(eventOf("x".repeat(80))).toHaveLength(80);
+    expect(eventOf("x".repeat(81))).toBe("worker.line");
+  });
+
   test("what says what happened, and to what, goes", () => {
     const error = {
       code: "MODEL_REFUSED",
@@ -95,9 +103,12 @@ test("a line as a monitoring tool is given it: its level, name, ids and error un
         error: {
           kind: "TypeError",
           code: "MODEL_REFUSED",
-          message: "refused",
+          message: SAID,
+          stack: SAID,
+          source: "github",
+          causes: [{ kind: "Error", message: SAID, source_code: "ENOENT" }],
         } as LogError,
-        fields: { attempts: 2, at: new Date(0), none: null },
+        fields: { attempts: 2, expires_at: new Date(0), none: null },
       },
       resource,
     ),
@@ -112,10 +123,11 @@ test("a line as a monitoring tool is given it: its level, name, ids and error un
     attributes: {
       "werft.session_id": "s-1",
       "werft.attempts": 2,
-      "werft.at": "1970-01-01T00:00:00.000Z",
+      "werft.expires_at": "1970-01-01T00:00:00.000Z",
       "error.type": "MODEL_REFUSED",
       "exception.type": "TypeError",
-      "exception.message": "refused",
+      "werft.error.source": "github",
+      "werft.error.causes": [{ kind: "Error", source_code: "ENOENT" }],
     },
   });
 });
