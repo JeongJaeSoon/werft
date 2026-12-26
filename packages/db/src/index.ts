@@ -330,6 +330,7 @@ export {
   type AppliedMigration,
   appliedMigrationsProblem,
 } from "./migration-journal.ts";
+export * from "./monitoring/index.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,

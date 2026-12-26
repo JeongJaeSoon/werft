@@ -351,6 +351,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // Where the server's own logs, metrics and traces go: the destination, its
+  // address or site and the signals, before and after, and whether the key
+  // changed. Never the key or any part of it.
+  "connect_monitoring",
+  "disconnect_monitoring",
   // A conversation runtime's bearer taken back by an admin: the token's id
   // and seat and the turns it held. Never its text or its hash.
   "revoke_conversation_runtime_token",

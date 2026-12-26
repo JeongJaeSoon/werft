@@ -1,18 +1,15 @@
 import type { SecretPurpose } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import {
-  STORED_OWNER_KINDS,
-  type StoredOwnerKind,
-} from "../../catalog/index.ts";
+import { STORED_OWNER_KINDS } from "../../catalog/index.ts";
 
 /**
  * Who a secret belongs to: the workspace itself (the App Configuration
  * Token), one Slack app of it (that app's signing secret, client secret
  * and bot token) or its GitHub App (the private key); or an installation
  * settings row (a connection's, repository's or MCP server's stored
- * credential) or a login provider (its client secret), kept under the
- * default workspace for the table's foreign key but never the workspace's
- * to read or remove.
+ * credential), a login provider (its client secret) or where the server's
+ * monitoring data goes, kept under the default workspace for the table's
+ * foreign key but never the workspace's to read or remove.
  */
 export type SecretOwner =
   | { kind: "workspace" }
@@ -26,8 +23,9 @@ export type SecretOwner =
 const INSTALLATION_OWNER_KINDS = [
   ...STORED_OWNER_KINDS,
   "login_provider",
+  "monitoring",
 ] as const;
-type InstallationOwnerKind = StoredOwnerKind | "login_provider";
+type InstallationOwnerKind = (typeof INSTALLATION_OWNER_KINDS)[number];
 
 export type SecretSlot = {
   workspaceId: string;

@@ -11,8 +11,12 @@ import {
   PARAMS_WITHHELD,
   turnTraceId,
 } from "../index.ts";
-import { parseTracingSettings } from "./config.ts";
-import { createOtelTracer, type OtelTracer } from "./otel-tracer.ts";
+import { parseCollectorSettings, parseTracingSettings } from "./config.ts";
+import {
+  createOtelTracer,
+  encodeSpans,
+  type OtelTracer,
+} from "./otel-tracer.ts";
 import {
   currentSpanContext,
   formatTraceparent,
@@ -20,36 +24,6 @@ import {
   parseTraceparent,
   sampleByTraceId,
 } from "./tracer.ts";
-
-interface Received {
-  readonly path: string;
-  readonly contentType: string | null;
-  readonly tenant: string | null;
-  readonly auth: string | null;
-  readonly bytes: number;
-  // The protobuf as UTF-8: its strings stay readable.
-  readonly text: string;
-}
-
-function startFakeCollector() {
-  const received: Received[] = [];
-  const server = Bun.serve({
-    port: 0,
-    async fetch(request) {
-      const body = await request.arrayBuffer();
-      received.push({
-        path: new URL(request.url).pathname,
-        contentType: request.headers.get("content-type"),
-        tenant: request.headers.get("x-scope-orgid"),
-        auth: request.headers.get("authorization"),
-        bytes: body.byteLength,
-        text: new TextDecoder().decode(body),
-      });
-      return new Response(null, { status: 200 });
-    },
-  });
-  return { received, server, url: `http://127.0.0.1:${server.port}` };
-}
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX16 = /^[0-9a-f]{16}$/;
@@ -115,28 +89,26 @@ describe("sampleByTraceId", () => {
   });
 });
 
-describe("parseTracingSettings", () => {
+describe("the environment's collector and sampler", () => {
   test.each([
     {},
     { OTEL_TRACES_EXPORTER: "none" },
     { OTEL_TRACES_EXPORTER: "" },
-  ])("is off for %j", (env) => {
-    expect(parseTracingSettings(env)).toBeUndefined();
+  ])("no collector is named by %j", (env) => {
+    expect(parseCollectorSettings(env)).toBeUndefined();
   });
 
   test("needs an endpoint, and appends /v1/traces only to the base endpoint", () => {
     expect(() =>
-      parseTracingSettings({ OTEL_TRACES_EXPORTER: "otlp" }),
+      parseCollectorSettings({ OTEL_TRACES_EXPORTER: "otlp" }),
     ).toThrow("OTEL_EXPORTER_OTLP_ENDPOINT");
-    const base = parseTracingSettings({
+    const base = parseCollectorSettings({
       OTEL_TRACES_EXPORTER: "otlp",
-      TRACE_INGEST_URL: "http://api:4319",
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318/",
     });
     expect(base?.endpoint).toBe("http://collector:4318/v1/traces");
-    const both = parseTracingSettings({
+    const both = parseCollectorSettings({
       OTEL_TRACES_EXPORTER: "otlp",
-      TRACE_INGEST_URL: "http://api:4319",
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://other/custom",
     });
@@ -149,23 +121,22 @@ describe("parseTracingSettings", () => {
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://c",
     };
     expect(() =>
-      parseTracingSettings({ OTEL_TRACES_EXPORTER: "zipkin" }),
+      parseCollectorSettings({ OTEL_TRACES_EXPORTER: "zipkin" }),
     ).toThrow("OTEL_TRACES_EXPORTER");
     expect(() =>
-      parseTracingSettings({ ...otlp, OTEL_EXPORTER_OTLP_PROTOCOL: "grpc" }),
+      parseCollectorSettings({ ...otlp, OTEL_EXPORTER_OTLP_PROTOCOL: "grpc" }),
     ).toThrow("OTEL_EXPORTER_OTLP_PROTOCOL");
     expect(() =>
-      parseTracingSettings({ ...otlp, OTEL_EXPORTER_OTLP_ENDPOINT: "ftp://c" }),
+      parseCollectorSettings({
+        ...otlp,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "ftp://c",
+      }),
     ).toThrow("http or https");
     expect(() =>
-      parseTracingSettings({
-        ...otlp,
-        OTEL_TRACES_SAMPLER: "parentbased_always_on",
-      }),
+      parseTracingSettings({ OTEL_TRACES_SAMPLER: "parentbased_always_on" }),
     ).toThrow("OTEL_TRACES_SAMPLER");
     expect(() =>
       parseTracingSettings({
-        ...otlp,
         OTEL_TRACES_SAMPLER: "traceidratio",
         OTEL_TRACES_SAMPLER_ARG: "2",
       }),
@@ -174,7 +145,7 @@ describe("parseTracingSettings", () => {
 
   test("a malformed headers value is reported without echoing the secret", () => {
     try {
-      parseTracingSettings({
+      parseCollectorSettings({
         OTEL_TRACES_EXPORTER: "otlp",
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://c",
         OTEL_EXPORTER_OTLP_HEADERS: "SECRET-TOKEN-VALUE",
@@ -197,7 +168,7 @@ describe("parseTracingSettings", () => {
     ["TRACE_TENANT_HEADER", "X-Org: SECRET€"],
   ])("rejects an invalid HTTP header in %s at startup", (key, value) => {
     try {
-      parseTracingSettings({
+      parseCollectorSettings({
         OTEL_TRACES_EXPORTER: "otlp",
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://c",
         [key]: value,
@@ -210,10 +181,9 @@ describe("parseTracingSettings", () => {
   });
 
   test("resolves tenant headers per workspace and falls back to the install tenant", () => {
-    const settings = parseTracingSettings({
+    const settings = parseCollectorSettings({
       OTEL_TRACES_EXPORTER: "otlp",
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://c",
-      TRACE_INGEST_URL: "http://api:4319",
       TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
       TRACE_INSTALL_TENANT: "install",
     });
@@ -264,53 +234,50 @@ describe("noopTracer", () => {
 });
 
 describe("otel tracer", () => {
-  const collectors: Array<ReturnType<typeof startFakeCollector>> = [];
   const tracers: OtelTracer[] = [];
 
   afterEach(async () => {
     await Promise.all(
       tracers.splice(0).map((t) => t.shutdown().catch(() => undefined)),
     );
-    for (const c of collectors.splice(0)) c.server.stop(true);
   });
 
-  function setup(env: Record<string, string> = {}) {
-    const collector = startFakeCollector();
-    collectors.push(collector);
-    const settings = parseTracingSettings({
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_ENDPOINT: collector.url,
-      TRACE_INGEST_URL: "http://api.internal:4319",
-      ...env,
+  function setup(
+    env: Record<string, string> = {},
+    wanted: () => boolean = () => true,
+  ) {
+    // Each batch as it would leave: the protobuf's strings stay readable.
+    const sent: string[] = [];
+    const tracer = createOtelTracer({
+      ...parseTracingSettings(env),
+      wanted,
+      exporter: {
+        export(batch, done) {
+          sent.push(new TextDecoder().decode(encodeSpans(batch)));
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
     });
-    if (!settings) throw new Error("tracing should be on");
-    const tracer = createOtelTracer(settings);
     tracers.push(tracer);
-    return { collector, tracer };
+    return { sent, tracer };
   }
 
-  test("exports spans as http/protobuf to the traces endpoint", async () => {
-    const { collector, tracer } = setup({
-      OTEL_EXPORTER_OTLP_HEADERS: "authorization=Bearer%20t",
+  test("draws nothing while spans go nowhere, asked at each trace's start", async () => {
+    let on = false;
+    const { sent, tracer } = setup({}, () => on);
+    await tracer.withSpan("before", {}, async (span) => {
+      expect(span.context.sampled).toBe(false);
     });
-    await tracer.withSpan(
-      "GET /v1/x",
-      { kind: "server" },
-      async () => undefined,
-    );
+    on = true;
+    await tracer.withSpan("after", {}, async () => undefined);
     await tracer.shutdown();
-
-    expect(collector.received).toHaveLength(1);
-    expect(collector.received[0]).toMatchObject({
-      path: "/v1/traces",
-      contentType: "application/x-protobuf",
-      auth: "Bearer t",
-    });
-    expect(collector.received[0]?.bytes).toBeGreaterThan(0);
+    expect(sent.join()).toContain("after");
+    expect(sent.join()).not.toContain("before");
   });
 
   test("a failed query's status keeps its statement, never a parameter's value", async () => {
-    const { collector, tracer } = setup();
+    const { sent, tracer } = setup();
     const client = new PGlite();
     const planted = `planted-${randomUUID()}`;
     try {
@@ -325,9 +292,9 @@ describe("otel tracer", () => {
       await client.close();
     }
     await tracer.shutdown();
-    expect(collector.received).toHaveLength(1);
+    expect(sent).toHaveLength(1);
     // The status message is the only text the span carries from the error.
-    const exported = collector.received[0]?.text ?? "";
+    const exported = sent[0] ?? "";
     expect(exported).toContain(
       `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
     );
@@ -343,8 +310,6 @@ describe("otel tracer", () => {
       const tracer = createOtelTracer({
         serviceName: "werft-api",
         sampler: { kind: "always_on", ratio: 1 },
-        headers: {},
-        tenantHeaders: () => ({}),
         exporter: {
           export(batch, done) {
             for (const span of batch) resources.push(span.resource.attributes);
@@ -374,89 +339,6 @@ describe("otel tracer", () => {
       if (saved === undefined) delete process.env.WERFT_VERSION;
       else process.env.WERFT_VERSION = saved;
     }
-  });
-
-  test("sends one batch per workspace with its tenant header, and the install tenant otherwise", async () => {
-    const { collector, tracer } = setup({
-      TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
-      TRACE_INSTALL_TENANT: "install",
-    });
-    for (const workspace of ["ws-a", "ws-b", undefined]) {
-      await tracer.withSpan(
-        "s",
-        { attributes: workspace ? { "werft.workspace_id": workspace } : {} },
-        async () => undefined,
-      );
-    }
-    await tracer.shutdown();
-
-    expect(collector.received.map((r) => r.tenant).sort()).toEqual([
-      "install",
-      "ws-a",
-      "ws-b",
-    ]);
-  });
-
-  test("the tenant header beats a shared header of the same name in any letter case", async () => {
-    const { collector, tracer } = setup({
-      OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=base-a,x-scope-orgid=base-b",
-      TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
-    });
-    await tracer.withSpan(
-      "s",
-      { attributes: { "werft.workspace_id": "ws-a" } },
-      async () => undefined,
-    );
-    await tracer.shutdown();
-    expect(collector.received.map((r) => r.tenant)).toEqual(["ws-a"]);
-  });
-
-  test("the SDK's own reading of the headers variables cannot override or duplicate a header", async () => {
-    const env = {
-      OTEL_EXPORTER_OTLP_HEADERS: "x-scope-orgid=base,authorization=stale",
-      OTEL_EXPORTER_OTLP_TRACES_HEADERS:
-        "X-Scope-OrgID=shared,Authorization=trace",
-    };
-    const saved = Object.fromEntries(
-      Object.keys(env).map((key) => [key, process.env[key]]),
-    );
-    Object.assign(process.env, env);
-    try {
-      const { collector, tracer } = setup({
-        ...env,
-        TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
-      });
-      await tracer.withSpan(
-        "s",
-        { attributes: { "werft.workspace_id": "ws-a" } },
-        async () => undefined,
-      );
-      await tracer.shutdown();
-      expect(collector.received).toHaveLength(1);
-      expect(collector.received[0]).toMatchObject({
-        tenant: "ws-a",
-        auth: "trace",
-      });
-      // The variables are put back for the rest of the process.
-      expect(process.env.OTEL_EXPORTER_OTLP_HEADERS).toBe(
-        env.OTEL_EXPORTER_OTLP_HEADERS,
-      );
-    } finally {
-      for (const [key, value] of Object.entries(saved)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    }
-  });
-
-  test("a disabled configuration builds nothing and sends nothing", async () => {
-    const collector = startFakeCollector();
-    collectors.push(collector);
-    expect(
-      parseTracingSettings({ OTEL_EXPORTER_OTLP_ENDPOINT: collector.url }),
-    ).toBeUndefined();
-    await noopTracer.withSpan("s", {}, async () => undefined);
-    expect(collector.received).toHaveLength(0);
   });
 
   test("stamps log records inside a span and keeps the context across await and setTimeout", async () => {

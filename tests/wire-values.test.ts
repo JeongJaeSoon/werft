@@ -147,6 +147,10 @@ describe("the one definition", () => {
       "a password nobody has, hashed so an unknown user takes as long",
     ],
     "apps/control-host/src/api/oidc/flow-cookie.ts": ["a cipher's nonce"],
+    "apps/control-host/src/monitoring/pipeline.ts": [
+      "a test span's trace id",
+      "a test span's own id",
+    ],
     "apps/worker/src/extension-bundles.ts": ["a folder name", "a folder name"],
     "apps/worker/src/instruction-files.ts": ["a folder name"],
     "packages/adapters/chat/slack/src/slack-channel-search.ts": [

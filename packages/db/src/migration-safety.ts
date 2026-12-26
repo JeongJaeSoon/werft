@@ -160,6 +160,9 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_webhook_settings",
     "installation_config",
     "login_settings",
+    "monitoring_connections",
+    "monitoring_metric_turns",
+    "monitoring_signal_states",
     "neutral_field_progress",
     "scheduler_pass_totals",
     "session_cleanup_sweep",
@@ -191,6 +194,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "setup_links",
     "slack_app_cleanups",
     "slack_install_states",
+    "telemetry_sender_tokens",
     "unassigned_sessions",
   ],
   "one per person, their account, or their group": [

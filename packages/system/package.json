@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./entry-rules": "./src/entry-rules.ts",
     "./ip-address": "./src/ip-address.ts",
+    "./log-forward": "./src/log-forward.ts",
     "./log-record": "./src/log-record.ts",
     "./redaction": "./src/redaction.ts",
     "./trace-id": "./src/trace-id.ts",

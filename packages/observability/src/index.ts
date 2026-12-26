@@ -45,23 +45,44 @@ export {
   type TraceId,
   turnTraceId,
 } from "@werft-ai/system/trace-id";
+export { logLinesOf, withoutWords } from "./otlp/log-lines.ts";
+export {
+  otlpLogOf,
+  processResource,
+  roughBytes,
+  SEVERITY_NUMBERS,
+} from "./otlp/log-records.ts";
+export {
+  OTLP_SIGNALS,
+  type OtlpAttributes,
+  type OtlpAttributeValue,
+  type OtlpHistogram,
+  type OtlpLog,
+  type OtlpMetric,
+  type OtlpPoint,
+  type OtlpResource,
+  type OtlpSignal,
+  type OtlpTemporality,
+} from "./otlp/signals.ts";
 export {
   type CollectorSettings,
-  type ContentMode,
-  type ContentSettings,
   type IngestSizes,
   parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
+  telemetryIngestUrl,
 } from "./tracing/config.ts";
-export { isContentAttribute } from "./tracing/content-attributes.ts";
 export { countQueries, traceQueries } from "./tracing/db-query.ts";
 export type {
   IngestAttributes,
   IngestAttributeValue,
   IngestSpan,
 } from "./tracing/ingest-span.ts";
-export { SPAN_ATTRIBUTES, SPAN_NAMES } from "./tracing/names.ts";
+export {
+  SPAN_ATTRIBUTES,
+  SPAN_NAMES,
+  WORKER_SPAN_ATTRIBUTES,
+} from "./tracing/names.ts";
 export { tracedFetch } from "./tracing/outbound-fetch.ts";
 export {
   createTelemetryPolicy,
@@ -152,6 +173,26 @@ export function consoleLogSink(
   return { write: (record) => write(renderLogRecord(record, format)) };
 }
 
+let processSink: LogSink | undefined;
+
+/**
+ * Has every logger of the process that was given no sinks of its own write to
+ * `sink` beside stdout, those made before this call included, and what ends
+ * the process as well. `undefined` takes it away again.
+ */
+export function setProcessLogSink(sink: LogSink | undefined): void {
+  processSink = sink;
+}
+
+const toProcessSink: LogSink = {
+  write: (record) => processSink?.write(record),
+};
+
+const defaultSinks = (): readonly LogSink[] => [
+  consoleLogSink(),
+  toProcessSink,
+];
+
 export class StructuredLogger {
   private readonly context = new AsyncLocalStorage<ObservabilityContext>();
   private readonly includeMessageBodies: boolean;
@@ -161,7 +202,7 @@ export class StructuredLogger {
 
   constructor(options: LoggerOptions = {}) {
     this.level = resolveLogLevel(options.level);
-    this.sinks = options.sinks ?? [consoleLogSink()];
+    this.sinks = options.sinks ?? defaultSinks();
     this.includeMessageBodies = options.includeMessageBodies ?? false;
     this.now = options.now ?? (() => new Date());
   }
@@ -236,6 +277,7 @@ export function stderrLogger(): StructuredLogger {
         (line) => console.error(line),
         resolveLogFormat(undefined, process.stderr.isTTY === true),
       ),
+      toProcessSink,
     ],
   });
 }

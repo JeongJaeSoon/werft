@@ -8,8 +8,6 @@ import { createOtelTracer } from "./otel-tracer.ts";
 const settings = {
   serviceName: "werft-worker",
   sampler: { kind: "always_on", ratio: 1 },
-  headers: {},
-  tenantHeaders: () => ({}),
 } as const;
 
 async function finishedSpans(

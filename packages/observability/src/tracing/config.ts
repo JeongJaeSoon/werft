@@ -1,23 +1,10 @@
-// Reads the tracing keys of the processes that export to the collector: the
-// API reads all of them, the slack role the collector's part alone.
+// Reads the api's tracing keys, and the collector an installation named in its
+// environment before the console could connect one.
 // Pure parsing: no OpenTelemetry import, so it can run before the adapter loads.
 
 import { readFileSync, statSync } from "node:fs";
 
 export type SamplerKind = "always_on" | "always_off" | "traceidratio";
-
-/** What span attributes may carry: `metadata` keeps prompts and tool I/O out. */
-export type ContentMode = "full" | "metadata";
-
-/**
- * What a worker's spans may carry, from the installation settings: the
- * installation's mode, which a workspace may only lower, and the bytes of
- * one content attribute.
- */
-export interface ContentSettings {
-  readonly mode: ContentMode;
-  readonly maxBytes: number;
-}
 
 /**
  * The byte sizes the ingest listener takes, from the installation settings
@@ -26,20 +13,26 @@ export interface ContentSettings {
 export interface IngestSizes {
   readonly maxRequestBytes: number;
   readonly maxBytesPerMinute: number;
-  readonly maxBytesPerTrace: number;
 }
 
 export interface TracingSettings {
   readonly serviceName: string;
   readonly sampler: { readonly kind: SamplerKind; readonly ratio: number };
-  /** Where workers send spans; the sizes it takes are installation settings. */
+  /** Where the other processes send; the sizes it takes are installation settings. */
   readonly ingest: {
-    /** The address a worker reaches the listener at. Operator-set only. */
-    readonly url: string;
+    /**
+     * The address the listener is reached at. Operator-set only; undefined
+     * leaves the other processes with nowhere to send.
+     */
+    readonly url: string | undefined;
     readonly port: number;
     readonly fencedGraceSec: number;
   };
-  /** The full traces URL the exporter posts to. */
+}
+
+/** The collector the environment names, which the console's connection is first made of. */
+export interface CollectorSettings {
+  /** The full traces URL, without the user and password it may have been given. */
   readonly endpoint: string;
   /** Sent with every batch. Secret: never log the values. */
   readonly headers: Readonly<Record<string, string>>;
@@ -51,12 +44,6 @@ export interface TracingSettings {
     workspaceId: string | undefined,
   ) => Readonly<Record<string, string>>;
 }
-
-/** Where spans go and under which tenant: the same for every exporting process. */
-export type CollectorSettings = Pick<
-  TracingSettings,
-  "sampler" | "endpoint" | "headers" | "tenantHeaders"
->;
 
 const SAMPLERS: readonly SamplerKind[] = [
   "always_on",
@@ -103,7 +90,23 @@ function parseEndpoint(env: Readonly<Record<string, string | undefined>>) {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("The OTLP traces endpoint must use http or https");
   }
-  return raw;
+  const { username, password } = url;
+  if (username === "" && password === "") return { endpoint: raw, basic: {} };
+  // The address is stored and shown; what was in it goes where secrets go.
+  url.username = "";
+  url.password = "";
+  let pair: string;
+  try {
+    pair = `${decodeURIComponent(username)}:${decodeURIComponent(password)}`;
+  } catch {
+    throw new Error("The OTLP traces endpoint has an undecodable user");
+  }
+  return {
+    endpoint: url.href,
+    basic: {
+      authorization: `Basic ${Buffer.from(pair, "utf8").toString("base64")}`,
+    },
+  };
 }
 
 /**
@@ -194,13 +197,10 @@ function parseLimit(env: Env, key: string, fallback: number, max?: number) {
   return value;
 }
 
-function parseIngestUrl(env: Env): string {
+/** The address of the api's ingest listener, as any process that sends to it is told. */
+export function telemetryIngestUrl(env: Env): string | undefined {
   const raw = blankToUndefined(env.TRACE_INGEST_URL);
-  if (raw === undefined) {
-    throw new Error(
-      "TRACE_INGEST_URL is required when OTEL_TRACES_EXPORTER=otlp: the address workers send spans to",
-    );
-  }
+  if (raw === undefined) return undefined;
   let url: URL;
   try {
     url = new URL(raw);
@@ -271,10 +271,9 @@ function readTenantHeadersFile(path: string): Map<string, HeaderMap> {
 }
 
 /**
- * Returns undefined when tracing is off (OTEL_TRACES_EXPORTER unset or `none`),
- * so the caller keeps `noopTracer` and no exporter is ever built. A bad value
- * throws with the key's name, so the process stops at startup. The slack role
- * reads this part alone: the listener's and the content keys are the API's.
+ * Undefined when the environment names no collector (OTEL_TRACES_EXPORTER
+ * unset or `none`). A bad value throws with the key's name, so the process
+ * stops at startup.
  */
 export function parseCollectorSettings(
   env: Env,
@@ -294,8 +293,9 @@ export function parseCollectorSettings(
     );
   }
 
-  const endpoint = parseEndpoint(env);
+  const { endpoint, basic } = parseEndpoint(env);
   const headers = {
+    ...basic,
     ...parseHeaderList(
       "OTEL_EXPORTER_OTLP_HEADERS",
       env.OTEL_EXPORTER_OTLP_HEADERS,
@@ -305,7 +305,6 @@ export function parseCollectorSettings(
       env.OTEL_EXPORTER_OTLP_TRACES_HEADERS,
     ),
   };
-  const sampler = parseSampler(env);
   const tenantHeader = parseTenantHeader(
     blankToUndefined(env.TRACE_TENANT_HEADER),
   );
@@ -315,7 +314,6 @@ export function parseCollectorSettings(
     tenantFile === undefined ? undefined : readTenantHeadersFile(tenantFile);
 
   return {
-    sampler,
     endpoint,
     headers,
     tenantHeaders(workspaceId) {
@@ -337,18 +335,16 @@ export function parseCollectorSettings(
 }
 
 /**
- * The API's settings: the collector's part, then the listener's address.
- * What spans carry and the sizes the listener takes are installation
- * settings, read where they are used.
+ * The api's own keys, which hold wherever the data goes: the console says
+ * that. The sizes the listener takes are installation settings, read where
+ * they are used.
  */
-export function parseTracingSettings(env: Env): TracingSettings | undefined {
-  const collector = parseCollectorSettings(env);
-  if (collector === undefined) return undefined;
+export function parseTracingSettings(env: Env): TracingSettings {
   return {
-    ...collector,
     serviceName: blankToUndefined(env.OTEL_SERVICE_NAME) ?? "werft-api",
+    sampler: parseSampler(env),
     ingest: {
-      url: parseIngestUrl(env),
+      url: telemetryIngestUrl(env),
       port: parseLimit(env, "TRACE_INGEST_PORT", 4319, 65_535),
       fencedGraceSec: 300,
     },

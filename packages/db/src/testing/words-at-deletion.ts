@@ -195,11 +195,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_component_addresses: "addresses",
   installation_config: "key value",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
+  monitoring_connections: "source target signals environment_url",
+  monitoring_metric_turns: "source told",
+  monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
   storage_usage: "scope",
+  telemetry_sender_tokens: "token_hash service",
   worker_image_packages: "digest packages",
 
   // Agents and what they may do.

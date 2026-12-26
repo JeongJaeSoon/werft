@@ -63,11 +63,11 @@ export type EgressDestinationServiceDeps = {
   /** A name's addresses as it answers now. */
   resolve: (host: string) => Promise<string[]>;
   /**
-   * The trace collector's host as a host key, null with tracing off.
-   * Workers send spans through the ingest listener; a direct route would
-   * hand a compromised worker the collector, on any port.
+   * The host the server's monitoring data goes to as a host key, null while
+   * it goes nowhere. Workers send spans through the ingest listener; a
+   * direct route would hand a compromised worker the collector, on any port.
    */
-  collectorHost?: string | null;
+  collectorHost?: () => Promise<string | null>;
   newId?: () => string;
 };
 
@@ -146,7 +146,8 @@ export async function egressAddressRefusal(
   }
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
-  if (host === rules.collectorHost) return { refused: "trace_collector_host" };
+  if (host === (await rules.collectorHost?.()))
+    return { refused: "trace_collector_host" };
   if (
     redirectHostOverlaps(await rules.redirectHosts(), [{ host, port }]).length >
     0

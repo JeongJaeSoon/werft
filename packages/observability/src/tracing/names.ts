@@ -31,6 +31,41 @@ export const SPAN_ATTRIBUTES = {
   exchangeId: "werft.exchange_id",
 } as const;
 
+/**
+ * What a span the session worker or the conversation runtime drew may say of
+ * its work, each a number or one word. Any other attribute stays inside: a
+ * name not listed here may be one that carries what a person or a model
+ * wrote. The turn spans' test fails on an attribute drawn and not listed.
+ */
+export const WORKER_SPAN_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "error.type",
+  "gen_ai.tool.call.id",
+  "gen_ai.tool.name",
+  "gen_ai.usage.cache_creation.input_tokens",
+  "gen_ai.usage.cache_read.input_tokens",
+  "gen_ai.usage.input_tokens",
+  "gen_ai.usage.output_tokens",
+  "service.name",
+  "service.namespace",
+  "service.version",
+  "werft.answer_surface",
+  "werft.checkpoint_revision",
+  "werft.pending_request_id",
+  "werft.permission_decision",
+  "werft.permission_grant",
+  "werft.question_decision",
+  "werft.telemetry_dropped",
+  "werft.tool.decision",
+  "werft.tool.decision_basis",
+  "werft.turn.status",
+  "werft.turn_id",
+  SPAN_ATTRIBUTES.errorCategory,
+  SPAN_ATTRIBUTES.errorCode,
+  SPAN_ATTRIBUTES.errorRetryable,
+  SPAN_ATTRIBUTES.messageId,
+  SPAN_ATTRIBUTES.turnQueueWaitMs,
+]);
+
 // A database span is named by the database convention: the statement's
 // leading word when it is one of these, the system's name otherwise. Never a
 // table: the name stays one of a fixed few.
