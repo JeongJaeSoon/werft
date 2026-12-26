@@ -245,6 +245,17 @@ async function state() {
 const whose = async (): Promise<string | null> =>
   (await state()).personConnection?.userId ?? null;
 
+/** The person a stored turn is read as asked by, or null. */
+async function askedBy(sequence: number): Promise<string | null> {
+  const { ownerId } = await state();
+  const read = await createPostgresSessionReader(db).getTurn(
+    ownerId,
+    sessionId,
+    String(sequence),
+  );
+  return read?.askedByUserId ?? null;
+}
+
 /** The next turn, asked by `by`, and the tools it would be listed. */
 async function nextListed(
   by: Partial<typeof turns.$inferInsert>,
@@ -645,7 +656,14 @@ describe("whose words the turns act on", () => {
     for (const [name, by, theirs] of cases) {
       await turn(1, { status: "running", actorId: owner, ...by });
       expect([name, await whose()]).toEqual([name, theirs ? owner : null]);
+      // Whom a receipt names as the account's is whom the turn is read as
+      // asked by.
+      if (theirs) expect([name, await askedBy(1)]).toEqual([name, owner]);
     }
+    await turn(1, asked(other));
+    expect(await askedBy(1)).toBe(other);
+    await turn(1, { requesterKind: "api_key", requesterId: owner });
+    expect(await askedBy(1)).toBeNull();
   });
 
   test("whatever else a turn was given has to be written by them, or by the agent", async () => {
@@ -724,6 +742,7 @@ describe("whose words the turns act on", () => {
     attempt = await newAttempt();
     await turn(2, { status: "running", ...agentsOwn() });
     expect(await whose()).toBe(owner);
+    expect(await askedBy(2)).toBe(owner);
   });
 });
 

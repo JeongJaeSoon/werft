@@ -1,5 +1,6 @@
 import type { SlackStartChannel } from "@werft-ai/contracts";
 import type { Caller, ChannelNameGate } from "../access-control/index.ts";
+import { withOwnAccounts } from "./own-accounts-read.ts";
 import type {
   SessionStartChannels,
   StartPlace,
@@ -77,7 +78,10 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
-  /** The turns as shown: the channel and the bot of each named. */
+  /**
+   * The turns as shown: the channel and the bot of each named, and why it
+   * left the asker's own accounts unused told to them alone.
+   */
   async function shownTurnsOf<T extends TurnRecord>(
     actor: Caller,
     turns: readonly T[],
@@ -89,18 +93,21 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
       ),
       botNamesOf(actor, turns),
     ]);
-    return turns.map(
-      ({ slackPlace: _place, slackBot: _bot, ...turn }, index) => {
-        const name = bots[index];
-        return {
-          ...turn,
-          slack_channel: channels[index] ?? null,
-          ...(turn.requester && name
-            ? { requester: { ...turn.requester, name } }
-            : {}),
-        };
-      },
-    );
+    return turns.map((record, index) => {
+      const {
+        slackPlace: _place,
+        slackBot: _bot,
+        ...turn
+      } = withOwnAccounts(record, actor);
+      const name = bots[index];
+      return {
+        ...turn,
+        slack_channel: channels[index] ?? null,
+        ...(turn.requester && name
+          ? { requester: { ...turn.requester, name } }
+          : {}),
+      };
+    });
   }
 
   return { startChannelsOf, startChannelOf, shownTurnsOf };

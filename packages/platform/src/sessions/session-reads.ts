@@ -54,6 +54,7 @@ import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
+import { withOwnAccountReason } from "./own-accounts-read.ts";
 import type {
   EventPage,
   ReadEventsQuery,
@@ -824,7 +825,11 @@ export function sessionReads(
       if (!receipt) {
         throw NOT_FOUND();
       }
-      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const masked = await withOwnAccountReason(
+        hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+        actor,
+        (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
+      );
       // As GET /v1/workspace/api-connections: who manages them lists them.
       const shown =
         namesWorkspaceConnection(receipt) &&

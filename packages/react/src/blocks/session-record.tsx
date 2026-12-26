@@ -16,6 +16,7 @@ import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
+import { ownAccountKey } from "./own-account-lines.tsx";
 import {
   chatItems,
   destinationOf,
@@ -67,16 +68,6 @@ const TOOLS_SKIPPED = {
   agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
-  string
->;
-
-/** By the account used in place of the one to be signed in to again. */
-const SIGN_IN_AGAIN = {
-  agent: "session.record.ownAccount.signInAgent",
-  workspace: "session.record.ownAccount.signInWorkspace",
-  none: "session.record.ownAccount.signIn",
-} as const satisfies Record<
-  NonNullable<TurnSummary["own_accounts_unused"]>[number]["used"],
   string
 >;
 
@@ -149,17 +140,13 @@ export function SessionRecord({
       }),
     }));
     for (const turn of turns ?? []) {
-      for (const { server, reason, used } of turn.own_accounts_unused ?? []) {
+      for (const unused of turn.own_accounts_unused ?? []) {
+        const { server, used } = unused;
         notices.push({
           kind: "notice",
           id: `own-account:${turn.turn_id}:${server}:${used}`,
           at: turn.ended_at ?? turn.created_at,
-          text: t(
-            reason === "not_connected"
-              ? "session.record.ownAccount.none"
-              : SIGN_IN_AGAIN[used],
-            { server },
-          ),
+          text: t(ownAccountKey(unused), { server }),
           ...(used === "none" ? { signIn: true as const } : {}),
         });
       }

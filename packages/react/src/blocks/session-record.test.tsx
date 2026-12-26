@@ -334,6 +334,24 @@ describe("the activity tab's record", () => {
     },
   );
 
+  test("a turn read with no reason names the account alone, with no way to sign in", () => {
+    const { view, rows } = record({
+      locale: "ko",
+      turns: [
+        turn("1", "2026-12-19T01:01:00.000Z", {
+          own_accounts_unused: [
+            { server: "docs", used: "agent" },
+            { server: "mail", used: "workspace" },
+          ],
+        }),
+      ],
+    });
+    const said = rows.map((row) => row.what);
+    expect(said).toContain("docs: 에이전트 계정으로 했습니다");
+    expect(said).toContain("mail: 워크스페이스 계정으로 했습니다");
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
+  });
+
   test.each([
     ["ko", "mail에 다시 로그인해야 합니다 · 내 계정 열기"],
     ["en", "You need to sign in again to mail · Open my account"],
