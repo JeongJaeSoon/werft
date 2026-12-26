@@ -57,6 +57,16 @@ describe("the rows a purge leaves as a skeleton", () => {
     }
   });
 
+  test("the memory folders a turn was handed are kept, by which the forks of its session are judged", () => {
+    for (const column of [
+      "memory_access",
+      "memory_folder_ids",
+      "memory_write_folder_id",
+    ] as const) {
+      expect([column, TURN_SKELETON[column]]).toEqual([column, "keep"]);
+    }
+  });
+
   test("the four spec columns of a session are emptied together, and its repository columns stay", () => {
     for (const column of [
       "runtime_spec",
