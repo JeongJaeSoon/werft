@@ -29,6 +29,8 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "agent_stopped",
   "no_admin",
   "channel_unreachable",
+  // The person who asked may not use the agent now.
+  "asker_gone",
   // Another organization shares its channel, or is invited to.
   "channel_shared",
   // Slack would not say whether one does until its time was past.
