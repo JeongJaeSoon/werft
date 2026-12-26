@@ -1,8 +1,4 @@
-import {
-  type PendingRequest,
-  type ToolVerbMessage,
-  writesToAgent,
-} from "@werft-ai/contracts";
+import type { PendingRequest, ToolVerbMessage } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
@@ -22,6 +18,7 @@ import {
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
+import { readWhole } from "./input-text.ts";
 import { InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
@@ -93,8 +90,7 @@ export function ApprovalCard({
   const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
   const [writing, setWriting] = useState(false);
-  // What an allow sends another agent lies open from the start.
-  const [inputOpen, setInputOpen] = useState(writesToAgent(request.tool));
+  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
   const inputId = `${titleId}-input`;
   const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);
