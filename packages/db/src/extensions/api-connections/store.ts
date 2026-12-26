@@ -23,11 +23,19 @@ import {
   putApiConnectionKey,
 } from "./api-connections.ts";
 import { listAgentApiConnections, listApiConnections } from "./list.ts";
+import {
+  type CredentialRoutes,
+  NO_CREDENTIAL_ROUTES,
+  takenByCredential,
+} from "./requests.ts";
 
 /** Stores each management change and its receipt in the same transaction. */
 export function createPostgresApiConnectionStore(
   db: Database,
   secret: SecretKey | null,
+  /** The addresses Werft carries its own credentials to for a workspace. */
+  routesOf: (workspaceId: string) => Promise<CredentialRoutes> = async () =>
+    NO_CREDENTIAL_ROUTES,
 ): ApiConnectionStore {
   // The right is read again inside the write's transaction: a person removed
   // from the agent's administrators meanwhile changes nothing.
@@ -133,14 +141,14 @@ export function createPostgresApiConnectionStore(
   }
 
   return {
-    create(caller, agentId, request, rules) {
+    async create(caller, agentId, request, rules) {
       const values = new Map(
         request.fields.flatMap(({ field_no, value }) =>
           value === undefined ? [] : [[field_no, value] as const],
         ),
       );
-      if (values.size > 0 && !secret)
-        return Promise.resolve({ refused: "secret_store_off" });
+      if (values.size > 0 && !secret) return { refused: "secret_store_off" };
+      const routes = await routesOf(caller.ownerId);
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
@@ -150,6 +158,16 @@ export function createPostgresApiConnectionStore(
           host,
           port: port ?? 443,
         }));
+        for (const address of hosts) {
+          if (
+            await takenByCredential(tx, routes, {
+              workspaceId,
+              agentId,
+              address,
+            })
+          )
+            return { refused: "credential_route_host" };
+        }
         const result = await createApiConnection(tx, {
           id,
           workspaceId,
@@ -263,7 +281,9 @@ export function createPostgresApiConnectionStore(
       });
     },
 
-    list: (workspaceId) => listApiConnections(db, workspaceId),
-    listForAgent: (agent) => listAgentApiConnections(db, agent),
+    list: async (workspaceId) =>
+      listApiConnections(db, workspaceId, await routesOf(workspaceId)),
+    listForAgent: async (agent) =>
+      listAgentApiConnections(db, agent, await routesOf(agent.workspaceId)),
   };
 }

@@ -25,6 +25,7 @@ import {
   agents,
   apiConnectionFields,
   apiConnectionKeys,
+  catalogRepositories,
   egressBundleEntries,
   egressRequests,
   sessions,
@@ -53,7 +54,11 @@ import {
   readApiConnectionKey,
 } from "./api-connections.ts";
 import { listAgentApiConnections, listApiConnections } from "./list.ts";
-import { createPostgresApiConnectionRequestStore } from "./requests.ts";
+import {
+  type CredentialRoutes,
+  createPostgresApiConnectionRequestStore,
+} from "./requests.ts";
+import { createPostgresApiConnectionStore } from "./store.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -237,6 +242,7 @@ describe("a workspace's and an agent's API connections", () => {
     agentId: typeof world.agentId | null,
     host: string,
     kind: "allow" | "block",
+    port = 443,
   ) =>
     insertEgressBundleEntries(db as never, [
       {
@@ -244,7 +250,7 @@ describe("a workspace's and an agent's API connections", () => {
         bundleId: await placedBundle(db as never, world.workspaceId, agentId),
         workspaceId: world.workspaceId,
         host,
-        port: 443,
+        port,
         ...(kind === "block" ? { kind } : { network: "public" as const }),
       },
     ]);
@@ -788,13 +794,34 @@ describe("a workspace's and an agent's API connections", () => {
     },
   );
 
-  test.each<[string, boolean, () => Promise<unknown>]>([
+  test.each<[string, boolean, () => Promise<unknown>, number?]>([
     [
       "opened by the workspace's alone",
       true,
       () => mine({ opensHosts: false }),
     ],
     ["opened by the agent's own", false, () => mine()],
+    [
+      "opened by the workspace's alone, on another port",
+      true,
+      () => mine({ opensHosts: false, port: 8443 }),
+      8443,
+    ],
+    [
+      "opened by the agent's own, on another port",
+      false,
+      () => mine({ port: 8443 }),
+      8443,
+    ],
+    [
+      "allowed apart for the agent, on another port",
+      false,
+      async () => {
+        await place(world.agentId, HOST, "allow", 8443);
+        await mine({ opensHosts: false, port: 8443 });
+      },
+      8443,
+    ],
     ["the agent's own has no key", false, () => mine({ keyed: false })],
     [
       "allowed apart for the agent",
@@ -825,8 +852,8 @@ describe("a workspace's and an agent's API connections", () => {
     ],
   ])(
     "[보안] the workspace's list says where deleting a connection shuts the agent that replaced it, as its own list says after: %s",
-    async (_, shuts, made) => {
-      const id = await theirs();
+    async (_, shuts, made, port = 443) => {
+      const id = await theirs({ port });
       await made();
       const openTo = async () =>
         [...(await listedFor()).values()].some(
@@ -838,23 +865,218 @@ describe("a workspace's and an agent's API connections", () => {
       expect([
         connections[0]?.replaced_by.map((agent) => agent.closes_on_delete),
         before && !(await openTo()),
-      ]).toEqual([[shuts ? [{ host: HOST, port: 443 }] : []], shuts]);
+      ]).toEqual([[shuts ? [{ host: HOST, port }] : []], shuts]);
     },
   );
 
-  test("[보안] the workspace's list says which addresses a delete closes to an agent with nothing of its own", async () => {
-    const id = await theirs();
-    const closes = async () => {
-      const { connections } = await listApiConnections(db, world.workspaceId);
-      return connections.find((one) => one.id === id)?.hosts[0]
-        ?.closes_on_delete;
+  /** What the workspace's list says of a connection's address, agents by id. */
+  const sharedAt = async (
+    id: string,
+    routes?: CredentialRoutes,
+  ): Promise<{
+    closes?: boolean | undefined;
+    stays?: string[] | undefined;
+    unused?: boolean | undefined;
+  }> => {
+    const { connections } = await listApiConnections(
+      db,
+      world.workspaceId,
+      routes,
+    );
+    const host = connections.find((one) => one.id === id)?.hosts[0];
+    return {
+      closes: host?.closes_on_delete,
+      stays: host?.stays_open_to?.map(({ agent_id }) => agent_id),
+      unused: host?.unused,
     };
-    expect(await closes()).toBe(true);
-    // What one agent has of its own is not everyone's.
+  };
+  const setAgent = (
+    id: string,
+    set: Partial<typeof schema.agents.$inferInsert>,
+  ) => db.update(agents).set(set).where(eq(agents.id, id));
+
+  test.each<[string, () => Promise<unknown>]>([
+    ["an allowed address", () => place(world.agentId, HOST, "allow")],
+    ["another connection", () => mine({ env: "OTHER_KEY" })],
+    ["public web read", () => setAgent(world.agentId, { publicWebRead: true })],
+  ])(
+    "[보안] the workspace's list says a delete closes an address only when it does to every agent, and else names those it stays open to: %s",
+    async (_, given) => {
+      const id = await theirs();
+      expect(await sharedAt(id)).toEqual({ closes: true });
+      await given();
+      expect(await sharedAt(id)).toEqual({
+        closes: false,
+        stays: [world.agentId],
+      });
+      // One that is shut out itself is not among them.
+      await place(world.agentId, HOST, "block");
+      expect(await sharedAt(id)).toEqual({ closes: true });
+      await place(null, HOST, "allow");
+      expect(await sharedAt(id)).toEqual({ closes: false });
+    },
+  );
+
+  test("[보안] an agent's own that opens nothing is not open where one of another name opens the address", async () => {
+    const own = await mine({ opensHosts: false });
+    const other = await theirs({ env: "OTHER_KEY" });
+    const open = async () => {
+      const at = await listedFor();
+      return [own, other].map((id) => at.get(id)?.hosts[0]?.open);
+    };
+    expect(await open()).toEqual([false, true]);
     await place(world.agentId, HOST, "allow");
-    expect(await closes()).toBe(true);
+    expect(await open()).toEqual([true, true]);
+  });
+
+  const GITHUB = "api.github.com";
+  const SERVER = "ghe.example.invalid";
+  /** A repository on an Enterprise Server with an App of its own there. */
+  const serverRepository = () =>
+    db.insert(catalogRepositories).values({
+      id: randomUUID(),
+      owner: "acme",
+      name: "app",
+      url: `https://${SERVER}/acme/app.git`,
+      branch: "main",
+      authKind: "github_app_explicit",
+      auth: {
+        kind: "github_app",
+        api_base: `https://${SERVER}/api/v3`,
+        stored: "repository:enterprise",
+      },
+      credentialSource: "stored",
+      source: "seed",
+      network: "private",
+    });
+
+  test.each([
+    ["GitHub's API, with GitHub on", GITHUB, true],
+    ["GitHub's API, with GitHub off", GITHUB, false],
+    ["an Enterprise Server's API, with GitHub on", SERVER, true],
+    ["an Enterprise Server's API, with GitHub off", SERVER, false],
+  ])(
+    "[보안] both lists say of a GitHub API what the proxy answers after a delete, and that its key is never attached on a server's: %s",
+    async (_, host, on) => {
+      await serverRepository();
+      await setAgent(world.agentId, { githubEnabled: on });
+      await setAgent(world.other, { githubEnabled: false });
+      const taken = on && host === SERVER;
+      for (const agentId of [world.agentId, null]) {
+        const id = await connection(agentId, { env, host });
+        const at = (await listedFor()).get(id)?.hosts[0];
+        const shared = agentId === null ? await sharedAt(id) : undefined;
+        const before = await find(host);
+        await remove(id);
+        const after = await find(host);
+        expect(at).toEqual({
+          host,
+          port: 443,
+          open: !taken,
+          closes_on_delete: !on,
+          ...(taken ? { unused: true } : {}),
+        });
+        expect([before.outcome, after.outcome]).toEqual([
+          "listed",
+          on ? "listed" : "unlisted",
+        ]);
+        // The other agent, with GitHub off, is shut out all the same.
+        if (agentId === null)
+          expect(shared).toEqual(
+            on ? { closes: false, stays: [world.agentId] } : { closes: true },
+          );
+      }
+    },
+  );
+
+  test("[보안] a delete is not said to close GitHub's API where every agent has GitHub on", async () => {
+    const id = await connection(null, { env, host: GITHUB });
+    expect(await sharedAt(id)).toEqual({ closes: false });
+    await setAgent(world.other, { githubEnabled: false });
+    expect(await sharedAt(id)).toEqual({
+      closes: false,
+      stays: [world.agentId],
+    });
+    // An archived one starts no session.
+    await setAgent(world.agentId, { status: "archived" });
+    expect(await sharedAt(id)).toEqual({ closes: true });
+  });
+
+  const ROUTED: CredentialRoutes = {
+    routed: (host, port) => host === HOST && port === 443,
+    modelEndpoint: () => false,
+  };
+  const MODEL = { ...ROUTED, modelEndpoint: ROUTED.routed };
+
+  test("[보안] an address Werft's own credentials go to opens to no connection's key, but a model connection's once it is allowed", async () => {
+    const id = await theirs();
+    const told = async (routes: CredentialRoutes) => {
+      const { workspaceId, agentId } = world;
+      const list = await listAgentApiConnections(
+        db,
+        { workspaceId, agentId },
+        routes,
+      );
+      const { open, unused, closes_on_delete } =
+        list?.connections.find((one) => one.id === id)?.hosts[0] ?? {};
+      return [open, unused, closes_on_delete];
+    };
+    expect(await told(ROUTED)).toEqual([false, true, false]);
+    expect(await told(MODEL)).toEqual([false, undefined, false]);
+    expect(await sharedAt(id, ROUTED)).toEqual({
+      closes: false,
+      unused: true,
+    });
+    await place(null, "*.workspace.invalid", "allow");
+    expect(await told(MODEL)).toEqual([false, undefined, false]);
     await place(null, HOST, "allow");
-    expect(await closes()).toBe(false);
+    expect(await told(ROUTED)).toEqual([false, true, false]);
+    expect(await told(MODEL)).toEqual([true, undefined, false]);
+  });
+
+  test("[보안] a connection to an address Werft's own credentials go to is refused, and nothing is kept", async () => {
+    await serverRepository();
+    const admin = await person(db, world.workspaceId, "admin");
+    const register = async (
+      host: string,
+      routes: CredentialRoutes,
+      agentId: string | null,
+    ) => {
+      const made = await createPostgresApiConnectionStore(
+        db,
+        secret,
+        async () => routes,
+      ).create(
+        admin,
+        agentId,
+        {
+          name: randomUUID(),
+          hosts: [{ host: "api.free.invalid" }, { host }],
+          fields: [
+            {
+              field_no: 1,
+              env_name: `KEY_${randomBytes(4).toString("hex").toUpperCase()}`,
+              placement: "bearer",
+            },
+          ],
+        },
+        { methods: null, pathPatterns: [] },
+      );
+      return "refused" in made ? made.refused : "saved";
+    };
+    const refused = "credential_route_host";
+    for (const agentId of [null, world.agentId]) {
+      expect(await register(HOST, ROUTED, agentId)).toBe(refused);
+      expect(await register(HOST, MODEL, agentId)).toBe(refused);
+      expect(await register(SERVER, ROUTED, agentId)).toBe(refused);
+    }
+    expect(await db.select().from(schema.apiConnections)).toEqual([]);
+    expect(await register(GITHUB, ROUTED, world.agentId)).toBe("saved");
+    // What one agent is allowed is not everyone's.
+    await place(world.agentId, HOST, "allow");
+    expect(await register(HOST, MODEL, null)).toBe(refused);
+    expect(await register(HOST, MODEL, world.agentId)).toBe("saved");
+    expect(await register(HOST, ROUTED, world.agentId)).toBe(refused);
   });
 
   test("deleting an agent's connections takes its own and no other", async () => {

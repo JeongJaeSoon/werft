@@ -135,7 +135,7 @@ describe("[보안] an agent's secrets", () => {
     await user.type(field("주소"), "other.example.com");
     expect(dialog.textContent).toContain("워크스페이스에도 있는 이름입니다.");
     expect(dialog.textContent).toContain(
-      "아직 막힌 주소입니다. 저장은 되지만, 어드민이 허용해야 값이 붙습니다.",
+      "아직 막힌 주소입니다. 저장해도 어드민이 허용해야 값이 붙습니다.",
     );
     // The address the replaced one opens stays open under it.
     await user.clear(field("주소"));
@@ -192,17 +192,92 @@ describe("[보안] an agent's secrets", () => {
   });
 
   test("a workspace secret an admin's block holds back says who can lift it", async () => {
-    open([
-      listed("REPORT_API_KEY", "report.example.com", {
-        level: "workspace",
-        open: false,
-      }),
-    ]);
+    open(
+      [
+        listed("REPORT_API_KEY", "report.example.com", {
+          level: "workspace",
+          open: false,
+        }),
+      ],
+      {
+        [`GET ${ALLOWED}`]: () =>
+          json(200, {
+            items: [
+              {
+                ...destination("report.example.com"),
+                kind: "block",
+                network: null,
+              },
+            ],
+          }),
+      },
+    );
     const [row] = await rows();
     expect(row?.textContent).toContain("막힘");
     expect(row?.textContent).toContain(
       "쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
     );
+  });
+
+  test("a workspace secret held back with no block says the address is to be allowed, and an admin allows it there", async () => {
+    open(
+      [
+        listed("MODEL_KEY", "llm.example.com", {
+          level: "workspace",
+          open: false,
+        }),
+      ],
+      {},
+      me(),
+    );
+    await waitFor(async () => {
+      const [row] = await rows();
+      expect(button(row, "llm.example.com:443 허용하기")).not.toBeNull();
+      expect(row?.textContent).toContain("허용하면 요청에 이 값이 붙습니다.");
+      expect(row?.textContent).not.toContain("차단");
+    });
+  });
+
+  test("[보안] one at an address Werft's own credentials go to is said not to be used, with no way to allow it", async () => {
+    open(
+      [
+        listed("SERVER_TOKEN", "ghe.example.com", { unused: true }),
+        listed("EMPTY_TOKEN", "ghe.example.com", {
+          unused: true,
+          has_key: false,
+        }),
+        listed("SHARED_TOKEN", "ghe.example.com", {
+          level: "workspace",
+          unused: true,
+        }),
+      ],
+      {
+        [`GET ${ALLOWED}`]: () =>
+          json(200, { items: [destination("ghe.example.com")] }),
+      },
+      me(),
+    );
+    for (const row of await rows()) {
+      expect(row.textContent).toContain("안 씀");
+      expect(row.textContent).toContain(
+        "ghe.example.com로 가는 요청에는 Werft가 따로 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+      );
+      for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
+        expect(row.textContent).not.toContain(word);
+    }
+    const list = await screen.findByRole("list", { name: "허용 주소" });
+    expect(list.textContent).not.toContain("붙는 비밀 값");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "SERVER_TOKEN 변경" }));
+    const dialog = await screen.findByRole("dialog", { name: "SERVER_TOKEN" });
+    expect(dialog.textContent).not.toContain("새 값이 붙습니다");
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    const confirm = await screen.findByRole("dialog", {
+      name: "SERVER_TOKEN 비밀 값을 삭제할까요?",
+    });
+    expect(confirm.textContent).toContain("이 값은 쓰이지 않습니다.");
+    for (const word of ["닫힙니다", "이 값 없이", "이 값을 씁니다"])
+      expect(confirm.textContent).not.toContain(word);
   });
 
   test.each([

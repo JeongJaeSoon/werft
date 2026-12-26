@@ -42,9 +42,11 @@ import {
   useAgentRequests,
 } from "./egress-request.tsx";
 
-/** A value there is, that some address of it does not let through. */
+/** The addresses that do not let a value there is through, but could. */
 const heldBack = (secret: AgentSecret) =>
-  !withoutValue(secret) && secret.hosts.some(({ open }) => !open);
+  withoutValue(secret) || secret.overridden
+    ? []
+    : secret.hosts.filter(({ open, unused }) => !open && !unused);
 
 /** What stands in the place of the list for someone who may not read it. */
 export function HiddenSecrets() {
@@ -72,7 +74,10 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     addresses: destinations.data?.items,
     onOutcome: setOutcome,
   });
-  const refused = useRefused(agent.id, own.some(heldBack));
+  const refused = useRefused(
+    agent.id,
+    secrets.some((secret) => heldBack(secret).length > 0),
+  );
   const asked = useAgentRequests(agent.id);
   const title = t("secrets.title");
   if (listed.isPending)
@@ -146,9 +151,9 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     };
   };
   const ownRow = (secret: AgentSecret): SecretRow => {
-    const blocked = (withoutValue(secret) ? [] : secret.hosts)
-      .filter(({ open }) => !open)
-      .map(({ host, port }) => stuck({ host, port }));
+    const blocked = heldBack(secret).map(({ host, port }) =>
+      stuck({ host, port }),
+    );
     return {
       secret,
       tag: workspace.some((other) => sameNames(other, secret))
@@ -173,17 +178,28 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     };
   };
   const workspaceRow = (secret: AgentSecret): SecretRow => {
-    // It opens its addresses itself: only a block holds it back.
-    const blocked = !secret.overridden && heldBack(secret);
+    // It opens its addresses itself, so a block holds it back, or else that
+    // the address is a model connection's, which an allow of its own opens.
+    const blocked = heldBack(secret).map(({ host, port }) =>
+      destinations.data === undefined ||
+      blockedOver({ agent_id: agent.id, host, port }, destinations.data.items)
+        ? { note: t("secrets.blocked.workspace"), action: null }
+        : stuck({ host, port }),
+    );
     return {
       secret,
       tag: t("secrets.tag.workspace"),
       state: secret.overridden
         ? { label: t("secrets.tag.unused"), variant: "gray" }
-        : blocked
+        : blocked.length > 0
           ? { label: t("secrets.tag.blocked"), variant: "amber" }
           : undefined,
-      notes: blocked ? [t("secrets.blocked.workspace")] : [],
+      notes: blocked.map(({ note }) => note),
+      actions: blocked.some(({ action }) => action !== null) ? (
+        <span className="flex flex-wrap justify-end gap-2 md:flex-nowrap">
+          {blocked.map(({ action }) => action)}
+        </span>
+      ) : undefined,
     };
   };
 

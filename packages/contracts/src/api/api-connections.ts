@@ -94,11 +94,18 @@ const listedAddressShape = {
   ...addressShape,
   /**
    * Whether requests go to the address now and none will once this connection
-   * is deleted: those of the agent the list is for, or of every agent with
-   * nothing of its own for the address.
+   * is deleted: those of the agent the list is for, or of every agent.
    */
   closes_on_delete: z.boolean(),
+  /**
+   * Set when no key of this connection is ever attached at the address, since
+   * Werft attaches credentials of its own there. Allowing the address changes
+   * nothing.
+   */
+  unused: z.boolean().optional(),
 };
+
+const namedAgentShape = { agent_id: z.uuid(), name: z.string() };
 
 // What a list shows of a connection: never a key or any part of one.
 const connectionSummaryShape = {
@@ -132,12 +139,21 @@ const connectionSummaryShape = {
   last_used_on: z.iso.date().nullable(),
 };
 
-const namedAgentShape = { agent_id: z.uuid(), name: z.string() };
-
 export const listApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
+      hosts: z.array(
+        z.strictObject({
+          ...listedAddressShape,
+          /**
+           * Set when a delete closes the address to some agents only: those it
+           * stays open to, by what they have of their own. Left out when that
+           * is every agent.
+           */
+          stays_open_to: z.array(z.strictObject(namedAgentShape)).optional(),
+        }),
+      ),
       /** The agents its key went out for in the last 7 days. */
       used_by: z.array(z.strictObject(namedAgentShape)),
       /** The agents that use their own connection in its place. */
@@ -169,7 +185,8 @@ export const listAgentApiConnectionsResponseSchema = z.strictObject({
            * Whether this agent's requests with the connection's key can go to
            * the address as the settings stand now. False: no key is saved, an
            * administrator of the workspace has to allow it first, a block
-           * covers it, or the agent's own connection replaces this one.
+           * covers it, Werft's own credentials go there (`unused`), or the
+           * agent's own connection replaces this one.
            */
           open: z.boolean(),
         }),

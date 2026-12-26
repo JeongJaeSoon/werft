@@ -20,7 +20,6 @@ const LINE = {
   host: "api.example.com",
   port: 443,
   network: "public" as const,
-  first_allowed_at: "2026-12-08T00:00:00.000Z",
   connections: 2,
   bytes_sent: 10,
   bytes_received: 20,
@@ -69,7 +68,12 @@ function setup(options: {
         listed.push(input);
         return {
           items: [
-            { ...LINE, last_at: "2026-12-08T00:05:00.000Z", turn_id: "1" },
+            {
+              ...LINE,
+              first_allowed_at: "2026-12-08T00:00:00.000Z",
+              last_at: "2026-12-08T00:05:00.000Z",
+              turn_id: "1",
+            },
           ],
           nextCursor: "next",
         };
@@ -79,7 +83,13 @@ function setup(options: {
         summarized.push(input);
         return {
           items: [
-            { ...LINE, last_on: "2026-12-08", agent_id: AGENT, turns: 1 },
+            {
+              ...LINE,
+              first_on: "2026-12-07",
+              last_on: "2026-12-08",
+              agent_id: AGENT,
+              turns: 1,
+            },
           ],
           nextCursor: null,
         };
@@ -108,7 +118,14 @@ describe("a session's reached addresses", () => {
         limit: 20,
       }),
     ).toEqual({
-      items: [{ ...LINE, last_at: "2026-12-08T00:05:00.000Z", turn_id: "1" }],
+      items: [
+        {
+          ...LINE,
+          first_allowed_at: "2026-12-08T00:00:00.000Z",
+          last_at: "2026-12-08T00:05:00.000Z",
+          turn_id: "1",
+        },
+      ],
       next_cursor: "next",
     });
     expect(asked).toEqual([

@@ -54,12 +54,21 @@ export const listed = (
   over: Partial<Mine> & {
     readonly open?: boolean;
     readonly closes?: boolean;
+    readonly unused?: boolean;
   } = {},
 ): Mine => {
-  const { open = true, closes = open, ...rest } = over;
+  const { unused, open = !unused, closes = open, ...rest } = over;
   return {
     ...summary(name, host),
-    hosts: [{ host, port: 443, open, closes_on_delete: closes }],
+    hosts: [
+      {
+        host,
+        port: 443,
+        open,
+        closes_on_delete: closes,
+        ...(unused ? { unused } : {}),
+      },
+    ],
     level: "agent",
     overridden: false,
     ...rest,

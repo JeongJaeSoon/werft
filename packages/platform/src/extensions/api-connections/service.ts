@@ -41,7 +41,14 @@ export interface ApiConnectionStore {
     request: CreateApiConnectionRequest,
     rules: EgressEntryRules,
   ): Promise<
-    Result<{ id: string }, "name_taken" | "env_name_taken" | "env_name_refused">
+    Result<
+      { id: string },
+      | "name_taken"
+      | "env_name_taken"
+      | "env_name_refused"
+      /** Werft's own credentials go there, so the key never would. */
+      | "credential_route_host"
+    >
   >;
   putKey(
     caller: Caller,

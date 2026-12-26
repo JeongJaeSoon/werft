@@ -38,6 +38,8 @@ export const secretsKo = {
     "이 주소는 아직 막혀 있습니다. 에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 어드민에게 바로 부탁해도 됩니다.",
   "secrets.blocked.unchecked":
     "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 어드민에게 바로 부탁해도 됩니다.",
+  "secrets.unused":
+    "{address}로 가는 요청에는 Werft가 따로 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
   "secrets.blocked.workspace":
     "어드민이 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 어드민이 외부 사이트 접속에서 차단을 풀어야 합니다.",
   "secrets.noValue":
@@ -65,13 +67,15 @@ export const secretsKo = {
   "secrets.form.opens":
     "저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다.",
   "secrets.form.staysBlocked":
-    "아직 막힌 주소입니다. 저장은 되지만, 어드민이 허용해야 값이 붙습니다.",
+    "아직 막힌 주소입니다. 저장해도 어드민이 허용해야 값이 붙습니다.",
   "secrets.form.save": "저장",
   "secrets.form.saving": "저장하는 중…",
   "secrets.form.saved": "{name} 비밀 값을 저장했습니다.",
   "secrets.error.name":
     "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
   "secrets.error.reserved": "Werft가 쓰는 이름입니다. 다른 이름을 쓰세요.",
+  "secrets.error.takenAddress":
+    "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다(저장소의 Git 호스트, GitHub Enterprise의 API, MCP 서버, 패키지 레지스트리, object store, 모델). 모델의 주소는 어드민이 외부 사이트 접속에서 먼저 허용하면 쓸 수 있습니다.",
   "secrets.error.taken":
     "이미 있는 이름입니다. 그 줄의 [변경]에서 새 값을 넣으세요.",
   "secrets.error.value":
@@ -103,7 +107,7 @@ export const secretsKo = {
   "secrets.delete.keeps":
     "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: {agents}",
   "secrets.delete.shuts":
-    "이 값이 연 주소로 자기 값을 보내는 에이전트는 그 주소가 막힙니다: {agents}",
+    "이 값이 연 주소로 자기 값을 보내던 에이전트는 이제 그 주소로 보내지 못합니다: {agents}",
   "secrets.delete.agent":
     "{agent}만 이 값을 씁니다. 다른 에이전트는 그대로입니다.",
   "secrets.delete.back":
@@ -111,6 +115,8 @@ export const secretsKo = {
   "secrets.delete.without": "다음 요청부터 이 값 없이 나갑니다.",
   "secrets.delete.closes":
     "이 값으로 열린 {address}도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
+  "secrets.delete.closesSome":
+    "이 값으로 열린 {address}도 닫힙니다. 다른 까닭으로 열려 있어 그대로인 에이전트: {agents}",
   "secrets.delete.done": "{name} 비밀 값을 삭제했습니다.",
   "secrets.attached": "붙는 비밀 값: {names}",
   "secrets.openedWith": "비밀 값과 함께",
@@ -194,6 +200,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "This address is still blocked. Once the agent has called it, you can ask here to allow it. You can also ask an admin directly.",
   "secrets.blocked.unchecked":
     "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an admin directly.",
+  "secrets.unused":
+    "Werft attaches credentials of its own to requests to {address}, so this value is not used.",
   "secrets.blocked.workspace":
     "An admin blocked this address, so this value is not attached. To use it, an admin has to lift the block in Website access.",
   "secrets.noValue":
@@ -220,13 +228,15 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.form.opens":
     "Saving opens this address, only for requests that carry this value.",
   "secrets.form.staysBlocked":
-    "This address is still blocked. You can save, but the value is attached only after an admin allows it.",
+    "This address is still blocked. Even once saved, the value is attached only after an admin allows it.",
   "secrets.form.save": "Save",
   "secrets.form.saving": "Saving…",
   "secrets.form.saved": "Saved {name}.",
   "secrets.error.name":
     "Start with a capital and use only capitals, digits and underscores, up to 64.",
   "secrets.error.reserved": "Werft uses this name. Choose another.",
+  "secrets.error.takenAddress":
+    "Werft attaches credentials of its own to this address, so this value cannot be used there (a repository's Git host, a GitHub Enterprise API, an MCP server, a package registry, the object store or a model). A model's address can be used once an admin allows it in Website access.",
   "secrets.error.taken":
     "This name exists. Enter a new value from its Change button.",
   "secrets.error.value":
@@ -257,7 +267,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.keeps":
     "Agents with their own secret of this name are not affected: {agents}",
   "secrets.delete.shuts":
-    "Agents that send their own value to an address this one opened are blocked there: {agents}",
+    "Agents that send their own value to an address this one opened can no longer send it there: {agents}",
   "secrets.delete.agent":
     "Only {agent} uses this value. Other agents are not affected.",
   "secrets.delete.back":
@@ -265,6 +275,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.without": "Requests go out without it from now on.",
   "secrets.delete.closes":
     "{address}, opened by this value, closes too. Addresses allowed on their own stay open.",
+  "secrets.delete.closesSome":
+    "{address}, opened by this value, closes too. It stays open, for other reasons, to: {agents}",
   "secrets.delete.done": "Deleted {name}.",
   "secrets.attached": "Secret attached: {names}",
   "secrets.openedWith": "With the secret",
@@ -349,6 +361,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を申請できます。管理者に直接頼むこともできます。",
   "secrets.blocked.unchecked":
     "まだブロックされている接続先です。許可を申請できるか確認できませんでした。管理者に直接頼むこともできます。",
+  "secrets.unused":
+    "{address} へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
   "secrets.blocked.workspace":
     "管理者が遮断した接続先のため、この値は付きません。使うには、管理者が「外部サイトへのアクセス」で遮断を解除する必要があります。",
   "secrets.noValue":
@@ -375,13 +389,15 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.form.opens":
     "保存するとこの接続先が開きます。この値を付けたリクエストに限ります。",
   "secrets.form.staysBlocked":
-    "まだブロックされている接続先です。保存はできますが、値が付くのは管理者が許可してからです。",
+    "まだブロックされている接続先です。保存しても、値が付くのは管理者が許可してからです。",
   "secrets.form.save": "保存",
   "secrets.form.saving": "保存中…",
   "secrets.form.saved": "{name} を保存しました。",
   "secrets.error.name":
     "大文字で始め、大文字・数字・アンダースコアだけを64文字以内で使ってください。",
   "secrets.error.reserved": "Werft が使う名前です。別の名前にしてください。",
+  "secrets.error.takenAddress":
+    "Werft が管理する認証情報が付くアドレスのため、この値は使えません(リポジトリの Git ホスト、GitHub Enterprise の API、MCP サーバー、パッケージレジストリ、object store、モデル)。モデルのアドレスは、管理者が先に「外部サイトへのアクセス」で許可すれば使えます。",
   "secrets.error.taken":
     "すでにある名前です。その行の［変更］から新しい値を入力してください。",
   "secrets.error.value":
@@ -413,7 +429,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.keeps":
     "同じ名前のシークレットを別に持つエージェントには影響しません: {agents}",
   "secrets.delete.shuts":
-    "この値で開いた接続先へ自分の値を送っているエージェントは、その接続先がブロックされます: {agents}",
+    "この値で開いた接続先へ自分の値を送っていたエージェントは、その値を送れなくなります: {agents}",
   "secrets.delete.agent":
     "この値を使うのは {agent} だけです。ほかのエージェントには影響しません。",
   "secrets.delete.back":
@@ -421,6 +437,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.without": "次のリクエストからこの値なしで送られます。",
   "secrets.delete.closes":
     "この値で開いた {address} も閉じます。別に許可した接続先はそのままです。",
+  "secrets.delete.closesSome":
+    "この値で開いた {address} も閉じます。別の理由で開いたままのエージェント: {agents}",
   "secrets.delete.done": "{name} を削除しました。",
   "secrets.attached": "付くシークレット: {names}",
   "secrets.openedWith": "シークレットと一緒に",

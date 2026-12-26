@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressAccessRoute,
+  HIDDEN_SESSION_RELATION_VALUES,
   listEgressRequestsResponseSchema,
   scopesForRole,
   type WorkspaceRole,
@@ -550,6 +551,12 @@ describe("the requests to API connections' addresses", () => {
          now() + interval '27 days')`,
       [sessionId, ws.a, crypto.randomUUID()],
     );
+  /** The session as an admin's hiding of its conversation left it. */
+  const hiddenByAdmin = (sessionId: string) =>
+    pool.query(
+      "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, $2, $3)",
+      [sessionId, crypto.randomUUID(), HIDDEN_SESSION_RELATION_VALUES[0]],
+    );
   const listed = async (reader: Caller, query: object = {}) => {
     const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
       limit: 50,
@@ -610,6 +617,7 @@ describe("the requests to API connections' addresses", () => {
     ["a private session", () => sharedAs(sessionsOf.a1First, "private")],
     ["a private channel", () => privateChannelOf(sessionsOf.a1First)],
     ["a cleaned-up session", () => cleanedUp(sessionsOf.a1First)],
+    ["a session an admin hid", () => hiddenByAdmin(sessionsOf.a1First)],
   ])(
     "[보안] a request of %s is no line to an admin or an agent's admin, only a total",
     async (_name, hide) => {
@@ -833,6 +841,10 @@ describe("the requests to API connections' addresses", () => {
     expect(next.requesters).toBeUndefined();
     await sharedAs(sessionsOf.a1First, "private");
     expect(await ids()).toEqual([people.admin]);
+    await sharedAs(sessionsOf.a1First, "workspace");
+    expect(await ids()).toEqual(both);
+    await hiddenByAdmin(sessionsOf.a1First);
+    expect(await ids()).toEqual([people.admin]);
   });
 
   test("[보안] of before its present managing team came to it, an agent's admin gets no line in a file and no person to pick", async () => {
@@ -917,7 +929,7 @@ describe("the workspace's reached addresses", () => {
       host: "api.example.com",
       port: 443,
       network: "public",
-      first_allowed_at: at(1),
+      first_on: day,
       last_on: day,
       turns: 3,
       connections: 6,
@@ -940,7 +952,16 @@ describe("the workspace's reached addresses", () => {
       accesses.listWorkspaceEgressAccesses(admin(), { limit: 1 });
     await lastOf("registry.npmjs.org", "2027-01-02T00:00:00.000Z");
     await lastOf("github.com", "2027-01-01T23:59:59.999Z");
+    const firstOf = (time: string) =>
+      pool.query(
+        "UPDATE egress_accesses SET first_allowed_at = $1 WHERE host = 'registry.npmjs.org'",
+        [time],
+      );
+    await firstOf("2026-12-31T00:00:00.000Z");
     const first = await page();
+    expect(first.items[0]?.first_on).toBe("2026-12-31");
+    await firstOf("2026-12-31T23:59:59.999Z");
+    expect(await page()).toEqual(first);
     expect(first.items.map(({ host, last_on }) => [host, last_on])).toEqual([
       ["registry.npmjs.org", "2027-01-02"],
     ]);
@@ -1073,15 +1094,24 @@ describe("one agent's reached addresses", () => {
         await accesses.listAgentEgressAccesses(reader, agentsOf.a1, {
           limit: 50,
         })
-      ).items.map((item) => [item.host, item.first_allowed_at, item.turns]);
+      ).items.map((item) => [item.host, item.first_on, item.turns]);
+    // It was reached the day before the change as well.
+    await pool.query(
+      "UPDATE egress_accesses SET first_allowed_at = first_allowed_at - interval '1 day' WHERE agent_id = $1 AND host = 'api.example.com'",
+      [agentsOf.a1],
+    );
+    const day = at(0).slice(0, 10);
+    const dayBefore = new Date(Date.parse(at(1)) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
     expect(await read(agentAdmin())).toEqual([
-      ["api.example.com", changed.toISOString(), 2],
-      ["registry.npmjs.org", at(6), 1],
+      ["api.example.com", day, 2],
+      ["registry.npmjs.org", day, 1],
     ]);
     expect(await read(admin())).toEqual([
-      ["api.example.com", at(1), 3],
-      ["github.com", at(0), 0],
-      ["registry.npmjs.org", at(6), 1],
+      ["api.example.com", dayBefore, 3],
+      ["github.com", day, 0],
+      ["registry.npmjs.org", day, 1],
     ]);
   });
 

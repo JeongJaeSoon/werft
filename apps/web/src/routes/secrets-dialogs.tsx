@@ -31,6 +31,7 @@ import {
 import { blockedOver } from "./network-access-rules.tsx";
 import {
   covers,
+  neverUsed,
   parseAddress,
   type Secret,
   sameAddress,
@@ -66,6 +67,8 @@ function refusalOf(
   if (error.code === "NOT_FOUND") return t("secrets.error.gone");
   if (reasonCode(error) === "env_name_refused")
     return t("secrets.error.reserved");
+  if (reasonCode(error) === "credential_route_host")
+    return t("secrets.error.takenAddress");
   if (error.code === "BAD_REQUEST") return t("secrets.error.refused");
   return refusalText(
     t,
@@ -326,6 +329,7 @@ function AddSecret({
           />
           <FieldDescription>{t("secrets.form.addressHint")}</FieldDescription>
           {to === null ||
+          error !== null ||
           addresses === undefined ||
           (open && !blocked) ? null : (
             <FieldDescription role="status">
@@ -437,11 +441,15 @@ function ChangeSecret({
       opener={opener}
       pending={pending}
       title={name}
-      description={t(
-        withoutValue(secret)
-          ? "secrets.replace.first"
-          : "secrets.replace.description",
-      )}
+      description={
+        neverUsed(secret)
+          ? t("secrets.unused", { address: secretAddresses(secret) })
+          : t(
+              withoutValue(secret)
+                ? "secrets.replace.first"
+                : "secrets.replace.description",
+            )
+      }
       error={error}
       submitLabel={t("secrets.replace.submit")}
       pendingLabel={t("secrets.form.saving")}
@@ -557,20 +565,21 @@ function DeleteSecret({
   );
   const { used_by = [], replaced_by = [] } = secret;
   const under = workspace.find(
-    (other) => sameNames(other, secret) && !withoutValue(other),
+    (other) =>
+      sameNames(other, secret) && !withoutValue(other) && !neverUsed(other),
   );
   // The server's answers: what stays open is the egress proxy's to judge.
   const closing = secret.hosts.filter((host) => host.closes_on_delete);
   const keeps = replaced_by.filter((agent) => !agent.closes_on_delete.length);
   const shuts = replaced_by.filter((agent) => agent.closes_on_delete.length);
+  // Goes with no request now, so none goes without it after.
+  const idle = neverUsed(secret)
+    ? t("secrets.unused", { address: secretAddresses(secret) })
+    : withoutValue(secret) && t("secrets.delete.noValue");
   const lines =
     owner === null
       ? [
-          t(
-            withoutValue(secret)
-              ? "secrets.delete.noValue"
-              : "secrets.delete.workspace",
-          ),
+          idle || t("secrets.delete.workspace"),
           used_by.length === 0
             ? t("secrets.delete.usedByNone")
             : t("secrets.delete.usedBy", { agents: names(used_by) }),
@@ -587,12 +596,10 @@ function DeleteSecret({
             }),
         ]
       : [
-          withoutValue(secret)
-            ? t("secrets.delete.noValue")
-            : t("secrets.delete.agent", { agent: owner.name }),
+          idle || t("secrets.delete.agent", { agent: owner.name }),
           under
             ? t("secrets.delete.back", { address: secretAddresses(under) })
-            : !withoutValue(secret) && t("secrets.delete.without"),
+            : !idle && t("secrets.delete.without"),
         ];
   if (closing.length > 0)
     lines.push(
@@ -600,6 +607,14 @@ function DeleteSecret({
         address: closing.map(secretAddress).join(", "),
       }),
     );
+  for (const { stays_open_to: agents = [], ...host } of secret.hosts)
+    if (agents.length > 0)
+      lines.push(
+        t("secrets.delete.closesSome", {
+          address: secretAddress(host),
+          agents: names(agents),
+        }),
+      );
   return (
     <ConfirmDialog
       open

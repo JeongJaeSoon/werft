@@ -1,7 +1,17 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
-import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  isNull,
+  like,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
@@ -293,7 +303,9 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
-      const lastOn = sql<string>`to_char(max(${egressAccesses.lastAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+      const utcDate = (at: SQL) =>
+        sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+      const lastOn = utcDate(sql`max(${egressAccesses.lastAt})`);
       const teamSince =
         agentId !== undefined && presentTeamOnly
           ? presentTeamSince(sql`${agentId}::uuid`)
@@ -318,10 +330,11 @@ export function createPostgresEgressAccessRead(
           port: egressAccesses.port,
           network: egressAccesses.network,
           // Of a turn that went on through the change, from the change.
-          firstAllowedAt: (teamSince === undefined
-            ? sql<Date>`min(${egressAccesses.firstAllowedAt})`
-            : sql<Date>`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`
-          ).mapWith(egressAccesses.firstAllowedAt),
+          firstOn: utcDate(
+            teamSince === undefined
+              ? sql`min(${egressAccesses.firstAllowedAt})`
+              : sql`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`,
+          ),
           lastOn,
           turns: count(egressAccesses.turnId),
           connections: total(egressAccesses.connections),
@@ -364,7 +377,7 @@ export function createPostgresEgressAccessRead(
           host: row.host,
           port: row.port,
           network: row.network,
-          first_allowed_at: iso(row.firstAllowedAt),
+          first_on: row.firstOn,
           last_on: row.lastOn,
           turns: row.turns,
           connections: row.connections,

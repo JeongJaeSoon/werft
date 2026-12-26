@@ -55,6 +55,10 @@ export function useAgentSecrets(agentId: string) {
 /** Registered, with no value saved yet; an older API does not tell. */
 export const withoutValue = (secret: Secret) => secret.has_key === false;
 
+/** Werft's own credentials take every address of it, so it is never attached. */
+export const neverUsed = (secret: Secret) =>
+  secret.hosts.length > 0 && secret.hosts.every(({ unused }) => unused);
+
 /** What a session reads it as; one the API registered may hold several. */
 export const secretName = (secret: Secret) =>
   secret.fields.map(({ env_name }) => env_name).join(", ") || secret.name;

@@ -4,7 +4,11 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
 } from "@werft-ai/platform";
-import { apiConnectionHeaderOf, egressHostsOpening } from "@werft-ai/platform";
+import {
+  apiConnectionHeaderOf,
+  egressHostsOpening,
+  openedByOwnRow,
+} from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
@@ -28,7 +32,11 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
+import {
+  agentGitHubApi,
+  attemptReadsOnly,
+  sessionGitHubApi,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -78,11 +86,11 @@ export async function publicWebReadFor(
  * holding. Whether the name's addresses are public is the proxy's to judge,
  * as for any public row.
  */
-export async function findForEntryRules(
+async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
-    /** Null where no session asks: nothing is lent the App's name then. */
+    /** Null where no session asks: a session the agent starts now is judged. */
     sessionId: string | null;
     agentId: string | null;
     host: string;
@@ -135,9 +143,11 @@ export async function findForEntryRules(
     pathPatterns: entry.pathPatterns,
   });
   const github =
-    where.apiConnections && where.sessionId !== null
-      ? await sessionGitHubApi(db, where.sessionId, where)
-      : null;
+    !where.apiConnections || where.agentId === null
+      ? null
+      : where.sessionId === null
+        ? await agentGitHubApi(db, where.agentId, where)
+        : await sessionGitHubApi(db, where.sessionId, where);
   // No allow opens the host its repositories' git credentials go to, so the
   // API stands there by itself; what an entry blocks stays shut.
   if (github !== null && github.enterpriseRoot !== null) {
@@ -230,6 +240,32 @@ export async function findForEntryRules(
     ...(entries.some(narrowed) ? { rules } : {}),
     ...(exact === undefined ? {} : { exact }),
   };
+}
+
+/**
+ * Whether the gate opens the address, `findForEntryRules` and the credential
+ * routes judged together as `createEgressForwardService` does.
+ */
+export async function gateOpens(
+  db: Database,
+  /** As the credential routes answer for the workspace. */
+  {
+    routed,
+    modelEndpoint,
+  }: Record<
+    "routed" | "modelEndpoint",
+    (host: string, port: number) => boolean
+  >,
+  where: Parameters<typeof findForEntryRules>[1],
+): Promise<boolean> {
+  const { host, port } = where;
+  const found = await findForEntryRules(db, where);
+  return (
+    found.outcome === "listed" &&
+    (found.enterpriseApi === true ||
+      !routed(host, port) ||
+      (openedByOwnRow(found) !== undefined && modelEndpoint(host, port)))
+  );
 }
 
 /**

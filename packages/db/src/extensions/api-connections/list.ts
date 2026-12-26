@@ -16,7 +16,14 @@ import {
   users,
 } from "../../schema.ts";
 import { envNameUnusable } from "./api-connections.ts";
-import { closesWithout, reaches } from "./requests.ts";
+import {
+  type CredentialRoutes,
+  closesWithout,
+  NO_CREDENTIAL_ROUTES,
+  neverAttached,
+  reaches,
+  staysOpenTo,
+} from "./requests.ts";
 
 // What the console lists of connections. No query here reads a key value.
 
@@ -127,6 +134,7 @@ async function summaries(
 export async function listApiConnections(
   db: Database,
   workspaceId: string,
+  routes: CredentialRoutes = NO_CREDENTIAL_ROUTES,
 ): Promise<ListApiConnectionsResponse> {
   const rows = await summaries(db, workspaceId, null);
   const ids = rows.map(({ summary }) => summary.id);
@@ -179,13 +187,14 @@ export async function listApiConnections(
   for (const { summary } of rows) {
     const hosts = [];
     for (const address of summary.hosts) {
+      const of = { workspaceId, agentId: null, address };
+      const closes = await closesWithout(db, routes, of, summary.id);
+      const stays = closes ? await staysOpenTo(db, routes, of, summary.id) : [];
       hosts.push({
         ...address,
-        closes_on_delete: await closesWithout(
-          db,
-          { workspaceId, agentId: null, address },
-          summary.id,
-        ),
+        closes_on_delete: closes && stays?.length === 0,
+        ...(stays?.length ? { stays_open_to: stays } : {}),
+        ...((await neverAttached(db, routes, of)) ? { unused: true } : {}),
       });
     }
     // An agent may replace one connection with several of its own.
@@ -205,8 +214,8 @@ export async function listApiConnections(
         if (at !== own) continue;
         const of = { workspaceId, agentId: agent_id, address: { host, port } };
         if (
-          (await reaches(db, of, own)) &&
-          !(await reaches(db, { ...of, without: summary.id }, own))
+          (await reaches(db, routes, of, own)) &&
+          !(await reaches(db, routes, { ...of, without: summary.id }, own))
         ) {
           agent.closes_on_delete.push({ host, port });
         }
@@ -236,6 +245,7 @@ export async function listAgentApiConnections(
     agentId,
     presentTeamOnly,
   }: { workspaceId: string; agentId: string; presentTeamOnly?: boolean },
+  routes: CredentialRoutes = NO_CREDENTIAL_ROUTES,
 ): Promise<ListAgentApiConnectionsResponse | null> {
   const [agent] = await db
     .select({ id: agents.id })
@@ -263,14 +273,12 @@ export async function listAgentApiConnections(
       summary.fields.some(({ env_name }) => taken.has(env_name));
     const hosts = [];
     for (const address of summary.hosts) {
+      const of = { workspaceId, agentId, address };
       hosts.push({
         ...address,
-        open: await reaches(db, { workspaceId, agentId, address }, summary.id),
-        closes_on_delete: await closesWithout(
-          db,
-          { workspaceId, agentId, address },
-          summary.id,
-        ),
+        open: await reaches(db, routes, of, summary.id),
+        closes_on_delete: await closesWithout(db, routes, of, summary.id),
+        ...((await neverAttached(db, routes, of)) ? { unused: true } : {}),
       });
     }
     connections.push({

@@ -14,7 +14,9 @@ import {
 import type { ReactNode } from "react";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
+  neverUsed,
   type Secret,
+  secretAddress,
   secretAddresses,
   secretName,
   withoutValue,
@@ -77,18 +79,29 @@ export function SecretsTable({
         <TableBody>
           {rows.map((row) => {
             const { secret, tag, actions } = row;
-            const state =
-              row.state ??
-              (withoutValue(secret)
-                ? {
-                    label: t("secrets.tag.noValue"),
-                    variant: "amber" as const,
-                  }
-                : undefined);
+            const idle = neverUsed(secret);
+            const missing = !idle && withoutValue(secret);
+            const unused = secret.hosts.filter((host) => host.unused);
+            const state = idle
+              ? {
+                  label: t("secrets.tag.unused"),
+                  variant: "gray" as const,
+                }
+              : (row.state ??
+                (missing
+                  ? {
+                      label: t("secrets.tag.noValue"),
+                      variant: "amber" as const,
+                    }
+                  : undefined));
             const notes = [
               secret.fields.some((field) => !field.env_name_usable) &&
                 t("secrets.nameUnusable"),
-              withoutValue(secret) &&
+              unused.length > 0 &&
+                t("secrets.unused", {
+                  address: unused.map(secretAddress).join(", "),
+                }),
+              missing &&
                 t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
               ...(row.notes ?? []),
             ].filter(Boolean);

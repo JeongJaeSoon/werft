@@ -201,6 +201,10 @@ describe("[보안] the workspace's secrets", () => {
       "unusable_header",
       "저장하지 못했습니다. 이름, 값, 주소, 붙이는 자리를 확인하세요.",
     ],
+    [
+      "credential_route_host",
+      "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다(저장소의 Git 호스트, GitHub Enterprise의 API, MCP 서버, 패키지 레지스트리, object store, 모델). 모델의 주소는 어드민이 외부 사이트 접속에서 먼저 허용하면 쓸 수 있습니다.",
+    ],
   ])(
     "a save refused with %s keeps the dialog and says why, without the value",
     async (reason_code, why) => {
@@ -216,6 +220,7 @@ describe("[보안] the workspace's secrets", () => {
       await save();
       const alert = await within(dialog).findByRole("alert");
       expect(alert.textContent).toBe(why);
+      expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
       expect(document.body.textContent).not.toContain(typed);
     },
   );
@@ -293,6 +298,43 @@ describe("[보안] the workspace's secrets", () => {
     ]);
   });
 
+  test("deleting an address that stays open to some agents says it closes and names them, and one never used says that", async () => {
+    const agent = { agent_id: crypto.randomUUID(), name: "배포 지기" };
+    const host = { host: "api.github.com", port: 443, closes_on_delete: false };
+    renderAt(
+      PAGE,
+      routes([
+        shared("GITHUB_KEY", "api.github.com", {
+          hosts: [{ ...host, stays_open_to: [agent] }],
+        }),
+        shared("SERVER_TOKEN", "ghe.example.com", {
+          hosts: [{ ...host, host: "ghe.example.com", unused: true }],
+        }),
+      ]),
+    );
+    expect((await rows())[1]?.textContent).toContain("안 씀");
+    const said = async (name: string) => {
+      const { user, dialog } = await openChange(name);
+      await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+      const confirm = await screen.findByRole("dialog", {
+        name: `${name} 비밀 값을 삭제할까요?`,
+      });
+      const lines = consequences(confirm);
+      await user.click(within(confirm).getByRole("button", { name: "취소" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      return lines;
+    };
+    expect(await said("GITHUB_KEY")).toEqual([
+      "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
+      "최근 7일에 쓴 에이전트가 없습니다.",
+      "이 값으로 열린 api.github.com도 닫힙니다. 다른 까닭으로 열려 있어 그대로인 에이전트: 배포 지기",
+    ]);
+    expect(await said("SERVER_TOKEN")).toEqual([
+      "ghe.example.com로 가는 요청에는 Werft가 따로 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+      "최근 7일에 쓴 에이전트가 없습니다.",
+    ]);
+  });
+
   test("deleting says which agents are affected, which are shut out of an address and which are not, and only a confirmation deletes", async () => {
     const agent = (name: string) => ({ agent_id: crypto.randomUUID(), name });
     const address = { host: "sentry.example.com", port: 443 };
@@ -325,7 +367,7 @@ describe("[보안] the workspace's secrets", () => {
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
       "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: 결제 담당",
-      "이 값이 연 주소로 자기 값을 보내는 에이전트는 그 주소가 막힙니다: 배포 지기 (sentry.example.com)",
+      "이 값이 연 주소로 자기 값을 보내던 에이전트는 이제 그 주소로 보내지 못합니다: 배포 지기 (sentry.example.com)",
       "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
     ]);
     expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);
