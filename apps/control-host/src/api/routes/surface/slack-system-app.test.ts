@@ -381,7 +381,7 @@ const NOTICE_ONLY = {
   },
   oauth_config: {
     scopes: {
-      bot: ["chat:write", "chat:write.customize"],
+      bot: ["chat:write"],
       user: ["openid", "profile"],
     },
   },
@@ -431,7 +431,7 @@ describe("installing it", () => {
       result: {
         app_id: app?.appId ?? "",
         team_id: TEAM,
-        scopes: ["chat:write", "chat:write.customize"],
+        scopes: ["chat:write"],
       },
     });
     // The bot token is in the secret store and nowhere else.
@@ -479,6 +479,44 @@ describe("installing it", () => {
     expect((await w.get()).state).toBe("connected");
     expect(await w.links()).toEqual(links);
     expect((await w.ownApps()).map((row) => row.id)).toEqual([first?.id ?? ""]);
+  });
+
+  test("an install granted the sender's name too stays connected and sends, before, during and after another install", async () => {
+    await using w = await world();
+    const granted = ["chat:write", "chat:write.customize"];
+    // Slack adds up what an app's installs were granted.
+    w.slack.installAnswer.scope = granted.join(",");
+    await w.install();
+    const [app] = [...w.slack.apps.values()];
+    const bot = app?.botTokens.at(-1);
+    let sent = 0;
+    const works = async () => {
+      expect((await w.ownApps()).map((own) => own.botScopes)).toEqual([
+        granted,
+      ]);
+      expect(await w.get()).toMatchObject({
+        state: "connected",
+        install: { disconnected_at: null },
+        reaches_you: true,
+      });
+      await w.send("POST", `${w.base}/test-notice`);
+      await w.pass();
+      sent += 1;
+      expect(w.slack.messages).toHaveLength(sent);
+      expect((await w.get()).last_notice).toMatchObject({ status: "sent" });
+    };
+    await works();
+
+    // Pressed again, the app's settings are sent, with the one scope. An
+    // approval left there ends nothing.
+    w.slack.manifestUpdateAnswer.permissions_updated = true;
+    const answer = await w.approve();
+    expect(app?.manifest).toMatchObject(NOTICE_ONLY);
+    expect(app?.botTokens).toContain(bot);
+    await works();
+
+    expect((await w.complete(answer)).status).toBe(200);
+    await works();
   });
 
   test("a disconnect holds when Slack does not take the token back", async () => {
@@ -771,7 +809,7 @@ describe("what comes back from Slack", () => {
     ["another app", { app_id: "A0OTHER" }, "app"],
     ["another team", { team: { id: "T0OTHER", name: "other" } }, "team"],
     ["a whole enterprise", { is_enterprise_install: true }, "enterprise"],
-    ["less than was asked", { scope: "chat:write" }, "scope"],
+    ["less than was asked", { scope: "chat:write.customize" }, "scope"],
   ])("%s: nothing is stored", async (_name, answer, reason) => {
     await using w = await world();
     const back = await w.approve();
@@ -963,7 +1001,7 @@ describe("the test notice", () => {
     ).toEqual([
       [
         w.admin.slackUserId,
-        expect.objectContaining({ username: "Werft · 한빛랩" }),
+        expect.not.objectContaining({ username: expect.anything() }),
       ],
     ]);
     expect(w.slack.messages[0]?.channelId).not.toBe(other.slackUserId);

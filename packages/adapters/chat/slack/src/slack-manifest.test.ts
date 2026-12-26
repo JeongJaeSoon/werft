@@ -224,7 +224,7 @@ describe("link app manifest", () => {
   const INSTALL_REDIRECT =
     "https://console.example.ts.net/settings/workspace/integrations/slack/callback";
 
-  test("the whole manifest: it writes under a name, reads nothing, and its message box is closed", () => {
+  test("the whole manifest: it writes, reads nothing, and its message box is closed", () => {
     expect(
       buildLinkAppManifest({
         workspaceName: "한빛랩",
@@ -249,7 +249,7 @@ describe("link app manifest", () => {
         redirect_urls: [LINK_REDIRECT, INSTALL_REDIRECT],
         scopes: {
           user: ["openid", "profile"],
-          bot: ["chat:write", "chat:write.customize"],
+          bot: ["chat:write"],
         },
       },
       // No event subscription and no interactivity.
@@ -292,7 +292,7 @@ describe("link app manifest", () => {
     );
     expect(Object.fromEntries(url.searchParams)).toEqual({
       client_id: "1.own",
-      scope: "chat:write,chat:write.customize",
+      scope: "chat:write",
       redirect_uri: INSTALL_REDIRECT,
       state: "one-time",
     });

@@ -11,7 +11,6 @@ import {
   slackMemberNoticeMessage,
   slackMemberNoticeSettle,
 } from "./slack-member-notice.ts";
-import { slackSystemSender } from "./slack-sender-name.ts";
 
 const CONSOLE = "https://werft.example.invalid";
 const KEY: MemberNotice = {
@@ -271,15 +270,6 @@ describe("what a notice says", () => {
   });
 });
 
-test("posts under the workspace's name, cut to what Slack shows", () => {
-  expect(slackSystemSender("한빛랩")).toBe("Werft · 한빛랩");
-  // "Werft · " takes 8 of the 50.
-  expect(slackSystemSender("n".repeat(42))).toBe(`Werft · ${"n".repeat(42)}`);
-  const long = slackSystemSender("가".repeat(43));
-  expect(long).toBe(`Werft · ${"가".repeat(41)}…`);
-  expect([...long]).toHaveLength(50);
-});
-
 describe("what Slack's answer leaves a notice as", () => {
   test.each([
     ["a post", 1, answer({}), { status: "sent", slackTs: "1.0" }],
@@ -468,7 +458,7 @@ describe("a pass", () => {
     return { swept, settled };
   }
 
-  test("goes to the person's direct messages, under the workspace's name", async () => {
+  test("goes to the person's direct messages as the app, with no sender's name or icon", async () => {
     const posts: unknown[] = [];
     const { swept } = await pass([claimOf("ada")], (_token, input) => {
       posts.push(input);
@@ -476,11 +466,12 @@ describe("a pass", () => {
     });
     expect(swept).toEqual({ sent: 1, unsent: 0 });
     expect(posts).toEqual([
-      expect.objectContaining({
+      {
         channelId: "U0ADA",
         threadTs: "",
-        username: "Werft · Acme",
-      }),
+        text: expect.any(String),
+        blocks: expect.any(Array),
+      },
     ]);
   });
 
