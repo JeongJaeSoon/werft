@@ -85,7 +85,7 @@ const agentOrWorkspaceStopOver = (row: SQL) => sql`(
     WHERE sa.id = ${row}.agent_id AND sa.emergency_stopped_at IS NOT NULL))`;
 
 /** Whether any emergency stop holds over `row`'s channel, agent or workspace. */
-export const stopOver = (row: SQL) =>
+const stopOver = (row: SQL) =>
   sql`(${channelStopOver(row)} OR ${agentOrWorkspaceStopOver(row)})`;
 
 /** Whether a stop that holds now ends outbox row `row`. */

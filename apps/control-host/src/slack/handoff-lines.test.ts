@@ -689,8 +689,8 @@ describe("the line of handed-on work", () => {
         }
       });
 
-      test("nor one of work it met before a look at the line", async () => {
-        await handedOn();
+      /** Stopped and turned on again before any pass, the line never goes up. */
+      const overAtOnce = async () => {
         const by = {
           principal: w.admin,
           workspaceId: w.world.workspaceId,
@@ -724,6 +724,20 @@ describe("the line of handed-on work", () => {
           expect(plansOf(await after(time))).toEqual([]);
         }
         expect(await lines()).toMatchObject([{ live: false, shown: [] }]);
+      };
+
+      test("nor one of work it met before a look at the line", async () => {
+        await handedOn();
+        await overAtOnce();
+      });
+
+      test("nor one it met queued, over before the next look", async () => {
+        await handedOn();
+        await h.apiPass();
+        const store = schema.createPostgresHandoffLineStore(w.db);
+        const [id] = await store.due(10);
+        expect(await store.look(id as string)).toEqual({ outcome: "queued" });
+        await overAtOnce();
       });
 
       test("one Slack holds is still put right in its place", async () => {

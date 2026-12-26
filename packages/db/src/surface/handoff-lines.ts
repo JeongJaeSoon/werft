@@ -52,7 +52,6 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
-import { stopOver } from "./emergency-stop-hold.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { topicNoticeThread } from "./wait-notices.ts";
 
@@ -154,20 +153,6 @@ async function firstPlace(tx: Database, line: HandoffLineRow, of: LineContent) {
     work.handoff.askedByUserId,
     false,
   );
-}
-
-async function stoppedAt(tx: Database, place: LinePlace): Promise<boolean> {
-  const [row] = rowsOf<{ stopped: boolean }>(
-    await tx.execute(sql`
-      SELECT EXISTS (
-        SELECT 1 FROM (SELECT ${place.workspaceId}::uuid AS workspace_id,
-            ${place.agentId}::uuid AS agent_id,
-            ${place.installationId}::uuid AS installation_id,
-            ${place.channelId}::text AS channel_id) o
-        WHERE ${stopOver(sql.raw("o"))}
-      ) AS stopped`),
-  );
-  return row?.stopped === true;
 }
 
 /** Of the agents of the work, those each of the people may use. */
@@ -426,14 +411,13 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               lookAt: fromDbNow(MINUTE_MS),
             });
           }
-          // An emergency stop leaves the post it finds to its edits. One that
-          // was not up by then does not go up, the stop over or not.
+          // An emergency stop leaves the post it finds to its edits. One it
+          // ended before it was up does not go up, the stop over or not.
           if (
-            (last?.errorCode === TURN_EMERGENCY_STOPPED_REASON ||
-              (await stoppedAt(tx, place))) &&
+            last?.errorCode === TURN_EMERGENCY_STOPPED_REASON &&
             !(await postStands(tx, id))
           ) {
-            return last?.status === "pending" || last?.status === "sending"
+            return last.status === "sending"
               ? same({ lookAt: fromDbNow(nextLookMs(quietMs)) })
               : same({ live: false, shown: [] });
           }
