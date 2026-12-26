@@ -96,9 +96,7 @@ import {
   createTelemetryPolicy,
   parseTracingSettings,
   sanitizeText,
-  type Tracer,
 } from "@werft-ai/observability";
-import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
@@ -188,10 +186,7 @@ import {
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
-import {
-  connectMonitoring,
-  startMonitoringPipeline,
-} from "../wiring/monitoring.ts";
+import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
@@ -281,10 +276,6 @@ import {
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
 import {
-  createEgressLogHandler,
-  routeEgressLogs,
-} from "./egress/egress-logs.ts";
-import {
   createPackageHoldHandler,
   routePackageHolds,
 } from "./egress/package-holds.ts";
@@ -337,6 +328,7 @@ import {
   proxyAddressesEndpoint,
   reportingHostComponents,
   routeComponentAddresses,
+  sayingHeld,
   settingsSource,
 } from "./installation/index.ts";
 import {
@@ -472,7 +464,7 @@ import {
   scheduleStorageCounterCheck,
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
-import { linesTo, startTelemetryIngest } from "./tracing-startup.ts";
+import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
@@ -483,19 +475,8 @@ const databaseUrl = requiredDatabaseUrl(process.env);
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup.
 const tracingSettings = parseTracingSettings(process.env);
-const monitoringPipeline = startMonitoringPipeline(
-  process.env,
-  tracingSettings.serviceName,
-);
-const otelTracer = createOtelTracer({
-  serviceName: tracingSettings.serviceName,
-  sampler: tracingSettings.sampler,
-  exporter: monitoringPipeline.pipeline.spanExporter,
-  exportOnEnd: true,
-  wanted: () => monitoringPipeline.pipeline.wants("traces"),
-  resourceAttributes: { "service.instance.id": monitoringPipeline.instanceId },
-});
-const tracer: Tracer = otelTracer;
+const monitoringPipeline = startMonitoring(process.env, tracingSettings);
+const { tracer } = monitoringPipeline;
 const outbound = wireOutbound(tracer, process.env);
 const settings = (() => {
   try {
@@ -1212,27 +1193,7 @@ const connectionNetworkJudged = connectionNetworkCheck(
       : "database_addresses_unreadable";
   },
 );
-// Each endpoint held for hosts that cannot be told is logged under its own
-// word: a public one held too says a component (most often the egress
-// proxy) has not said its addresses, not that the endpoint is private.
-const connectionNetworkSaying =
-  (log: Pick<typeof logger, "warn">) => async (endpoint: string) => {
-    const judged = await connectionNetworkJudged(endpoint);
-    if (
-      "problem" in judged &&
-      (judged.problem === "installation_hosts_unavailable" ||
-        judged.problem === "installation_hosts_pending")
-    ) {
-      log.warn(
-        judged.problem === "installation_hosts_pending"
-          ? "A public endpoint was held: the installation's own addresses cannot be told, as an egress proxy or component has not said them, and a public address may be one of them"
-          : "An internal-network endpoint was held: the installation's own addresses cannot be told",
-        { reason_code: judged.problem, cause: judged.cause ?? "none" },
-      );
-    }
-    return judged;
-  };
-const connectionNetwork = connectionNetworkSaying(logger);
+const connectionNetwork = sayingHeld(connectionNetworkJudged, logger);
 /** The installation's own hosts as keys; null while they cannot be told. */
 const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   const own = await installationHosts();
@@ -1932,8 +1893,7 @@ const monitoring = await connectMonitoring({
   secretKey,
   authorization,
   installationConfig,
-  // Said on stdout alone: the pipeline asks this of each address it sends to.
-  network: connectionNetworkSaying(monitoringPipeline.local),
+  network: connectionNetworkJudged,
   own: installationOwn,
   ownFamilies: counters.families,
 });
@@ -1948,12 +1908,8 @@ const authorizerListener =
         maxRequestBodySize: Number.MAX_SAFE_INTEGER,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
-          routeEgressLogs(
-            createEgressLogHandler({
-              lines: linesTo(monitoringPipeline.pipeline),
-              logger: monitoringPipeline.local,
-              token: egressAuthorizer.token,
-            }),
+          monitoring.withEgressLogs(
+            { token: egressAuthorizer.token },
             pushes.route(
               routePackageHolds(
                 createPackageHoldHandler({
@@ -2436,7 +2392,6 @@ onStopSignals(
         // What was handed in and what this process wrote gets a bounded time
         // to reach the monitoring tool.
         { name: "telemetry-ingest", close: () => ingestListener.close() },
-        { name: "tracer", close: () => otelTracer.shutdown() },
         { name: "monitoring", close: () => monitoring.close() },
         { name: "pool", close: () => pool.end() },
         { name: "heartbeat-pool", close: () => heartbeatDb.$client.end() },

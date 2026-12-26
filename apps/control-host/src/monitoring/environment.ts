@@ -8,6 +8,8 @@ import type { EnvironmentCollector } from "./delivery.ts";
 import { RESERVED_HEADERS } from "./destinations.ts";
 
 const RETRY_MS = 30_000;
+/** Soon after its first workspace is made, an installation has a session. */
+const NO_WORKSPACE_RETRY_MS = 2_000;
 
 /**
  * The collector the environment names, which spans went to before one could
@@ -62,6 +64,7 @@ export async function carryOverEnvironmentCollector(deps: {
       ? environment.headers
       : null;
   const attempt = async (): Promise<void> => {
+    let wait = NO_WORKSPACE_RETRY_MS;
     try {
       const outcome = await store.carry({
         target: environmentTarget(environment),
@@ -77,12 +80,13 @@ export async function carryOverEnvironmentCollector(deps: {
       }
       if (outcome !== "no_workspace") return;
     } catch (error) {
+      wait = RETRY_MS;
       logger.warn("The collector could not be carried over; retrying", {
         event: "monitoring.carry_failed",
         error,
       });
     }
-    setTimeout(() => void attempt(), deps.retryMs ?? RETRY_MS).unref();
+    setTimeout(() => void attempt(), deps.retryMs ?? wait).unref();
   };
   await attempt();
 }

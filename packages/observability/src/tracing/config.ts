@@ -98,8 +98,10 @@ function parseEndpoint(env: Readonly<Record<string, string | undefined>>) {
   let pair: string;
   try {
     pair = `${decodeURIComponent(username)}:${decodeURIComponent(password)}`;
-  } catch {
-    throw new Error("The OTLP traces endpoint has an undecodable user");
+  } catch (error) {
+    throw new Error("The OTLP traces endpoint has an undecodable user", {
+      cause: error,
+    });
   }
   return {
     endpoint: url.href,

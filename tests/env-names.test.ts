@@ -588,6 +588,7 @@ const NOT_NAMES_PASSED: Readonly<
   "apps/control-host/src/wiring/installation-config-carry.ts": {
     createPostgresInstallationConfigStore: 1,
   },
+  "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },

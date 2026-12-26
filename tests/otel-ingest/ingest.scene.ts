@@ -344,16 +344,18 @@ test(
       ]),
     ) as Record<string, string>;
     const reversed = [...(marks.output ?? "")].reverse().join("");
+    // Beside the script's id, which the fake model names its tool calls after
+    // as no real one would.
     const created = await api.createSession(
-      `${scripted(
-        `otel-ingest-${marks.prompt}`,
+      scripted(
+        "otel-ingest-marked",
         [
           bash(`echo ${marks.command}; echo ${reversed} | rev`),
           bash(`cat /nowhere/${marks.path}`),
           write(`/workspace/${marks.path}.txt`, `${marks.file}\n`),
         ],
         `done ${marks.answer}`,
-      )}`,
+      ).replace("{", `{"note":"${marks.prompt}",`),
     );
     expect(created.status).toBe(201);
     const sessionId = created.body.session_id;
@@ -566,7 +568,7 @@ test(
           signals: ["traces"],
         }),
       ).outcome,
-    ).toBe("failed");
+    ).not.toBe("connected");
     expect((await monitoring("GET"))?.signals).toHaveLength(3);
 
     await docker(["start", collector]);

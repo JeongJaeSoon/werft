@@ -15,15 +15,23 @@ import {
   imageVersion,
   processResource,
   setProcessLogSink,
+  type TracingSettings,
 } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
   SECRET_STORE_OFF,
   type SecretKey,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
+import {
+  createEgressLogHandler,
+  routeEgressLogs,
+} from "../api/egress/egress-logs.ts";
+import { sayingHeld } from "../api/installation/connection-network.ts";
 import { freshLookup } from "../api/installation/installation-hosts.ts";
 import { createProviderRequest } from "../api/oidc/provider-http.ts";
+import { linesTo } from "../api/tracing-startup.ts";
 import type { Family } from "../metrics/families.ts";
 import { readPlatformFamilies } from "../metrics/platform-families.ts";
 import {
@@ -42,10 +50,14 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 /**
  * Has this process's loggers and tracer hand what they write to the pipeline
- * from here on; what comes before `connect` is held. A bad OTEL_EXPORTER_*
- * value throws, so the process stops at its start as it did.
+ * from here on; what comes before `connectMonitoring` is held. A bad
+ * OTEL_EXPORTER_* value throws, so the process stops at its start as it did.
  */
-export function startMonitoringPipeline(env: Environment, service: string) {
+export function startMonitoring(
+  env: Environment,
+  tracing: Pick<TracingSettings, "serviceName" | "sampler">,
+) {
+  const service = tracing.serviceName;
   const version = imageVersion(env as NodeJS.ProcessEnv);
   const instanceId = randomUUID();
   /** Writes to stdout alone. */
@@ -57,14 +69,22 @@ export function startMonitoringPipeline(env: Environment, service: string) {
     sharedResource: processResource({ service: "werft", version }),
   });
   setProcessLogSink(pipeline.logSink);
-  return { pipeline, local, environment, instanceId };
+  const tracer = createOtelTracer({
+    serviceName: service,
+    sampler: tracing.sampler,
+    exporter: pipeline.spanExporter,
+    exportOnEnd: true,
+    wanted: () => pipeline.wants("traces"),
+    resourceAttributes: { "service.instance.id": instanceId },
+  });
+  return { pipeline, local, environment, tracer };
 }
 
 /** The connection the console makes, read by the pipeline and changed by its service. */
 export async function connectMonitoring(deps: {
   db: Database;
   databaseUrl: string;
-  monitoring: ReturnType<typeof startMonitoringPipeline>;
+  monitoring: ReturnType<typeof startMonitoring>;
   secretKey: SecretKey | null;
   authorization: AuthorizationPolicy;
   installationConfig: ReturnType<typeof installationConfigOf>;
@@ -73,7 +93,9 @@ export async function connectMonitoring(deps: {
   ownFamilies: () => Family[];
 }) {
   const { db, secretKey } = deps;
-  const { pipeline, local, environment } = deps.monitoring;
+  const { pipeline, local, environment, tracer } = deps.monitoring;
+  // Said on stdout alone: this is asked of each address that is sent to.
+  const network = sayingHeld(deps.network, local);
   const store: MonitoringStore = createPostgresMonitoringStore(db, () => {
     if (secretKey === null) throw SECRET_STORE_OFF();
     return secretKey;
@@ -92,7 +114,7 @@ export async function connectMonitoring(deps: {
     store,
     deliver: createDeliver({
       request: createProviderRequest({ lookup: freshLookup }),
-      network: deps.network,
+      network,
       own: deps.own,
       environment,
     }),
@@ -114,9 +136,23 @@ export async function connectMonitoring(deps: {
       store,
       secretStoreOn: secretKey !== null,
       pipeline,
-      network: deps.network,
+      network,
     }),
+    /** `rest`, with the log lines of whoever bears `token` taken off the front. */
+    withEgressLogs: <Listener extends unknown[]>(
+      { token }: { token: string },
+      rest: (request: Request, ...listener: Listener) => Promise<Response>,
+    ) =>
+      routeEgressLogs(
+        createEgressLogHandler({
+          lines: linesTo(pipeline),
+          logger: local,
+          token,
+        }),
+        rest,
+      ),
     async close() {
+      await tracer.shutdown();
       await pipeline.close();
       setProcessLogSink(undefined);
       await figuresPool.end();
