@@ -163,7 +163,8 @@ export type ConversationTopicTurn = {
  * its text, or whom it was woken for. `none`: no one's, as of an introduction
  * or a run, or its requester's alone. `members`: people of the workspace, each
  * of whom may use the agent now. `others`: one of them is not, or that could
- * not be told.
+ * not be told. The requester is asked about with them: one who may no longer
+ * use the agent makes it `others` too.
  */
 export type ConversationTurnAskers =
   | { kind: "none" }
@@ -327,6 +328,17 @@ export interface ConversationReadToolStore {
     askers?: readonly SessionViewer[];
     events: number;
   }): Promise<ConversationThreadTask | null>;
+  /**
+   * The tasks of the turn's conversation and thread that one of `people` does
+   * not see, as openTasks has them see it; with none, those not shared as it
+   * says. Of the conversation's, only those that have not ended or changed
+   * since `since`.
+   */
+  unseenTasks(input: {
+    turn: ConversationToolTurn;
+    people: readonly SessionViewer[];
+    since: Date;
+  }): Promise<{ sessionId: string; createdAt: Date }[]>;
   /**
    * What the turn's own thread was told as the answers of these turns of its
    * task: the text of each reply Slack took.

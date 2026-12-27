@@ -139,6 +139,7 @@ async function readThread(
       endedTurns: unused,
       openTasks: unused,
       threadTask: unused,
+      unseenTasks: unused,
       postedReplies: unused,
       deletedReplyTurns: unused,
       previousTurn: unused,
