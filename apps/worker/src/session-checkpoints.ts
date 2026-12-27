@@ -1218,6 +1218,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       instructions: this.#bound?.instructions.pin,
       began: [this.#bound?.history?.restored, this.#options.clonedCommit?.()],
+      egressTraceId: this.#options.remoteBase?.egressTraceId,
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1509,6 +1510,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           },
           instructions: bound.instructions.pin,
           began: [bound.history?.restored, this.#options.clonedCommit?.()],
+          egressTraceId: this.#options.remoteBase?.egressTraceId,
           markNewFiles: bound.claim.workspace.repository === null,
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,

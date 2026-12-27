@@ -2205,7 +2205,7 @@ describe("a light checkpoint whose base commit is gone", () => {
   });
 
   test("keeps the commit the session moved a submodule on to", async () => {
-    const lib = join(scratch, "lib");
+    const lib = join(server.root, "lib");
     await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
     const given = await commit(lib, { "lib.txt": "given\n" });
     const newer = await commit(lib, { "lib.txt": "newer\n" });
@@ -2214,15 +2214,11 @@ describe("a light checkpoint whose base commit is gone", () => {
     await mkdir(join(other, "vendor/lib"), { recursive: true });
     await git(other, "update-index", "--add", "--cacheinfo", link);
     await commit(other, {
-      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${lib}\n`,
+      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
     });
     await git(other, "push", "--quiet", origin, "main");
     const from = await session(async () => {
-      await git(
-        workspace,
-        ...["-c", "protocol.file.allow=always", "submodule", "--quiet"],
-        ...["update", "--init"],
-      );
+      await git(workspace, "submodule", "--quiet", "update", "--init");
       const at = join(workspace, "vendor/lib");
       await git(at, "checkout", "--quiet", newer);
       await git(workspace, "add", "vendor/lib");
@@ -2238,7 +2234,7 @@ describe("a light checkpoint whose base commit is gone", () => {
   });
 
   test("saves a submodule at the commit the repository named, though no branch of its remote has it", async () => {
-    const lib = join(scratch, "lib");
+    const lib = join(server.root, "lib");
     await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
     await git(lib, "config", "uploadpack.allowAnySHA1InWant", "true");
     const given = await commit(lib, { "lib.txt": "given\n" });
@@ -2249,15 +2245,11 @@ describe("a light checkpoint whose base commit is gone", () => {
       ...["update-index", "--add", "--cacheinfo", `160000,${given},vendor/lib`],
     );
     await commit(other, {
-      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${lib}\n`,
+      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
     });
     await git(other, "push", "--quiet", origin, "main");
     const { manifest } = await session(() =>
-      git(
-        workspace,
-        ...["-c", "protocol.file.allow=always", "submodule", "--quiet"],
-        ...["update", "--init"],
-      ),
+      git(workspace, "submodule", "--quiet", "update", "--init"),
     );
     expect(manifest.workspace.remoteBase).toBeDefined();
   });

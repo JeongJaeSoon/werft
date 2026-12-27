@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type {
   CheckpointRef,
   CheckpointRequest,
@@ -84,9 +84,6 @@ const noise = (length: number) =>
   ).join("");
 const TOKEN = /\b(?:own|theirs)-\d+\b/g;
 const tokensOf = (text: string) => new Set(text.match(TOKEN) ?? []);
-
-/** A submodule's repository is a folder beside the scene's. */
-const LOCAL = ["-c", "protocol.file.allow=always"];
 
 const FILES = ["a.txt", "b.txt", "dir/c.txt"] as const;
 const file = fc.constantFrom(...FILES);
@@ -390,13 +387,14 @@ class Scene {
     await writeFile(join(this.other, "CLAUDE.md"), "rules\n");
     for (const path of FILES) await this.#write(this.other, path, "theirs");
     if (this.start.submodule) {
-      const lib = join(this.root, "lib");
+      const lib = join(server.root, `lib-${basename(this.root)}`);
       await git(scratch, ...init, lib);
       await writeFile(join(lib, "lib.txt"), "lib\n");
       await git(lib, "add", "--all");
       await git(lib, "commit", "--quiet", "-m", "lib");
       this.#lib = (await git(lib, "rev-parse", "HEAD")).trim();
-      await git(this.other, ...LOCAL, "submodule", "--quiet", "add", lib);
+      const url = `${server.origin}/${basename(lib)}/.git`;
+      await git(this.other, "submodule", "--quiet", "add", url, "lib");
       await git(lib, "commit", "--quiet", "--allow-empty", "-m", "newer");
     }
     await this.#commit(this.other, "theirs.txt", "theirs");
@@ -564,7 +562,7 @@ class Scene {
         await this.#at("tag", this.#name("mark"));
         return;
       case "submodule":
-        await this.#at(...LOCAL, "submodule", "--quiet", "update", "--init");
+        await this.#at("submodule", "--quiet", "update", "--init");
         return;
       case "bump":
         if (!existsSync(join(this.workspace, "lib", ".git"))) return;
@@ -639,7 +637,7 @@ class Scene {
 
   async #publish() {
     // A step that moved the workspace leaves a submodule's folder behind.
-    await this.#at(...LOCAL, "submodule", "--quiet", "update");
+    await this.#at("submodule", "--quiet", "update");
     const claim = await this.#claim();
     const ref = await this.#port.capture(ready, {
       scope: {

@@ -12,6 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedGit } from "@werft-ai/testkit/git";
 import {
+  type GitHttpServer,
+  startGitHttpServer,
+} from "@werft-ai/testkit/git-http";
+import {
   restoreCheckpointTree,
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
@@ -28,6 +32,12 @@ let lib: string;
 let named: string;
 /** The branch's commit the worker cloned. */
 let pin: string;
+/** Serves the submodule's repository, and takes pushes to it. */
+let server: GitHttpServer;
+/** Whether the submodule's remote answers at all. */
+let answers: boolean;
+/** The address of the submodule's repository. */
+let address: string;
 const git = isolatedGit(() => scratch);
 
 const commit = async (at: string, message: string, ...paths: string[]) => {
@@ -47,12 +57,28 @@ beforeEach(async () => {
   named = await commit(source, "lib", ".");
   await writeFile(join(source, "lib.txt"), "newer\n");
   await commit(source, "newer", ".");
+  answers = true;
+  server = await startGitHttpServer({
+    push: true,
+    intercept: () =>
+      answers
+        ? undefined
+        : new Response("", {
+            status: 401,
+            headers: { "www-authenticate": 'Basic realm="git"' },
+          }),
+  });
+  address = `${server.origin}/lib.git`;
+  await git(
+    scratch,
+    ...["clone", "--quiet", "--bare", source, join(server.root, "lib.git")],
+  );
 
   const origin = join(scratch, "origin");
   await git(scratch, "init", "--quiet", "--initial-branch=main", origin);
   await writeFile(
     join(origin, ".gitmodules"),
-    `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${source}\n`,
+    `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${address}\n`,
   );
   await writeFile(join(origin, "a.txt"), "a\n");
   await git(
@@ -64,18 +90,18 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await server.stop();
   await rm(scratch, { force: true, recursive: true });
 });
 
-const update = () =>
-  git(
-    root,
-    ...["-c", "protocol.file.allow=always", "submodule", "--quiet"],
-    ...["update", "--init"],
-  );
+const update = () => git(root, "submodule", "--quiet", "update", "--init");
 
-const capture = (instructions: { commit: string } | undefined = undefined) =>
+const capture = (
+  instructions: { commit: string } | undefined = undefined,
+  began: string[] = [],
+) =>
   captureWorkspace({
+    began,
     root,
     bundlePath: join(scratch, "workspace.bundle"),
     signal: new AbortController().signal,
@@ -117,6 +143,10 @@ async function snapshot({ gitCommit }: WorkspaceCapture) {
 }
 
 const LIB = "vendor/lib is a submodule";
+const OWN =
+  "with commits or stashes in it that its remote does not have, which a checkpoint cannot carry";
+const UNASKED =
+  "with commits in it on no branch of its remote, which did not answer what tags it has, which a checkpoint cannot carry";
 const ADDED =
   "is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)";
 
@@ -287,7 +317,7 @@ describe("a submodule the repository came with", () => {
   test("is refused for what is in a submodule of its own", async () => {
     await update();
     const inner = join(lib, "inner");
-    await git(scratch, "clone", "--quiet", join(scratch, "lib"), inner);
+    await git(scratch, "clone", "--quiet", address, inner);
     await git(lib, "add", "inner");
     await git(lib, "commit", "--quiet", "-m", "inner");
     // As if its remote had it.
@@ -300,8 +330,9 @@ describe("a submodule the repository came with", () => {
     );
   });
 
-  test("runs nothing its config names, and asks no address", async () => {
+  test("runs nothing its config names, and asks its remote for no more than tags", async () => {
     await update();
+    await git(lib, "tag", "keep");
     const ran = join(scratch, "ran");
     const script = join(scratch, "script");
     await writeFile(script, `#!/bin/sh\necho "$0 $@" >> ${ran}\ncat\n`, {
@@ -325,7 +356,7 @@ describe("a submodule the repository came with", () => {
         ["core.sshCommand", script],
         ["credential.helper", script],
         [`filter.${filter}.clean`, script],
-        ["remote.origin.url", `ext::${script}`],
+        ["remote.origin.uploadpack", script],
         ["submodule.vendor/lib.ignore", "none"],
         ["submodule.vendor/lib.url", `ext::${script}`],
         ["submodule.vendor/lib.update", `!${script}`],
@@ -335,15 +366,88 @@ describe("a submodule the repository came with", () => {
     }
     // Its stat data no longer says it is unchanged, so git reads it again.
     await writeFile(join(lib, "lib.txt"), "lib\n");
-    await rm(ran, { force: true });
+    const runsNothing = async <T>(work: () => Promise<T>) => {
+      await rm(ran, { force: true });
+      const result = await work();
+      expect(existsSync(ran) ? await readFile(ran, "utf8") : "").toBe("");
+      return result;
+    };
+    server.requests.length = 0;
 
-    expect((await captured()).submodules).toEqual(["vendor/lib"]);
-    expect(existsSync(ran) ? await readFile(ran, "utf8") : "").toBe("");
+    expect((await runsNothing(captured)).submodules).toEqual(["vendor/lib"]);
+    expect(server.requests).toEqual([]);
+    // Its remote wants a password, which only the config could give.
+    answers = false;
+    await git(lib, "update-ref", "-d", "refs/remotes/origin/main");
+    await git(lib, "update-ref", "-d", "refs/heads/main");
+    expect(await runsNothing(reason)).toBe(`${LIB} ${UNASKED}`);
+    expect(server.requests.map(({ path }) => path)).toEqual([
+      "/lib.git/info/refs?service=git-upload-pack",
+      "/lib.git/info/refs?service=git-upload-pack",
+    ]);
+    await git(lib, "config", "remote.origin.url", `ext::${script}`);
+    expect(await runsNothing(reason)).toBe(`${LIB} ${OWN}`);
+    expect(await runsNothing(() => capture(undefined, [pin]))).toMatchObject({
+      status: "captured",
+    });
+  }, 30_000);
+
+  /** A commit the submodule's remote has on no branch, only as the tag `v1`. */
+  const released = async () => {
+    const source = join(scratch, "lib");
+    await git(source, "checkout", "--quiet", "--detach", named);
+    await writeFile(join(source, "lib.txt"), "released\n");
+    const oid = await commit(source, "released", "lib.txt");
+    await git(source, "tag", "--annotate", "--message=v1", "v1");
+    await git(source, "push", "--quiet", address, "v1");
+    return oid;
+  };
+
+  test("is kept at a tag of its remote's when only that commit was fetched", async () => {
+    await git(
+      root,
+      ...["update-index", "--cacheinfo"],
+      `160000,${await released()},vendor/lib`,
+    );
+    await git(
+      root,
+      ...["submodule", "--quiet", "update", "--init", "--depth", "1"],
+    );
+    expect(await git(lib, "tag")).toBe("");
+    expect(await reason()).toBeUndefined();
   });
+
+  test("is kept with tags its remote has on no branch, which is asked for them once", async () => {
+    await released();
+    await update();
+    expect(await git(lib, "tag")).toBe("v1\n");
+    server.requests.length = 0;
+    expect(await reason()).toBeUndefined();
+    expect(server.requests.length).toBeGreaterThan(0);
+    server.requests.length = 0;
+    expect(await reason()).toBeUndefined();
+    expect(server.requests).toEqual([]);
+
+    await writeFile(join(lib, "lib.txt"), "tagged\n");
+    await commit(lib, "tagged", "lib.txt");
+    await git(lib, "tag", "v2");
+    await git(lib, "checkout", "--quiet", named);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    answers = false;
+    expect(await reason()).toBe(`${LIB} ${UNASKED}`);
+    answers = true;
+    await git(lib, "push", "--quiet", "origin", "v2");
+    expect(await reason()).toBeUndefined();
+    // Of the same name, but another commit.
+    await writeFile(join(lib, "lib.txt"), "moved\n");
+    await commit(lib, "moved", "lib.txt");
+    await git(lib, "tag", "--force", "v2");
+    await git(lib, "checkout", "--quiet", named);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  }, 30_000);
 });
 
 describe("a commit only a submodule has is refused", () => {
-  const OWN = `with commits or stashes in it that its remote does not have, which a checkpoint cannot carry`;
   /** A commit in the submodule, and the workspace's own that names it, pushed. */
   const bumped = async () => {
     await update();
@@ -380,6 +484,53 @@ describe("a commit only a submodule has is refused", () => {
     expect(await reason()).toBe(`${LIB} ${OWN}`);
   });
 
+  test("when the remote that has it is a folder here", async () => {
+    await bumped();
+    await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/own");
+    await git(lib, "tag", "keep");
+    const bare = join(server.root, "lib.git");
+    for (const url of [bare, `file://${bare}`, "../lib.git", "lib.git"]) {
+      await git(lib, "remote", "set-url", "origin", url);
+      expect(await reason()).toBe(`${LIB} ${OWN}`);
+    }
+    await git(lib, "remote", "set-url", "origin", address);
+    expect(await reason()).toBeUndefined();
+    await git(lib, "remote", "set-url", "--push", "origin", bare);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  }, 30_000);
+
+  test("held by nothing in it but a stash of the workspace, whichever it is", async () => {
+    await update();
+    await writeFile(join(lib, "lib.txt"), "only here\n");
+    await commit(lib, "own", "lib.txt");
+    const putAside = async (contents: string) => {
+      // A submodule alone is no change to `git stash`.
+      await writeFile(join(root, "a.txt"), contents);
+      await git(root, "stash", "push", "--quiet");
+    };
+    const own = (await git(lib, "rev-parse", "HEAD")).trim();
+    await git(root, "add", "vendor/lib");
+    await putAside("first\n");
+    await git(lib, "checkout", "--quiet", named);
+    await putAside("later\n");
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    await git(root, "stash", "clear");
+    expect(await reason()).toBeUndefined();
+    // Only what was staged names it.
+    await git(
+      root,
+      ...["update-index", "--cacheinfo", `160000,${own},vendor/lib`],
+    );
+    await rm(lib, { recursive: true });
+    await writeFile(lib, "a file instead\n");
+    await putAside("first\n");
+    await putAside("later\n");
+    expect(await git(root, "ls-tree", "stash@{1}", "vendor/lib")).toContain(
+      "blob",
+    );
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  }, 30_000);
+
   test("held by nothing in it but another branch of the workspace", async () => {
     await bumped();
     await git(root, "switch", "--quiet", "main");
@@ -410,11 +561,7 @@ describe("a commit only a submodule has is refused", () => {
   test("in a submodule of the submodule, checked out or not", async () => {
     await update();
     const inner = join(lib, "inner");
-    await git(
-      lib,
-      ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "add"],
-      ...[join(scratch, "lib"), "inner"],
-    );
+    await git(lib, "submodule", "--quiet", "add", address, "inner");
     const bump = async (message: string) => {
       await commit(lib, message, "inner");
       await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/inner");
@@ -434,12 +581,8 @@ describe("a commit only a submodule has is refused", () => {
 
   test("in one emptied out of a submodule that keeps its own repository", async () => {
     await rm(lib, { recursive: true });
-    await git(scratch, "clone", "--quiet", join(scratch, "lib"), lib);
-    await git(
-      lib,
-      ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "add"],
-      ...[join(scratch, "lib"), "inner"],
-    );
+    await git(scratch, "clone", "--quiet", address, lib);
+    await git(lib, "submodule", "--quiet", "add", address, "inner");
     await commit(lib, "inner", "inner");
     await writeFile(join(lib, "inner/lib.txt"), "deep\n");
     await commit(join(lib, "inner"), "deep", "lib.txt");
@@ -469,7 +612,14 @@ describe("a commit only a submodule has is refused", () => {
 });
 
 test("a submodule cloned in part is refused as it is, not completed first", async () => {
-  await update();
+  // From a folder it comes with each object in a file of its own.
+  await git(root, "submodule", "--quiet", "init");
+  await git(root, "config", "submodule.vendor/lib.url", join(scratch, "lib"));
+  await git(
+    root,
+    ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "update"],
+  );
+  await git(lib, "remote", "set-url", "origin", address);
   for (const [key, value] of [
     ["core.repositoryFormatVersion", "1"],
     ["extensions.partialClone", "origin"],
@@ -492,11 +642,7 @@ test("a submodule cloned in part is refused as it is, not completed first", asyn
 });
 
 test("a submodule the session added is refused, committed or not", async () => {
-  await git(
-    root,
-    ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "add"],
-    ...[join(scratch, "lib"), "own"],
-  );
+  await git(root, "submodule", "--quiet", "add", address, "own");
   expect(await reason()).toBe(`own ${ADDED}`);
   await git(root, "commit", "--quiet", "-m", "own");
   expect(await reason()).toBe(`own ${ADDED}`);

@@ -377,6 +377,8 @@ type WorkspaceCaptureInput = {
    * missing from the submodule's own remote.
    */
   began?: ReadonlyArray<string | null | undefined>;
+  /** For asking a submodule's remote for its tags (`GitRunOptions`). */
+  egressTraceId?: (() => string | undefined) | undefined;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -1214,7 +1216,8 @@ async function beforeStaging(
   {
     instructions: pin,
     began = [],
-  }: Pick<WorkspaceCaptureInput, "instructions" | "began">,
+    egressTraceId,
+  }: Pick<WorkspaceCaptureInput, "instructions" | "began" | "egressTraceId">,
 ): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
   const gitDirectory = join(root, ".git");
   const refused = (reason: string, overLimit = false): CaptureRefused =>
@@ -1259,14 +1262,18 @@ async function beforeStaging(
     ),
     pin: pin?.commit,
     began: began.filter((commit) => typeof commit === "string"),
-    gitIn: async (at, repository) => {
-      const filters: Array<[string, string]> = [];
-      const git = text(captureGit(at, limits, signal, filters), {
-        GIT_DIR: repository,
-        GIT_WORK_TREE: at,
-      });
-      filters.push(...(await filterOverrides(git)));
-      return git;
+    reach: {
+      gitIn: async (at, repository) => {
+        const filters: Array<[string, string]> = [];
+        const git = text(captureGit(at, limits, signal, filters), {
+          GIT_DIR: repository,
+          GIT_WORK_TREE: at,
+        });
+        filters.push(...(await filterOverrides(git)));
+        return git;
+      },
+      signal,
+      egressTraceId: egressTraceId?.(),
     },
   });
   return checked.status === "refused"
@@ -1348,6 +1355,7 @@ export async function workspaceRefusal(input: {
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin | undefined;
   began?: NonNullable<WorkspaceCaptureInput["began"]>;
+  egressTraceId?: WorkspaceCaptureInput["egressTraceId"];
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
 }): Promise<string | undefined> {

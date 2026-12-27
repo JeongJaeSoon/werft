@@ -1,7 +1,8 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import type { Git } from "./workspace.ts";
+import { required } from "./capture-checks.ts";
+import { type Git, runGit, splitSecret } from "./workspace.ts";
 
 /** A submodule's path and the commit the index names for it. */
 type Gitlinks = ReadonlyMap<string, string>;
@@ -11,7 +12,16 @@ type Submodules =
   /** `filled` are those with files in their folder, which come back empty. */
   | { status: "kept"; filled: string[] };
 
-type GitIn = (root: string, gitDirectory: string) => Promise<Git>;
+/** How a capture reaches a submodule's repository, and its remote. */
+type Reach = {
+  /**
+   * A git over the checkout at `root`, run with that repository's own
+   * filters, hooks and helpers off.
+   */
+  gitIn(root: string, gitDirectory: string): Promise<Git>;
+  signal: AbortSignal;
+  egressTraceId: string | undefined;
+};
 
 /** Commits of submodules, whichever of them each one is of. */
 type SubmoduleCommits = {
@@ -26,6 +36,8 @@ const refused = (reason: string) => ({ status: "refused" as const, reason });
 const UNREAD = "that git cannot read";
 const OWN_COMMITS =
   "with commits or stashes in it that its remote does not have";
+const TAGS_UNASKED =
+  "with commits in it on no branch of its remote, which did not answer what tags it has";
 
 /** The submodules `git ls-files --stage -z` or `git ls-tree -z` listed. */
 function gitlinksIn(listed: string): Gitlinks {
@@ -51,9 +63,9 @@ export async function workspaceSubmodules(input: {
   pin: string | undefined;
   /** The commits the session's work started from. */
   began: readonly string[];
-  gitIn: GitIn;
+  reach: Reach;
 }): Promise<Submodules> {
-  const { root, git, pin, began, gitIn } = input;
+  const { root, git, pin, began, reach } = input;
   const links = gitlinksIn(input.listed);
   const modules = join(root, ".git", "modules");
   if (links.size === 0 && (await lstat(modules).catch(() => null)) === null) {
@@ -65,9 +77,9 @@ export async function workspaceSubmodules(input: {
     [...links.keys()],
     pin === undefined ? began : [pin, ...began],
   );
-  const checked = await checkSubmodules({ root, links, known, commits, gitIn });
+  const checked = await checkSubmodules({ root, links, known, commits, reach });
   if (checked.status === "refused") return checked;
-  const kept = await checkKeptModules(modules, commits, gitIn);
+  const kept = await checkKeptModules(modules, commits, reach);
   return kept === undefined ? checked : refused(kept);
 }
 
@@ -123,30 +135,124 @@ async function submoduleCommits(
   began: readonly string[],
 ): Promise<SubmoduleCommits> {
   const tips = await git([
-    ...["for-each-ref", "--format=%(objectname)"],
-    ...["refs/heads", "refs/stash"],
+    ...["for-each-ref", "--format=%(objectname)", "refs/heads"],
   ]);
+  const stashes = linesOf(
+    await required(git(["stash", "list", "--format=%H"]), "stash list"),
+  );
+  // What was staged is in a stash's second parent, not in its own tree.
+  const stashed =
+    stashes.length === 0
+      ? []
+      : linesOf(
+          await required(
+            git(["rev-list", "--no-walk", "--parents", ...stashes]),
+            "rev-list",
+          ),
+        ).flatMap((line) => line.split(" "));
   return {
     given: await linkedIn(git, began),
-    named: await linkedIn(git, [
-      "HEAD",
-      ...tips.stdout.split("\n").filter((oid) => oid !== ""),
-    ]),
+    named: await linkedIn(git, ["HEAD", ...linesOf(tips.stdout), ...stashed]),
   };
+}
+
+const linesOf = (listed: string) =>
+  listed.split("\n").filter((line) => line !== "");
+
+/** An address on another machine, and no path of this one. */
+const ELSEWHERE = /^(?:(?:https?|ssh|git):\/\/|[^/:]+:(?!:|\/\/))/i;
+
+/**
+ * The remotes of `git`'s repository that are on another machine, with the
+ * addresses each is fetched from. A push moves the tracking branches too, so
+ * one that pushes to a path here is not among them.
+ */
+async function remotesElsewhere(
+  git: Git,
+): Promise<ReadonlyMap<string, string[]>> {
+  const remotes = new Map<string, string[]>();
+  const here = new Set<string>();
+  const listed = await required(git(["remote", "-v"]), "remote");
+  for (const line of linesOf(listed)) {
+    const [, name = "", url = "", way] =
+      /^([^\t]*)\t(.*) \((fetch|push)\)/.exec(line) ?? [];
+    if (!ELSEWHERE.test(url)) here.add(name);
+    else if (way === "fetch") {
+      remotes.set(name, [...(remotes.get(name) ?? []), url]);
+    }
+  }
+  for (const name of here) remotes.delete(name);
+  return remotes;
+}
+
+/** The tags, each by its address and object, that a remote said it has. */
+const tagsFound = new Set<string>();
+const TAGS_DEADLINE_MS = 30_000;
+const TAGS_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Asks the remote at `url` for its tags, and false when it does not say. Git
+ * keeps no word of a tag's having been fetched or pushed. Run outside every
+ * repository, so nothing a submodule configures has a part in it.
+ */
+async function tagsAt(
+  url: string,
+  { signal, egressTraceId }: Reach,
+): Promise<boolean> {
+  const remote = splitSecret(url);
+  if (!/^https?$/.test(remote.protocol)) return false;
+  const listed = await runGit(["ls-remote", "--tags", "--", remote.url], {
+    cwd: "/",
+    deadlineMs: TAGS_DEADLINE_MS,
+    egressTraceId,
+    maxStdoutBytes: TAGS_BYTES,
+    network: remote,
+    overrides: [],
+    redact: (text) => text,
+    signal,
+  }).catch(() => undefined);
+  signal.throwIfAborted();
+  if (listed?.code !== 0) return false;
+  for (const line of linesOf(listed.stdout)) {
+    tagsFound.add(`${url} ${line.split("\t")[0]}`);
+  }
+  return true;
 }
 
 /** Why a submodule's repository holds more than its remote; undefined if not. */
 async function ownCommits(
   git: Git,
   { given, named }: SubmoduleCommits,
+  reach: Reach,
 ): Promise<string | undefined> {
-  // A commit the repository came with may be on no branch of its remote.
-  const own = await git([
-    ...["rev-list", "--max-count=1", "--ignore-missing", "HEAD", "refs/stash"],
-    ...[...named, "--branches", "--tags", "--not", "--remotes", ...given],
+  const remotes = await remotesElsewhere(git);
+  const urls = [...remotes.values()].flat();
+  const tags = await git([
+    ...["for-each-ref", "--format=%(objectname)", "refs/tags"],
   ]);
-  if (own.code !== 0) return UNREAD;
-  return own.stdout === "" ? undefined : OWN_COMMITS;
+  const head = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+  // A shallow clone has no tag of its own for the commit it was given.
+  const tips = [...linesOf(tags.stdout), ...linesOf(head.stdout), ...named];
+  // A commit the repository came with may be on no branch of its remote.
+  const own = () =>
+    git([
+      ...["rev-list", "--max-count=1", "--ignore-missing", "HEAD"],
+      ...["refs/stash", ...named, "--branches", "--tags", "--not"],
+      ...[...remotes.keys()].map((name) => `--remotes=${name}`),
+      ...given,
+      ...tips.filter((oid) =>
+        urls.some((url) => tagsFound.has(`${url} ${oid}`)),
+      ),
+    ]);
+  let left = await own();
+  let answered = true;
+  if (left.code === 0 && left.stdout !== "") {
+    for (const url of urls) answered = (await tagsAt(url, reach)) && answered;
+    left = await own();
+  }
+  if (left.code !== 0) return UNREAD;
+  if (left.stdout === "") return undefined;
+  return answered ? OWN_COMMITS : TAGS_UNASKED;
 }
 
 /**
@@ -157,7 +263,7 @@ async function ownCommits(
 async function checkKeptModules(
   directory: string,
   commits: SubmoduleCommits,
-  gitIn: GitIn,
+  reach: Reach,
   name = "",
 ): Promise<string | undefined> {
   const entries: Dirent[] = await readdir(directory, {
@@ -169,15 +275,16 @@ async function checkKeptModules(
     throw error;
   });
   if (name !== "" && entries.some((entry) => entry.name === "HEAD")) {
-    const git = await gitIn(directory, directory).catch(() => undefined);
-    const why = git === undefined ? UNREAD : await ownCommits(git, commits);
+    const git = await reach.gitIn(directory, directory).catch(() => undefined);
+    const why =
+      git === undefined ? UNREAD : await ownCommits(git, commits, reach);
     if (git === undefined || why !== undefined) {
       return `${name} is a submodule ${why}, which a checkpoint cannot carry`;
     }
     return checkKeptModules(
       join(directory, "modules"),
       await submoduleCommits(git, commits.given),
-      gitIn,
+      reach,
       `${name}/`,
     );
   }
@@ -186,7 +293,7 @@ async function checkKeptModules(
     const found = await checkKeptModules(
       join(directory, entry.name),
       commits,
-      gitIn,
+      reach,
       name === "" || name.endsWith("/")
         ? `${name}${entry.name}`
         : `${name}/${entry.name}`,
@@ -199,10 +306,9 @@ async function checkKeptModules(
 /**
  * Whether a checkpoint can go without what is in the folders of the
  * submodules in `links`: it holds the commit of each and nothing else, and
- * never asks where one comes from. So a folder may be missing, empty, or
- * just as its remote has it; anything the session did in one refuses the
- * capture. `gitIn` is a git over the checkout at a path, run with that
- * repository's own filters, hooks and helpers off.
+ * asks where one comes from only for its tags (`tagsAt`). So a folder may be
+ * missing, empty, or just as its remote has it; anything the session did in
+ * one refuses the capture.
  */
 async function checkSubmodules(input: {
   root: string;
@@ -210,9 +316,9 @@ async function checkSubmodules(input: {
   /** The paths of those that came with the repository. */
   known: ReadonlySet<string>;
   commits: SubmoduleCommits;
-  gitIn: GitIn;
+  reach: Reach;
 }): Promise<Submodules> {
-  const { root, links, known, commits, gitIn } = input;
+  const { root, links, known, commits, reach } = input;
   const filled: string[] = [];
   for (const [path, commit] of links) {
     if (!known.has(path)) {
@@ -236,7 +342,7 @@ async function checkSubmodules(input: {
         `${path} is a submodule that is not checked out, and there are files in its folder, which a checkpoint cannot carry`,
       );
     }
-    const changed = await changedIn(at, commit, commits, gitIn);
+    const changed = await changedIn(at, commit, commits, reach);
     if (changed !== undefined) {
       return refused(
         `${path} is a submodule ${changed}, which a checkpoint cannot carry`,
@@ -252,9 +358,9 @@ async function changedIn(
   at: string,
   commit: string,
   commits: SubmoduleCommits,
-  gitIn: GitIn,
+  reach: Reach,
 ): Promise<string | undefined> {
-  const git = await gitIn(at, join(at, ".git")).catch(() => undefined);
+  const git = await reach.gitIn(at, join(at, ".git")).catch(() => undefined);
   if (git === undefined) return UNREAD;
   const head = await git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
   if (head.code !== 0) return UNREAD;
@@ -274,7 +380,7 @@ async function changedIn(
   if (/(?:^|\0)[Sa-z] /.test(flagged.stdout) || status.stdout !== "") {
     return "with changes in it";
   }
-  const own = await ownCommits(git, commits);
+  const own = await ownCommits(git, commits, reach);
   if (own !== undefined) return own;
   const links = gitlinksIn(staged.stdout);
   const inner = await submoduleCommits(git, commits.given);
@@ -283,11 +389,11 @@ async function changedIn(
     links,
     known: new Set(links.keys()),
     commits: inner,
-    gitIn,
+    reach,
   });
   const lost =
     nested.status === "refused"
       ? nested.reason
-      : await checkKeptModules(join(at, ".git", "modules"), inner, gitIn);
+      : await checkKeptModules(join(at, ".git", "modules"), inner, reach);
   return lost === undefined ? undefined : `with a submodule in it: ${lost}`;
 }
