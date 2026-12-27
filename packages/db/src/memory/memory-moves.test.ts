@@ -1085,7 +1085,7 @@ describe("the memory files that no folder could be chosen for", () => {
       ...at("C0SECOND"),
     });
     const by = await s.session();
-    await s.file("one.md", { by, from: [said("C0FIRST")] });
+    const learned = await s.file("one.md", { by, from: [said("C0FIRST")] });
     await s.file("both.md", { by, from: [said("C0FIRST"), said("C0SECOND")] });
     await s.file("open.md", { by });
     const to = (channel_id: string) =>
@@ -1120,6 +1120,28 @@ describe("the memory files that no folder could be chosen for", () => {
     ] as never);
     expect((await s.folders())["one.md"]).toBe("channel:T1:C0FIRST");
     expect(await told()).toEqual([]);
+
+    // Once everyone's, a manager outside the channel reads it, is not told of
+    // the channel, and neither puts it back there nor takes it out again.
+    const [one] = all.filter(({ document_id }) => document_id === learned);
+    const moved = async (
+      reader: MemoryFileReader,
+      to: Parameters<typeof s.store.move>[1],
+    ) => (await s.store.move(reader, to, one ? [one] : []))?.[0];
+    expect(await moved(inside, everyone)).toMatchObject({ refused: null });
+    const outside = s.as(await person(db, s.workspaceId, "admin"));
+    expect(
+      (await s.preview(outside, [learned])).destinations.map(
+        ({ kind }) => kind,
+      ),
+    ).toEqual(["everyone", "team"]);
+    expect(await moved(outside, to("C0FIRST"))).toMatchObject({
+      refused: "not_movable",
+    });
+    const receipt = (await moved(inside, to("C0FIRST")))?.receipt_id as string;
+    expect(await s.store.moveBack(outside, [receipt])).toEqual([
+      { receipt_id: receipt, refused: "not_found" },
+    ]);
   });
 
   test("what is from somebody's one-to-one conversations alone is theirs to put in their own folder or delete, whether or not they manage the agent", async () => {
