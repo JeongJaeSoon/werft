@@ -125,7 +125,6 @@ domains:
       packages/db/src/conversations/judgment-batches.test.ts: 19
       packages/db/src/waits/stop-holds.test.ts: 18
       packages/db/src/surface/attached-session-stops.test.ts: 18
-      packages/db/src/channel-introduction-proposals-migration.test.ts: 18
       packages/db/src/extensions/api-connections/levels.test.ts: 18
       packages/db/src/surface/conversation-records.test.ts: 18
       packages/db/src/memory/deletion-records.test.ts: 17
