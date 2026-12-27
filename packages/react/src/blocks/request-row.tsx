@@ -152,7 +152,7 @@ export function RequestCall({
         tool={request.tool}
         input={request.input}
         whole={true}
-        described={true}
+        said={[requestTitle(t, request).text]}
         facts={
           place === undefined || folder === undefined
             ? []

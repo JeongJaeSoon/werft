@@ -7,7 +7,11 @@ import {
 } from "@werft-ai/ui";
 import type { JSX } from "react";
 
-import { CallView, descriptionOf } from "../components/session/call-view.tsx";
+import {
+  CallView,
+  descriptionOf,
+  isLong,
+} from "../components/session/call-view.tsx";
 import type { ChatItem } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
@@ -77,7 +81,11 @@ export function ToolCalls({
               <CallView
                 tool={call.name}
                 input={call.input}
-                described
+                said={
+                  description === null || isLong(description)
+                    ? []
+                    : [description]
+                }
                 result={
                   call.result === null
                     ? undefined

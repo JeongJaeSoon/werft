@@ -238,4 +238,4 @@ export {
   type StepsItemState,
   type StepsProps,
 } from "./steps.tsx";
-export { VisibleText } from "./visible-text.tsx";
+export { UNDRAWN, VisibleText } from "./visible-text.tsx";

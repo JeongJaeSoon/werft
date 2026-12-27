@@ -50,6 +50,7 @@ import {
   TableRow,
   TableTime,
   Text,
+  UNDRAWN,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
@@ -114,10 +115,7 @@ const HELD_CAUSE_LABEL = {
   instructions: "agent.memory.held.cause.instructions",
 } as const satisfies Record<Held["cause"], MessageKey>;
 
-// Format, separator, control and private-use characters: a recorded name may
-// carry one meant to reorder or hide what is drawn beside it.
-const UNDRAWN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu;
-
+// A recorded name may carry one meant to reorder or hide what is beside it.
 const named = (char: string) =>
   `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
 

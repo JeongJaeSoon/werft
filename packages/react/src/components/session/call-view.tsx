@@ -25,7 +25,8 @@ function valueText(value: unknown): string {
 
 /** Longer than this, or of several lines, a value takes the box and not a row. */
 const ROW_MAX = 120;
-const isLong = (text: string) => text.length > ROW_MAX || text.includes("\n");
+export const isLong = (text: string): boolean =>
+  text.length > ROW_MAX || text.includes("\n");
 
 /** The command a call runs, whatever tool runs it; null for any other call. */
 export const commandOf = (input: unknown): string | null =>
@@ -86,9 +87,7 @@ export interface CallViewProps {
     | undefined;
   /** Its command and words are never folded: somebody is asked to allow them. */
   readonly whole?: boolean;
-  /** The line above says the command's description in full. */
-  readonly described?: boolean;
-  /** Values the title or a fact says word for word: not said again. */
+  /** What the line above says word for word: a value of just that is not said again. */
   readonly said?: readonly string[];
   /** Rows before the input's own. */
   readonly facts?: readonly CallFact[];
@@ -106,19 +105,21 @@ export function CallView({
   input,
   result,
   whole = false,
-  described = false,
   said = [],
   facts = [],
   after = [],
 }: CallViewProps): JSX.Element {
   const messages = useOptionalWerft()?.messages ?? defaultMessages.ko;
   const command = commandOf(input);
-  const description = command === null ? null : descriptionOf(input);
+  // What a shell command is for, in the agent's words, stands over it; of any
+  // other tool it is a value like the rest.
+  const lead =
+    tool === "Bash" && command !== null ? descriptionOf(input) : null;
   const values = isRecord(input)
     ? Object.entries(input).flatMap(([name, value]) =>
         (command !== null && name === "command") ||
-        (description !== null && name === "description") ||
-        said.includes(valueText(value))
+        (lead !== null && name === "description") ||
+        said.includes(valueText(value).trim())
           ? []
           : [{ name, text: valueText(value) }],
       )
@@ -133,9 +134,9 @@ export function CallView({
   return (
     <CodeWords>
       <div data-slot="call-view" className="flex min-w-0 flex-col gap-2">
-        {description !== null && !(described && !isLong(description)) ? (
+        {lead !== null && !said.includes(lead) ? (
           <p className="m-0 whitespace-pre-wrap text-control wrap-anywhere">
-            {description}
+            <VisibleText text={lead} />
           </p>
         ) : null}
         {boxed ? (

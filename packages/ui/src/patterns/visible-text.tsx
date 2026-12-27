@@ -1,10 +1,16 @@
 import type { JSX } from "react";
 
-// Control characters, zero-width marks and the ones that turn the reading
-// direction. A zero-width joiner stays: emoji and some scripts are built on it.
-const UNSEEN =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is looked for.
-  /([\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff])/;
+/**
+ * Every character that is not drawn as itself: control, format, separator and
+ * private-use ones, and those a font leaves out. The two that only pick how an
+ * emoji looks are not among them.
+ */
+export const UNDRAWN =
+  /(?!\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+
+// A tab and a line break show as what they are, and a zero-width joiner stays:
+// emoji and some scripts are built on it.
+const UNSEEN = new RegExp(`((?!\\t|\\n|\\u200d)${UNDRAWN.source})`, "u");
 
 /**
  * Text as it is, with each character nobody could see drawn as its code

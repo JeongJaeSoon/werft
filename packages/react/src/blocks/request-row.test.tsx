@@ -113,6 +113,27 @@ describe("a request to run a command", () => {
     expect(command()).toBe(MERGE);
   });
 
+  test.each([
+    ["mcp__deploy__run", "action.tool.useTool", null],
+    ["Monitor", "action.tool.useTool", null],
+    // Its sentence is cut short of the whole.
+    ["Bash", RUN, "target:…"],
+  ])("of %s has every value its sentence does not say", (tool, key, target) => {
+    const input = { command: "apply", description: "target: prod-eu" };
+    const { view, title, command } = row(asked(tool, input, { key, target }));
+    expect(command()).toBe("apply");
+    expect(title.textContent).not.toContain("prod-eu");
+    expect(view.container.textContent).toContain("target: prod-eu");
+  });
+
+  test("says the words its sentence is made of once", () => {
+    const input = { command: "ls", description: "List files" };
+    const { view } = row(
+      asked("Bash", input, { key: RUN, target: "List files" }),
+    );
+    expect(view.getAllByText("List files")).toHaveLength(1);
+  });
+
   test("shows markup in either as the letters it is", () => {
     const markup = 'echo "<img src=x onerror=alert(1)>"';
     const { view, title, command } = row(

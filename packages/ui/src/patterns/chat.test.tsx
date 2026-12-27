@@ -184,7 +184,8 @@ describe("chatLooks", () => {
 
 describe("VisibleText", () => {
   test("보이지 않는 글자는 그 코드로 보이고, 글은 한 글자도 바뀌지 않는다", () => {
-    const text = "rm \u202Egpj.exe\u200B\u0007 끝\t👩\u200D💻";
+    const text =
+      "rm \u202Egpj.exe\u200B\u0007 끝\t👩\u200D💻\n❤\uFE0F\u200C\u00AD\u2028\u180E\u3164\u{E0041}";
     const { container } = render(<VisibleText text={text} />);
     expect(container.textContent).toBe(text);
     expect(
@@ -196,6 +197,12 @@ describe("VisibleText", () => {
       ["U+202E", "\u202E"],
       ["U+200B", "\u200B"],
       ["U+0007", "\u0007"],
+      ["U+200C", "\u200C"],
+      ["U+00AD", "\u00AD"],
+      ["U+2028", "\u2028"],
+      ["U+180E", "\u180E"],
+      ["U+3164", "\u3164"],
+      ["U+E0041", "\u{E0041}"],
     ]);
   });
 });
