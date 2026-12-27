@@ -3517,7 +3517,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
   });
 
-  test("a budget account's refusals: the first in the thread, the next to the person alone, none to a channel waiting for approval; never 'try again'", async () => {
+  test("a person's own budget's refusals: each to them alone, the thread told only that it was not answered, none to a channel waiting for approval; never 'try again'", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -3562,7 +3562,10 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         message.userId,
         isBudgetLine(message.text),
       ]),
-    ).toEqual([["chat.postMessage", null, true]]);
+    ).toEqual([
+      ["chat.postMessage", null, false],
+      ["chat.postEphemeral", PERSON, true],
+    ]);
 
     await mention(fixture, "100.000200");
     await refused(2);
@@ -3575,7 +3578,9 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         isBudgetLine(message.text),
       ]),
     ).toEqual([
-      ["chat.postMessage", null, true],
+      ["chat.postMessage", null, false],
+      ["chat.postEphemeral", PERSON, true],
+      ["chat.postMessage", null, false],
       ["chat.postEphemeral", PERSON, true],
     ]);
 
@@ -3590,12 +3595,15 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
     await outboxPass();
     await outboxPass();
-    expect(slack.messages).toHaveLength(2);
+    expect(slack.messages).toHaveLength(4);
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),
     ).toEqual([
       ["failure_notice", "sent", null],
       ["notice", "sent", null],
+      ["failure_notice", "sent", null],
+      ["notice", "sent", null],
+      ["failure_notice", "failed", "not_addressed"],
       ["notice", "failed", "not_addressed"],
     ]);
   });

@@ -1,4 +1,8 @@
-import type { SlackNoticeName } from "@werft-ai/contracts";
+import {
+  type SlackNoticeName,
+  slackEveryoneSaid,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SURFACE_OUTBOX_KIND_TABLE,
   SurfaceOutboxBody,
@@ -103,6 +107,37 @@ export type SurfaceOutboxSaid =
 /** The `kind` and `body` of a row written past `enqueue`, held to the same. */
 export const surfaceOutboxSaid = <S extends SurfaceOutboxSaid>(said: S): S =>
   said;
+
+/**
+ * The thread's own line beside one a person alone reads: that something was
+ * not done, never the rest. Null where the notice leaves the thread out, and
+ * where no one else is: a direct message, or no thread.
+ */
+export function surfaceEveryoneRow(
+  row: Omit<SurfaceOutboxRow, "kind" | "body" | "surfaceUserId"> & {
+    body: Pick<SurfaceOutboxBody, "under_stop"> & {
+      tells: SlackNoticeName;
+      locale: UserLocale;
+    };
+  },
+): SurfaceOutboxEntry | null {
+  const { tells, locale, under_stop } = row.body;
+  const said = slackEveryoneSaid(locale, tells);
+  if (said === null || row.channelId.startsWith("D") || row.threadTs === "") {
+    return null;
+  }
+  return {
+    ...row,
+    kind: "failure_notice",
+    surfaceUserId: null,
+    body: {
+      ...said,
+      locale,
+      ...(under_stop === undefined ? {} : { under_stop }),
+    },
+    dedupeKey: `everyone:${row.dedupeKey}`,
+  };
+}
 
 /** A row to write; one given up on goes nowhere, so it says nothing. */
 export type SurfaceOutboxEntry =

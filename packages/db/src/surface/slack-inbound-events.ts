@@ -404,7 +404,7 @@ export function createPostgresSlackInboundEventStore(
       });
     },
 
-    async expire(fence, { olderThanMs, line }) {
+    async expire(fence, { olderThanMs, lines }) {
       return db.transaction(async (tx) => {
         const gone = rowsOf<{ id: string; writer: string | null }>(
           await tx.execute(sql`
@@ -445,10 +445,9 @@ export function createPostgresSlackInboundEventStore(
         const { createPostgresSlackOutboxStore } = await import(
           "./slack-outbox.ts"
         );
-        const told = await createPostgresSlackOutboxStore(tx).enqueue(
-          line(writers),
-        );
-        if (told === "enqueued") await wakeSlack(tx, "outbox");
+        const outbox = createPostgresSlackOutboxStore(tx);
+        for (const line of lines(writers)) await outbox.enqueue(line);
+        await wakeSlack(tx, "outbox");
         return true;
       });
     },

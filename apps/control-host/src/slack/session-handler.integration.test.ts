@@ -59,6 +59,7 @@ import {
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
   slackWerftWord,
   TASK_CLOSING_DEFAULT,
   TASK_PROPOSAL_OPEN_FOR_MS,
@@ -6215,16 +6216,18 @@ describe.each(ENGINES)(
         UPDATE slack_inbound_events
         SET received_at = received_at - ${minutes} * interval '1 minute'
         WHERE status = 'received'`);
-    const undelivered = async () =>
-      (
-        await db
-          .select({ body: schema.slackOutbox.body })
-          .from(schema.slackOutbox)
-          .where(sql`dedupe_key LIKE '%undelivered:%'`)
-      ).map((row) => row.body);
+    const undelivered = () =>
+      db
+        .select({
+          to: schema.slackOutbox.slackUserId,
+          body: schema.slackOutbox.body,
+        })
+        .from(schema.slackOutbox)
+        .where(sql`dedupe_key LIKE '%undelivered:%'`)
+        .orderBy(sql`slack_user_id NULLS FIRST`);
 
     test.each([false, true])(
-      "replies that waited ten minutes on an opening task end at once with one line naming their writers, muted: %p",
+      "replies that waited ten minutes on an opening task end at once: each writer told alone, the thread in one line, muted: %p",
       async (muted) => {
         const { fixture } = await reservedNotCommitted();
         if (muted) {
@@ -6250,19 +6253,21 @@ describe.each(ENGINES)(
           deferred: 1,
           retried: 0,
         });
-        const lines = await undelivered();
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatchObject({
-          mention_user_ids: ["U0ONE", "U0TWO"],
-          text: expect.stringContaining("<@U0ONE> <@U0TWO>"),
-        });
+        expect(
+          (await undelivered()).map(({ to, body }) => [to, body.tells]),
+        ).toEqual([
+          [null, "everyone.repliesUndelivered"],
+          ["U0ONE", "replyUndelivered"],
+          ["U0TWO", "replyUndelivered"],
+        ]);
         slack.messages.length = 0;
         await sendOutbox();
-        expect(
-          postsIn("100.000100").filter((posted) =>
-            posted.text.includes("<@U0ONE> <@U0TWO>"),
-          ),
-        ).toHaveLength(1);
+        // The thread reads that some were not delivered, not whose.
+        const posted = postsIn("100.000100").map(({ text }) => text);
+        expect(posted).toContain(
+          slackPublicLineText("en", "repliesUndelivered"),
+        );
+        expect(posted.join()).not.toMatch(/U0ONE|U0TWO/);
       },
     );
 
@@ -9099,7 +9104,7 @@ describe.each(ENGINES)(
         .filter((posted) => posted.method === "chat.postEphemeral")
         .map((posted) => [posted.userId, posted.threadTs, posted.text]);
 
-    test("with no runtime a mention waits 2 min in its queue, then ends once on the line to its caller that it cannot be answered: no late, retry or failure line, no second try, its thread set back once", async () => {
+    test("with no runtime a mention waits 2 min in its queue, then ends once on the thread's line that it cannot be answered: no late, retry or failure line, no second try, its thread set back once", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9145,10 +9150,10 @@ describe.each(ENGINES)(
       );
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
-      expect(toldAlone()).toEqual([
-        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -9169,10 +9174,11 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
-      expect(posts).toEqual([line(SLACK_NOTICE_MESSAGES.en.mentionWaiting)]);
-      expect(toldAlone().map((told) => told[2])).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      expect(posts).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
     });
 
     test("a runtime back 1 min 50 s after a mention came in takes it: its answer, and no line that it cannot be answered", async () => {
@@ -9302,10 +9308,10 @@ describe.each(ENGINES)(
       ]);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
-      expect(toldAlone()).toEqual([
-        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
     });
 
     // v1-b/F1: a mention's try that ends with no decision is tried again.

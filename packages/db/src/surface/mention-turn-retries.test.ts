@@ -8,6 +8,7 @@ import {
   conversationTurnIdSchema,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
 } from "@werft-ai/contracts";
 import {
   derivedSecretKey,
@@ -534,6 +535,12 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
   const alone = { kind: "notice", to: "U0ASKER" };
   expect(await told()).toEqual([
     { ...alone, text: "Not available right now." },
+    // Where why is told, the thread hears only that it was not answered.
+    {
+      kind: "failure_notice",
+      to: null,
+      text: slackPublicLineText("en", "requestUnanswered"),
+    },
     {
       ...alone,
       text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
@@ -543,7 +550,7 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
   ]);
 });
 
-test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
+test("a mention refused with too little of the budget left is told so in its thread with no amount, and, alone, no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
   const { retries, connect, hear, refused, told } = await refusedMentions();
   const tell = async (kind?: "guest" | "unlinked") => {
     const turn = await refused("budget", kind === "guest" ? kind : undefined);
@@ -561,7 +568,11 @@ test("a mention refused with too little of the budget left is told so in its thr
     to: null,
     text,
   });
-  const noReason = line(SLACK_NOTICE_MESSAGES.en.budgetUntold);
+  const noReason = {
+    kind: "notice",
+    to: "U0ASKER",
+    text: SLACK_NOTICE_MESSAGES.en.budgetUntold,
+  };
 
   // Its channel is connected to no agent any more.
   expect(await tell()).toEqual(noReason);
@@ -957,8 +968,8 @@ test("the line to call again is the try's one last line, keyed as its answer wou
     {
       dedupe_key: `conversation_reply:${waited}`,
       body: {
-        tells: "mentionExpired",
-        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
+        tells: "mentionExpiredShort",
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpiredShort,
         locale: DEFAULT_USER_LOCALE,
         look: "notice",
       },
@@ -969,70 +980,59 @@ test("the line to call again is the try's one last line, keyed as its answer wou
 // The "cannot answer now" line of a try no runtime took, as posted.
 for (const c of [
   {
-    name: "a member's mention in a channel thread: theirs alone, in the thread",
-    short: false,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    name: "a member's mention in a channel thread: the admin named to members",
+    named: true,
   },
   {
-    name: "a member's mention that starts a thread: theirs alone, beside it",
+    name: "a member's mention that starts a thread: the same",
     ts: "100.1",
-    short: false,
-    posted: { kind: "notice", to: "U0CALLER", thread: "" },
+    named: true,
   },
   {
-    name: "a muted thread: still theirs, muting hides progress and not a failure",
+    name: "a muted thread: muting hides progress and not a failure",
     muted: true,
-    short: false,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: true,
   },
   {
     name: "a guest with no row of their kind yet: without the line naming the admin",
     judged: "guest" as const,
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "someone of another company with no row of their kind yet: without the line naming the admin",
     judged: "external" as const,
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "a guest: without the line naming the admin",
     kind: "guest",
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "someone of another company: without the line naming the admin",
     kind: "external",
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "a channel shared with another company: without the line naming the admin",
     sharing: "shared" as const,
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "a channel whose sharing is not known: without the line naming the admin",
     sharing: "unknown" as const,
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "a channel the agent has left: without the line naming the admin",
     sharing: "revoked" as const,
-    short: true,
-    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+    named: false,
   },
   {
     name: "a one-to-one conversation: in place, muted too",
     channel: "D1",
     muted: true,
-    short: false,
-    posted: { kind: "conversation_reply", to: null, thread: "100.1" },
+    named: true,
   },
 ]) {
   test(`the line that it cannot be answered now, ${c.name}`, async () => {
@@ -1065,7 +1065,7 @@ for (const c of [
       reason: "not_taken",
       topic,
       slackUser: "U0CALLER",
-      ...(c.judged === undefined ? {} : { judged: c.judged }),
+      judged: c.judged ?? "member",
       ...(c.ts === undefined ? {} : { ts: c.ts }),
     });
 
@@ -1074,12 +1074,17 @@ for (const c of [
     const words = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
     const { rows } = await client.query(
       `SELECT kind, slack_user_id AS "to", thread_ts AS thread,
-         body ->> 'text' AS text FROM slack_outbox`,
+         body ->> 'text' AS text, body ->> 'for_members' AS for_members
+       FROM slack_outbox`,
     );
+    const direct = c.channel !== undefined;
     expect(rows).toEqual([
       {
-        ...c.posted,
-        text: c.short ? words.mentionExpiredShort : words.mentionExpired,
+        kind: "conversation_reply",
+        to: null,
+        thread: "100.1",
+        text: direct ? words.mentionExpired : words.mentionExpiredShort,
+        for_members: c.named && !direct ? words.mentionExpired : null,
       },
     ]);
   });
@@ -1108,16 +1113,16 @@ test("a member is not taken for an outsider, nor their channel for a shared one,
     reason: "not_taken",
     topic,
     slackUser: "U0CALLER",
+    judged: "member",
   });
 
   expect(await retriesOf().tell(turn, "expired")).toBe("enqueued");
   const { rows } = await client.query(
-    `SELECT slack_user_id AS "to", body ->> 'text' AS text FROM slack_outbox`,
+    "SELECT body ->> 'for_members' AS for_members FROM slack_outbox",
   );
   expect(rows).toEqual([
     {
-      to: "U0CALLER",
-      text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
+      for_members: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
     },
   ]);
 });

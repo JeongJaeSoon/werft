@@ -184,7 +184,8 @@ export interface MentionTurnRetryStore {
    * no thread, or Slack app, to say it in; `silent` when the try is not
    * one to speak for: an emergency stop ended it, or (for its last line)
    * its mention is a next try's now, or it holds none (but a reply's budget).
-   * `slackUserId`: said to that person alone, one of those who asked in it.
+   * `slackUserId`: said of that person, one of those who asked in it: to them
+   * alone where the line is one person's, else once for them all.
    */
   tell(
     turnId: ConversationTurnId,

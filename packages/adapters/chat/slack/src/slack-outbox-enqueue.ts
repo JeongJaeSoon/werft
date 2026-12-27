@@ -16,6 +16,7 @@ import {
   type SlackSaid,
   slackMirrorCorrelationIdSchema,
   slackNoticeSaid,
+  slackNoticeShown,
   slackNoticeText,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -36,7 +37,11 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import { askAgainAfter, asWerftNotice } from "@werft-ai/platform";
+import {
+  askAgainAfter,
+  asWerftNotice,
+  surfaceEveryoneRow,
+} from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -404,17 +409,26 @@ export function createOutboxSlackNoticeSink(
         notice.notice,
         notice.threadTs,
       );
-      await outbox.enqueue({
+      const place = {
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
         appId: notice.slackAppId,
         installationId: notice.installationId,
-        kind: "notice",
         channelId: notice.channelId,
         threadTs: notice.threadTs,
-        surfaceUserId: notice.slackUserId,
         sessionId: null,
         sessionLinkId: null,
+      };
+      const everyone = surfaceEveryoneRow({
+        ...place,
+        body: { tells, locale, ...underStop(notice) },
+        dedupeKey: notice.onceKey,
+      });
+      if (everyone !== null) await outbox.enqueue(everyone);
+      await outbox.enqueue({
+        ...place,
+        kind: "notice",
+        surfaceUserId: notice.slackUserId,
         body: {
           tells,
           text: noticeLines(locale, notice),
@@ -820,13 +834,21 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : (turn.sessionLimit ?? null);
-    // A budget account's later refusal goes to the person who asked alone;
-    // the first, and every one in a direct message, to the thread.
+    const refused =
+      refusal == null
+        ? null
+        : budgetRefusalSaid(
+            locale,
+            refusal,
+            turn.budgetZeroReader ?? null,
+            turn.budgetTellable ?? false,
+          );
+    // What only the person who asked is told goes to them alone, but in a
+    // direct message, and where Slack has no account of theirs.
     const alone =
-      refusal != null &&
-      (!refusal.first || refusal.zero === true) &&
-      !turn.channelId.startsWith("D") &&
-      turn.requesterSlackUserId !== null
+      refused !== null &&
+      slackNoticeShown(refused.tells).to === "one" &&
+      !turn.channelId.startsWith("D")
         ? turn.requesterSlackUserId
         : null;
     // A cut-off turn the platform runs again by itself says only that, once:
@@ -882,13 +904,8 @@ export async function enqueueSlackTurnAnswers(deps: {
             ? { tells: card.tells, text: card.text }
             : startFresh
               ? notice("startFresh")
-              : refusal != null
-                ? budgetRefusalSaid(
-                    locale,
-                    refusal,
-                    turn.budgetZeroReader ?? null,
-                    turn.budgetTellable ?? false,
-                  )
+              : refused !== null
+                ? refused
                 : sessionLimit !== null
                   ? notice(
                       sessionLimit === "spend"
@@ -937,6 +954,22 @@ export async function enqueueSlackTurnAnswers(deps: {
         ? {}
         : { mention_user_ids: [turn.requesterSlackUserId] }),
     };
+    const dedupeKey = slackTurnDedupeKey(
+      turn.state,
+      turn.sessionLinkId,
+      turn.turnId,
+    );
+    const everyone =
+      alone === null || said === null
+        ? null
+        : surfaceEveryoneRow({
+            ...place,
+            body: { tells: said.tells, locale },
+            dedupeKey,
+          });
+    // Before the turn counts as answered: a pass that fails between the two
+    // writes both again.
+    if (everyone !== null) await deps.outbox.enqueue(everyone);
     await deps.outbox.enqueue({
       ...place,
       ...(said === null
@@ -952,11 +985,7 @@ export async function enqueueSlackTurnAnswers(deps: {
               body: { ...body, tells: said.tells },
             }),
       surfaceUserId: alone,
-      dedupeKey: slackTurnDedupeKey(
-        turn.state,
-        turn.sessionLinkId,
-        turn.turnId,
-      ),
+      dedupeKey,
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });

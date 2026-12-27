@@ -208,7 +208,12 @@ test("the text says each fact without its sign, and a fact the guard changed sta
     "GitHub 도구는 쓰지 않았어요",
   ];
   expect(slackOutboxText(row.body)).toBe(said.join("\n\n"));
-  expect(drawn(row)).toEqual([said[0], `> ${said[1]}`, `> 🚫 ${said[2]}`, AI]);
+  expect(drawn(row)).toEqual([
+    "다 했어요.",
+    `> ${said[1]}`,
+    `> 🚫 ${said[2]}`,
+    AI,
+  ]);
   const changed = row.body.text.replace("GitHub", "…");
   expect(drawn({ ...row, body: { ...row.body, text: changed } })).toEqual([
     changed,

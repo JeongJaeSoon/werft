@@ -174,7 +174,7 @@ test.each<[MentionTurnLine, "queued" | "leased", keyof typeof ko]>([
 test.each<[MentionTurnLine, keyof typeof ko]>([
   ["failed", "mentionFailed"],
   ["too_large", "mentionTooLarge"],
-  ["expired", "mentionExpired"],
+  ["expired", "mentionExpiredShort"],
   ["unfinished", "mentionUnfinished"],
 ])(
   "a muted thread still hears how a mention ended: %s",
@@ -185,7 +185,7 @@ test.each<[MentionTurnLine, keyof typeof ko]>([
   },
 );
 
-test("in a task's muted thread too, that a mention cannot be answered now goes to who posted it alone", async () => {
+test("a task's muted thread too hears that a mention cannot be answered now", async () => {
   await mute();
   await client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
@@ -204,14 +204,9 @@ test("in a task's muted thread too, that a mention cannot be answered now goes t
     ],
   );
   await retries().tell(TURN, "expired");
-  expect((await sends()).map((sent) => sent.text)).toEqual([en.mentionExpired]);
-  expect(
-    await db.execute(
-      sql`SELECT kind, slack_user_id AS "to", thread_ts AS thread FROM slack_outbox`,
-    ),
-  ).toMatchObject({
-    rows: [{ kind: "notice", to: "U0CALLER", thread: thread.threadTs }],
-  });
+  expect((await sends()).map((sent) => sent.text)).toEqual([
+    en.mentionExpiredShort,
+  ]);
 });
 
 /** What goes, with the post each row deletes, if it is one that deletes. */
@@ -238,14 +233,16 @@ test("a mention that cannot be answered now takes its waiting line's post down, 
   await retries().tell(TURN, "expired");
   await retries().tell(TURN, "expired");
   expect(await removals()).toEqual([
-    { key: "notice", removes: null },
+    { key: "conversation_reply", removes: null },
     { key: "removal", removes: "100.000300" },
   ]);
 });
 
-test("a mention with no line on its wait has only its caller told", async () => {
+test("a mention with no line on its wait is told once", async () => {
   await retries().tell(TURN, "expired");
-  expect(await removals()).toEqual([{ key: "notice", removes: null }]);
+  expect(await removals()).toEqual([
+    { key: "conversation_reply", removes: null },
+  ]);
 });
 
 const removalStatus = async () =>
@@ -261,7 +258,7 @@ test("a line not yet in Slack goes first: its removal waits for the post, and th
   await retries().tell(TURN, "expired");
   expect(await removals()).toEqual([
     { key: "conversation_reply", removes: null },
-    { key: "notice", removes: null },
+    { key: "conversation_reply", removes: null },
   ]);
   expect(await removalStatus()).toEqual([{ status: "pending" }]);
 });
@@ -273,7 +270,9 @@ test("a line Slack never took has no post to delete, and the caller is told all 
     "UPDATE slack_outbox SET status = 'failed' WHERE dedupe_key = $1",
     [waitKey(INPUT)],
   );
-  expect(await removals()).toEqual([{ key: "notice", removes: null }]);
+  expect(await removals()).toEqual([
+    { key: "conversation_reply", removes: null },
+  ]);
   expect(await removalStatus()).toEqual([{ status: "failed" }]);
 });
 

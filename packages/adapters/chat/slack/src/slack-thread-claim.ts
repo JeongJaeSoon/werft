@@ -6,6 +6,7 @@ import {
   joinedSession,
   type SessionLinkRecord,
   type SurfaceInboundClaim,
+  surfaceEveryoneRow,
 } from "@werft-ai/platform";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
@@ -15,6 +16,7 @@ import {
 } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
+import { mention } from "./slack-prompts.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 /**
@@ -31,8 +33,8 @@ export type SlackOpeningWaiter = Omit<
 
 /**
  * Gives the message back to wait, or past the wait ends it, with the others
- * of its thread that waited as long, and one line asking their writers to
- * send again.
+ * of its thread that waited as long, each writer asked alone to send again
+ * and the thread told that some were not delivered.
  */
 async function waitForOpening(
   deps: Pick<SlackSessionHandlerDeps, "notices">,
@@ -55,17 +57,35 @@ async function waitForOpening(
   const locale = entry.body.locale ?? DEFAULT_USER_LOCALE;
   throw new SlackInboundExpired({
     olderThanMs: SLACK_OPENING_WAIT_MS,
-    line: (writers) => ({
-      ...entry,
-      body: {
+    lines: (writers) => {
+      const said = (people: string[]) => ({
         ...entry.body,
-        text: replyUndeliveredText(
-          locale,
-          writers.map((writer) => `<@${writer}>`),
-        ),
-        mention_user_ids: writers,
-      },
-    }),
+        text: replyUndeliveredText(locale, people.map(mention)),
+      });
+      const everyone = surfaceEveryoneRow({
+        ...entry,
+        body: { ...entry.body, locale },
+      });
+      // A direct message: no one else reads the thread.
+      if (everyone === null) {
+        return [
+          {
+            ...entry,
+            body: { ...said(writers), mention_user_ids: writers },
+          },
+        ];
+      }
+      return [
+        everyone,
+        ...writers.map((writer) => ({
+          ...entry,
+          kind: "notice" as const,
+          surfaceUserId: writer,
+          body: said([writer]),
+          dedupeKey: `${entry.dedupeKey}:${writer}`,
+        })),
+      ];
+    },
   });
 }
 

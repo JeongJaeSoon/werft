@@ -179,8 +179,9 @@ const GOES = [
   { kind: "failure_notice", key: `needs_person:${LINK}:recovery:1` },
   { kind: "input_notice", key: `prompt:${LINK}:req-1` },
   { kind: "failure_notice", key: "session_cleanup_notice:notice-1" },
-  // A budget refusal told to its requester alone.
+  // A budget refusal told to its requester alone, and the thread's line of it.
   { kind: "notice", key: `failure:${LINK}:3` },
+  { kind: "failure_notice", key: `everyone:failure:${LINK}:3` },
 ];
 const HELD = [
   { kind: "reply", key: `reply:${LINK}:1` },

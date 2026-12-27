@@ -4,7 +4,10 @@ import {
   type SlackNoticeWord,
   slackNoticeText,
 } from "./slack-notices.ts";
-import type { SlackPublicLine } from "./slack-public-lines.ts";
+import {
+  type SlackPublicLine,
+  slackPublicLineText,
+} from "./slack-public-lines.ts";
 
 /**
  * What a line of Werft's is to its readers, the first that fits. `turn`: the
@@ -208,7 +211,7 @@ export const SLACK_NOTICE_KINDS = {
   taskWorkspaceStopped: log("stopped"),
   taskChannelStopped: log("stopped"),
   taskStopOver: log("stopped"),
-  taskChannelShared: ownBeside("not_done", "taskNotContinued"),
+  taskChannelShared: own("note"),
   replyUndelivered: ownBeside("not_done", "repliesUndelivered"),
 
   // Work and its thread.
@@ -555,7 +558,6 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.requestUnanswered": log("not_done"),
   "everyone.taskNotStarted": log("not_done"),
   "everyone.repliesUndelivered": log("not_done"),
-  "everyone.taskNotContinued": log("not_done"),
   "everyone.confirmationAwaited": going("waiting"),
   "everyone.confirmationStopped": log("stopped"),
   "everyone.confirmationSkipped": log("not_done"),
@@ -589,6 +591,23 @@ export const slackNoticeSaid = (
   tells: notice.message,
   text: slackNoticeText(locale, notice),
 });
+
+/**
+ * What the thread is told of a notice one person alone reads; null where the
+ * notice leaves the thread out. For the lines with nothing to fill in.
+ */
+export function slackEveryoneSaid(
+  locale: UserLocale,
+  tells: SlackNoticeName,
+): SlackSaid | null {
+  const { to, everyone } = slackNoticeShown(tells);
+  return to !== "one" || everyone === null
+    ? null
+    : {
+        tells: `everyone.${everyone}`,
+        text: slackPublicLineText(locale, everyone),
+      };
+}
 
 export type SlackNoticeShown = {
   kind: SlackNoticeKind;
