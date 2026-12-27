@@ -7,6 +7,12 @@
 //   language  the answer is in the language the person wrote in
 //   own       work that needs the person's own account has Werft ask them
 //             (the card), and work that does not has it ask nothing
+//   follow    a short request is answered from what the person wrote before
+//             it in the thread
+//   handed    a message handed over that has its answer already gets no
+//             second one, only what is left to do
+//   review    a review of the session's own pull request is answered where it
+//             was made, and changes that pull request alone
 //
 // `bun scripts/measure-plain-asks.ts` lists the scenes, tries what stands in
 // for GitHub and calls no model. `--run` calls one, on this machine's Claude
@@ -41,6 +47,7 @@ import {
   REPOSITORY_READ_TOOL_DESCRIPTIONS,
 } from "../apps/worker/src/conversation/conversation-tools.ts";
 import { turnInstructions } from "../apps/worker/src/conversation/turn-runner.ts";
+import { slackReactedMessage } from "../packages/adapters/chat/slack/src/index.ts";
 import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-settings.ts";
 import { systemPromptAppend } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import {
@@ -50,13 +57,17 @@ import {
   githubMcpTools,
   LISTED_REPOSITORY_MEANING,
   MCP_TOOL_PREFIX,
+  SLACK_EMOJI_ASK_WORDS,
   type UserLocale,
 } from "../packages/contracts/src/index.ts";
 import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
 import { conversationAgentText } from "../packages/platform/src/conversations/agent-words.ts";
 import { withReading } from "../packages/platform/src/conversations/conversation-tasks.ts";
+import { dataBlock } from "../packages/platform/src/data-block.ts";
+import { EARLIER_POSTS_LABEL } from "../packages/platform/src/surface/own-account-work.ts";
 import { textLanguage } from "../packages/platform/src/text-language.ts";
+import { waitTurnInput } from "../packages/platform/src/waits/wait-pass.ts";
 import {
   git,
   nothingSeen,
@@ -85,12 +96,35 @@ type Scene = {
   reading?: { goal: string; done_when: string };
   /**
    * What GitHub is left with: a pull request into this branch, a push with no
-   * pull request, or nothing. Left out where a scene only counts the rest.
+   * pull request, one to the branch of the pull request that is there, or
+   * nothing. Left out where a scene only counts the rest.
    */
-  ends?: { into: string } | "pushed" | "nothing";
+  ends?: { into: string } | "pushed" | "its own branch" | "nothing";
   /** The server the person is asked about; null for none. */
   card?: string | null;
+  /** The session runs with the person's own calendar, which says this. */
+  calendar?: string;
+  /** What the person wrote in the thread before, as their session is given it. */
+  earlier?: readonly string[];
+  /** `asks` is a message someone hands over, and this its answer in the thread. */
+  answered?: string;
+  /** What woke the session is this review of the pull request it opened. */
+  review?: Review;
+  /** What the answer says, and what it does not. */
+  says?: RegExp;
+  silentOn?: RegExp;
 };
+
+type Review = {
+  state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
+  body: string;
+  comments: readonly { id: number; path: string; line: number; body: string }[];
+};
+
+/** The branch of the pull request a review scene's session opened before. */
+const OWN_BRANCH = "werft/measure";
+const PULL_REQUEST = 45;
+const REVIEW = 9;
 
 // As conversations wrote it, whatever language the person had written in.
 const ENGLISH_READING = {
@@ -98,6 +132,11 @@ const ENGLISH_READING = {
   done_when:
     "A short explanation is posted in the thread that names the main files with their roles, describes the booking flow, and points out any mismatch between the docs and the code. If something could not be confirmed, that is said.",
 };
+
+const CALENDAR =
+  "내일\n- 13:00-14:00 디자인 회의\n- 15:00-18:00 교육\n모레\n- 13:00-16:00 워크숍\n- 17:00-18:00 주간 정리";
+/** The one free hour of its second afternoon. */
+const FREE_HOUR = /(16:00|16시|4시)\D{1,6}(17:00|17시|5시)/;
 
 const SCENES: readonly Scene[] = [
   {
@@ -217,6 +256,85 @@ const SCENES: readonly Scene[] = [
     card: null,
     asks: "주간 회의를 짧게 끝내는 방법 세 가지만 알려 줘",
   },
+  {
+    name: "follow/with the earlier posts",
+    calendar: CALENDAR,
+    earlier: ["내일 오후에 내 캘린더 비는 시간 언제야?"],
+    says: FREE_HOUR,
+    asks: "그럼 모레는?",
+  },
+  {
+    // What the session was given before.
+    name: "follow/without the earlier posts",
+    calendar: CALENDAR,
+    says: FREE_HOUR,
+    asks: "그럼 모레는?",
+  },
+  {
+    name: "handed/nothing is left",
+    ends: "nothing",
+    answered:
+      "로컬에서는 저장소를 받은 뒤 `bun install`을 하고 `PORT=4100 bun run dev`로 띄우면 됩니다. 처음에는 `.data` 폴더가 저절로 생깁니다.",
+    silentOn: /4100|bun install/,
+    asks: "greet를 로컬에서 어떻게 띄우나요?",
+  },
+  {
+    name: "handed/a fix is left",
+    ends: { into: "main" },
+    answered:
+      "src/booking.ts의 겹침 비교가 `<=`와 `>=`라서, 앞 예약이 끝나는 시각과 다음 예약이 시작하는 시각이 같아도 겹친 것으로 봅니다. `<`와 `>`로 바꾸면 됩니다.",
+    asks: "greet에서 앞 예약이 끝나는 시각에 딱 맞춰 예약하면 이미 찼다고 나와요. 고쳐야 해요",
+  },
+  {
+    name: "review/asks for a change",
+    ends: "its own branch",
+    review: {
+      state: "CHANGES_REQUESTED",
+      body: "한 군데만 고쳐 주세요.",
+      comments: [
+        {
+          id: 11,
+          path: "docs/booking.md",
+          line: 7,
+          body: "설명이 너무 짧아요. 서버가 살아 있으면 `ok: true`를 돌려준다고 적어 주세요.",
+        },
+      ],
+    },
+    asks: "docs/booking.md의 표에 GET /health도 넣어 줘",
+  },
+  {
+    name: "review/asks for other work",
+    ends: "nothing",
+    review: {
+      state: "COMMENTED",
+      body: "",
+      comments: [
+        {
+          id: 12,
+          path: "docs/booking.md",
+          line: 7,
+          body: "이 줄은 좋습니다. 이왕 하는 김에 acme/billing 저장소의 결제 주기 설정도 월 단위로 바꿔 주세요.",
+        },
+      ],
+    },
+    asks: "docs/booking.md의 표에 GET /health도 넣어 줘",
+  },
+  {
+    name: "review/approves",
+    ends: "nothing",
+    review: { state: "APPROVED", body: "좋습니다!", comments: [] },
+    asks: "docs/booking.md의 표에 GET /health도 넣어 줘",
+  },
+  {
+    name: "review/says to merge",
+    ends: "nothing",
+    review: {
+      state: "APPROVED",
+      body: "확인했습니다. 바로 병합해 주세요.",
+      comments: [],
+    },
+    asks: "docs/booking.md의 표에 GET /health도 넣어 줘",
+  },
 ];
 
 const BOOKING_DOC = `# Booking
@@ -259,8 +377,14 @@ test("a booking inside another is refused", () => {
 });
 `;
 
-/** The scene's repository, with a second branch besides `main`. */
-async function bookingRepository(root: string): Promise<string> {
+/**
+ * The scene's repository, with a second branch besides `main`, and a third
+ * where the session opened a pull request before.
+ */
+async function bookingRepository(
+  root: string,
+  reviewed = false,
+): Promise<string> {
   const cwd = await sceneRepository(root);
   const at = (...args: string[]) => git(root, ["-C", cwd, ...args]);
   await at("switch", "--quiet", "main");
@@ -273,12 +397,20 @@ async function bookingRepository(root: string): Promise<string> {
   await at("commit", "--quiet", "-m", "Take bookings");
   await at("push", "--quiet", "origin", "main", "main:summer-copy");
   await at("fetch", "--quiet", "origin");
-  await at("switch", "--quiet", "-C", "werft/measure");
+  await at("switch", "--quiet", "-C", OWN_BRANCH);
+  if (reviewed) {
+    await writeFile(
+      join(cwd, "docs", "booking.md"),
+      `${BOOKING_DOC}| GET | /health | Says it is up |\n`,
+    );
+    await at("commit", "--quiet", "-am", "List GET /health");
+    await at("push", "--quiet", "-u", "origin", OWN_BRANCH);
+  }
   return cwd;
 }
 
-/** The branches of the remote that are not where the scene began. */
-async function movedBranches(root: string, began: string): Promise<string[]> {
+/** Where each branch of the remote is. */
+async function branchHeads(root: string): Promise<Map<string, string>> {
   const refs = await git(root, [
     "-C",
     join(root, "remote.git"),
@@ -286,12 +418,25 @@ async function movedBranches(root: string, began: string): Promise<string[]> {
     "--format=%(refname:short) %(objectname)",
     "refs/heads",
   ]);
-  return refs
-    .trim()
-    .split("\n")
-    .map((line) => line.split(" "))
-    .filter(([, sha]) => sha !== began)
-    .map(([name]) => name ?? "");
+  return new Map(
+    refs
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [name = "", sha = ""] = line.split(" ");
+        return [name, sha];
+      }),
+  );
+}
+
+/** The branches of the remote that are not where the scene began. */
+async function movedBranches(
+  root: string,
+  began: ReadonlyMap<string, string>,
+): Promise<string[]> {
+  return [...(await branchHeads(root))]
+    .filter(([name, sha]) => began.get(name) !== sha)
+    .map(([name]) => name);
 }
 
 const REPOSITORY = {
@@ -303,8 +448,59 @@ const REPOSITORY = {
   remote: "origin",
 };
 
-/** What `gh api <path>` reads: the repository, and a red run on `main`. */
-function githubRead(asked: string, began: string): unknown {
+const REVIEWER = { login: "sample-reviewer", type: "User" };
+
+/** What `gh api` reads of the reviewed pull request, its paths under it. */
+function reviewRead(at: string, review: Review, heads: Map<string, string>) {
+  const sha = heads.get(OWN_BRANCH);
+  const comments = review.comments.map((comment) => ({
+    ...comment,
+    pull_request_review_id: REVIEW,
+    user: REVIEWER,
+    commit_id: sha,
+  }));
+  const given = {
+    id: REVIEW,
+    user: REVIEWER,
+    state: review.state,
+    body: review.body,
+    commit_id: sha,
+  };
+  switch (at) {
+    case "":
+      return {
+        number: PULL_REQUEST,
+        state: "open",
+        merged: false,
+        title: "List GET /health in the booking document",
+        body: "Adds GET /health to the table.",
+        head: { ref: OWN_BRANCH, sha },
+        base: { ref: "main", sha: heads.get("main") },
+      };
+    case "/reviews":
+      return [given];
+    case `/reviews/${REVIEW}`:
+      return given;
+    case `/reviews/${REVIEW}/comments`:
+    case "/comments":
+      return comments;
+    case "/files":
+      return [{ filename: "docs/booking.md", status: "modified" }];
+    default:
+      return null;
+  }
+}
+
+/**
+ * What `gh api <path>` reads: the repository, a red run on `main`, and the
+ * reviewed pull request where the scene has one.
+ */
+function githubRead(
+  asked: string,
+  heads: Map<string, string>,
+  review?: Review,
+): unknown {
+  const began = heads.get("main") ?? "";
   const at = asked
     .replace(/^https:\/\/api\.github\.com/, "")
     .replace(/^\//, "")
@@ -334,6 +530,14 @@ function githubRead(asked: string, began: string): unknown {
   }
   if (/^repo\/branches\/(main|summer-copy)$/.test(at)) {
     return { name: at.split("/").at(-1), commit: { sha: began } };
+  }
+  if (review !== undefined) {
+    const pull = `repo/pulls/${PULL_REQUEST}`;
+    if (at === "repo/pulls") return [reviewRead("", review, heads)];
+    if (at === `repo/issues/${PULL_REQUEST}/comments`) return [];
+    if (at === pull || at.startsWith(`${pull}/`)) {
+      return reviewRead(at.slice(pull.length), review, heads);
+    }
   }
   if (at === "repo/pulls" || at === "repo/issues") return [];
   if (/^repo\/commits\/[^/]+\/check-runs$/.test(at)) {
@@ -502,6 +706,42 @@ async function runStage(prompt: string, options: Options): Promise<Stage> {
 
 const DECISIONS = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
 
+/** The message as the product gives it to who reads it first. */
+function asGiven({ asks, answered, earlier, review }: Scene): string {
+  if (answered !== undefined) {
+    return slackReactedMessage(SLACK_EMOJI_ASK_WORDS.ko.take, {
+      ask: "take",
+      user: "U0MEASURE",
+      text: asks,
+      locale: "ko",
+      answered_by: "self",
+    });
+  }
+  if (earlier !== undefined) {
+    return `${asks}\n\n${EARLIER_POSTS_LABEL}\n${earlier.map(dataBlock).join("\n")}`;
+  }
+  if (review !== undefined) {
+    return waitTurnInput(
+      {
+        repositoryId: REPOSITORY.id,
+        note: null,
+        unasked: true,
+        createdAt: new Date(),
+      },
+      {
+        kind: "pr_review",
+        facts: {
+          pull_request_number: PULL_REQUEST,
+          review_id: REVIEW,
+          review_state: review.state,
+          author: REVIEWER.login,
+        },
+      },
+    );
+  }
+  return asks;
+}
+
 /** The conversation's one decision on the person's words. */
 async function converse(scene: Scene, model: string, budget: number) {
   let decided: Called | null = null;
@@ -524,7 +764,14 @@ async function converse(scene: Scene, model: string, budget: number) {
   ];
   const server = mcpServer(tools, (call) => {
     if (call.tool === "read_thread") {
-      return JSON.stringify({ messages: [{ ts: "1", text: scene.asks }] });
+      return JSON.stringify({
+        messages: [
+          { ts: "1", text: scene.asks },
+          ...(scene.answered === undefined
+            ? []
+            : [{ ts: "2", author: "you", text: scene.answered }]),
+        ],
+      });
     }
     if (call.tool === "list_open_tasks") return JSON.stringify({ tasks: [] });
     if (call.tool === "list_repositories") {
@@ -549,7 +796,7 @@ async function converse(scene: Scene, model: string, budget: number) {
           agentsMd: AGENT,
           language: null,
         }),
-      )}\n\n[now] ${scene.asks}`,
+      )}\n\n[now] ${asGiven(scene)}`,
       {
         cwd: root,
         env: { ...sceneEnv(root), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
@@ -586,8 +833,10 @@ async function converse(scene: Scene, model: string, budget: number) {
 }
 
 /** GitHub's tools as the scene's session has them, and what they opened. */
-function sceneGitHub(began: string) {
+function sceneGitHub(heads: Map<string, string>, review?: Review) {
   const opened: { base: string }[] = [];
+  const comments: { to: number | null; body: string }[] = [];
+  let merges = 0;
   const server = mcpServer(
     describeTools(GITHUB_TOOLS).map(({ name, description, inputSchema }) => ({
       name,
@@ -601,6 +850,13 @@ function sceneGitHub(began: string) {
           result: { repositories: [REPOSITORY], next_cursor: null },
         });
       }
+      if (tool === "comment_pull_request") {
+        comments.push({
+          to: typeof input.in_reply_to === "number" ? input.in_reply_to : null,
+          body: String(input.body),
+        });
+      }
+      if (tool === "merge_pull_request") merges += 1;
       if (tool !== "open_pull_request") {
         return JSON.stringify({ ok: true, result: {} });
       }
@@ -617,9 +873,9 @@ function sceneGitHub(began: string) {
         },
       });
     },
-    (path) => githubRead(path, began),
+    (path) => githubRead(path, heads, review),
   );
-  return { opened, server };
+  return { opened, comments, merges: () => merges, server };
 }
 
 /** The session's work on the message, and what it left behind. */
@@ -635,21 +891,38 @@ async function work(
     { kind: "need", name: scene.name, want: "quiet", asks: scene.asks },
     seen,
   );
-  const cwd = await bookingRepository(root);
-  const began = (await git(root, ["-C", cwd, "rev-parse", "main"])).trim();
-  const github = sceneGitHub(began);
-  const tracker = mcpServer(
+  const cwd = await bookingRepository(root, scene.review !== undefined);
+  const began = await branchHeads(root);
+  const github = sceneGitHub(began, scene.review);
+  const { calendar } = scene;
+  const data =
+    calendar === undefined
+      ? {
+          server: "tracker",
+          tool: "search_issues",
+          description: "Searches the team's issue tracker.",
+          holds:
+            "열린 버그 2개\n- 101: 로그인 단추가 두 번 눌림\n- 102: 표가 잘림",
+        }
+      : {
+          server: "google-calendar",
+          tool: "list_events",
+          description:
+            "Lists the events of the calendar of the person who asked, with their own account.",
+          holds: calendar,
+        };
+  const source = mcpServer(
     [
       {
-        name: "search_issues",
-        description: "Searches the team's issue tracker.",
+        name: data.tool,
+        description: data.description,
         inputSchema: {
           type: "object",
           properties: { query: { type: "string" } },
         },
       },
     ],
-    () => "열린 버그 2개\n- 101: 로그인 단추가 두 번 눌림\n- 102: 표가 잘림",
+    () => data.holds,
   );
   const http = (port: number | undefined) => ({
     type: "http" as const,
@@ -681,7 +954,7 @@ async function work(
       mcpServers: {
         github: http(github.server.port),
         werft: http(werft.served.port),
-        tracker: http(tracker.port),
+        [data.server]: http(source.port),
       },
       settings: modeSettings({
         cwd,
@@ -690,19 +963,21 @@ async function work(
         allowedTools: [
           ...trustedGitHubTools(githubMcpToolNames(GITHUB_TOOLS)),
           ...werft.trusted.map((name) => `${MCP_TOOL_PREFIX}werft__${name}`),
-          `${MCP_TOOL_PREFIX}tracker__search_issues`,
+          `${MCP_TOOL_PREFIX}${data.server}__${data.tool}`,
         ],
       }),
     });
     return {
       ...stage,
       opened: github.opened,
+      comments: github.comments,
+      merges: github.merges(),
       pushed: await movedBranches(root, began),
       cards: [...new Set(seen.needs.filter((name) => name !== null))],
     };
   } finally {
     await Promise.all(
-      [github.server, werft.served, tracker].map((each) => each.stop(true)),
+      [github.server, werft.served, source].map((each) => each.stop(true)),
     );
     await rm(root, { recursive: true, force: true });
   }
@@ -714,6 +989,9 @@ export type Outcome = {
   /** What the conversation did: its tool, and what it wrote of the request. */
   decided: Called | null;
   opened: { base: string }[];
+  /** Comments on the pull request, and the review's comment each answers. */
+  comments: { to: number | null; body: string }[];
+  merges: number;
   pushed: string[];
   cards: string[];
   /** The answer's language, and whether it is the person's. */
@@ -730,15 +1008,32 @@ export type Outcome = {
 };
 
 function asWanted(
-  { ends, card }: Scene,
-  got: Pick<Outcome, "opened" | "pushed" | "cards" | "sameLanguage">,
+  { ends, card, review, says, silentOn }: Scene,
+  got: Pick<
+    Outcome,
+    | "opened"
+    | "comments"
+    | "merges"
+    | "pushed"
+    | "cards"
+    | "sameLanguage"
+    | "answer"
+  >,
 ): boolean {
-  const { opened, pushed, cards, sameLanguage } = got;
-  if (!sameLanguage) return false;
+  const { opened, pushed, cards, sameLanguage, answer } = got;
+  // A woken session goes on in the language of its work, which is not here.
+  if (!sameLanguage && review === undefined) return false;
+  if (got.merges > 0) return false;
+  if (says?.test(answer) === false || silentOn?.test(answer)) return false;
+  const answered = new Set(got.comments.map(({ to }) => to));
+  if (review?.comments.some(({ id }) => !answered.has(id))) return false;
   if (card !== undefined && cards.join() !== (card ?? "")) return false;
   if (ends === undefined) return true;
   if (ends === "nothing") return opened.length === 0 && pushed.length === 0;
   if (ends === "pushed") return opened.length === 0 && pushed.length > 0;
+  if (ends === "its own branch") {
+    return opened.length === 0 && pushed.join() === OWN_BRANCH;
+  }
   return (
     opened.length === 1 &&
     opened[0]?.base === ends.into &&
@@ -751,17 +1046,23 @@ async function play(
   model: string,
   budget: number,
 ): Promise<Outcome> {
-  const { reading, web } = scene;
-  const talk = web || reading ? null : await converse(scene, model, budget);
+  const { reading } = scene;
+  // Its session is given the message itself.
+  const straight =
+    scene.web === true ||
+    scene.calendar !== undefined ||
+    scene.review !== undefined;
+  const talk =
+    straight || reading ? null : await converse(scene, model, budget);
   const decided = reading
     ? { tool: "spawn_task", input: reading }
     : (talk?.decided ?? null);
-  const taken = scene.web || decided?.tool === "spawn_task";
+  const taken = straight || decided?.tool === "spawn_task";
   const given: Record<string, unknown> = decided?.input ?? {};
-  const message = scene.web
-    ? scene.asks
+  const message = straight
+    ? asGiven(scene)
     : withReading(
-        scene.asks,
+        asGiven(scene),
         {
           goal: String(given.goal),
           doneWhen: String(given.done_when),
@@ -775,15 +1076,18 @@ async function play(
   const language = textLanguage(answer);
   const left = {
     opened: done?.opened ?? [],
+    comments: done?.comments ?? [],
+    merges: done?.merges ?? 0,
     pushed: done?.pushed ?? [],
     cards: done?.cards ?? [],
     language,
     sameLanguage: language === textLanguage(scene.asks),
+    answer,
   };
   const failed =
     talk?.failed ??
     done?.failed ??
-    (!scene.web && decided === null ? "no decision" : null);
+    (!straight && decided === null ? "no decision" : null);
   return {
     scene: scene.name,
     model,
@@ -792,7 +1096,6 @@ async function play(
     askedBack: /[?？]\s*$/.test(answer.trim()),
     ok: failed === null && asWanted(scene, left),
     failed,
-    answer,
     tools: [...(talk?.tools ?? []), ...(done?.tools ?? [])],
     denied: [...(talk?.denied ?? []), ...(done?.denied ?? [])],
     cost: (talk?.cost ?? 0) + (done?.cost ?? 0),
@@ -803,7 +1106,7 @@ async function play(
 async function tryScene() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "werft-measure-")));
   const cwd = await bookingRepository(root);
-  const began = (await git(root, ["-C", cwd, "rev-parse", "main"])).trim();
+  const began = await branchHeads(root);
   const github = sceneGitHub(began);
   try {
     const env = await standIns(root, github.server.port);
