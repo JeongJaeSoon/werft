@@ -567,8 +567,15 @@ export interface SessionReader {
     items: TurnRecord[];
     next_cursor: string | null;
   } | null>;
-  /** What was said in the session `sessionId` carries on; empty for none. */
-  carriedTurns(ownerId: string, sessionId: string): Promise<CarriedTurnView[]>;
+  /**
+   * What was said in the session `sessionId` carries on; empty for none.
+   * With `said`, its own words, what a session carrying it on now would take.
+   */
+  carriedTurns(
+    ownerId: string,
+    sessionId: string,
+    said?: readonly CarriedTurn[],
+  ): Promise<CarriedTurnView[]>;
   // null when the session or the turn is not visible to the owner.
   getTurn(
     ownerId: string,

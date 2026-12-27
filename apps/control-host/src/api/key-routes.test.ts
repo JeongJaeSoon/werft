@@ -58,6 +58,7 @@ const EXPECTED = {
   appendSessionMessage: ALL,
   listSessionTurns: ALL,
   carrySession: ["personal"],
+  previewSessionCarry: ["personal"],
   listCarriedTurns: ALL,
   getSessionTurn: ALL,
   continueSessionTurn: ALL,

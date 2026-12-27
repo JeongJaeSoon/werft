@@ -531,6 +531,7 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/handoffs": listSessionHandoffsResponseSchema,
   "POST /v1/sessions/{id}/messages": postSessionMessageResponseSchema,
   "GET /v1/sessions/{id}/turns": listTurnsResponseSchema,
+  "GET /v1/sessions/{id}/carry": listCarriedTurnsResponseSchema,
   "POST /v1/sessions/{id}/carry": createSessionResponseSchema,
   "GET /v1/sessions/{id}/carried-turns": listCarriedTurnsResponseSchema,
   "GET /v1/sessions/{id}/turns/{turn_id}": getTurnResponseSchema,

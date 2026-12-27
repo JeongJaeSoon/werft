@@ -16,8 +16,19 @@ import { requestTraceContext } from "./trace-context.ts";
 
 export function registerSessionCarryRoutes(
   router: ApiRouter,
-  service: Pick<SessionService, "carrySession" | "listCarriedTurns">,
+  service: Pick<
+    SessionService,
+    "carrySession" | "listCarriedTurns" | "previewCarry"
+  >,
 ) {
+  apiRoute(router, "previewSessionCarry", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const carried = await mapped(() =>
+      service.previewCarry(context.get("caller"), params.id),
+    );
+    return jsonWithSchema(context, listCarriedTurnsResponseSchema, carried);
+  });
+
   apiRoute(router, "carrySession", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
     const idempotencyKey = requireIdempotencyKey(context);

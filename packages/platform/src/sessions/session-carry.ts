@@ -137,6 +137,18 @@ export function sessionCarry(
       });
     },
 
+    /** What `carrySession` would take along now, as it would be read there. */
+    async previewCarry(
+      actor: Caller,
+      sessionId: string,
+    ): Promise<ListCarriedTurnsResponse> {
+      const turns = await turnsOf(actor, sessionId);
+      const said = carriedWords(turns, await answersIn(actor, sessionId));
+      return {
+        items: await reader.carriedTurns(actor.ownerId, sessionId, said),
+      };
+    },
+
     async listCarriedTurns(
       actor: Caller,
       sessionId: string,

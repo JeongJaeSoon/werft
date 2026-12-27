@@ -359,6 +359,7 @@ const ROUTES: Record<string, Call> = {
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
   carrySession: { body: { message: "go on" } },
+  previewSessionCarry: {},
   listCarriedTurns: {},
   getSessionTurn: {},
   listSessionTurnToolCalls: {},

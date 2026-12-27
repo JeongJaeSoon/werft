@@ -154,6 +154,42 @@ async function refusalOf(
   return team.inside === true ? null : "not_in_team";
 }
 
+/** Of the session's words, those of turns after `after`, as they are kept. */
+async function keptWords(
+  tx: Database,
+  sessionId: string,
+  said: Carry["turns"],
+  after: number | null,
+) {
+  const words = new Map(
+    said.filter(({ turn }) => turn > (after ?? 0)).map((of) => [of.turn, of]),
+  );
+  const kept = await tx
+    .select({
+      sequence: turns.sequence,
+      saidAt: turns.createdAt,
+      sources: turns.sources,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        sql`${turns.sequence} = ANY(${sql.param([...words.keys()])}::int[])`,
+      ),
+    )
+    .orderBy(asc(turns.sequence));
+  return kept.map(({ sequence, saidAt, sources }) => {
+    const said = words.get(sequence);
+    return {
+      asked: said?.asked ?? null,
+      askedBy: said?.asked == null ? null : said.askedBy,
+      answered: said?.answered ?? null,
+      saidAt,
+      sources,
+    };
+  });
+}
+
 /**
  * What a new session takes of the one it carries on: the words `carry` brings
  * that were said since it was last started over, ahead of them those it was
@@ -177,38 +213,9 @@ export async function takeCarried(
           .where(eq(sessionCarriedTurns.sessionId, source.id))
           .orderBy(asc(sessionCarriedTurns.position))
       : [];
-  const words = new Map(
-    carry.turns
-      .filter(({ turn }) => turn > (after ?? 0))
-      .map((said) => [said.turn, said]),
-  );
-  const kept = await tx
-    .select({
-      sequence: turns.sequence,
-      saidAt: turns.createdAt,
-      sources: turns.sources,
-    })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, source.id),
-        sql`${turns.sequence} = ANY(${sql.param([...words.keys()])}::int[])`,
-      ),
-    )
-    .orderBy(asc(turns.sequence));
   const rows: CarriedRow[] = [
     ...earlier.map(({ sessionId: _, position: __, ...row }) => row),
-    ...kept.map(({ sequence, saidAt, sources }) => {
-      const said = words.get(sequence);
-      return {
-        fromSessionId: source.id,
-        asked: said?.asked ?? null,
-        askedBy: said?.asked == null ? null : said.askedBy,
-        answered: said?.answered ?? null,
-        saidAt,
-        sources,
-      };
-    }),
+    ...(await keptWords(tx, source.id, carry.turns, after)),
   ].map((row) => ({ ...row, fromSessionId: source.id }));
   const refused = await refusalOf(tx, source, by, rows.length > 0);
   if (refused !== null) return { refused };
@@ -282,18 +289,30 @@ const carriedOf = async (
   );
 };
 
+/** With `said`, what `takeCarried` would take of the session with it now. */
 export async function carriedTurnViews(
   db: Database,
   sources: CarriedSources,
   ownerId: string,
   sessionId: string,
+  said?: Carry["turns"],
 ): Promise<CarriedTurnView[]> {
   const [own] = await db
     .select({ id: sessions.id })
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)));
   if (own === undefined) return [];
-  return (await carriedOf(db, sources, sessionId)).map((row) => ({
+  const after = said && (await startedOverAfter(db, sessionId));
+  const rows = [
+    ...(after == null ? await carriedOf(db, sources, sessionId) : []),
+    ...(said && after !== undefined
+      ? (await keptWords(db, sessionId, said, after)).map((row) => ({
+          ...row,
+          withheld: false,
+        }))
+      : []),
+  ];
+  return rows.map((row) => ({
     asked: row.asked,
     asked_by: row.askedBy,
     answered: row.answered,

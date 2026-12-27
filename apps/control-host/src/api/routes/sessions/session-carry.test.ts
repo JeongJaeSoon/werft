@@ -166,6 +166,9 @@ async function carriedOn(response: Response): Promise<SessionId> {
     .session_id as SessionId;
 }
 
+/** What carrying the session on would take along. */
+const wouldTake = (who: Caller, id: string) => carriedTurns(who, id, "carry");
+
 /** How it was refused: the status and the reason, else the code. */
 async function refusal(response: Response) {
   const error = await errorOf(response);
@@ -180,8 +183,8 @@ async function detail(who: Caller, id: string) {
   return getSessionResponseSchema.parse(JSON.parse(text));
 }
 
-async function carriedTurns(who: Caller, id: string) {
-  const response = await send(who, "GET", `/v1/sessions/${id}/carried-turns`);
+async function carriedTurns(who: Caller, id: string, path = "carried-turns") {
+  const response = await send(who, "GET", `/v1/sessions/${id}/${path}`);
   const text = await response.text();
   expect(response.status, text).toBe(200);
   return listCarriedTurnsResponseSchema.parse(JSON.parse(text)).items;
@@ -227,9 +230,11 @@ describe("what goes along", () => {
     "the %s's new session is theirs alone, with what was said",
     async (who) => {
       const by = who === "starter" ? world.asker : outsider;
+      const told = await wouldTake(by, source);
       const id = await carriedOn(await carry(by));
       const items = await carriedTurns(by, id);
       expect(items).toMatchObject([SAID]);
+      expect(told).toEqual(items);
       const made = await detail(by, id);
       expect(made.agent?.id).toBe(world.giver.agentId as never);
       expect(made.carried_from).toEqual({
@@ -242,7 +247,7 @@ describe("what goes along", () => {
         "private",
       );
       const other = who === "starter" ? outsider : world.asker;
-      for (const path of ["", "/carried-turns"]) {
+      for (const path of ["", "/carried-turns", "/carry"]) {
         const seen = await send(other, "GET", `/v1/sessions/${id}${path}`);
         expect(seen.status).toBe(404);
       }
@@ -313,7 +318,9 @@ describe("what goes along", () => {
   test("a session that carried one on hands both on", async () => {
     const first = await carriedOn(await carry(world.asker));
     await endLastTurn(db, first, "completed", { result: "And more." });
+    const told = await wouldTake(world.asker, first);
     const second = await carriedOn(await carry(world.asker, { from: first }));
+    expect(told).toEqual(await carriedTurns(world.asker, second));
     expect(
       (await carriedTurns(world.asker, second)).map(({ asked }) => asked),
     ).toEqual([ASKED, "Go on from here."]);
@@ -332,9 +339,12 @@ describe("a session started over", () => {
       team_refused: "nothing_said",
     });
     expect(await refusal(await carry(outsider))).toEqual([409, "nothing_said"]);
+    expect(await wouldTake(outsider, source)).toEqual([]);
     await saidIn(source, "Start with the plan.", "The plan first.");
+    const told = await wouldTake(outsider, source);
     const id = await carriedOn(await carry(outsider));
-    expect(await carriedTurns(outsider, id)).toMatchObject([
+    expect(told).toEqual(await carriedTurns(outsider, id));
+    expect(told).toMatchObject([
       {
         asked: "Start with the plan.",
         answered: "Let me look.\n\nThe plan first.",

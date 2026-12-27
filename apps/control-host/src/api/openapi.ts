@@ -7187,6 +7187,33 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/sessions/{id}/carry",
+    operationId: "previewSessionCarry",
+    tag: "Sessions",
+    summary: "What carrying a session on would take along",
+    description:
+      "Lists, oldest first, what `POST /v1/sessions/{id}/carry` would take along now: what people wrote and the agent answered since the session was last started over, with what it was itself carried on with ahead of it when it never was. Whoever can read the session reads it. It does not say whether the session can be carried on; its detail does, in `carry_on`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListCarriedTurnsResponse",
+      description: "Everything that would go along.",
+      example: {
+        items: [
+          {
+            asked: "Which of these reports is still missing?",
+            asked_by: "Example User",
+            answered: "The one for the second week.",
+            said_at: "2026-10-11T08:12:00Z",
+            withheld: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/carried-turns",
     operationId: "listCarriedTurns",
     tag: "Messages & turns",

@@ -1681,8 +1681,8 @@ export function createPostgresSessionReader(
 
     ...auditReads(db),
 
-    carriedTurns: (ownerId, sessionId) =>
-      carriedTurnViews(db, sources, ownerId, sessionId),
+    carriedTurns: (ownerId, sessionId, said) =>
+      carriedTurnViews(db, sources, ownerId, sessionId, said),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;
