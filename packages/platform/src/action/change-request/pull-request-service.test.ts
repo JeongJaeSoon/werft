@@ -94,6 +94,15 @@ const WRITES: Record<
   update: (world, by) => update(world, { title: "Ready" }, by),
   close: (world, by) => update(world, { state: "closed" }, by),
   comment: (world, by) => comment(world, { body: "Ready" }, by),
+  closeOther: (world, by) => {
+    const pull = world.pulls.get(7);
+    if (pull !== undefined) pull.openedBy = "octocat";
+    return world.service.closeOther(by ?? actor, SESSION, {
+      number: 7,
+      title: "t",
+      opened_by: "octocat",
+    });
+  },
   merge,
 };
 
@@ -564,7 +573,8 @@ describe("changing a pull request", () => {
     const world = pullRequestWorld();
     world.add({ number: 7 });
     for (const [name, write] of Object.entries(WRITES)) {
-      if (name === "open") continue;
+      // `closeOther` is for one the session need have no record of.
+      if (name === "open" || name === "closeOther") continue;
       expect(await refusalOf(write(world))).toMatchObject({
         code: "PULL_REQUEST_MISSING",
         details: { refusal: "no_pull_request" },

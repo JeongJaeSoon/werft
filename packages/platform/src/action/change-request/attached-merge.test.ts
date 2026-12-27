@@ -447,6 +447,18 @@ describe.each([
     expect(world.pulls.get(3)?.state).toBe("open");
   });
 
+  test("a title that holds a secret is told masked, and one read masked closes it", async () => {
+    const hidden = `ghp_${crypto.randomUUID().replaceAll("-", "")}`;
+    const world = others();
+    world.add({ number: 3, title: hidden, openedBy: "octocat" });
+    const { details } = await refusalOf(closeOther(world));
+    expect(details.refusal).toBe("pull_request_differs");
+    expect(JSON.stringify([details, world.receipts])).not.toContain(hidden);
+    expect(
+      await closeOther(world, { title: String(details.title) }),
+    ).toMatchObject({ state: "closed", changed: true });
+  });
+
   test("a merged one, one that is not there, and one GitHub does not close are each refused as that", async () => {
     const merged = others();
     merged.change(3, { state: "closed", mergedAt: "2026-11-08T00:00:00Z" });
