@@ -6,6 +6,7 @@ import {
   baseImageOf,
   CLAUDE_CODE_BUN,
   embeddedBunVersions,
+  hasLicenseFile,
   holderOf,
   imageClosure,
   isLicenseFile,
@@ -350,6 +351,10 @@ describe("license policy", () => {
     for (const file of ["README.md", "licenses.json", "NOTICE"]) {
       expect(isLicenseFile(file)).toBe(false);
     }
+    // Its license is in dist/; the test's own folder has none.
+    const installed = join(root, "node_modules/@94soon/secret-filter");
+    expect(hasLicenseFile(installed)).toBe(true);
+    expect(hasLicenseFile(import.meta.dir)).toBe(false);
     // No maintainer address is republished.
     expect(
       holderOf({

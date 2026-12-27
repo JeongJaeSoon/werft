@@ -450,6 +450,15 @@ export function isLicenseFile(file: string): boolean {
   return /^(licen[cs]e|copying)([.-].*)?$/i.test(file);
 }
 
+/** Whether the package in `dir` has its license, there or beside its build. */
+export function hasLicenseFile(dir: string): boolean {
+  return [dir, join(dir, "dist")].some(
+    (place) =>
+      lstatSync(place, { throwIfNoEntry: false })?.isDirectory() === true &&
+      readdirSync(place).some(isLicenseFile),
+  );
+}
+
 /**
  * The licenses whose text the notices carry for a package without its own
  * license file: MIT in full (with the package's holder), Apache-2.0 by the
@@ -523,18 +532,10 @@ function readInstalled(
     .filter((file) => /^notice(\.(md|txt))?$/i.test(file))
     .sort()
     .map((file) => readFileSync(join(dir, file), "utf8").trim());
-  // A package may put its license beside what it built.
-  const built = join(dir, "dist");
-  const licensed = [
-    ...files,
-    ...(files.includes("dist") && lstatSync(built).isDirectory()
-      ? readdirSync(built)
-      : []),
-  ].some(isLicenseFile);
   return {
     license: licenseOf(manifest),
     notices,
-    ...(licensed ? {} : { holder: holderOf(manifest) }),
+    ...(hasLicenseFile(dir) ? {} : { holder: holderOf(manifest) }),
   };
 }
 
@@ -1359,10 +1360,7 @@ async function main(argv: string[]): Promise<number> {
     // one they think has a file must really have it.
     for (const id of held) {
       const dirs = installed.get(id) as string[];
-      if (
-        listed.get(id)?.holder === undefined &&
-        dirs.some((dir) => !readdirSync(dir).some(isLicenseFile))
-      ) {
+      if (listed.get(id)?.holder === undefined && !dirs.every(hasLicenseFile)) {
         missing.push(id);
         console.error(
           `${image} image holds ${id} without a license file, which ${OUTPUT} does not carry the text for`,
