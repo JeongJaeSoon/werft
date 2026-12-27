@@ -279,13 +279,14 @@ export function CostliestSessionsList({
         return (
           <li
             key={session.session_id}
-            className="grid grid-cols-[minmax(0,1fr)_max-content] gap-x-3 gap-y-0.5 border-border border-t py-3 first:border-t-0 first:pt-0"
+            className="relative grid grid-cols-[minmax(0,1fr)_max-content] gap-x-3 gap-y-0.5 border-border border-t py-3 first:border-t-0 first:pt-0"
           >
             {renderLink({
               to: "session",
               id: session.session_id,
+              // Pressed over the whole row: a line of text is no thumb's size.
               className:
-                "truncate font-medium text-control text-link no-underline hover:underline",
+                "truncate font-medium text-control text-link no-underline after:absolute after:inset-0 hover:underline",
               children: session.title ?? shortSessionId(session.session_id),
             })}
             <span className="text-right text-control tabular-nums">
