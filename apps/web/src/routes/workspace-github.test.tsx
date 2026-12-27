@@ -8,6 +8,8 @@ import {
   githubInstallation,
   githubSettings,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   REVIEWER_CONNECTION,
@@ -636,6 +638,16 @@ describe("GitHub 연결 › 설치를 마치고 돌아오면", () => {
       api.calls.filter((call) => call.method === "POST").map((c) => c.body),
     ).toEqual([{ installation_id: 11, state: "st4te" }]);
     await waitFor(() => expect(history.location.search).toBe(""));
+  });
+
+  test("키 서비스를 쓸 수 없어 기록하지 못하면 그 까닭을 알린다", async () => {
+    renderAt(
+      `${PATH}?installation_id=11&state=st4te`,
+      routes(twoAccounts(), {
+        [`POST ${APPS}/installations/complete`]: () => keyServiceError(),
+      }),
+    );
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeDefined();
   });
 
   test("state가 만료되면 연결한 사람을 기록하지 못했다고 알린다", async () => {

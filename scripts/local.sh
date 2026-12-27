@@ -231,6 +231,15 @@ stack_secrets() {
     fi
     export "$name=$value"
   done
+  # migrate refuses the default POSTGRES_PASSWORD elsewhere; compose hands
+  # this one to migrate alone.
+  if [ -z "${INSTALLATION_PROFILE:-}" ]; then
+    if dotenv_has INSTALLATION_PROFILE; then
+      unset INSTALLATION_PROFILE
+    else
+      export INSTALLATION_PROFILE=test
+    fi
+  fi
 }
 
 # The mode `up` and `reset` take, settled before either touches Docker.

@@ -474,6 +474,10 @@ integration(
       await pool.query(
         "ALTER TABLE catalog_repositories ADD COLUMN network text",
       );
+      // And the key each stored value was sealed under.
+      await pool.query(
+        "ALTER TABLE secret_values ADD COLUMN wrapped_key text, ADD COLUMN key_ref text",
+      );
     }, 120_000);
 
     afterAll(async () => {

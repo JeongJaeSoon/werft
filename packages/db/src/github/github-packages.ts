@@ -4,7 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   GitHubPackagesStore,
-  SecretKey,
+  SecretBox,
   SecretSlot,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
@@ -22,6 +22,7 @@ import {
   describeSecret,
   readSecretInTx,
   secretAuditRefusal,
+  secretTransaction,
   writeSecretInTx,
 } from "../secrets/index.ts";
 import {
@@ -54,7 +55,7 @@ async function lockSettings(tx: Database, workspaceId: string) {
 
 export function createPostgresGitHubPackagesStore(
   db: Database,
-  key: SecretKey | null,
+  box: SecretBox | null,
 ): GitHubPackagesStore {
   async function settingsRow(executor: Database, workspaceId: string) {
     // A session's owner without a workspace (an installation's own key, as in
@@ -99,8 +100,8 @@ export function createPostgresGitHubPackagesStore(
 
     putToken({ workspaceId, token, facts, audit }) {
       const id = workspaceId.toLowerCase();
-      if (key === null) throw new Error("no secret key");
-      return db.transaction(async (tx) => {
+      if (box === null) throw new Error("no secret key");
+      return secretTransaction(db, box, async (tx, keys) => {
         const refused = await secretAuditRefusal(tx, id, audit);
         if (refused) return { outcome: refused };
         if (!(await workspaceExists(tx, id))) {
@@ -109,7 +110,7 @@ export function createPostgresGitHubPackagesStore(
         await lockSettings(tx, id);
         await writeSecretInTx(
           tx,
-          key,
+          keys,
           tokenSlot(id),
           token,
           audit.principal.actor?.userId ?? null,
@@ -229,10 +230,10 @@ export function createPostgresGitHubPackagesStore(
       ).toLowerCase();
       const row = await settingsRow(db, workspaceId);
       const value =
-        key === null || !UUID.test(workspaceId)
+        box === null || !UUID.test(workspaceId)
           ? null
-          : await db.transaction((tx) =>
-              readSecretInTx(tx, key, tokenSlot(workspaceId)),
+          : await secretTransaction(db, box, (tx, keys) =>
+              readSecretInTx(tx, keys, tokenSlot(workspaceId)),
             );
       const agentId = session.agentId ?? null;
       return {

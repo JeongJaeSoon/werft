@@ -11,7 +11,6 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresAuditRetention,
-  createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
@@ -137,7 +136,6 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
-  derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
   searchPasses,
@@ -187,7 +185,9 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
+import { wireSignIn } from "../wiring/sign-in.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -233,15 +233,14 @@ import {
 import {
   createApiApp,
   createInternalApiApp,
+  isKeyAway,
   isStorageUnavailable,
 } from "./app.ts";
 import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
-import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
   installedGatewayRuntimes,
   launchableKindsFromEnv,
-  loadSecretKey,
   restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
@@ -342,7 +341,6 @@ import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -486,7 +484,7 @@ const settings = (() => {
     throw error;
   }
 })();
-const secretKey = loadSecretKey(process.env);
+const configuredKey = loadSecretKey(process.env);
 
 // Checked before the pool exists: a bucket that is missing is a startup
 // error, not a warning, unless the operator said there is none.
@@ -557,6 +555,11 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
+const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
+  "key service",
+  () => openSecretBox(db, configuredKey),
+  isKeyAway,
+);
 const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -874,6 +877,7 @@ const installationStatusReader = createInstallationStatusReader({
   status: { profile: installationProfile, no_disk_quota: noDiskQuota },
   // Declared with the hosts below; read only once a request comes.
   installationHosts: () => hostsHealth.state(),
+  keyServiceTrouble,
 });
 const {
   secrets: slackSecrets,
@@ -1737,7 +1741,7 @@ const workers = createWorkerGateway({
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
   telemetry,
-  egressTrust: egressTrustSource(db, logger),
+  egressTrust: egressTrustSource(db, secretKey, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1906,6 +1910,7 @@ const authorizerListener =
                     installationHosts: () => installationHosts(),
                     tools,
                     github,
+                    secretKey,
                     objectStoreUrl,
                     token: egressAuthorizer.token,
                   },
@@ -1978,19 +1983,12 @@ if (authorizerListener === undefined) {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 const identity = new DatabaseIdentityStore(db);
-// Every replica counts in the same table under the same derived key.
-const passwords = new PasswordChecks({
-  store: createPostgresAuthAttemptStore(db),
-  keys: new AuthAttemptKeys(derivedSecretKey(secretKey, "auth-attempt-keys")),
-  rules: settings.signIn.rules,
+const { passwords, flowKey, linkKey } = await wireSignIn(
+  db,
+  secretKey,
+  settings.signIn,
   logger,
-  clientIpHeader: settings.signIn.clientIpHeader,
-});
-if (settings.signIn.clientIpHeader === undefined) {
-  logger.warn(
-    "CLIENT_IP_HEADER is not set: per-network sign-in limits count the socket peer and skip loopback and private peers",
-  );
-}
+);
 // Providers are settings rows; nothing about them is read from the
 // environment. The redirect URIs are built on CONSOLE_ORIGIN itself.
 const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
@@ -2000,7 +1998,7 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
+  flowKey,
   ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
@@ -2191,9 +2189,7 @@ const app = createApiApp({
     registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
-      linkCookies: createAccountLinkCookies(
-        derivedSecretKey(secretKey, "account-link-cookie"),
-      ),
+      linkCookies: createAccountLinkCookies(linkKey),
       github: { oauth: githubOAuth, redirectUri: githubCallback },
       slack:
         consoleOrigin === null
@@ -2248,6 +2244,7 @@ const app = createApiApp({
       authorization,
       network: connectionNetwork,
       objectStoreUrl,
+      secretKey,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

@@ -7,7 +7,7 @@ import {
 import {
   type ApiConnectionRequestStore,
   apiConnectionHeaderOf,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { ENTRY_METHODS, egressHostsOpening } from "@werft-ai/system";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
@@ -54,7 +54,7 @@ function pathKept(path: string): { path: string; pathTruncated: boolean } {
 
 export function createPostgresApiConnectionRequestStore(
   db: Database,
-  deps: { secretKey: () => SecretKey },
+  deps: { secretKey: () => SecretBox },
 ): Omit<ApiConnectionRequestStore, "refused"> {
   const read = createPostgresEgressForwardRead(db);
   return {

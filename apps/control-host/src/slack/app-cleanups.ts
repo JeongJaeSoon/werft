@@ -4,7 +4,7 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SecretKey } from "@werft-ai/platform";
+import type { SecretBox } from "@werft-ai/platform";
 import { createSlackAppCleanups } from "../wiring/chat-slack.ts";
 import { wireSlackConfig } from "../wiring/slack-api.ts";
 
@@ -16,7 +16,7 @@ import { wireSlackConfig } from "../wiring/slack-api.ts";
 export async function slackAppCleanupStep(
   deps: {
     db: Database;
-    secretKey: SecretKey;
+    secretKey: SecretBox;
     apiUrl: string;
     fetch?: typeof fetch;
     logger: Pick<StructuredLogger, "info" | "warn">;

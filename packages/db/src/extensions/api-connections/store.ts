@@ -9,8 +9,9 @@ import {
 import {
   type ApiConnectionStore,
   type Caller,
+  type KeysAtHand,
   roleHolds,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import { and, eq, isNull } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../../access-control/index.ts";
@@ -19,6 +20,7 @@ import type { Database } from "../../queries.ts";
 import { apiConnectionHosts, apiConnections } from "../../schema.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
+  connectionTransaction,
   createApiConnection,
   deleteApiConnection,
   putApiConnectionKey,
@@ -33,7 +35,7 @@ import {
 /** Stores each management change and its receipt in the same transaction. */
 export function createPostgresApiConnectionStore(
   db: Database,
-  secret: SecretKey | null,
+  box: SecretBox | null,
   /** The addresses Werft carries its own credentials to for a workspace. */
   routesOf: (workspaceId: string) => Promise<CredentialRoutes> = async () =>
     NO_CREDENTIAL_ROUTES,
@@ -110,7 +112,7 @@ export function createPostgresApiConnectionStore(
   async function saveKey(
     tx: Database,
     caller: Caller,
-    key: SecretKey,
+    keys: KeysAtHand,
     of: {
       workspaceId: WorkspaceId;
       agentId: string | null;
@@ -121,7 +123,7 @@ export function createPostgresApiConnectionStore(
     },
   ) {
     const { workspaceId, agentId, connectionId } = of;
-    const result = await putApiConnectionKey(tx, key, {
+    const result = await putApiConnectionKey(tx, keys, {
       workspaceId,
       connectionId,
       subject:
@@ -154,9 +156,9 @@ export function createPostgresApiConnectionStore(
           value === undefined ? [] : [[field_no, value] as const],
         ),
       );
-      if (values.size > 0 && !secret) return { refused: "secret_store_off" };
+      if (values.size > 0 && !box) return { refused: "secret_store_off" };
       const routes = await routesOf(caller.ownerId);
-      return db.transaction(async (tx) => {
+      return connectionTransaction(db, box, async (tx, keys) => {
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const id = crypto.randomUUID();
@@ -206,8 +208,8 @@ export function createPostgresApiConnectionStore(
             hosts,
           },
         });
-        if (values.size > 0 && secret) {
-          const kept = await saveKey(tx, caller, secret, {
+        if (values.size > 0 && keys) {
+          const kept = await saveKey(tx, caller, keys, {
             workspaceId,
             agentId,
             connectionId: id,
@@ -264,8 +266,8 @@ export function createPostgresApiConnectionStore(
     },
 
     putKey(caller, agentId, connectionId, request) {
-      if (!secret) return Promise.resolve({ refused: "secret_store_off" });
-      return db.transaction(async (tx) => {
+      return connectionTransaction(db, box, async (tx, keys) => {
+        if (!keys) return { refused: "secret_store_off" };
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
@@ -278,7 +280,7 @@ export function createPostgresApiConnectionStore(
         );
         if (!held) return { refused: "not_found" };
         const { named } = held;
-        const result = await saveKey(tx, caller, secret, {
+        const result = await saveKey(tx, caller, keys, {
           workspaceId,
           agentId,
           connectionId,

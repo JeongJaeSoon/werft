@@ -1893,6 +1893,8 @@ const CLASS_ERROR_CODES = {
   ImageReferenceError: "EXECUTION_UNSUPPORTED",
   ImageVolumeError: "EXECUTION_UNSUPPORTED",
   IsolationContractError: "ISOLATION_FAILED",
+  KeyServiceError: "KEY_SERVICE_FAILED",
+  MasterKeyError: "MASTER_KEY_REFUSED",
   NetworkIsolationError: "ISOLATION_FAILED",
   PluginTreeError: "EXTENSION_INVALID",
   QuotaProbeNameTakenError: "WORKSPACE_STORAGE_FAILED",

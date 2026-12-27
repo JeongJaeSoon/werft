@@ -12,14 +12,25 @@ export type PassLockClient = {
 };
 
 const PASS_LOCK_KEY = "scheduler:pass";
+const KEY_MOVE_LOCK_KEY = "secrets:key-move";
+
+/** The scheduling pass lock, or null while another holder has it. */
+export const acquireSchedulerPassLock = (
+  connect: () => Promise<PassLockClient>,
+): Promise<PassLock | null> => acquireSessionLock(connect, PASS_LOCK_KEY);
+
+/** The lock of the one move of stored values to another key; null while another runs. */
+export const acquireKeyMoveLock = (
+  connect: () => Promise<PassLockClient>,
+): Promise<PassLock | null> => acquireSessionLock(connect, KEY_MOVE_LOCK_KEY);
 
 /**
- * The scheduling pass lock, or null while another holder has it. `connect`
- * hands out a dedicated client for the session-level advisory lock; the
- * pool's regular clients would return the lock to the pool with them.
+ * `connect` hands out a dedicated client for the session-level advisory lock;
+ * the pool's regular clients would return the lock to the pool with them.
  */
-export async function acquireSchedulerPassLock(
+async function acquireSessionLock(
   connect: () => Promise<PassLockClient>,
+  key: string,
 ): Promise<PassLock | null> {
   const client = await connect();
   // A session-level lock lives exactly as long as its connection: once
@@ -44,7 +55,7 @@ export async function acquireSchedulerPassLock(
   };
   try {
     const result = await client.query(
-      `SELECT pg_try_advisory_lock(hashtext('${PASS_LOCK_KEY}')) AS locked`,
+      `SELECT pg_try_advisory_lock(hashtext('${key}')) AS locked`,
     );
     if (result.rows[0]?.locked !== true) {
       giveBack();
@@ -60,9 +71,7 @@ export async function acquireSchedulerPassLock(
       let failure: Error | undefined;
       try {
         if (!lost.signal.aborted) {
-          await client.query(
-            `SELECT pg_advisory_unlock(hashtext('${PASS_LOCK_KEY}'))`,
-          );
+          await client.query(`SELECT pg_advisory_unlock(hashtext('${key}'))`);
         }
       } catch (error) {
         failure = error instanceof Error ? error : new Error(String(error));
