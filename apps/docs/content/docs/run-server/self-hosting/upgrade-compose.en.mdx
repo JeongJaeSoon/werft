@@ -135,6 +135,186 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0622-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.22`
+
+<a id="역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스" />
+#### The release that renames the roles and changes what team members may do
+
+**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade.
+
+This release moves the roles as follows.
+
+- **A workspace admin becomes a workspace owner.** What they can do is the same. The primary owner stays.
+- **A team's leads and members all become managers of that team.** In earlier releases everyone in a team was an admin of the agents the team is responsible for, so nobody loses any work on an agent right after the upgrade. Only the team that holds agents that had no responsible team differs: its leads become team managers and the others stay team members. Team managers can now add and remove people in their own team, choose its managers and rename it. In earlier releases only a workspace admin could.
+- **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, budget, connections, channels and API keys. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
+- **Unused setup links are deleted.** Make a new one if you need it.
+- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one.
+
+If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case.
+
+**To go back to an earlier release, run the SQL below first.** With the images alone rolled back the servers start, but the earlier release does not know the owner role, so nobody can manage the workspace. Stop every server, take a backup, run all of the following at once, then start the earlier release.
+
+- **Team members become agent admins again.** That is the earlier release's rule. It includes the people you added as, or changed to, team members after the upgrade.
+- Every team manager becomes a lead. Who was a lead before the upgrade cannot be restored. In the earlier release a lead and a member can do the same.
+- The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '30s';
+LOCK TABLE users, memberships, invites, member_teams, member_team_members
+  IN SHARE ROW EXCLUSIVE MODE;
+
+DROP TRIGGER setup_link_epoch_on_membership_change ON memberships;
+DROP TRIGGER setup_link_epoch_on_membership_delete ON memberships;
+DROP TRIGGER memberships_keep_admin_update ON memberships;
+DROP TRIGGER memberships_keep_admin_delete ON memberships;
+DROP TRIGGER memberships_hold_new_admin ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_update ON memberships;
+DROP TRIGGER memberships_keep_primary_owner_delete ON memberships;
+DROP TRIGGER team_managers_keep_one ON member_team_members;
+DROP FUNCTION team_managers_keep_one();
+ALTER TABLE memberships DROP CONSTRAINT memberships_role_check;
+ALTER TABLE invites DROP CONSTRAINT invites_role_check;
+ALTER TABLE member_team_members DROP CONSTRAINT member_team_members_role_check;
+
+UPDATE memberships SET role = 'admin' WHERE role = 'owner';
+UPDATE invites SET role = 'admin' WHERE role = 'owner';
+UPDATE member_team_members SET role = 'lead' WHERE role = 'manager';
+DELETE FROM setup_links;
+
+ALTER TABLE memberships ADD CONSTRAINT memberships_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE invites ADD CONSTRAINT invites_role_check
+  CHECK (role IN ('admin', 'member'));
+ALTER TABLE member_team_members ADD CONSTRAINT member_team_members_role_check
+  CHECK (role IN ('lead', 'member'));
+
+CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  places uuid[];
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'users' THEN
+    IF TG_OP = 'INSERT' THEN
+      account := NEW."id";
+    ELSE
+      account := OLD."id";
+    END IF;
+    SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
+    INTO places
+    FROM "memberships" AS m
+    WHERE m."user_id" = account;
+  ELSE
+    places := ARRAY[OLD."workspace_id"];
+  END IF;
+  IF cardinality(places) > 0 AND current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'a write that can take a live admin away runs under READ COMMITTED only'
+      USING ERRCODE = 'invalid_transaction_state';
+  END IF;
+  FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));
+    IF account IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      WHERE m."workspace_id" = place
+        AND m."user_id" = account
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+    ) THEN
+      CONTINUE;
+    END IF;
+    IF EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = place) AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      JOIN "users" AS u ON u."id" = m."user_id"
+      WHERE m."workspace_id" = place
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+        AND u."disabled_at" IS NULL
+    ) THEN
+      RAISE EXCEPTION 'workspace % would be left with no live admin', place
+        USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION "primary_owner_stays_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  place uuid;
+  account uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'workspaces' THEN
+    place := NEW."id";
+  ELSIF TG_TABLE_NAME = 'memberships' THEN
+    place := OLD."workspace_id";
+  ELSE
+    account := OLD."id";
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "workspaces" AS w
+    WHERE (w."id" = place OR w."primary_owner_user_id" = account)
+      AND w."primary_owner_user_id" IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "memberships" AS m
+        JOIN "users" AS u ON u."id" = m."user_id"
+        WHERE m."workspace_id" = w."id"
+          AND m."user_id" = w."primary_owner_user_id"
+          AND m."role" = 'admin'
+          AND m."disabled_at" IS NULL
+          AND u."disabled_at" IS NULL
+      )
+  ) THEN
+    RAISE EXCEPTION 'the primary owner would no longer be a live admin'
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER "setup_link_epoch_on_membership_change"
+  AFTER UPDATE OF "role", "disabled_at" ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL))
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE TRIGGER "setup_link_epoch_on_membership_delete"
+  AFTER DELETE ON "memberships"
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "setup_link_epoch_bump"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id"))
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE TRIGGER "memberships_hold_new_admin"
+  AFTER INSERT OR UPDATE OF "role", "disabled_at", "user_id", "workspace_id" ON "memberships"
+  FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL)
+  EXECUTE FUNCTION "memberships_hold_new_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_update"
+  AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete"
+  AFTER DELETE ON "memberships"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
+  EXECUTE FUNCTION "primary_owner_stays_admin"();
+
+DELETE FROM drizzle.__drizzle_migrations
+  WHERE created_at IN (1798327706000);
+COMMIT;
+```
+
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`
 

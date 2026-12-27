@@ -18,6 +18,7 @@ import {
   rowCounts,
   shippedIn,
 } from "./testing/release-data.ts";
+import { wayBackFromRoles } from "./testing/way-back.ts";
 
 /**
  * The migrations since the last release, applied to the rows a database of
@@ -44,7 +45,9 @@ const data = JSON.parse(
  * Tables a migration since the release empties or drops on purpose, and why.
  * A table missing after the migrations counts as emptied.
  */
-const EMPTIED_ON_PURPOSE: Record<string, string> = {};
+const EMPTIED_ON_PURPOSE: Record<string, string> = {
+  setup_links: "a link was issued for the admin it would make",
+};
 
 const quiet = { logger: createLogger({ sinks: [] }) };
 
@@ -176,6 +179,62 @@ integration(`migrations since ${data.release} on its rows`, () => {
       expect(lost(before, await rowCounts(pool))).toEqual([]);
     } finally {
       rmSync(halfway, { recursive: true, force: true });
+      await pool.end();
+    }
+  }, 300_000);
+
+  test("the guide's SQL goes back to the roles of before, and the next upgrade gives the same rows again", async () => {
+    const { url, pool } = await atRelease();
+    const undone = "_workspace_owner_team_manager";
+    const folder = migrationsWhere(({ tag }) => !tag.endsWith(undone));
+    const previous = await migrated(folder);
+    const roles = async () => ({
+      workspace: await pool
+        .query(
+          "SELECT user_id, role FROM memberships ORDER BY workspace_id, user_id",
+        )
+        .then(({ rows }) => rows),
+      teams: await pool
+        .query(
+          "SELECT team_id, user_id, role FROM member_team_members ORDER BY id",
+        )
+        .then(({ rows }) => rows),
+      agents: await pool
+        .query(
+          "SELECT agent_id, user_id FROM agent_admins ORDER BY agent_id, user_id",
+        )
+        .then(({ rows }) => rows),
+    });
+    try {
+      await migrateDatabase(url, quiet);
+      const up = await roles();
+      expect(new Set(up.workspace.map(({ role }) => role))).toEqual(
+        new Set(["owner", "member"]),
+      );
+
+      await pool.query(wayBackFromRoles());
+      expect(
+        diffCatalogs(await catalog(pool), await catalog(previous.pool)),
+      ).toEqual({ migrationsOnly: [], schemaOnly: [] });
+      const back = await roles();
+      expect(back.workspace).toEqual(
+        up.workspace.map((row) => ({
+          ...row,
+          role: row.role === "owner" ? "admin" : row.role,
+        })),
+      );
+      expect(back.teams).toEqual(
+        up.teams.map((row) => ({
+          ...row,
+          role: row.role === "manager" ? "lead" : row.role,
+        })),
+      );
+
+      expect((await migrateDatabase(url, quiet)).applied).toBe(1);
+      expect(await roles()).toEqual(up);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      await previous.pool.end();
       await pool.end();
     }
   }, 300_000);
