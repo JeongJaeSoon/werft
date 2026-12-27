@@ -54,7 +54,7 @@ function process(
       version: "1",
       instanceId: "i1",
     }),
-    source: "werft",
+    sharedResource: processResource({ service: "werft", version: "1" }),
   });
   closing.push(() => pipeline.close());
   return {
@@ -84,6 +84,8 @@ function process(
         },
         deliver: net.deliverFrom(environment),
         environment,
+        sharedFamilies: async () => [],
+        ownFamilies: () => [],
       }),
   };
 }

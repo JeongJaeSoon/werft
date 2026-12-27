@@ -54,15 +54,10 @@ export type MonitoringDeps = {
   >;
   deliver: Deliver;
   environment: EnvironmentCollector | null;
-  /** The server's own figures; an engine hands its own in. */
-  families?: {
-    /** Those /metrics reads from the database. */
-    shared: () => Promise<Family[]>;
-    /** What this process alone counts. */
-    own: () => Family[];
-    /** The installation, on the figures any api may send: no process in it. */
-    sharedResource: OtlpResource;
-  };
+  /** The figures /metrics reads from the database. */
+  sharedFamilies: () => Promise<Family[]>;
+  /** What this process alone counts. */
+  ownFamilies: () => Family[];
 };
 
 export type MonitoringPipeline = {
@@ -161,21 +156,24 @@ function byName(metrics: readonly OtlpMetric[]): OtlpMetric[] {
 
 /**
  * Everything the server sends to a monitoring tool goes through here, its own
- * data and an engine's each through one of these, in the api process alone. What is handed in is held in memory of a fixed size and
- * sent in the background: no request, turn or shutdown waits for the
- * receiver, and what does not fit or does not go is dropped and counted.
+ * data and an engine's each through one of these, in the api process alone.
+ * What is handed in is held in memory of a fixed size and sent in the
+ * background: no request, turn or shutdown waits for the receiver, and what
+ * does not fit or does not go is dropped and counted.
  *
  * `local` writes to stdout alone. What this says about its own sending goes
  * there, or a receiver that fails would be sent the lines about failing.
  */
 export function createMonitoringPipeline(options: {
   local: Pick<StructuredLogger, "info" | "warn">;
-  /** Whose data it is, which this says of its own sending. */
-  source: MonitoringSource;
   /** The api process, on its own lines and on what it alone counts; or the engine. */
   resource: OtlpResource;
+  /** The installation, on the figures any api may send: no process in it. */
+  sharedResource: OtlpResource;
+  /** Whose data it is, which the lines about sending it say. */
+  source?: MonitoringSource;
 }): MonitoringPipeline {
-  const { local, resource, source } = options;
+  const { local, resource, sharedResource, source = "werft" } = options;
   /** undefined until it is read once: what comes before that is held. */
   let connection: OpenMonitoringRecord | null | undefined;
   let deps: MonitoringDeps | undefined;
@@ -325,7 +323,7 @@ export function createMonitoringPipeline(options: {
   let own: ReturnType<typeof createOwnMetrics> | undefined;
   const sendMetrics = async () => {
     const now = connection;
-    if (!deps?.families || !now || !wants("metrics")) return;
+    if (!deps || !now || !wants("metrics")) return;
     const send = (to: OpenMonitoringRecord, body: OtlpBody) =>
       deliverNow("metrics", body, to);
     await Promise.all([
@@ -333,8 +331,8 @@ export function createMonitoringPipeline(options: {
       sendSharedMetrics({
         connection: now,
         store: deps.store,
-        families: deps.families.shared,
-        resource: deps.families.sharedResource,
+        families: deps.sharedFamilies,
+        resource: sharedResource,
         send,
       }),
     ]);
@@ -407,12 +405,11 @@ export function createMonitoringPipeline(options: {
     wants,
     async start(given) {
       deps = given;
-      if (given.families)
-        own = createOwnMetrics({
-          families: given.families.own,
-          resource,
-          send: (to, body) => deliverNow("metrics", body, to),
-        });
+      own = createOwnMetrics({
+        families: given.ownFamilies,
+        resource,
+        send: (to, body) => deliverNow("metrics", body, to),
+      });
       await refresh();
       timer = setInterval(() => void beat(), BEAT_MS);
       timer.unref();

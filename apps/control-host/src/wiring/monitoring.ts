@@ -15,6 +15,7 @@ import {
   createLogger,
   imageVersion,
   processResource,
+  type StructuredLogger,
   setProcessLogSink,
   type TracingSettings,
 } from "@werft-ai/observability";
@@ -50,6 +51,20 @@ import type { installationConfigOf } from "./installation-config.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+function enginePipeline(
+  local: StructuredLogger,
+  source: MonitoringSource,
+  engine: { service: string; version: string },
+) {
+  const resource = processResource(engine);
+  return createMonitoringPipeline({
+    local,
+    source,
+    resource,
+    sharedResource: resource,
+  });
+}
+
 /**
  * Has this process's loggers and tracer hand what they write to the pipeline
  * from here on; what comes before `connectMonitoring` is held. A bad
@@ -67,20 +82,16 @@ export function startMonitoring(
   const environment = environmentCollector(env);
   const pipeline = createMonitoringPipeline({
     local,
-    source: "werft",
     resource: processResource({ service, version, instanceId }),
+    sharedResource: processResource({ service: "werft", version }),
   });
   const descriptor = installedDescriptors.find(({ telemetry }) => telemetry);
   const engine = descriptor?.telemetry && {
     kind: descriptor.kind,
     telemetry: descriptor.telemetry,
-    pipeline: createMonitoringPipeline({
-      local,
-      source: descriptor.kind,
-      resource: processResource({
-        service: descriptor.telemetry.serviceName,
-        version: descriptor.engineVersion,
-      }),
+    pipeline: enginePipeline(local, descriptor.kind, {
+      service: descriptor.telemetry.serviceName,
+      version: descriptor.engineVersion,
     }),
   };
   setProcessLogSink(pipeline.logSink);
@@ -92,7 +103,7 @@ export function startMonitoring(
     wanted: () => pipeline.wants("traces"),
     resourceAttributes: { "service.instance.id": instanceId },
   });
-  return { pipeline, engine, local, environment, tracer, version };
+  return { pipeline, engine, local, environment, tracer };
 }
 
 /**
@@ -112,8 +123,7 @@ export function connectMonitoring(deps: {
   ownFamilies: () => Family[];
 }) {
   const { db, secretKey } = deps;
-  const { pipeline, engine, local, environment, tracer, version } =
-    deps.monitoring;
+  const { pipeline, engine, local, environment, tracer } = deps.monitoring;
   // Said on stdout alone: this is asked of each address that is sent to.
   const network = sayingHeld(deps.network, local);
   const storeOf = (source: MonitoringSource): MonitoringStore =>
@@ -145,11 +155,9 @@ export function connectMonitoring(deps: {
     store,
     deliver: createDeliver({ ...sending, environment }),
     environment,
-    families: {
-      shared: () => readPlatformFamilies(figures, deps.installationConfig),
-      own: deps.ownFamilies,
-      sharedResource: processResource({ service: "werft", version }),
-    },
+    sharedFamilies: () =>
+      readPlatformFamilies(figures, deps.installationConfig),
+    ownFamilies: deps.ownFamilies,
   });
   // The environment's collector is the server's alone.
   const engines = engine
@@ -160,6 +168,9 @@ export function connectMonitoring(deps: {
       store: line.store,
       deliver: createDeliver({ ...sending, environment: null }),
       environment: null,
+      // An engine hands its figures in.
+      sharedFamilies: async () => [],
+      ownFamilies: () => [],
     });
   void carryOverEnvironmentCollector({
     environment,

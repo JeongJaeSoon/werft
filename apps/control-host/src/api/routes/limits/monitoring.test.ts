@@ -108,8 +108,8 @@ beforeEach(async () => {
   log = recordingLogger();
   pipeline = createMonitoringPipeline({
     local: log.logger,
-    source: "werft",
     resource: processResource({ service: "werft-api", version: "1" }),
+    sharedResource: processResource({ service: "werft", version: "1" }),
   });
   await pipeline.start(sending(null));
   engine = {
@@ -118,6 +118,7 @@ beforeEach(async () => {
       local: log.logger,
       source: "claude_agent_sdk",
       resource: processResource({ service: "claude-code", version: "1" }),
+      sharedResource: {},
     }),
   };
   await engine.pipeline.start({ ...sending(null), store: engine.store });
@@ -127,6 +128,8 @@ const sending = (environment: EnvironmentCollector | null) => ({
   store,
   deliver: net.deliverFrom(environment),
   environment,
+  sharedFamilies: async () => [],
+  ownFamilies: () => [],
 });
 
 afterEach(async () => {
