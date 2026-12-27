@@ -31,6 +31,7 @@ import type {
   SlackThreadApi,
 } from "./slack-config-api.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
+import { slackEmojiPickKey } from "./slack-emoji-pick.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
   SlackInboundDropped,
@@ -139,15 +140,6 @@ export function slackReactedMessage(
 }
 
 const BUTTONS_A_BLOCK = 25;
-
-/** The key of the question one emoji of a person's led to. */
-export const slackEmojiPickKey = (ask: {
-  slackAppId: string;
-  channelId: string;
-  userId: string;
-  value: Pick<SlackEmojiPickValue, "p" | "e" | "t">;
-}) =>
-  `emoji_pick:${ask.slackAppId}:${ask.channelId}:${ask.userId}:${ask.value.p}:${ask.value.e}:${ask.value.t}`;
 
 /**
  * The question to whoever put the emoji on, a button per agent. `from`: the

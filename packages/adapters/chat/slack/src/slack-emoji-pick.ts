@@ -13,11 +13,7 @@ import type {
   SlackBotSender,
   SlackDirectMessageApi,
 } from "./slack-config-api.ts";
-import {
-  type SlackEmojiAsks,
-  type SlackEmojiCandidate,
-  slackEmojiPickKey,
-} from "./slack-emoji-ask.ts";
+import type { SlackEmojiAsks, SlackEmojiCandidate } from "./slack-emoji-ask.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 
@@ -121,6 +117,15 @@ export function recordEmojiAsk(
     },
   });
 }
+
+/** The key of the question one emoji of a person's led to. */
+export const slackEmojiPickKey = (ask: {
+  slackAppId: string;
+  channelId: string;
+  userId: string;
+  value: Pick<SlackEmojiPickValue, "p" | "e" | "t">;
+}) =>
+  `emoji_pick:${ask.slackAppId}:${ask.channelId}:${ask.userId}:${ask.value.p}:${ask.value.e}:${ask.value.t}`;
 
 /** Whether a press is of a button naming the agent an emoji is for. */
 export const isEmojiPick = (actionId: string) =>

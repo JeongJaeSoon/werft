@@ -442,7 +442,6 @@ export function namingTarget(
   return text.replaceAll("{pr}", named);
 }
 
-/** The notice the line is. */
 export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
   switch (notice.is) {
     case "armed":

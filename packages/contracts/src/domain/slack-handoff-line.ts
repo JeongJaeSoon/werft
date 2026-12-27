@@ -263,7 +263,6 @@ export function handoffStandingText(
   });
 }
 
-/** The notice the line is, by how its work stands. */
 export function handoffLineTells(
   standing: HandoffLineStanding,
 ): SlackNoticeName {
