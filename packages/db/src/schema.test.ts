@@ -275,6 +275,7 @@ describe("database schema", () => {
       "memory_tombstones",
       "memory_workspace_settings",
       "mention_thread_statuses",
+      "message_files",
       "model_call_added_days",
       "model_call_day_hours",
       "model_call_day_places",

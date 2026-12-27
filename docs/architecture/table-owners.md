@@ -224,6 +224,7 @@
 | `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
+| `message_files` | `sessions` | Kiel. 사람이 콘솔에서 글과 함께 보내려고 올린 파일. 이름, 크기, 해시와 올린 사람을 둔다. 글이 가져가기 전에는 올린 사람만의 것이고, 한 세션에만 들어간다. 하루 안에 어느 글도 가져가지 않으면 `checkpoint-gc`가 행과 저장한 파일을 함께 지운다 |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |

@@ -48,6 +48,7 @@ import {
   type ConversationTurnRequesterKind,
   type ConversationTurnState,
   DM_NOT_STARTED_REASON_VALUES,
+  type DmTaskRefused,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
   type SessionId,
@@ -366,6 +367,9 @@ export const conversationTurns = pgTable(
     // past a few, over a while, it is given up as `failed`.
     taskFailures: integer("task_failures").notNull().default(0),
     taskFailedAt: timestamp("task_failed_at", { withTimezone: true }),
+    // Why a web turn's task did not open: its DM says so, where a mention's
+    // thread is told.
+    taskRefused: text("task_refused").$type<DmTaskRefused>(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
     routedSessionId: uuid("routed_session_id"),
