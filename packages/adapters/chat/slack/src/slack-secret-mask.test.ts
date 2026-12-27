@@ -256,29 +256,6 @@ describe("every call that shows words", () => {
     ).rejects.toBeInstanceOf(SecretFilterError);
     expect(calls).toEqual([]);
   });
-
-  test("goes through the client that masks: no other file names Slack's posting methods", async () => {
-    const root = `${import.meta.dir}/../../../../..`;
-    const posting =
-      /["'`/](?:chat\.(?:postMessage|postEphemeral|update|scheduleMessage|appendStream|startStream|stopStream)|views\.(?:open|push|update|publish))["'`]/;
-    const naming: string[] = [];
-    for (const folder of ["packages/adapters", "apps"]) {
-      for await (const file of new Bun.Glob("**/src/**/*.ts").scan({
-        cwd: `${root}/${folder}`,
-      })) {
-        if (
-          /node_modules|\.test\.ts$|testkit|test-support|\/testing\//.test(file)
-        )
-          continue;
-        if (posting.test(await Bun.file(`${root}/${folder}/${file}`).text())) {
-          naming.push(`${folder}/${file}`);
-        }
-      }
-    }
-    expect(naming).toEqual([
-      "packages/adapters/chat/slack/src/slack-config-api.ts",
-    ]);
-  });
 });
 
 describe("a card drawn from the stored request", () => {

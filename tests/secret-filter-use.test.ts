@@ -55,4 +55,20 @@ describe("the secret filter", () => {
       expect([name, ...holding(files, name)]).toEqual([name]);
     }
   });
+
+  test("reads all that is posted to Slack: one client, which masks, names the posting methods", async () => {
+    const posting =
+      /["'`/](?:chat\.(?:postMessage|postEphemeral|update|scheduleMessage|appendStream|startStream|stopStream)|views\.(?:open|push|update|publish))["'`]/;
+    const naming = [...(await sources())]
+      .filter(
+        ([path, source]) =>
+          /^(?:apps|packages\/adapters)\/.*\/src\//.test(path) &&
+          !isTest(path) &&
+          posting.test(source),
+      )
+      .map(([path]) => path);
+    expect(naming).toEqual([
+      "packages/adapters/chat/slack/src/slack-config-api.ts",
+    ]);
+  });
 });

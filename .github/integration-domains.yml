@@ -823,6 +823,8 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-filter-use.
+      - tests/secret-mask-prose.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
