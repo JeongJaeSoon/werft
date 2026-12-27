@@ -221,6 +221,31 @@ test("the text says each fact without its sign, and a fact the guard changed sta
   ]);
 });
 
+test("a row or a fact with a notice's name this release does not know goes as one with no name", () => {
+  const named = (tells: string | null) => {
+    const facts = [{ tells: tells as never, text: "A fact." }];
+    return [
+      slackOutboxPresentation({
+        kind: "failure_notice",
+        body: {
+          text: "Said.",
+          look: "notice",
+          ...(tells === null ? {} : { tells: tells as never }),
+        },
+      }),
+      slackOutboxPresentation({
+        kind: "reply",
+        body: withSlackFacts("Done.", facts),
+      }),
+    ];
+  };
+  const unnamed = named(null);
+  expect(unnamed.map(({ kind }) => kind)).toEqual(["blocks", "blocks"]);
+  expect(named("notice.of_a_newer_release")).toEqual(unnamed);
+  // A name every object answers to is no notice either.
+  expect(named("toString")).toEqual(unnamed);
+});
+
 test("a body whose facts say nothing to all is its own words", () => {
   const facts = [{ tells: null, text: "", for_members: "Named." }];
   const body = withSlackFacts("Done.", facts);

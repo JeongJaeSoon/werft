@@ -72,6 +72,7 @@
 | `packages/adapters/chat/slack/src/slack-home-press.ts` | 앱 홈 화면에서 연 창 | 누른 사람에게만 보인다. 누를 때 누구인지 다시 확인하고, 그 사람이 볼 수 있는 일만 보인다 |
 | `packages/adapters/chat/slack/src/slack-handoff-line.ts` | 맡긴 일의 줄에서 연 창 | 누른 사람에게만 보인다. 위의 판정을 받는 줄은 그 일의 세션을 볼 수 있는 사람에게만 내용을 보인다 |
 | `packages/adapters/chat/slack/src/slack-emoji-ask.ts` | 이모지로 시킨 일의 거절 | 그 사람에게만 보이고 내용이 없다 |
+| `packages/adapters/chat/slack/src/slack-emoji-pick.ts` | 답을 받은 에이전트 고르기 물음을 DM에서 지움 | 이모지를 붙인 사람의 DM에서 지우기만 하고 쓰는 것이 없다 |
 | `packages/adapters/chat/slack/src/slack-member-notice.ts` | 자기 계정에 대한 안내 | 그 사람의 DM에 가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-thread-commands.ts` | 에이전트의 앱 설정 값 | 세션의 내용이 없다 |
 | `apps/control-host/src/slack/main.ts` | 쓴 사람에게 하는 안내 | 그 사람에게만 보인다 |
