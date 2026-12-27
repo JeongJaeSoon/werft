@@ -16,7 +16,6 @@ import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
-  providerConnectionColumns,
   providerConnections,
   pushRequests,
   type SettingsCredentialSource,
@@ -24,6 +23,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { openSecretsOf, writeSecretInTx } from "../secrets/index.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 
 const PURPOSE = "settings_credential";
 

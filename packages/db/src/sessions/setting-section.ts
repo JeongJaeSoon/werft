@@ -30,11 +30,7 @@ import {
   databaseKnowsTimeZone,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  providerConnectionColumns,
-  providerConnections,
-  workspaces,
-} from "../schema.ts";
+import { providerConnections, workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { createPostgresAchievementRuleStore } from "./achievement-rules.ts";
 import {
@@ -45,6 +41,7 @@ import {
   savedRedirectHosts,
 } from "./egress-destinations.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 import { sealedLast4 } from "./sealed-last4.ts";
 
 // The model connection list as the settings file moves it: how a row reads

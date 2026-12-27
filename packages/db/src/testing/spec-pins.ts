@@ -9,13 +9,9 @@ import {
   type ToolCatalogs,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
+import { agentReleaseColumns } from "../agents/live-columns.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleaseColumns,
-  agentReleases,
-  agents,
-  agentVersions,
-} from "../schema.ts";
+import { agentReleases, agents, agentVersions } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 

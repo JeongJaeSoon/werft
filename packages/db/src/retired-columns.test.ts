@@ -3,16 +3,18 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { agentReleaseColumns } from "./agents/live-columns.ts";
 import {
-  agentReleaseColumns,
   agentReleases,
-  providerConnectionColumns,
   providerConnections,
   providerUsage,
-  providerUsageColumns,
-  sessionEventArchiveColumns,
   sessionEventArchives,
 } from "./schema.ts";
+import {
+  providerConnectionColumns,
+  providerUsageColumns,
+  sessionEventArchiveColumns,
+} from "./sessions/live-columns.ts";
 
 let client: PGlite;
 

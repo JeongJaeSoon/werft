@@ -55,7 +55,6 @@ import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
   installationConfig,
-  providerConnectionColumns,
   providerConnections,
   settingsGeneration,
 } from "../schema.ts";
@@ -69,6 +68,7 @@ import {
   rebindCarriedPushes,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 import {
   insertReceipt,
   principalReceipt,

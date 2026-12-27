@@ -899,12 +899,7 @@ export const sessionEventArchives = pgTable(
   ],
 );
 
-/** `session_event_archives` as reads select it. */
-export const sessionEventArchiveColumns = retireColumns(
-  sessionEventArchives,
-  "activity",
-  "activityThrough",
-);
+retireColumns(sessionEventArchives, "activity", "activityThrough");
 
 /**
  * One row per tool call, projected from the tool_use and tool_result events by

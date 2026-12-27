@@ -535,11 +535,7 @@ export const providerUsage = pgTable(
   ],
 );
 
-/** `provider_usage` as reads select it. */
-export const providerUsageColumns = retireColumns(
-  providerUsage,
-  "firstHeaderMs",
-);
+retireColumns(providerUsage, "firstHeaderMs");
 
 // The one launch registry: a row is the reserved slot, and it carries the
 // hash of the one-time nonce the worker trades for its binding. The row is
@@ -1386,11 +1382,7 @@ export const providerConnections = pgTable(
   ],
 );
 
-/** `provider_connections` as reads select it. */
-export const providerConnectionColumns = retireColumns(
-  providerConnections,
-  "autoMode",
-);
+retireColumns(providerConnections, "autoMode");
 
 /**
  * One row per request refused at once because no one may answer it where it

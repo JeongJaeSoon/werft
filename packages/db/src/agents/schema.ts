@@ -371,8 +371,7 @@ export const agentReleases = pgTable(
   ],
 );
 
-/** `agent_releases` as reads select it. */
-export const agentReleaseColumns = retireColumns(agentReleases, "note");
+retireColumns(agentReleases, "note");
 
 export const agentActivationEvents = pgTable(
   "agent_activation_events",

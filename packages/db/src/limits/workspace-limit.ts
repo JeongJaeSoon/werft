@@ -4,12 +4,12 @@ import {
 } from "@werft-ai/contracts";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { events, sessionEventArchives } from "../schema.ts";
 import {
-  events,
+  type ArchiveChunkRow,
+  type ArchivedEventCache,
   sessionEventArchiveColumns,
-  sessionEventArchives,
-} from "../schema.ts";
-import type { ArchiveChunkRow, ArchivedEventCache } from "../sessions/index.ts";
+} from "../sessions/index.ts";
 
 /**
  * The workspace limit mode the attempt's backend reported: its event, or the

@@ -84,7 +84,6 @@ import {
   agentActivationEvents,
   agentAdmins,
   agentGitHubSettings,
-  agentReleaseColumns,
   agentReleases,
   agents,
   agentUsage,
@@ -110,6 +109,7 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
+import { agentReleaseColumns } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 

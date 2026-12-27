@@ -16,9 +16,9 @@ import {
   attempts,
   MAX_SESSION_COST_USD,
   providerUsage,
-  providerUsageColumns,
   sessions,
 } from "../schema.ts";
+import { providerUsageColumns } from "./live-columns.ts";
 
 type Priced = ReturnType<ProviderUsageInput["priceFor"]>;
 
