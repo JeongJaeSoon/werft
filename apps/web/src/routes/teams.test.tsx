@@ -35,15 +35,11 @@ const { ADMINISTERED_LIST_LIMIT } = await import(
 
 /** A row's cells, without the line a phone shows under the first one. */
 const cellTexts = (row: Element) =>
-  [...row.querySelectorAll("td")].map((cell) =>
-    [...cell.childNodes]
-      .filter(
-        (node) =>
-          (node as Element).getAttribute?.("data-slot") !== "table-summary",
-      )
-      .map((node) => node.textContent)
-      .join(""),
-  );
+  [...row.querySelectorAll("td")].map((cell) => {
+    const copy = cell.cloneNode(true) as Element;
+    copy.querySelector("[data-slot=table-summary]")?.remove();
+    return copy.textContent;
+  });
 
 const TEAM_ID = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const MATE_ID = "2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d";
@@ -400,14 +396,15 @@ describe("팀 화면", () => {
     const rows = [...teams.querySelectorAll("tbody tr")];
     await waitFor(() =>
       expect(rows.map(cellTexts)).toEqual([
-        ["결제팀", "Mate, 이름 없음", "3", "2"],
+        // Without a photo, a lead's letters stand before the name.
+        ["결제팀", "MAMate, 이없이름 없음", "3", "2"],
         ["새 팀", "없음", "0", "0"],
         ["옛 팀", "", "3", "0"],
       ]),
     );
     expect(
       rows[0]?.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe("리드 Mate, 이름 없음 · 구성원 3명 · 맡은 에이전트 2");
+    ).toBe("리드 MAMate, 이없이름 없음 · 구성원 3명 · 맡은 에이전트 2");
   });
 
   test("에이전트를 못 읽으면 팀 표는 그대로 두고 그 칸만 비운다", async () => {
@@ -1639,7 +1636,7 @@ describe("팀 화면", () => {
     expect(rolePatches(api)).toHaveLength(1);
   });
 
-  test("정지된 구성원은 구성원 탭처럼 회색 행과 상태 열로 보이고, ⋯는 남지만 열리지 않는다", async () => {
+  test("비활성 구성원은 구성원 탭처럼 상태 열로 보이고, ⋯는 남지만 열리지 않는다", async () => {
     const server = teamServer({
       members: [
         mateMember,
@@ -1663,16 +1660,15 @@ describe("팀 화면", () => {
     ];
     expect(activeRow.getAttribute("data-disabled")).toBe("false");
     expect(inactiveRow.getAttribute("data-disabled")).toBe("true");
-    expect(inactiveRow.className.split(" ")).toContain("bg-hover");
-    expect(activeRow.className.split(" ")).not.toContain("bg-hover");
-    // The status column says it, as on 구성원; no 비활성 badge by the name.
-    expect(within(inactiveRow).queryByText("비활성")).toBeNull();
+    expect(inactiveRow.className.split(" ")).not.toContain("bg-hover");
+    // The status column says it, as on 구성원; no badge by the name.
+    expect(inactiveRow.querySelector("[data-slot=badge]")).toBeNull();
     expect(cellTexts(activeRow)).toContain("활성");
-    expect(cellTexts(inactiveRow)).toContain("정지됨");
+    expect(cellTexts(inactiveRow)).toContain("비활성");
     // On a phone the status column goes and the line under the name says it.
     expect(
       inactiveRow.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe(`정지됨·${owner.email}`);
+    ).toBe(`비활성 · ${owner.email}`);
     expect(cellTexts(activeRow)[0]).toBe("MAMate");
     // The server refuses both changes on a disabled member: its ⋯ is there,
     // named and focusable, but inert.

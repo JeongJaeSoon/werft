@@ -21,13 +21,14 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RelativeTime,
   RowMenu,
   RowMenuItem,
   SearchInput,
   StatusText,
   TableCell,
+  TableFacts,
   TableRow,
-  TableTime,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -50,7 +51,6 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
-import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -58,11 +58,7 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import {
-  LONG_CELL,
-  MemberTableFrame,
-  SummaryDot,
-} from "../components/member-table.tsx";
+import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
@@ -235,9 +231,10 @@ export function PeopleToolbar({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:w-full">
       <SearchInput
         type="search"
+        wrapperClassName="max-sm:max-w-none max-sm:basis-full"
         data-people-search=""
         aria-label={searchLabel}
         placeholder={searchLabel}
@@ -561,12 +558,20 @@ function MemberTable({
           {items.map((member) => {
             const disabled = member.disabled_at !== null;
             const nextRole = member.role === "admin" ? "member" : "admin";
-            const state = t(
-              disabled ? "members.state.suspended" : "members.state.active",
+            const state = (
+              <StatusText status={disabled ? "idle" : "done"}>
+                {t(
+                  disabled ? "members.state.suspended" : "members.state.active",
+                )}
+              </StatusText>
             );
             // An older server sends no time at all: that is not "never".
             const lastSeen = member.last_active_at ? (
-              <TableTime value={member.last_active_at} locale={locale} />
+              <RelativeTime
+                value={member.last_active_at}
+                locale={locale}
+                tableForm
+              />
             ) : member.last_active_at === null ? (
               t("members.lastSeen.never")
             ) : null;
@@ -574,36 +579,34 @@ function MemberTable({
             return (
               <TableRow
                 key={member.user_id}
-                // Not `inactive`: that greys every tone, and the status column
-                // already says "정지됨" with its red dot.
-                className={disabled ? INACTIVE_ROW_CLASS : undefined}
                 data-disabled={disabled}
                 data-member-id={member.user_id}
               >
                 <TableCell
-                  summary={
-                    <>
-                      {state}
-                      {teams ? (
-                        <>
-                          <SummaryDot />
-                          {teams}
-                        </>
-                      ) : null}
-                      {lastSeen ? (
-                        <>
-                          <SummaryDot />
-                          {t("members.column.lastSeen")} {lastSeen}
-                        </>
-                      ) : null}
-                    </>
-                  }
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  lead={
                     <MemberPhoto
                       name={member.display_name}
                       photo={member.photo_url}
                     />
+                  }
+                  summary={
+                    <>
+                      <span className="block truncate">{member.email}</span>
+                      <TableFacts
+                        facts={[
+                          state,
+                          teams,
+                          lastSeen ? (
+                            <span key="seen" className="whitespace-normal">
+                              {t("members.column.lastSeen")} {lastSeen}
+                            </span>
+                          ) : null,
+                        ]}
+                      />
+                    </>
+                  }
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
                     <Text
                       as="span"
                       weight="medium"
@@ -624,11 +627,7 @@ function MemberTable({
                     )}
                   </span>
                 </TableCell>
-                <TableCell>
-                  <StatusText status={disabled ? "failed" : "done"}>
-                    {state}
-                  </StatusText>
-                </TableCell>
+                <TableCell>{state}</TableCell>
                 <TableCell className="text-muted-foreground">
                   <span className={LONG_CELL}>{member.email}</span>
                 </TableCell>
@@ -647,6 +646,22 @@ function MemberTable({
                   {lastSeen}
                 </TableCell>
                 <TableCell variant="actions" keepOnPhone={true}>
+                  {/* Disabling revoked the keys and froze the sessions. */}
+                  {disabled ? (
+                    <Button
+                      asChild
+                      size="sm"
+                      variant="outline"
+                      className="mr-1.5"
+                    >
+                      <Link
+                        to="/members/$userId/frozen"
+                        params={{ userId: member.user_id }}
+                      >
+                        {t("members.frozen.title")}
+                      </Link>
+                    </Button>
+                  ) : null}
                   <RowMenu
                     row
                     text={t("members.column.actions")}
@@ -655,24 +670,19 @@ function MemberTable({
                   >
                     {(close) => (
                       <>
-                        {/* Disabling revoked the keys and froze the sessions. */}
-                        <RowMenuItem
-                          onSelect={() => {
-                            close();
-                            void navigate({
-                              to: disabled
-                                ? "/members/$userId/frozen"
-                                : "/members/$userId/keys",
-                              params: { userId: member.user_id },
-                            });
-                          }}
-                        >
-                          {t(
-                            disabled
-                              ? "members.frozen.title"
-                              : "members.keys.open",
-                          )}
-                        </RowMenuItem>
+                        {disabled ? null : (
+                          <RowMenuItem
+                            onSelect={() => {
+                              close();
+                              void navigate({
+                                to: "/members/$userId/keys",
+                                params: { userId: member.user_id },
+                              });
+                            }}
+                          >
+                            {t("members.keys.open")}
+                          </RowMenuItem>
+                        )}
                         <RowMenuItem
                           reason={reasonOf(
                             t,

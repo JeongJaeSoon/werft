@@ -2152,7 +2152,7 @@
     "/v1/agents/00000000-0000-4000-8000-000200000005/budget-limit":{"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000005","limit":{"cost_usd":50},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":0,"billed":0,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":0,"reserved":0}},"unpriced_model":null}},
     "/v1/agents/counts": {
       "status": 200,
-      "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}
+      "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4,"awaiting_budget":0}}
     },
     "/v1/workspaces/00000000-0000-4000-8000-000000000002/slack/app-approvals": {
       "status": 200,

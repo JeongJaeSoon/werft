@@ -40,14 +40,14 @@ const MESSAGES: Readonly<
   >
 > = {
   ko: {
-    title: "이번 달 누적",
+    title: "에이전트별 이번 달 누적",
     chart: (first, last) => `에이전트별 이번 달 누적 비용, ${first}–${last}`,
     empty: "이번 달에 쓴 비용이 없습니다.",
     note: (zone) =>
       `날은 예산과 같은 시간대(${zone})로 나눕니다. 나중에 금액이 고쳐지면 그날에 반영되어 줄이 내려갈 수 있습니다.`,
   },
   en: {
-    title: "This month, cumulative",
+    title: "This month by agent, cumulative",
     chart: (first, last) =>
       `Cumulative cost by agent this month, ${first}–${last}`,
     empty: "Nothing was spent this month.",
@@ -55,7 +55,7 @@ const MESSAGES: Readonly<
       `Days follow the budget's time zone (${zone}). An amount corrected later counts on the day of the correction, so a line can go down.`,
   },
   ja: {
-    title: "今月の累計",
+    title: "エージェント別の今月の累計",
     chart: (first, last) => `エージェント別の今月の累計費用、${first}–${last}`,
     empty: "今月使った費用はありません。",
     note: (zone) =>

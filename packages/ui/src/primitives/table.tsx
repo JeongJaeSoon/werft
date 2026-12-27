@@ -196,8 +196,10 @@ function fitTable(table: HTMLTableElement): void {
     }),
   );
   table.setAttribute("data-measuring", "");
-  const measured = heads.map((th) =>
-    Math.ceil(th.getBoundingClientRect().width),
+  // 1px over: the share of the table each width becomes is cut to 1/64px, and a
+  // column left that much under its words would wrap them.
+  const measured = heads.map(
+    (th) => Math.ceil(th.getBoundingClientRect().width) + 1,
   );
   const headings = heads.map((th) => Math.ceil(headingWidth(th)));
   table.removeAttribute("data-measuring");
@@ -625,6 +627,11 @@ export type TableCellProps = ComponentProps<"td"> & {
    * first cell only; it ends in "…" when long.
    */
   readonly summary?: ReactNode;
+  /**
+   * A face before the cell's words: 24px beside them, and 32px beside both
+   * the words and the summary in a stacked table under 768px.
+   */
+  readonly lead?: ReactNode;
   /** In a stacked table under 768px, stays beside the first cell (a switch, a button, a sum). */
   readonly keepOnPhone?: boolean | undefined;
 };
@@ -632,11 +639,26 @@ export type TableCellProps = ComponentProps<"td"> & {
 export function TableCell({
   variant = "default",
   summary,
+  lead,
   keepOnPhone = false,
   className,
   children,
   ...props
 }: TableCellProps): JSX.Element {
+  const words = (
+    <>
+      {children}
+      {summary === undefined ? null : (
+        <div
+          data-slot="table-summary"
+          // Cut sideways only: a small button's 44px reaches out up and down.
+          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
+        >
+          {summary}
+        </div>
+      )}
+    </>
+  );
   return (
     <td
       data-slot="table-cell"
@@ -654,16 +676,55 @@ export function TableCell({
       )}
       {...props}
     >
-      {children}
-      {summary === undefined ? null : (
-        <div
-          data-slot="table-summary"
-          // Cut sideways only: a small button's 44px reaches out up and down.
-          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
-        >
-          {summary}
+      {lead === undefined ? (
+        words
+      ) : (
+        <div className="flex min-w-0 items-center gap-2 max-md:group-data-[stack]/table:items-start max-md:group-data-[stack]/table:gap-3">
+          {/* The middle of two lines, and the top of more. */}
+          <span className="flex flex-none max-md:group-data-[stack]/table:mt-1.5 max-md:group-data-[stack]/table:*:size-8 max-md:group-data-[stack]/table:*:text-caption">
+            {lead}
+          </span>
+          <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">
+            {words}
+          </div>
         </div>
       )}
     </td>
+  );
+}
+
+/**
+ * A stacked row's facts, a dot between two. One that does not fit starts a new
+ * line and leaves its dot behind; empty ones are left out.
+ */
+export function TableFacts({
+  facts,
+}: {
+  readonly facts: readonly ReactNode[];
+}): JSX.Element {
+  const shown = facts.filter(
+    (fact) => fact !== null && fact !== undefined && fact !== "",
+  );
+  return (
+    // The first fact of each line has its dot in the margin, which is clipped.
+    <span className="block overflow-x-clip">
+      <span className="-ml-4 flex flex-wrap">
+        {shown.map((fact, at) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: a row's facts keep their order
+            key={at}
+            // Cut sideways only, as the summary is.
+            className="relative min-w-0 max-w-full truncate overflow-x-clip overflow-y-visible pl-4"
+          >
+            {at === 0 ? null : (
+              <span aria-hidden="true" className="absolute left-1.5">
+                {" · "}
+              </span>
+            )}
+            {fact}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }

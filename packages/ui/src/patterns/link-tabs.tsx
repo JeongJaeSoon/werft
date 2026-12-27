@@ -30,7 +30,8 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * room on every side keeps a focused tab's 2px outline at 2px offset out of
  * the scroll clip: padding given back by margin above, below and on the left,
  * and the list's own padding on the right, so the nav never grows past its
- * parent's right edge.
+ * parent's right edge. On a phone the line runs to both edges of the page,
+ * past its 16px.
  */
 export function LinkTabs({
   className,
@@ -44,6 +45,7 @@ export function LinkTabs({
       data-orientation="horizontal"
       className={cn(
         "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
+        variant === "line" && "max-md:-mx-4 max-md:pl-0",
         className,
       )}
       {...props}
@@ -54,7 +56,7 @@ export function LinkTabs({
           "group/tabs-list m-0 list-none",
           variant === "segment"
             ? segmentTrackClassName
-            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0",
+            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
         )}
       >
         {children}
@@ -73,7 +75,7 @@ export type LinkTabProps = ComponentProps<"a"> & {
    * for a parent path too), so give such a link exact matching.
    */
   readonly current?: boolean | undefined;
-  /** Drawn after the label, 0 included; omit for no count. */
+  /** Drawn after the label; a 0 is only said. */
   readonly count?: number | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개 실행 중". Without it the

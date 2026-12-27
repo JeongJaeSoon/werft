@@ -147,6 +147,7 @@ export {
   type TableCellVariant,
   TableContainer,
   type TableContainerProps,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,

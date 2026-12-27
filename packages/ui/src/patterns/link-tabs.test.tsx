@@ -77,7 +77,7 @@ describe("LinkTabs", () => {
     expect(current[0]?.getAttribute("href")).toBe("?status=running");
   });
 
-  test("개수는 이름 뒤에 읽히고 0도 그리며 없으면 개수가 없다", () => {
+  test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 없으면 개수가 없다", () => {
     const { getByRole } = render(statusTabs(""));
     expect(getByRole("link", { name: "전체 12" })).toBeTruthy();
     // Browsers join an inline count to the label without a space; Testing
@@ -86,9 +86,8 @@ describe("LinkTabs", () => {
       "실행 중 3",
     );
     const zero = getByRole("link", { name: "답변 대기 0" });
-    expect(zero.querySelector('[data-slot="item-count"]')?.textContent).toBe(
-      "0",
-    );
+    expect(zero.querySelector('[data-slot="item-count"]')).toBeNull();
+    expect(zero.querySelector(".sr-only")?.textContent).toBe("0");
     const none = getByRole("link", { name: "끝남" });
     expect(none.querySelector('[data-slot="item-count"]')).toBeNull();
   });

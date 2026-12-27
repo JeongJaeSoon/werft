@@ -39,8 +39,7 @@ export interface ItemCountProps {
 }
 
 /**
- * The count after a segment, tab or route tab label, 0 included, so an item
- * keeps its width while the numbers change. The space keeps the label and
+ * The count after a segment, tab or route tab label. The space keeps the label and
  * the number apart in the accessible name; flex drops it from the layout,
  * and the screen-reader text is out of flow, so the gap before the number is
  * the item's own.
@@ -83,6 +82,14 @@ export function ItemCount({
       </>
     );
   }
+  // A 0 tells the eye nothing, so it is only said.
+  if (count === 0)
+    return (
+      <>
+        {" "}
+        <span className="sr-only">{hasLabel ? countLabel : 0}</span>
+      </>
+    );
   const Icon = badge && tone === "danger" ? CircleX : undefined;
   // `attention` has no icon, so with no count there is nothing to draw: only
   // the label is said.
@@ -117,7 +124,7 @@ export function ItemCount({
                   : "h-4.5 min-w-4.5 px-1.25 leading-none",
                 BADGE[tone],
               )
-            : "text-caption text-subtle-foreground",
+            : "font-normal text-caption text-subtle-foreground",
         )}
       >
         {Icon ? <Icon aria-hidden="true" className="size-3 shrink-0" /> : null}

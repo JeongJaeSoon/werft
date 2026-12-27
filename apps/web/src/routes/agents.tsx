@@ -28,6 +28,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -81,7 +82,6 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { SummaryDot } from "../components/member-table.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
@@ -324,7 +324,10 @@ function AgentList({
       ) : null}
       {/* The search and the pickers lead from the left; on a phone the search
           takes the first row and the tabs come last. */}
-      <div data-slot="agents-toolbar" className="flex flex-wrap gap-2">
+      <div
+        data-slot="agents-toolbar"
+        className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:min-w-32 max-sm:*:data-[slot=native-select-wrapper]:flex-1"
+      >
         <SearchInput
           wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
           ref={search}
@@ -639,37 +642,34 @@ function AgentTable({
                 className="relative cursor-pointer"
               >
                 <TableCell
+                  lead={<AgentFace agent={agent} />}
                   summary={
-                    <>
-                      <span className="inline-flex items-center gap-1.5 align-middle">
-                        <AgentStateText agent={agent} />
-                        <SlackActionMark agent={agent} />
-                      </span>
-                      <SummaryDot />
-                      <span>{agentTeamText(t, agent)}</span>
-                      {now === null ? null : (
-                        <>
-                          <SummaryDot />
-                          <span>{now}</span>
-                        </>
-                      )}
-                    </>
+                    <TableFacts
+                      facts={[
+                        <span
+                          key="state"
+                          className="inline-flex items-center gap-1.5 align-middle"
+                        >
+                          <AgentStateText agent={agent} />
+                          <SlackActionMark agent={agent} />
+                        </span>,
+                        agentTeamText(t, agent),
+                        now,
+                      ]}
+                    />
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <AgentFace agent={agent} />
-                    <Link
-                      to="/agents/$id"
-                      params={{ id: agent.id }}
-                      title={agent.name}
-                      className={cn(
-                        "min-w-0 truncate font-medium text-foreground underline-offset-2 hover:underline",
-                        TABLE_ROW_LINK,
-                      )}
-                    >
-                      {agent.name}
-                    </Link>
-                  </span>
+                  <Link
+                    to="/agents/$id"
+                    params={{ id: agent.id }}
+                    title={agent.name}
+                    className={cn(
+                      "font-medium text-foreground underline-offset-2 hover:underline",
+                      TABLE_ROW_LINK,
+                    )}
+                  >
+                    {agent.name}
+                  </Link>
                 </TableCell>
                 <TableCell className="text-subtle-foreground">
                   {description || <Dash />}
@@ -696,18 +696,19 @@ function AgentTable({
             );
           })}
         </TableBody>
-        <TableFooter className="max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)">
+        {/* A phone's rows have no cost, so it has no sum either. */}
+        <TableFooter className="max-md:hidden!">
           <TableRow>
-            <TableCell>{t("agents.count", { count: agents.length })}</TableCell>
+            <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
             <TableCell variant="numeric">{costSum}</TableCell>
-            <TableCell variant="numeric" keepOnPhone={true}>
+            <TableCell variant="numeric">
               {costs.isPending ? null : (
-                <TableSum label={costSum}>
+                <TableSum>
                   {shown.length === 0
                     ? withheld
                     : usd(shown.reduce((sum, amount) => sum + amount, 0))}
@@ -722,7 +723,9 @@ function AgentTable({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {table}
-      <Text variant="meta">{t("agents.costOf")}</Text>
+      <Text variant="meta" className="max-md:hidden">
+        {t("agents.costOf")}
+      </Text>
     </div>
   );
 }

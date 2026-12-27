@@ -30,18 +30,15 @@ export function Dash({ label }: { readonly label?: string }) {
   );
 }
 
-/** Sessions in progress and waiting for an answer, while the agent is on. */
+/** Sessions in progress and waiting for an answer; null while there are none. */
 export function agentNowText(
   t: Translate,
   agent: AgentListItem,
 ): string | null {
   const summary = agent.summary;
   if (!summary) return null;
-  const state = listedAgentState(agent);
-  if (state === "draft") return null;
-  // Nothing starts on a budget of 0; sessions still open are worth counting.
   if (
-    state === "awaitingBudget" &&
+    listedAgentState(agent) === "draft" ||
     summary.running_count + summary.needs_input_count === 0
   )
     return null;

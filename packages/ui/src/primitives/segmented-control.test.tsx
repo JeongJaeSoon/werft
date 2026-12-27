@@ -207,7 +207,7 @@ describe("SegmentedControl", () => {
     expect(pressed(running)).toBe("false");
   });
 
-  test("개수는 이름 뒤에 읽히고 0도 그리며 없으면 그리지 않는다", () => {
+  test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 없으면 그리지 않는다", () => {
     const { getByRole } = render(<StatusFilter />);
     const all = getByRole("button", { name: "전체 12" });
     expect(all.textContent).toBe("전체 12");
@@ -219,11 +219,9 @@ describe("SegmentedControl", () => {
         "tabular-nums",
       ]),
     );
-    expect(
-      getByRole("button", { name: "답변 대기 0" }).querySelector(
-        '[data-slot="item-count"]',
-      )?.textContent,
-    ).toBe("0");
+    const zero = getByRole("button", { name: "답변 대기 0" });
+    expect(zero.querySelector('[data-slot="item-count"]')).toBeNull();
+    expect(zero.querySelector(".sr-only")?.textContent).toBe("0");
     expect(
       getByRole("button", { name: "실행 중 3개 실행 중" })
         .querySelector('[data-slot="item-count"]')
@@ -375,7 +373,7 @@ describe("SegmentedControl", () => {
     }
   });
 
-  test("countTone은 1 이상일 때만 색 배지이고 0이나 tone 없음은 흐린 숫자다", () => {
+  test("countTone은 1 이상일 때만 색 배지이고 0은 그리지 않으며 tone 없음은 흐린 숫자다", () => {
     const { getByRole } = render(
       <SegmentedControl aria-label="상태" value="all" onValueChange={() => {}}>
         <SegmentedControlItem value="all" count={12}>
@@ -401,10 +399,10 @@ describe("SegmentedControl", () => {
     expect(wait?.className).toContain("bg-(color:--werft-tone-attention-bg)");
     expect(wait?.className).toContain("rounded-full");
     expect(countOf("깨짐 1")?.dataset.tone).toBe("danger");
-    const zero = countOf("실패 0");
-    expect(zero?.dataset.tone).toBeUndefined();
-    expect(zero?.className.split(" ")).toContain("text-subtle-foreground");
-    expect(countOf("전체 12")?.dataset.tone).toBeUndefined();
+    expect(countOf("실패 0")).toBeNull();
+    const plain = countOf("전체 12");
+    expect(plain?.dataset.tone).toBeUndefined();
+    expect(plain?.className.split(" ")).toContain("text-subtle-foreground");
   });
 
   test("danger 배지만 아이콘을 앞에 두고 attention 배지에는 아이콘이 없으며, 아이콘은 이름에 읽히지 않는다", () => {

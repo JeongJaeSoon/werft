@@ -167,7 +167,7 @@ describe("Tabs", () => {
     );
   });
 
-  test("개수는 이름 뒤에 읽히고 0도 그리며 countLabel이 있으면 그 문장을 읽는다", () => {
+  test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 countLabel이 있으면 그 문장을 읽는다", () => {
     const { getByRole } = render(
       <Tabs defaultValue="a">
         <TabsList variant="line">
@@ -189,11 +189,9 @@ describe("Tabs", () => {
     const number = counted.querySelector('[data-slot="item-count"]');
     expect(number?.previousSibling?.textContent).toBe(" ");
     expect(number?.className.split(" ")).toContain("tabular-nums");
-    expect(
-      getByRole("tab", { name: "요청 0" }).querySelector(
-        '[data-slot="item-count"]',
-      )?.textContent,
-    ).toBe("0");
+    const zero = getByRole("tab", { name: "요청 0" });
+    expect(zero.querySelector('[data-slot="item-count"]')).toBeNull();
+    expect(zero.querySelector(".sr-only")?.textContent).toBe("0");
     const labelled = getByRole("tab", { name: "실행 중 3개 실행 중" });
     expect(
       labelled

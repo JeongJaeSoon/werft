@@ -13,6 +13,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -84,6 +85,53 @@ function SessionsTable({ stack }: { readonly stack?: boolean }) {
     </Table>
   );
 }
+
+describe("TableCell lead", () => {
+  const cellWith = (lead?: string) =>
+    render(
+      <Table stackOnPhone={true}>
+        <TableBody>
+          <TableRow>
+            <TableCell
+              lead={lead === undefined ? undefined : <i>{lead}</i>}
+              summary="요약"
+            >
+              이름
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    ).getByRole("cell");
+
+  test("얼굴은 글과 요약의 앞에 있고, 요약은 글과 같은 칸에 있다", () => {
+    const cell = cellWith("얼굴");
+    const summary = cell.querySelector("[data-slot=table-summary]");
+    expect(cell.textContent).toBe("얼굴이름요약");
+    expect(summary?.parentElement?.textContent).toBe("이름요약");
+    // Said by the names beside it, so only its size is the cell's business.
+    expect(cell.querySelector("i")?.parentElement?.className).toContain(
+      "max-md:group-data-[stack]/table:*:size-8",
+    );
+  });
+
+  test("얼굴이 없으면 글과 요약이 칸에 바로 있다", () => {
+    const cell = cellWith();
+    const summary = cell.querySelector("[data-slot=table-summary]");
+    expect(summary?.parentElement === cell).toBe(true);
+  });
+});
+
+describe("TableFacts", () => {
+  test("빈 값을 빼고 남은 것 사이에만 점을 둔다", () => {
+    const { container } = render(
+      <TableFacts
+        facts={[null, "켜짐", "", undefined, 0, <b key="b">팀</b>]}
+      />,
+    );
+    expect(container.textContent).toBe("켜짐 · 0 · 팀");
+    expect(container.querySelectorAll("[aria-hidden=true]")).toHaveLength(2);
+  });
+});
 
 describe("fitColumnWidths", () => {
   test("내용 폭을 지키고 남는 폭만 비율로 나눈다", () => {
@@ -210,9 +258,9 @@ describe("Table 맞추기", () => {
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "46.667%",
-      "13.333%",
-      "40.000%",
+      "46.583%",
+      "13.500%",
+      "39.917%",
     ]);
     expect(table.hasAttribute("data-fitted")).toBe(true);
     expect(table.hasAttribute("data-measuring")).toBe(false);
@@ -236,12 +284,38 @@ describe("Table 맞추기", () => {
     const cols = [
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
-    // fitColumnWidths([400, 200, 100], [3, 1, 0], 400): 136.52, 163.48, 100
+    // fitColumnWidths([401, 201, 101], [3, 1, 0], 400): 135.87, 163.13, 101
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "34.130%",
-      "40.870%",
-      "25.000%",
+      "33.968%",
+      "40.782%",
+      "25.250%",
     ]);
+  });
+
+  test("남는 폭이 모두 스위치 열로 가도 앞 열은 내용 폭보다 좁아지지 않는다", () => {
+    stubLayout(true);
+    // A whole number of pixels: the share alone rounds to under it.
+    const room = 1207;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const words = this.textContent === "저장소" ? 151 : 68;
+      return { width: this.tagName === "TABLE" ? room : words } as DOMRect;
+    };
+    const { container } = render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">저장소</TableHead>
+            <TableHead scope="col" variant="switch">
+              사용
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const first = container.querySelector("colgroup > col") as HTMLElement;
+    const width = (Number.parseFloat(first.style.width) / 100) * room;
+    // A browser lays out in 1/64px.
+    expect(Math.floor(width * 64) / 64).toBeGreaterThanOrEqual(151);
   });
 
   test("머리글 글 폭을 재어 열 하한으로 넘긴다", () => {
@@ -262,11 +336,11 @@ describe("Table 맞추기", () => {
       const cols = [
         ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
       ];
-      // headings [30, 190, 30]: 상태 stops at 192.68, not 163.48.
+      // headings [30, 190, 30]: 상태 stops at 192.78, not 163.13.
       expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-        "26.829%",
-        "48.171%",
-        "25.000%",
+        "26.554%",
+        "48.196%",
+        "25.250%",
       ]);
     } finally {
       Range.prototype.getBoundingClientRect = realRange;
@@ -292,9 +366,9 @@ describe("Table 맞추기", () => {
     );
     const cols = [...container.querySelectorAll("colgroup[data-fit] > col")];
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "61.667%",
-      "28.333%",
-      "10.000%",
+      "61.458%",
+      "28.375%",
+      "10.167%",
     ]);
   });
 

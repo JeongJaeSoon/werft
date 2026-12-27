@@ -514,16 +514,14 @@ describe("에이전트 목록", () => {
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
     // As designed: a plus on the new-agent button, a search that says
-    // "이름으로 찾기", a phone toolbar with the search on top and a phone sum
-    // row that keeps the header row's height.
+    // "이름으로 찾기", a phone toolbar with the search on top and no sum row on a
+    // phone, whose rows show no cost.
     const add = screen.getByRole("button", { name: "새 에이전트" });
     expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
       "이름으로 찾기",
     );
-    expect(table.querySelector("tfoot")?.className).toContain(
-      "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
-    );
+    expect(table.querySelector("tfoot")?.className).toContain("max-md:hidden!");
     // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.
@@ -546,7 +544,7 @@ describe("에이전트 목록", () => {
     ).toEqual(agents.map((agent) => agent.id).sort());
   });
 
-  test("맨 아래 줄은 이 쪽의 개수와 비용 합계이고, 볼 수 없는 비용은 대시로 두고 합계에 넣지 않는다", async () => {
+  test("맨 아래 줄은 이 쪽의 비용 합계이고, 볼 수 없는 비용은 대시로 두고 합계에 넣지 않는다", async () => {
     const { agents, costs } = costedAgents();
     renderAt("/agents", {
       ...meOk,
@@ -558,21 +556,20 @@ describe("에이전트 목록", () => {
     const foot = table.querySelector("tfoot tr") as HTMLElement;
     const cells = [...foot.querySelectorAll("td")];
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      "4개",
+      "",
       "",
       "",
       "",
       "",
       "",
       "비용 합계",
-      "비용 합계 $132.75",
+      "$132.75",
     ]);
     // 96.40 + 0 + 36.35; the withheld one adds nothing.
     expect(foot.querySelector("[data-slot=table-sum]")?.textContent).toBe(
       "$132.75",
     );
     expect(cells[7]?.dataset.variant).toBe("numeric");
-    expect(cells[7]?.dataset.keep).toBe("true");
   });
 
   test("the agents list keeps search and team on the left", async () => {
@@ -597,7 +594,13 @@ describe("에이전트 목록", () => {
     const classes = (node: Element | null | undefined) =>
       node?.className.split(" ") ?? [];
     const bar = document.querySelector("[data-slot=agents-toolbar]");
-    expect(classes(bar)).toEqual(["flex", "flex-wrap", "gap-2"]);
+    expect(classes(bar)).toEqual([
+      "flex",
+      "flex-wrap",
+      "gap-2",
+      "max-sm:*:data-[slot=native-select-wrapper]:min-w-32",
+      "max-sm:*:data-[slot=native-select-wrapper]:flex-1",
+    ]);
     const wrapper = search.parentElement;
     const parts = [...(bar?.children ?? [])];
     expect(parts[0] === wrapper).toBe(true);
@@ -708,7 +711,7 @@ describe("에이전트 목록", () => {
     ).toBe("—불러오지 못함");
   });
 
-  test("폰에서는 행마다 이름 아래 상태 · 담당 팀 · 지금 한 줄과 비용 합계만 남는다", async () => {
+  test("폰에서는 행마다 이름 아래 상태 · 담당 팀 · 지금 한 줄만 남는다", async () => {
     const { agents, costs } = costedAgents();
     renderAt("/agents", {
       ...meOk,
@@ -720,38 +723,34 @@ describe("에이전트 목록", () => {
     const line = (name: string) =>
       rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
     await waitFor(() =>
-      expect(line("배포 지기")).toBe("켜짐·플랫폼 팀·진행 중 2 · 답변 대기 1"),
+      expect(line("배포 지기")).toBe(
+        "켜짐 · 플랫폼 팀 · 진행 중 2 · 답변 대기 1",
+      ),
     );
     // Not on: no sessions to tell.
-    expect(line("정산 도우미")).toBe("게시 전·고객지원 팀");
-    // Only the name cell and the sum stay on a phone.
-    expect(
-      [...rowOf("배포 지기").querySelectorAll("td[data-keep]")].length,
-    ).toBe(0);
-    expect(table.querySelectorAll("tfoot td[data-keep]")).toHaveLength(1);
+    expect(line("정산 도우미")).toBe("게시 전 · 고객지원 팀");
+    // Only the name cell stays on a phone.
+    expect(table.querySelectorAll("td[data-keep]")).toHaveLength(0);
   });
 
-  test("폰 요약 줄의 '·'는 따로 된 칸이고 양쪽 간격이 6px(mx-1.5)이다", async () => {
+  test("진행 중과 답변 대기가 모두 0이면 지금은 대시이고 폰 줄에도 없다", async () => {
     const { agents, costs } = costedAgents();
+    const [first] = agents as [(typeof agents)[number]];
+    const quiet = {
+      ...first,
+      summary: { ...first.summary, running_count: 0, needs_input_count: 0 },
+    };
     renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: [quiet], next_cursor: null }),
       "GET /v1/usage/agent-costs": costs,
     });
     await screen.findByRole("table");
-    const dots = (name: string) =>
-      [
-        ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
-          []),
-      ].filter((part) => part.textContent === "·");
-    // Three parts after the state, so the "·" between them is two.
-    await waitFor(() => expect(dots("배포 지기")).toHaveLength(2));
-    for (const dot of dots("배포 지기")) {
-      expect(dot.className).toBe("mx-1.5");
-    }
-    // Not on: only the team follows the state.
-    expect(dots("정산 도우미")).toHaveLength(1);
-    expect(dots("정산 도우미")[0]?.className).toBe("mx-1.5");
+    expect(cellsOf("배포 지기")[3]).toBe("—없음");
+    expect(
+      rowOf("배포 지기").querySelector("[data-slot=table-summary]")
+        ?.textContent,
+    ).toBe("켜짐 · 플랫폼 팀");
   });
 
   test.each([
@@ -759,13 +758,13 @@ describe("에이전트 목록", () => {
       "en",
       ["Agent", "About", "Status", "Now", "Managing team"],
       ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
-      ["4 items", "Total cost"],
+      "Total cost",
     ],
     [
       "ja",
       ["エージェント", "紹介", "状態", "現在", "担当チーム"],
       ["オン", "進行中 2 · 回答待ち 1", "12月2日"],
-      ["4件", "費用合計"],
+      "費用合計",
     ],
   ] as const)(
     "%s 표도 같은 칸과 말로 보인다",
@@ -791,10 +790,7 @@ describe("에이전트 목록", () => {
       await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
       const cells = cellsOf("배포 지기");
       expect([cells[2], cells[3], cells[6]]).toEqual([...on]);
-      const foot = [...table.querySelectorAll("tfoot td")].map(
-        (cell) => cell.textContent,
-      );
-      expect([foot[0], foot[6]]).toEqual([...money]);
+      expect(table.querySelectorAll("tfoot td")[6]?.textContent).toBe(money);
     },
   );
 
@@ -812,8 +808,9 @@ describe("에이전트 목록", () => {
     });
     const link = await screen.findByRole("link", { name: long });
     expect(link.getAttribute("title")).toBe(long);
-    expect(link.className).toContain("truncate");
-    expect(link.className).toContain("min-w-0");
+    // The words beside the face are cut as one.
+    expect(link.parentElement?.className).toContain("truncate");
+    expect(link.parentElement?.className).toContain("min-w-0");
     expect(rowOf(long).textContent).not.toContain(slug);
   });
 

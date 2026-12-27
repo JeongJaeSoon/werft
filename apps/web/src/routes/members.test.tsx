@@ -147,13 +147,9 @@ function rowOf(name: string) {
 /** A cell's text without the line a phone shows under the first one. */
 function cellText(cell: Element | undefined) {
   if (cell === undefined) return undefined;
-  return [...cell.childNodes]
-    .filter(
-      (node) =>
-        (node as Element).getAttribute?.("data-slot") !== "table-summary",
-    )
-    .map((node) => node.textContent)
-    .join("");
+  const copy = cell.cloneNode(true) as Element;
+  copy.querySelector("[data-slot=table-summary]")?.remove();
+  return copy.textContent;
 }
 
 const cellsOf = (row: Element) => [...row.querySelectorAll("td")];
@@ -264,8 +260,8 @@ describe("구성원 화면", () => {
     const headers = within(region).getAllByRole("columnheader");
     expect(headers.at(-1)?.querySelector(".sr-only")?.textContent).toBe("관리");
     const mateRow = rowOf("Mate");
-    // The time is written twice: a phone shows its shorter form.
-    const seen = "10월 20일 18:0010월 20일";
+    // The day, and the exact time for whoever asks.
+    const seen = "10월 20일2026년 10월 20일 18:00:00 GMT+9";
     // Without a photo, the person's letters stand before the name.
     expect(cellsOf(mateRow).map(cellText).slice(0, 5)).toEqual([
       "MAMate",
@@ -278,14 +274,18 @@ describe("구성원 화면", () => {
     const ownerCells = cellsOf(rowOf("Owner")).map(cellText);
     expect(ownerCells[3]).toBe("—속한 팀 없음");
     expect(ownerCells[4]).toBe("들어온 적 없음");
-    // On a phone a row is its name, one line for the hidden cells and ⋯.
+    // On a phone a row is its name, the address, a line of facts and ⋯.
     expect(region.getAttribute("data-stack")).toBe("true");
     const line = (name: string) =>
-      rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
-    expect(line("Mate")).toBe(
-      `활성·문서 팀, 플랫폼 팀·콘솔 마지막 접속 ${seen}`,
-    );
-    expect(line("Owner")).toBe("활성·콘솔 마지막 접속 들어온 적 없음");
+      [
+        ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
+          []),
+      ].map((part) => part.textContent);
+    expect(line("Mate")).toEqual([
+      "mate@example.com",
+      `활성 · 문서 팀, 플랫폼 팀 · 콘솔 마지막 접속 ${seen}`,
+    ]);
+    expect(line("Owner")[1]).toBe("활성 · 콘솔 마지막 접속 들어온 적 없음");
     expect(cellsOf(mateRow).map((cell) => cell.dataset.keep)).toEqual([
       undefined,
       undefined,
@@ -301,15 +301,15 @@ describe("구성원 화면", () => {
     ]);
     const goneRow = rowOf("Gone");
     expect(goneRow.getAttribute("data-disabled")).toBe("true");
-    // The grey fill is for the eye; the status names the state in text so
-    // colour is not the only signal. The row is not toned down as a whole,
-    // so the red status dot keeps its colour.
+    // The status names the state in text so colour is not the only signal, and
+    // the row is not toned down as a whole.
     expect(goneRow.hasAttribute("data-inactive")).toBe(false);
-    expect(goneRow.classList.contains("bg-hover")).toBe(true);
+    expect(goneRow.classList.contains("bg-hover")).toBe(false);
     const status = (row: HTMLElement) =>
       row.querySelector("[data-slot=status-text]");
-    expect(status(goneRow)?.textContent).toBe("정지됨");
-    expect(status(goneRow)?.getAttribute("data-status")).toBe("failed");
+    expect(status(goneRow)?.textContent).toBe("비활성");
+    // Disabling is not a failure.
+    expect(status(goneRow)?.getAttribute("data-status")).toBe("idle");
     expect(status(mateRow)?.textContent).toBe("활성");
     expect(status(mateRow)?.getAttribute("data-status")).toBe("done");
     expect(mateRow.classList.contains("bg-hover")).toBe(false);
@@ -393,18 +393,26 @@ describe("구성원 화면", () => {
     });
     await screen.findByRole("button", { name: "Mate 관리" });
     const goneRow = rowOf("Gone");
-    // A click on the row opens nothing; every action is in its ⋯ menu.
+    // A click on the row opens nothing; its actions are the way to the frozen
+    // sessions and the ⋯ menu.
     expect(
       within(goneRow)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["Gone 관리"]);
+    expect(
+      within(goneRow)
+        .getByRole("link", { name: "얼린 세션" })
+        .getAttribute("href"),
+    ).toBe(`/members/${GONE_ID}/frozen`);
+    expect(
+      within(rowOf("Mate")).queryByRole("link", { name: "얼린 세션" }),
+    ).toBeNull();
     const user = await setupUser();
-    await user.click(within(goneRow).getByText("gone@example.com"));
+    await user.click(within(goneRow).getByText("Gone"));
     expect(screen.queryByRole("dialog")).toBeNull();
     // A disabled member keeps no keys to look at.
     expect(await itemsOf(user, "Gone")).toEqual([
-      "얼린 세션",
       CHANGE_TO.admin,
       "다시 활성화",
     ]);
@@ -602,10 +610,9 @@ describe("구성원 화면", () => {
     await waitFor(() =>
       expect(
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
-      ).toBe("정지됨"),
+      ).toBe("비활성"),
     );
     expect(await itemsOf(user, "Mate")).toEqual([
-      "얼린 세션",
       CHANGE_TO.admin,
       "다시 활성화",
     ]);
@@ -652,7 +659,7 @@ describe("구성원 화면", () => {
     await waitFor(() =>
       expect(
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
-      ).toBe("정지됨"),
+      ).toBe("비활성"),
     );
   });
 
@@ -1484,7 +1491,7 @@ describe("구성원 페이지와 서버 검색", () => {
     });
     await choose(user, "Gone", "다시 활성화");
     // A suspended row is inactive too: nothing on it opens a role dialog.
-    await user.click(screen.getByText("gone@example.com"));
+    await user.click(screen.getByText("Gone"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.calls.some((call) => call.method !== "GET")).toBe(false);
   });
@@ -1505,7 +1512,7 @@ describe("구성원 페이지와 서버 검색", () => {
     await waitFor(() =>
       expect(
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
-      ).toBe("정지됨"),
+      ).toBe("비활성"),
     );
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1516,7 +1523,6 @@ describe("구성원 페이지와 서버 검색", () => {
       ).toBe(true),
     );
     expect(await itemsOf(user, "Mate")).toEqual([
-      "얼린 세션",
       CHANGE_TO.admin,
       "다시 활성화",
     ]);

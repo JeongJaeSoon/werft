@@ -39,6 +39,7 @@ import {
   Heading,
   Input,
   ItemCount,
+  linkVariants,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RemoveButton,
@@ -53,6 +54,7 @@ import {
   Skeleton,
   StatusText,
   TableCell,
+  TableFacts,
   TableHead,
   TableRow,
   TableTime,
@@ -77,7 +79,6 @@ import {
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
-import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import {
   CursorListFailure,
   ListFrame,
@@ -86,11 +87,7 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import {
-  LONG_CELL,
-  MemberTableFrame,
-  SummaryDot,
-} from "../components/member-table.tsx";
+import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import {
   SEARCH_MAX,
@@ -98,6 +95,7 @@ import {
   useSearchTerm,
 } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { leadNames, TeamLeads } from "../components/team-leads.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamChannel } from "./team-channel.tsx";
@@ -166,6 +164,7 @@ export function TeamsScreen() {
           <SearchInput
             ref={search}
             type="search"
+            wrapperClassName="max-sm:max-w-none"
             aria-label={t("teams.listSearch")}
             placeholder={t("teams.listSearch")}
             maxLength={SEARCH_MAX}
@@ -251,9 +250,6 @@ function TeamTable({
       }
     >
       {items.map((team) => {
-        const leads = team.leads
-          ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
-          .join(", ");
         const agents = managedBy(team.id)?.length;
         return (
           <TableRow
@@ -271,28 +267,35 @@ function TeamTable({
             }}
           >
             <TableCell
-              summary={[
-                leads ? `${t("teams.directory.column.lead")} ${leads}` : null,
-                t("teams.memberCount", { count: team.member_count }),
-                agents === undefined
-                  ? null
-                  : t("teams.directory.agentCount", { count: agents }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              summary={
+                <TableFacts
+                  facts={[
+                    team.leads?.length ? (
+                      <>
+                        {t("teams.directory.column.lead")}{" "}
+                        <TeamLeads leads={team.leads} />
+                      </>
+                    ) : null,
+                    t("teams.memberCount", { count: team.member_count }),
+                    agents === undefined
+                      ? null
+                      : t("teams.directory.agentCount", { count: agents }),
+                  ]}
+                />
+              }
             >
               <Link
                 to="/members/teams/$teamId"
                 params={{ teamId: team.id }}
                 aria-label={t("teams.open", { name: team.name })}
-                className="font-medium text-foreground"
+                className={linkVariants()}
               >
                 {team.name}
               </Link>
             </TableCell>
             {/* An older server names no leads: that is not "none". */}
-            <TableCell className="text-muted-foreground" title={leads}>
-              {leads === "" ? t("teams.directory.noLead") : leads}
+            <TableCell title={leadNames(t, team.leads)}>
+              <TeamLeads leads={team.leads} />
             </TableCell>
             <TableCell variant="numeric">{team.member_count}</TableCell>
             <TableCell variant="numeric">{agents}</TableCell>
@@ -871,7 +874,7 @@ function TeamMembers({
                 const name = member.display_name ?? member.email;
                 const inactive = member.disabled_at !== null;
                 const status = (
-                  <StatusText status={inactive ? "failed" : "done"}>
+                  <StatusText status={inactive ? "idle" : "done"}>
                     {t(
                       inactive
                         ? "members.state.suspended"
@@ -885,31 +888,21 @@ function TeamMembers({
                 return (
                   <TableRow
                     key={member.user_id}
-                    // Not `inactive`, as on 구성원: the status says it.
-                    className={inactive ? INACTIVE_ROW_CLASS : undefined}
                     data-disabled={inactive}
                     data-member-id={member.user_id}
                   >
                     <TableCell
-                      summary={
-                        <>
-                          {t(
-                            inactive
-                              ? "members.state.suspended"
-                              : "members.state.active",
-                          )}
-                          <SummaryDot />
-                          {member.email}
-                        </>
+                      lead={
+                        <MemberPhoto name={name} photo={member.photo_url} />
                       }
+                      summary={<TableFacts facts={[status, member.email]} />}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <MemberPhoto name={name} photo={member.photo_url} />
-                        <Text as="span" weight="medium">
+                        <Text as="span" weight="medium" truncate>
                           {name}
                         </Text>
                         {member.role === "lead" ? (
-                          <Badge variant="blue">{t("teams.role.lead")}</Badge>
+                          <Badge>{t("teams.role.lead")}</Badge>
                         ) : null}
                       </span>
                     </TableCell>
