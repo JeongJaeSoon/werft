@@ -25,6 +25,7 @@
     "./testing/gateway": "./src/testing/gateway.ts",
     "./testing/launches": "./src/testing/launches.ts",
     "./testing/linked-slack": "./src/testing/linked-slack.ts",
+    "./testing/many-threads": "./src/testing/many-threads.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",
     "./testing/people": "./src/testing/people.ts",
     "./testing/policy": "./src/testing/policy.ts",
