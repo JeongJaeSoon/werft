@@ -125,6 +125,7 @@ describe("HttpConversationTurnSource", () => {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "follow_up_tools",
           "wait_tools",
           "scheduled_work_tools",
           "handoff_tools",
@@ -134,6 +135,7 @@ describe("HttpConversationTurnSource", () => {
           "instructions_bytes",
           "hide_ask",
           "beats_at_once",
+          "memory_folders",
           "telemetry",
         ],
       },
@@ -409,6 +411,50 @@ describe("what the runtime asks the control host again", () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  test("an error of a code and fields this runtime does not know keeps its code", async () => {
+    const { source: s } = source(() =>
+      Response.json(
+        {
+          error: {
+            code: "storage_unavailable",
+            message: "Werft's own storage did not answer.",
+            next: "retry_later",
+            retry_after: 5,
+          },
+        },
+        { status: 503 },
+      ),
+    );
+    const error = await failureOf(s.next(live));
+    expect(error).toMatchObject({ status: 503, code: "storage_unavailable" });
+    expect(isRetryable(error)).toBe(true);
+  });
+
+  test("a tool's refusal for a reason this runtime does not know is still that refusal", async () => {
+    const { source: s } = source(() =>
+      Response.json({
+        outcome: "refused",
+        reason: "budget_used_up",
+        error: { code: "budget_used_up", next: "ask_person" },
+      }),
+    );
+    const refused = { outcome: "refused", reason: "budget_used_up" } as const;
+    expect(await s.readTool(turn, { tool: "read_turns" }, live)).toEqual(
+      refused,
+    );
+    expect(
+      await s.decisionTool(turn, { tool: "no_reply", reason: "quiet" }, live),
+    ).toEqual(refused);
+    expect(await s.waitTool(turn, WAIT, live)).toEqual(refused);
+  });
+
+  test("a tool's answer that is neither its own nor a refusal is still an error", async () => {
+    const { source: s } = source(() => Response.json({ outcome: "later" }));
+    expect(
+      await failureOf(s.readTool(turn, { tool: "read_turns" }, live)),
+    ).toBeInstanceOf(Error);
   });
 
   test("a report and every tool's call read an answer by the same table", async () => {

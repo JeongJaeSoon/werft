@@ -23,8 +23,8 @@ import {
 } from "../packages/platform/src/access-control/index.ts";
 import { ownAccountMode } from "../packages/platform/src/extensions/index.ts";
 import {
-  type MemoryTurnPlace,
-  turnMemoryAccess,
+  type MemoryAudience,
+  memoryFoldersFor,
 } from "../packages/platform/src/memory/index.ts";
 import {
   SURFACE_OUTBOX_KIND_VALUES,
@@ -179,7 +179,8 @@ const READER_WAYS: Record<string, string> = {
 
 /** What carries a session's work on past the session, each held by a test here. */
 const PAST_THE_SESSION = {
-  "the agent's memory": "a private session writes none",
+  "the agent's memory":
+    "one attached to a thread writes none, and is not given its person's",
   "its artifacts": SEEN,
   "its person sharing it": "a private session is never widened",
   "a fork of it": "no route or screen starts one",
@@ -188,21 +189,28 @@ const PAST_THE_SESSION = {
 };
 
 test(`the agent's memory: ${PAST_THE_SESSION["the agent's memory"]}`, () => {
-  const place: MemoryTurnPlace = {
-    agentAccess: "read_write",
-    ceiling: "read_write",
-    scope: "workspace",
-    requesterKind: "user",
-    slackUserKind: "member",
-    companyOnly: true,
-    askedInside: true,
-    turnOrigin: "other",
-    preview: false,
-    conversation: false,
-    earlierBelowReadWrite: false,
+  const person: MemoryAudience = {
+    kind: "person",
+    userId: PERSON as string,
+    teamId: crypto.randomUUID(),
   };
-  expect(turnMemoryAccess(place)).toBe("read_write");
-  expect(turnMemoryAccess({ ...place, scope: "private" })).toBe("read_only");
+  const channel = { slackTeamId: "T0ACME", channelId: "C0ROOM" };
+  expect(memoryFoldersFor([person]).write).toEqual({
+    kind: "person",
+    userId: PERSON as string,
+  });
+  // That its thread's channel is one of its audiences is held by
+  // packages/db/src/surface/turn-post-authors.test.ts.
+  for (const thread of [
+    { kind: "workspace" },
+    { kind: "channel", ...channel },
+    { kind: "shared_channel", ...channel },
+    { kind: "unknown" },
+  ] satisfies MemoryAudience[]) {
+    const { read, write } = memoryFoldersFor([person, thread]);
+    expect(write).toBeNull();
+    expect(read.filter(({ kind }) => kind !== "everyone")).toEqual([]);
+  }
 });
 
 test(`its artifacts: ${PAST_THE_SESSION["its artifacts"]}`, async () => {

@@ -18,6 +18,7 @@ import {
   ASK_GIVER_TOOL,
   callerFor,
   READ_HANDOFFS_TOOL,
+  type SessionPlaceObserver,
 } from "@werft-ai/platform";
 import { slackCodeChannelStep } from "../slack/code-channels.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
@@ -166,9 +167,11 @@ export async function codeChannelHandoffs(
   };
   const { authorization } = wireAuthorization(deps);
   const sessions = handoffSessions(w.db, { authorization });
-  const place = {
-    observe: async () => {
-      await slack.heard();
+  // What was heard is fresh throughout: one that asks of old words alone hears
+  // nothing new.
+  const place: SessionPlaceObserver = {
+    observe: async (_of, { staleOnly }) => {
+      if (!staleOnly) await slack.heard();
     },
   };
   /** The api's pass over the handoffs. */

@@ -131,6 +131,9 @@ export async function routineRequesterAuth(
     throw new SessionServiceError(
       "BACKEND_UNAVAILABLE",
       "The routine's instructions were saved while its run was starting",
+      undefined,
+      null,
+      "routine_instructions_moved",
     );
   }
   return {

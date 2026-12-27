@@ -1264,7 +1264,7 @@ describe("what the thread already shows", () => {
       expect(more).toEqual([]);
       expect(claim).toMatchObject({
         sessionLinkId: work.link,
-        detached: true,
+        silenced: true,
       });
       if (claim === undefined) throw new Error("no claim");
       const store = outbox().threadStatus;
@@ -1285,6 +1285,85 @@ describe("what the thread already shows", () => {
       ).toEqual([expect.objectContaining({ sessionLinkId: other.link })]);
     },
   );
+
+  describe("calls turned off for channels shared with another organization", () => {
+    const calls = (on: boolean) =>
+      client.query(
+        `INSERT INTO workspaces (id, slug, name, settings)
+         VALUES ($1, 'acme', 'Acme', $2)
+         ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+        [WORKSPACE, { shared_channel_calls: on }],
+      );
+    const channelIs = (set: string) =>
+      client.query(`UPDATE surface_bindings SET ${set}`);
+
+    test.each([
+      ["shared", "external_shared = true, external_shared_at = now()", true],
+      [
+        "not heard of",
+        "external_shared = false, external_shared_at = NULL",
+        true,
+      ],
+      [
+        "internal",
+        "external_shared = false, external_shared_at = now()",
+        false,
+      ],
+    ])(
+      "a channel %s: no status goes on, and none left at work stays",
+      async (_name, set, off) => {
+        await channelIs(set);
+        await calls(false);
+        await status("processing");
+        expect((await claims()).map((claim) => claim.silenced)).toEqual(
+          off ? [true] : [],
+        );
+        await client.query(
+          `UPDATE slack_thread_status SET claim_token = NULL,
+             lease_expires_at = NULL, sent_status = 'active',
+             dirty_rev = dirty_rev + 1`,
+        );
+        expect((await claims()).map((claim) => claim.silenced)).toEqual(
+          off ? [] : [false],
+        );
+      },
+    );
+
+    test.each([true, false])(
+      "a card whose request ended says what came of it only with calls on: %s",
+      async (on) => {
+        await calls(on);
+        await request();
+        await line("input_notice", `prompt:${work.link}:req-1`);
+        await sends();
+        const { cards } = outbox();
+        await client.query("UPDATE pending_requests SET resolved_at = now()");
+        await cards?.markDue();
+        expect(
+          await cards?.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 }),
+        ).toEqual([expect.objectContaining({ detached: !on })]);
+      },
+    );
+
+    test("the emoji on a message that asked comes off, and is back with calls", async () => {
+      await asked(work, { status: "running" });
+      const due = async () =>
+        (await slackRequestMarksDue(db, 10)).map(({ wanted, final }) => ({
+          wanted,
+          final,
+        }));
+      await calls(true);
+      expect(await due()).toEqual([]);
+      await calls(false);
+      expect(await due()).toEqual([{ wanted: "none", final: false }]);
+      await client.query(
+        "UPDATE slack_request_marks SET shown = NULL, placed = '{}'",
+      );
+      expect(await due()).toEqual([]);
+      await calls(true);
+      expect(await due()).toEqual([{ wanted: "eyes", final: false }]);
+    });
+  });
 
   test("a thread that has a new session shows that one's status", async () => {
     await status("processing");

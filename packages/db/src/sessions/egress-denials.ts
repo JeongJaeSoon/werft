@@ -7,7 +7,7 @@ import {
   type EgressDenialReason,
 } from "@werft-ai/contracts";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
-import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { presentTeamSince } from "../access-control/index.ts";
 import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
 import {
@@ -29,6 +29,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { attemptHoldsConditions } from "./fence.ts";
+import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 
 /** The longest a DNS name may be, and the most of a host a row keeps. */
 export const EGRESS_HOST_MAX_LENGTH = 253;
@@ -85,26 +86,32 @@ export type EgressDenialOutcome =
    */
   | { outcome: "unbound" };
 
+type KeptRefusal = {
+  sessionId: string;
+  attemptId: string;
+  turnId: number | null;
+  host: string;
+  port: number;
+  reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
+  method?: string | undefined;
+  hint?: EgressDenialHint | undefined;
+  credentialRoute?: boolean | undefined;
+};
+
 /**
  * Keeps one refusal: a row of its own the first time, and from then on the
  * count and the last time of the row the same turn, destination, method and
  * reason already have. No refusal is dropped and none past the first adds a
  * row, so an attempt that loops over one address fills nothing. One
- * statement, so two reports of the same refusal at once both count.
+ * statement, so two reports of the same refusal at once both count. Each is
+ * also one signal of the session's, for its agent's admins, unless it came
+ * `again` too soon after one to the same address.
  */
 export async function keepEgressDenial(
   tx: Database,
-  refusal: {
-    sessionId: string;
-    attemptId: string;
-    turnId: number | null;
-    host: string;
-    port: number;
-    reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
-    method?: string | undefined;
-    hint?: EgressDenialHint | undefined;
-    credentialRoute?: boolean | undefined;
-  },
+  refusal: KeptRefusal,
+  telling: SignalTelling,
+  again = false,
 ): Promise<"recorded" | "counted"> {
   const stored = storedEgressHost(refusal.host);
   const ofConnection = EGRESS_CONNECTION_DENIAL_REASONS.find(
@@ -153,7 +160,55 @@ export async function keepEgressDenial(
       },
     })
     .returning({ count: egressDenials.count });
+  if (!again) {
+    await noteSessionSignals(tx, telling, refusal.sessionId, { egress: 1 });
+  }
   return row?.count === 1 ? "recorded" : "counted";
+}
+
+/**
+ * How long a session's refusals at one address are one signal. The proxy
+ * holds its own reports to the same (apps/egress-proxy/src/denial-report.ts).
+ */
+const ONE_SIGNAL_SECONDS = 5;
+
+/**
+ * Keeps one refusal the server itself gave, where every call comes here: each
+ * is counted on its row, and only the first of each five seconds from the
+ * address's first is a signal. The session is locked first, as in
+ * `recordEgressDenial`, so of two at once the later sees the earlier.
+ */
+export function keepOwnRefusal(
+  db: Database,
+  refusal: KeptRefusal,
+  telling: SignalTelling,
+): Promise<"recorded" | "counted"> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+    await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, refusal.sessionId))
+      .for("update");
+    const first = sql`min(coalesce(${egressDenials.firstAt}, ${egressDenials.createdAt}))`;
+    const last = sql`max(coalesce(${egressDenials.lastAt}, ${egressDenials.createdAt}))`;
+    const spanOf = (at: SQL) =>
+      sql`floor(extract(epoch FROM (${at} - ${first})) / ${ONE_SIGNAL_SECONDS}::int)`;
+    const [seen] = await tx
+      .select({
+        // Null, not true, for an address never refused before.
+        again: sql<boolean | null>`${spanOf(sql`${DB_NOW}`)} = ${spanOf(last)}`,
+      })
+      .from(egressDenials)
+      .where(
+        and(
+          eq(egressDenials.sessionId, refusal.sessionId),
+          eq(egressDenials.host, storedEgressHost(refusal.host).host),
+          eq(egressDenials.port, refusal.port),
+        ),
+      );
+    return keepEgressDenial(tx, refusal, telling, seen?.again === true);
+  });
 }
 
 /**
@@ -166,6 +221,7 @@ export async function keepEgressDenial(
 export function recordEgressDenial(
   db: Database,
   report: EgressDenialReport,
+  telling: SignalTelling,
 ): Promise<EgressDenialOutcome> {
   return db.transaction(async (tx) => {
     // A report waits on the rows a heartbeat or a release holds; it is not
@@ -234,17 +290,21 @@ export function recordEgressDenial(
         ? await providerHostOf(tx, token.sessionId)
         : { host: report.host, port: report.port };
     if (where === null) return { outcome: "unbound" };
-    const outcome = await keepEgressDenial(tx, {
-      sessionId: token.sessionId,
-      attemptId: token.attemptId,
-      turnId,
-      host: where.host,
-      port: where.port,
-      reason: report.reason,
-      method: report.method,
-      hint: report.hint,
-      credentialRoute: report.credentialRoute,
-    });
+    const outcome = await keepEgressDenial(
+      tx,
+      {
+        sessionId: token.sessionId,
+        attemptId: token.attemptId,
+        turnId,
+        host: where.host,
+        port: where.port,
+        reason: report.reason,
+        method: report.method,
+        hint: report.hint,
+        credentialRoute: report.credentialRoute,
+      },
+      telling,
+    );
     return { outcome, sessionId: token.sessionId, turnId };
   });
 }

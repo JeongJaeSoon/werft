@@ -65,6 +65,26 @@ describe("registerPendingRequestSchema checkpoint_failure", () => {
   });
 });
 
+describe("registerPendingRequestSchema: the folder of a call", () => {
+  const taken = (extra: Record<string, unknown>) =>
+    registerPendingRequestSchema.safeParse(
+      body({ request: { ...body().request, ...extra } }),
+    ).success;
+
+  test("is a path within the workspace, or null for a place outside it", () => {
+    for (const folder of [".", "payments", "payments/api", "..hidden", null]) {
+      expect([folder, taken({ folder })]).toEqual([folder, true]);
+    }
+    expect(taken({})).toBe(true);
+  });
+
+  test("is never a whole path, a way out of the workspace or empty", () => {
+    for (const folder of ["/", "/workspace/payments", "..", "../other", ""]) {
+      expect([folder, taken({ folder })]).toEqual([folder, false]);
+    }
+  });
+});
+
 describe("registerPendingRequestSchema: a call auto mode refused", () => {
   const request = (extra: Record<string, unknown>) => ({
     request: {

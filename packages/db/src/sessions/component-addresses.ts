@@ -2,7 +2,10 @@ import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { installationComponentAddresses } from "../schema.ts";
+import {
+  installationComponentAddresses,
+  installationHostAddresses,
+} from "../schema.ts";
 
 /** The components that say what their own addresses are. */
 export const REPORTING_COMPONENTS = [
@@ -131,7 +134,52 @@ export async function reportedComponentAddresses(
     .where(gt(installationComponentAddresses.reportedAt, ago(times.heldMs)));
 }
 
-/** Drops the rows of processes that last reported over `olderThanMs` ago. */
+/** An address one of the installation's own host names answered with. */
+export type HostAddress = { host: string; address: string };
+
+/** Writes that the names answered with these now, by the database's clock. */
+export async function keepHostAddresses(
+  db: Database,
+  answered: readonly HostAddress[],
+): Promise<void> {
+  if (answered.length === 0) return;
+  await db
+    .insert(installationHostAddresses)
+    .values(
+      // In one order: two processes writing the same rows wait, never both.
+      answered
+        .map(({ host, address }) => ({ host, address, answeredAt: DB_NOW }))
+        .sort(
+          (a, b) =>
+            a.host.localeCompare(b.host) || a.address.localeCompare(b.address),
+        ),
+    )
+    .onConflictDoUpdate({
+      target: [
+        installationHostAddresses.host,
+        installationHostAddresses.address,
+      ],
+      set: { answeredAt: DB_NOW },
+    });
+}
+
+/** What the names answered any API process with within `withinMs`. */
+export const recentHostAddresses = (
+  db: Database,
+  withinMs: number,
+): Promise<HostAddress[]> =>
+  db
+    .select({
+      host: installationHostAddresses.host,
+      address: installationHostAddresses.address,
+    })
+    .from(installationHostAddresses)
+    .where(gt(installationHostAddresses.answeredAt, ago(withinMs)));
+
+/**
+ * Drops the rows of processes that last reported, and of addresses a name
+ * last answered with, over `olderThanMs` ago.
+ */
 export async function forgetComponentAddresses(
   db: Database,
   olderThanMs: number,
@@ -139,4 +187,7 @@ export async function forgetComponentAddresses(
   await db
     .delete(installationComponentAddresses)
     .where(lt(installationComponentAddresses.reportedAt, ago(olderThanMs)));
+  await db
+    .delete(installationHostAddresses)
+    .where(lt(installationHostAddresses.answeredAt, ago(olderThanMs)));
 }

@@ -1,4 +1,9 @@
-import type { ErrorCategory } from "@werft-ai/contracts/errors";
+import {
+  ERROR_DEFINITIONS,
+  type ErrorCategory,
+  type ErrorCode,
+  retryableOf,
+} from "@werft-ai/contracts/errors";
 
 /**
  * The base of the errors the platform means to tell apart: each carries its
@@ -25,6 +30,36 @@ export type OutsideSource =
   | "model_provider"
   | "object_store"
   | "slack";
+
+export type CodedErrorOptions = ErrorOptions & {
+  /** What `retryableOf` reads beside the code. */
+  reason?: string | undefined;
+  /** Who failed outside this process, and the name they gave it. */
+  source?: OutsideSource;
+  sourceCode?: string;
+};
+
+/**
+ * An error the table names. A log line, a trace and a turn carry its code; its
+ * kind and whether a retry is worth making are the table's, so no place that
+ * makes one says either.
+ */
+export class CodedError<Code extends ErrorCode = ErrorCode> extends AppError {
+  readonly retryable: boolean;
+  declare readonly source?: OutsideSource;
+  declare readonly sourceCode?: string;
+
+  constructor(
+    readonly code: Code,
+    message: string,
+    { reason, source, sourceCode, ...options }: CodedErrorOptions = {},
+  ) {
+    super(ERROR_DEFINITIONS[code].category, message, options);
+    this.retryable = retryableOf(code, reason);
+    if (source !== undefined) this.source = source;
+    if (sourceCode !== undefined) this.sourceCode = sourceCode;
+  }
+}
 
 /** A call to something outside this process failed or was refused. */
 export class OutsideError extends AppError {

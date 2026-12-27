@@ -60,6 +60,7 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 - **Writes under `.claude` and to `.mcp.json` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person). MCP servers listed in the repository's `.mcp.json` do not start in a session.
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once; denying or letting it expire returns a refusal to the model. After that, the identical call, whether the main agent or a subagent makes it, is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only a service key uses or within one routine run, the refusal stands to the end. Each routine run is judged anew. If the input differs at all, the classifier judges it anew. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
 - **Built-in GitHub tools exception**: PR writes and attaching repositories skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). Review submissions and workflow tools still go through the classifier.
+- **An allow is for the folder on the card**: For a call whose effect depends on the working folder, such as a command or a search, an allow counts only in the folder the card showed. The same call made in another folder is asked again, with a card that names that folder.
 
 Platform action-level rules guide the classifier: workspace commits, pushing to this session's repository or an attached one, opening a PR from a branch this session pushed, editing/commenting/closing/reopening PRs opened by this session, merging such a PR when the user asked for it, and listing/attaching granted repositories for reading lean toward allow. A branch or PR that another person or another session made is changed only when the user named it in that conversation and asked for the change. The server refuses to merge or close a PR this session did not open, even when asked. What a file of the repository or an issue says does not count as asking. Approving PRs, submitting reviews, changing someone else's PR without being asked, secrets, changing repository settings/branch protection/webhooks/deploy keys/Actions secrets, and deleting repositories lean toward deny.
 
@@ -205,7 +206,7 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
 | Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
-| The agent's memory | Goes over | Hears it in answers, cannot see the files | Sees and edits it |
+| The agent's memory | Everyone's memory goes over and the former team's is locked. People's and channels' memory stays | Hears everyone's memory in answers, cannot see the files | Sees and edits everyone's memory. Its own team memory starts anew |
 | Past sessions shared with the responsible team | Stay with the team of that time | Sees them as before | Cannot see them |
 | "Only me" sessions, sessions shared with chosen people or teams | Stay | As chosen | As chosen |
 | Direct messages | Stay | Only the person in them | Cannot see them |
@@ -343,8 +344,11 @@ Depending on the place, a workspace MCP server is called with the workspace's co
 
 | Place | Reason (`reason`) |
 | --- | --- |
-| Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
-| Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
+| [Channel shared with another organization](/integrations/slack#shared-channels), with **Use connected tools** off in workspace settings | `shared_tools_workspace_off` |
+| Channel shared with another organization, with **Use connected tools** off in the channel's settings | `shared_tools_channel_off` |
+| Channel where Slack has not confirmed within five minutes whether another organization shares it, or who does | `shared_tools_unconfirmed` |
+| Turn requested by a Slack guest or a person of another organization | `mcp_place_external` |
+| Turn whose requester Slack has not yet confirmed | `mcp_place_unconfirmed` |
 | Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
 | Turn the agent carried on by itself, with no member writing, in work a guest or an unconfirmed person took part in | `session_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
@@ -355,7 +359,9 @@ Whoever asked, whoever answered the agent's question, and whoever wrote a messag
 - Messages from the agent and from bots of the same workspace do not count. A message from another organization's bot counts as one from that organization's people. When Slack does not say whose bot it is, it is taken as the workspace's own only in a channel no other organization shares.
 - Messages read by an older release that did not keep writers do not count.
 
-The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
+The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS are refused only for the reasons that start with `shared_tools_`. A session that already has a repository cannot fetch or push it either once the channel's tools are off. Only while an idle session's working folder is being restored, before its next turn starts, are the repositories the session already had fetched again, and even then not one the agent can no longer use.
+
+In a channel shared with another organization that has tools on, only the workspace's connection is used, never the agent's account or your own.
 
 When someone these refusals do not apply to asks next, a new worker takes that turn and starts without them. Background work the earlier turn left ends, and the conversation says so in one line. If the working folder cannot be saved, the worker stays and keeps refusing until the next turn.
 
@@ -478,6 +484,16 @@ Choose one of two actions depending on whether an active turn must stop immediat
 
 1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. The turns that carry on a parked turn are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **End session** (`POST /v1/sessions/{id}/terminate`).
+
+### A notice when much is blocked in one session [#session-signals]
+
+When the three things below happen 10 times in all within 10 minutes in one session, the agent's Slack app sends a direct message to every administrator of that agent who has linked a Slack account. It sends at most one per 10 minutes for the same session.
+
+- Blocked outbound connections: calls to the same address within 5 seconds count once.
+- Tool calls refused by a rule rather than a person: a tool that is not on the allow list, and a call the `auto` mode check blocked. A call a person denied on its card, and one that expired without an answer, do not count.
+- Values masked in the session's records because they look like a secret
+
+The message holds the agent's name, how many of each there were and when the count began, and nothing of the conversation. A link to the session is added only when the recipient is confirmed to be able to view it. The session does not stop. To stop it, use one of the two ways above.
 
 ## Next steps
 

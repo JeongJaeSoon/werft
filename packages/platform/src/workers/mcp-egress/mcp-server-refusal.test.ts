@@ -32,7 +32,6 @@ const state: WorkspaceMcpSessionState = {
   tools: ["mcp__linear__create_issue"],
   toolBlocks: {},
   turnId: "3",
-  place: "internal",
   requesterSlackKind: null,
   attemptRequesters: "inside",
   actor: {

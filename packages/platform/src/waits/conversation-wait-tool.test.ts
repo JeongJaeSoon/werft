@@ -87,6 +87,7 @@ function rig(
     reads: [] as unknown[],
     toldInDm: [] as string[],
     zonesOf: [] as unknown[],
+    uses: [] as string[],
   };
   const tool = createConversationWaitTool({
     store: { admit: async () => ({ outcome: "admitted", turn }) },
@@ -113,8 +114,10 @@ function rig(
         seen.toldInDm.push(turnId);
       },
     },
-    sharingOf: async () =>
-      options.sharing === undefined ? "internal" : options.sharing,
+    sharingOf: async (_turn, use) => {
+      seen.uses.push(use);
+      return options.sharing === undefined ? "internal" : options.sharing;
+    },
     budgets: {
       get: async () =>
         (options.budget === undefined ? TAKES : options.budget) as never,
@@ -408,6 +411,13 @@ describe("waiting for a reply", () => {
       expect(await call(REPLY)).toEqual(refused(reason));
       expect(seen.armed).toEqual([]);
     }
+  });
+
+  test("in a channel others share, a wait on a pull request uses a connected tool, and one for a reply does not", async () => {
+    const { call, seen } = rig();
+    await call(WAIT);
+    await call(REPLY);
+    expect(seen.uses).toEqual(["tools", "call"]);
   });
 });
 

@@ -11,6 +11,7 @@ import {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { openTools } from "../testing/session-tools.ts";
 import type {
   McpCallRefusalRecord,
   McpEgressStore,
@@ -460,7 +461,6 @@ describe("the MCP egress route of a workspace server", () => {
     tools: ["mcp__docs__search"],
     toolBlocks: {},
     turnId: null,
-    place: "internal",
     requesterSlackKind: null,
     attemptRequesters: "inside",
     actor: null,
@@ -509,6 +509,7 @@ describe("the MCP egress route of a workspace server", () => {
         ...(privateUpstream === undefined ? {} : { privateUpstream }),
         workspaceMcp: {
           store: workspaceStore,
+          tools: openTools,
           credentialFor: async () => ({
             kind: "bearer",
             token: "example-workspace-value",
@@ -646,7 +647,6 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
     tools: ["mcp__docs__search"],
     toolBlocks: {},
     turnId: "7",
-    place: "internal",
     requesterSlackKind: null,
     attemptRequesters: "inside",
     actor: null,
@@ -681,6 +681,7 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
       {
         workspaceMcp: {
           store: workspaceStore,
+          tools: openTools,
           credentialFor: async () => null,
         },
       },

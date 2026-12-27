@@ -132,7 +132,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "asker_gone" },
-    "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 PR #412 일을 이어서 하지 않아요.",
+    "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 PR #412 일을 이어서 하지 않아요.",
   ],
   [
     "pr_checks",

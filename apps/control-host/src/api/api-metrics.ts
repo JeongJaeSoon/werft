@@ -2,7 +2,11 @@
 // The metrics role reads the database at scrape time, so it cannot count the
 // answers given while the database was slow or down; this counter can.
 import type { StructuredLogger } from "@werft-ai/observability";
-import { METRIC_PREFIX } from "../metrics/families.ts";
+import {
+  type Family,
+  METRIC_PREFIX,
+  renderFamilies,
+} from "../metrics/families.ts";
 import { metricsHandler, metricsPortFromEnv } from "../metrics/server.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
@@ -21,10 +25,19 @@ const OTHER = "other";
 
 export const SLACK_EVENT_RESPONSES_METRIC = `${METRIC_PREFIX}_slack_event_responses_total`;
 
-export type SlackEventResponses = {
-  count(status: number): void;
+type Counter = {
+  family(): Family;
   /** The counter in the Prometheus text exposition format (0.0.4). */
   render(): string;
+};
+
+const counterOf = (family: () => Family): Counter => ({
+  family,
+  render: () => renderFamilies([family()]),
+});
+
+export type SlackEventResponses = Counter & {
+  count(status: number): void;
 };
 
 export function createSlackEventResponses(): SlackEventResponses {
@@ -38,17 +51,15 @@ export function createSlackEventResponses(): SlackEventResponses {
       const key = counts.has(code) ? code : OTHER;
       counts.set(key, (counts.get(key) ?? 0) + 1);
     },
-    render() {
-      const name = SLACK_EVENT_RESPONSES_METRIC;
-      return [
-        `# HELP ${name} Answers to Slack Events API requests by HTTP status, since this api process started.`,
-        `# TYPE ${name} counter`,
-        ...[...counts].map(
-          ([code, value]) => `${name}{code="${code}"} ${value}`,
-        ),
-        "",
-      ].join("\n");
-    },
+    ...counterOf(() => ({
+      name: "slack_event_responses_total",
+      type: "counter",
+      help: "Answers to Slack Events API requests by HTTP status, since this api process started.",
+      samples: [...counts].map(([code, value]) => ({
+        labels: { code },
+        value,
+      })),
+    })),
   };
 }
 
@@ -85,17 +96,15 @@ export function createEgressAuthorizerRefusals(
         status,
       });
     },
-    render() {
-      const name = EGRESS_AUTHORIZER_REFUSALS_METRIC;
-      return [
-        `# HELP ${name} Answers of the egress authorizer listener with status 401 or 409, since this api process started.`,
-        `# TYPE ${name} counter`,
-        ...[...counts].map(
-          ([code, value]) => `${name}{code="${code}"} ${value}`,
-        ),
-        "",
-      ].join("\n");
-    },
+    ...counterOf(() => ({
+      name: "egress_authorizer_refusals_total",
+      type: "counter",
+      help: "Answers of the egress authorizer listener with status 401 or 409, since this api process started.",
+      samples: [...counts].map(([code, value]) => ({
+        labels: { code },
+        value,
+      })),
+    })),
   };
 }
 
@@ -108,15 +117,12 @@ export function createModelCallRecordsDropped() {
     add(count: number) {
       dropped += count;
     },
-    render() {
-      const name = MODEL_CALL_RECORDS_DROPPED_METRIC;
-      return [
-        `# HELP ${name} Records of how a model call ended that an egress proxy dropped with its waiting line full, as told to this api process since it started. The calls and their cost are not affected.`,
-        `# TYPE ${name} counter`,
-        `${name} ${dropped}`,
-        "",
-      ].join("\n");
-    },
+    ...counterOf(() => ({
+      name: "model_call_records_dropped_total",
+      type: "counter",
+      help: "Records of how a model call ended that an egress proxy dropped with its waiting line full, as told to this api process since it started. The calls and their cost are not affected.",
+      samples: [{ labels: {}, value: dropped }],
+    })),
   };
 }
 
@@ -129,15 +135,12 @@ export function createModelCallDaysUnlike() {
     add() {
       reads += 1;
     },
-    render() {
-      const name = MODEL_CALL_DAYS_UNLIKE_METRIC;
-      return [
-        `# HELP ${name} Reads of the model calls whose days added up did not match the calls, since this api process started. Each was answered from the calls themselves. A few just after a day is added up are of a call written late, and stop with the reconciler's next pass.`,
-        `# TYPE ${name} counter`,
-        `${name} ${reads}`,
-        "",
-      ].join("\n");
-    },
+    ...counterOf(() => ({
+      name: "model_call_days_unlike_total",
+      type: "counter",
+      help: "Reads of the model calls whose days added up did not match the calls, since this api process started. Each was answered from the calls themselves. A few just after a day is added up are of a call written late, and stop with the reconciler's next pass.",
+      samples: [{ labels: {}, value: reads }],
+    })),
   };
 }
 
@@ -160,20 +163,21 @@ export function createDbConnectionWaits() {
         if (seconds <= bound) within[at] = (within[at] ?? 0) + 1;
       });
     },
-    render() {
-      const name = DB_CONNECTION_WAIT_METRIC;
-      return [
-        `# HELP ${name} Time each statement or transaction of the request pool waited in line for a database connection, 0 when one was free, since this api process started. One that gave up waiting is in it too.`,
-        `# TYPE ${name} histogram`,
-        ...DB_CONNECTION_WAIT_BUCKETS.map(
-          (bound, at) => `${name}_bucket{le="${bound}"} ${within[at]}`,
-        ),
-        `${name}_bucket{le="+Inf"} ${count}`,
-        `${name}_sum ${sum}`,
-        `${name}_count ${count}`,
-        "",
-      ].join("\n");
-    },
+    ...counterOf(() => ({
+      name: "api_db_connection_wait_seconds",
+      type: "histogram",
+      help: "Time each statement or transaction of the request pool waited in line for a database connection, 0 when one was free, since this api process started. One that gave up waiting is in it too.",
+      samples: [
+        ...DB_CONNECTION_WAIT_BUCKETS.map((bound, at) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: within[at] ?? 0,
+        })),
+        { suffix: "_bucket", labels: { le: "+Inf" }, value: count },
+        { suffix: "_sum", labels: {}, value: sum },
+        { suffix: "_count", labels: {}, value: count },
+      ],
+    })),
   };
 }
 
@@ -205,18 +209,22 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const modelCallRecordsDropped = createModelCallRecordsDropped();
   const modelCallDaysUnlike = createModelCallDaysUnlike();
   const dbConnectionWaits = createDbConnectionWaits();
+  const families = () =>
+    [
+      slackEventResponses,
+      authorizerRefusals,
+      modelCallRecordsDropped,
+      modelCallDaysUnlike,
+      dbConnectionWaits,
+    ].map((counter) => counter.family());
   return {
     dbConnectionWaits,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,
     modelCallDaysUnlike,
-    render: () =>
-      slackEventResponses.render() +
-      authorizerRefusals.render() +
-      modelCallRecordsDropped.render() +
-      modelCallDaysUnlike.render() +
-      dbConnectionWaits.render(),
+    families,
+    render: () => renderFamilies(families()),
   };
 }
 

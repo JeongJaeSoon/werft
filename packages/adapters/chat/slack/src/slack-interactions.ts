@@ -30,6 +30,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
+  BoundReplyStore,
   LinkedAccountStore,
   PendingRequestService,
   RoutineProposalStartResult,
@@ -43,7 +44,6 @@ import type {
 import {
   type AuthorizationPolicy,
   type Caller,
-  messageOf,
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -116,7 +116,7 @@ import {
 } from "./slack-routine-notice.ts";
 import { postAgentEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
-import { startFreshPressNotice } from "./slack-stopped-work.ts";
+import { noticeToReader, startFreshPressNotice } from "./slack-stopped-work.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
 
@@ -147,6 +147,7 @@ export type SlackInteractionDeps = WorkPressDeps & {
     "answer" | "listPendingRequests" | "outcome"
   >;
   sessions: Pick<SessionService, "continueTurn" | "getSession">;
+  boundReplies: Pick<BoundReplyStore, "viewsOnly">;
   /** Starts a proposed task for whoever pressed its [Start]. */
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
@@ -241,7 +242,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ((work: () => Promise<void>) => {
       void work().catch((error: unknown) => {
         deps.logger.warn("Slack interaction failed after its answer", {
-          error: messageOf(error),
+          error,
         });
       });
     });
@@ -280,7 +281,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
   }
@@ -397,7 +398,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
   }
@@ -460,7 +461,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack presser language unreadable; using the default", {
         agent_id: agentId,
-        error: messageOf(error),
+        error,
       });
       return DEFAULT_USER_LOCALE;
     }
@@ -697,7 +698,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       agent_id: pressed.agentId,
       session_id: value?.s ?? null,
       request_id: value?.r ?? null,
-      error: messageOf(error),
+      error,
     });
   }
 
@@ -1187,7 +1188,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           return why;
         },
       );
-    if (went === "continueEdited" || went === "continueDeleted") {
+    if (went !== "continued" && went !== "superseded") {
       await notice(pressed, went);
       return `refused:${went}`;
     }
@@ -1217,7 +1218,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack notice update failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
     return went;
@@ -1245,7 +1246,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
     const now = await deps.sessions.getSession(admitted.caller, value.s);
-    const message = startFreshPressNotice(now);
+    const { message } = await noticeToReader(deps, admitted.caller, value.s, {
+      message: startFreshPressNotice(now),
+    });
     await notice(pressed, message);
     return `told:${message}`;
   }

@@ -173,6 +173,13 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   WORKSPACE_QUOTA_EXCEEDED: 500,
 };
 
+const RETRYABLE_TODAY: ReadonlySet<string> = new Set([
+  "BACKEND_UNAVAILABLE",
+  "NOT_READY",
+  "RATE_LIMITED",
+  "REQUEST_TIMEOUT",
+]);
+
 /** One request through the internal app, so the answer is what onError writes. */
 async function answerOf(thrown: () => Promise<unknown>) {
   const sink = new MemoryLogSink();
@@ -227,7 +234,7 @@ describe("the answer to each service error code, pinned byte for byte", () => {
   });
 
   test.each(Object.entries(STATUS_TODAY))(
-    "%s through mapped() answers %d, not retryable, with no Retry-After",
+    "%s through mapped() answers %d, retryable as the table says, with no Retry-After",
     async (code, status) => {
       const answer = await answerOf(() =>
         mapped(async () => {
@@ -240,14 +247,44 @@ describe("the answer to each service error code, pinned byte for byte", () => {
         bodyOf(answer.requestId, {
           code,
           message: "pinned",
-          retryable: false,
+          retryable: RETRYABLE_TODAY.has(code),
           details: null,
         }),
       );
     },
   );
 
-  test("a retry the service names makes it retryable and sets Retry-After; details pass as they are", async () => {
+  test("a reason or a case the table names decides retryable, and a case is not in the answer", async () => {
+    const said = async (
+      details: { reason_code: string } | null,
+      retryCase?: "workspace_missing",
+    ) => {
+      const { text } = await answerOf(() =>
+        mapped(async () => {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "pinned",
+            undefined,
+            details,
+            retryCase,
+          );
+        }),
+      );
+      const { retryable, details: sent } = JSON.parse(text).error;
+      return { retryable, sent };
+    };
+    expect([
+      await said({ reason_code: "secret_store_off" }),
+      await said({ reason_code: "installation_hosts_pending" }),
+      await said(null, "workspace_missing"),
+    ]).toEqual([
+      { retryable: false, sent: { reason_code: "secret_store_off" } },
+      { retryable: true, sent: { reason_code: "installation_hosts_pending" } },
+      { retryable: false, sent: null },
+    ]);
+  });
+
+  test("a retry the service names sets Retry-After; details pass as they are", async () => {
     const answer = await answerOf(() =>
       mapped(async () => {
         throw new SessionServiceError(
@@ -311,7 +348,7 @@ describe("the answer to each service error code, pinned byte for byte", () => {
 
   test("an ApiHttpError answers its own status, retry and details", async () => {
     const answer = await answerOf(async () => {
-      throw new ApiHttpError(429, "RATE_LIMITED", "pinned", true, 3, {
+      throw new ApiHttpError(429, "RATE_LIMITED", "pinned", 3, {
         limit: 1,
       });
     });

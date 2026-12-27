@@ -62,6 +62,7 @@ import {
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   mayDecidePush,
   type PushActor,
   receiptBy,
@@ -121,6 +122,15 @@ const ABOUT_THE_PERSON = new Set<AuthorizationReason>([
   "slack_account_unconfirmed",
   "slack_account_unreadable",
 ]);
+
+const VIEW_ONLY = new Set<AuthorizationReason>(["share_view_only"]);
+const VIEW_ONLY_REFUSAL = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "You can only view this session, so nothing is written to GitHub from it for you. You can still act on the pull request on GitHub itself",
+    undefined,
+    { reason_code: "share_view_only" },
+  );
 
 const EMPTY_RESULT = {
   verdict: "refuse",
@@ -212,7 +222,7 @@ export function createPullRequestService(
         fields.reason_code === "agent_deleted"
           ? AGENT_DELETED_REFUSAL
           : message;
-      throw new SessionServiceError(code, said, undefined, {
+      throw githubWriteNotTaken(code, said, {
         ...details,
         refusal,
         receipt_id: receiptId,
@@ -266,11 +276,13 @@ export function createPullRequestService(
         await requirePermitted(authorization, actor.caller, "session.approve", {
           kind: "session",
           id: sessionId,
+          github_write: true,
         });
       } catch (error) {
         if (!forbidden(error)) throw error;
         // Nor may one refused as no member write what a member alone approves.
         if (refusedFor(error, MEMBERS_ONLY)) throw error;
+        if (refusedFor(error, VIEW_ONLY)) throw VIEW_ONLY_REFUSAL();
         // The share may let this caller submit without approving.
         try {
           await requireSubmit();
@@ -285,6 +297,7 @@ export function createPullRequestService(
       try {
         await requireSubmit();
       } catch (error) {
+        if (refusedFor(error, VIEW_ONLY)) throw VIEW_ONLY_REFUSAL();
         if (forbidden(error) && !refusedFor(error, ABOUT_THE_PERSON)) {
           await refuse(scopeRefusal);
         }

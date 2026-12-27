@@ -1,5 +1,6 @@
 import {
   type ConversationRouteEffect,
+  isChannelThread,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -227,6 +228,13 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
 }
 
 const LOCK_NOT_AVAILABLE = "55P03";
+
+/** What another thread is told of work that goes on in a code channel. */
+const CODE_CHANNEL_LINES: readonly SlackNoticeMessage[] = [
+  "codeChannelRouted",
+  "codeChannelInputHeld",
+  "codeChannelWokenHeld",
+];
 
 const bindRefused = new TxSignal<"gone" | "thread_taken" | "other_parent">(
   "bind_refused",
@@ -519,7 +527,9 @@ export function createPostgresConversationRoutes(
           });
           if (pointed === null) return true;
           post = {
-            text: "routeMirror",
+            text: isChannelThread(task.threadTs)
+              ? "codeChannelRouted"
+              : "routeMirror",
             dedupeKey: taskMirrorDedupeKey(pointed),
             link: slackMessageUrl(task.channelId, task.threadTs),
           };
@@ -549,6 +559,9 @@ export function createPostgresConversationRoutes(
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
             ...(post.link === undefined ? {} : { link_url: post.link }),
+            ...(CODE_CHANNEL_LINES.includes(post.text)
+              ? { work_session_id: route.sessionId }
+              : {}),
           }),
           dedupeKey: post.dedupeKey,
           // The turn's whole set: a delete of any of it stops the line.

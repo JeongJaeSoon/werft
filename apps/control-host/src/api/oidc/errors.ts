@@ -13,6 +13,8 @@ export class OidcUnavailableError extends Error {
   readonly detail: {
     status?: number;
     timedOut?: boolean;
+    /** Every address refused the connection: nothing was sent. */
+    refused?: boolean;
     /** An `answered` 5xx's headers and its body as read, up to the cap. */
     headers?: Headers;
     text?: string;

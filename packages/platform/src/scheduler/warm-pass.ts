@@ -64,7 +64,7 @@ async function takeDown(
     summary.killFailed.push(ref);
     logger.error("Taking a worker started ahead down failed; tried again", {
       execution_id: launch.executionId,
-      error: messageOf(error),
+      error,
     });
     return false;
   }
@@ -110,7 +110,7 @@ export async function markGiven(
   } catch (error) {
     ctx.logger.warn("Worker given a session is not marked as its yet", {
       execution_id: execution.executionId,
-      error: messageOf(error),
+      error,
       session_id: execution.sessionId,
     });
   }
@@ -156,7 +156,7 @@ export async function keepWarmSeats(
       why = null;
       logger.error("Looking at a worker started ahead failed; left as is", {
         execution_id: launch.executionId,
-        error: messageOf(error),
+        error,
       });
     }
     if (why === null) kept += 1;
@@ -266,7 +266,7 @@ async function startWarm(
     // Whether it was built is unknown: the next pass looks.
     logger.warn("Starting a worker ahead got no answer", {
       execution_id: launch.executionId,
-      error: messageOf(error),
+      error,
     });
     return;
   }

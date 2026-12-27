@@ -11,11 +11,7 @@ import {
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
-import {
-  FOLLOW_UP_WAKING,
-  messageOf,
-  type SurfaceProgressLink,
-} from "@werft-ai/platform";
+import { FOLLOW_UP_WAKING, type SurfaceProgressLink } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
@@ -178,7 +174,7 @@ export function createHomePress(
     } catch (error) {
       deps.logger.warn("Slack window for a press failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
   }

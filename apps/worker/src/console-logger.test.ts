@@ -124,7 +124,7 @@ describe("the worker's console log", () => {
         error: {
           kind: "TypeError",
           message: "push refused with Bearer [REDACTED]",
-          code: "EPUSH",
+          source_code: "EPUSH",
         },
         fields: { stage: "push" },
       });
@@ -167,6 +167,86 @@ describe("the worker's console log", () => {
       expect(JSON.stringify(lines)).not.toContain("wep_egress-token-one");
     });
 
+    test("keeps its code and the errors under it through the scrubbing wrapper, held values masked", () => {
+      const { lines, logger } = recorded();
+      const held = "wep_egress-token-one";
+      const scrubbed = scrubbingLogger(
+        logger,
+        () => new SecretScrubber([held]),
+      );
+      const first = Object.assign(new Error(`socket closed for ${held}`), {
+        code: "ECONNRESET",
+      });
+      const second = new TypeError(`fetch failed with ${held}`, {
+        cause: first,
+      });
+      first.cause = second;
+
+      scrubbed.error("worker.failed", {
+        error: Object.assign(new Error("claim refused", { cause: second }), {
+          code: "BACKEND_UNAVAILABLE",
+          category: "unavailable",
+          retryable: true,
+        }),
+      });
+
+      expect(lines[0]?.error).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        category: "unavailable",
+        retryable: true,
+        kind: "Error",
+        message: "claim refused",
+        causes: [
+          { kind: "TypeError", message: "fetch failed with [REDACTED]" },
+          {
+            kind: "Error",
+            message: "socket closed for [REDACTED]",
+            source_code: "ECONNRESET",
+          },
+        ],
+      });
+      expect(JSON.stringify(lines)).not.toContain(held);
+    });
+
+    test("the errors a group of them holds are masked through the scrubbing wrapper", () => {
+      const { lines, logger } = recorded();
+      const held = "wep_egress-token-one";
+      const scrubbed = scrubbingLogger(
+        logger,
+        () => new SecretScrubber([held]),
+      );
+
+      scrubbed.error("worker.failed", {
+        error: new AggregateError(
+          [new Error(`first for ${held}`), new TypeError(`second for ${held}`)],
+          "every address failed",
+        ),
+      });
+
+      expect(lines[0]?.error).toMatchObject({
+        message: "every address failed",
+        causes: [
+          { kind: "Error", message: "first for [REDACTED]" },
+          { kind: "TypeError", message: "second for [REDACTED]" },
+        ],
+      });
+      expect(JSON.stringify(lines)).not.toContain(held);
+    });
+
+    test("one whose name and message are no text still leaves its line", () => {
+      const { lines, logger } = recorded();
+      const scrubbed = scrubbingLogger(logger, () => new SecretScrubber([]));
+
+      scrubbed.error("worker.failed", {
+        error: Object.assign(new Error("replaced"), { name: 7, message: null }),
+      });
+
+      expect(lines[0]).toMatchObject({
+        event: "worker.failed",
+        error: { kind: "7", message: "null" },
+      });
+    });
+
     describe("through the scrubbing wrapper at debug", () => {
       const held = ["wep_egress-token-one", "wln_nonce-one"];
       function wrapped() {
@@ -206,7 +286,7 @@ describe("the worker's console log", () => {
 
         expect(lines[0]?.error).toMatchObject({
           kind: "PushError [REDACTED] Bearer [REDACTED]",
-          code: "E_[REDACTED] Bearer [REDACTED]",
+          source_code: "E_[REDACTED] Bearer [REDACTED]",
         });
         const text = JSON.stringify(lines);
         expect(text).not.toContain(held[0] as string);

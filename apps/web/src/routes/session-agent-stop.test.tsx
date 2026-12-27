@@ -213,6 +213,33 @@ describe("세션 화면의 긴급 정지 띠", () => {
     }
   });
 
+  test("다시 켠 뒤에도 보기만 할 수 있는 사람에게는 [다시 시작]이 까닭과 함께 꺼진다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer().routes,
+        session({
+          agent_emergency_stop: STOPPED,
+          controllable: true,
+          view_only: true,
+        }),
+      ),
+    );
+    const band = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-status=agent-on-again]",
+      );
+      if (!found) throw new Error("no band yet");
+      return found;
+    });
+    const resume = within(band).getByRole("button", { name: "다시 시작" });
+    expect(resume.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.getElementById(resume.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("보기만 할 수 있습니다. 새 세션을 시작하세요.");
+  });
+
   test("the emergency stop band holds a disabled restart and its long note sits under the composer", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
@@ -538,6 +565,176 @@ describe("세션 화면의 긴급 정지 띠", () => {
         "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
       ),
     ).toBeNull();
+  });
+
+  test.each([
+    [
+      { name: "결제-운영", is_private: false },
+      "paused",
+      "#결제-운영 채널에서 에이전트가 긴급 정지되어 이 세션이 멈췄습니다.",
+      "채널의 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+    ],
+    [
+      { name: null, is_private: true },
+      "active",
+      "비공개 채널에서 에이전트가 긴급 정지되어 이 세션이 멈췄습니다.",
+      "채널의 긴급 정지를 풀면 바로 새 글을 보낼 수 있습니다.",
+    ],
+  ] as const)(
+    "채널 긴급 정지가 잡은 세션(%j, %s): 띠가 어느 채널인지 말하고, [다시 시작]이 꺼진다",
+    async (channel, admission_state, title, way) => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        routes(
+          agentServer().routes,
+          session({
+            admission_state,
+            pause_reason:
+              admission_state === "paused" ? "emergency_stopped" : null,
+            emergency_stopped: true,
+            emergency_stop_binding_id: crypto.randomUUID(),
+            emergency_stop_channel: channel,
+            emergency_stop_channel_only: true,
+          }),
+        ),
+      );
+      const band = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-status=channel-emergency-stopped]",
+        );
+        if (!found) throw new Error("no band yet");
+        return found;
+      });
+      expect(band.textContent).toBe(`${title}${way}`);
+      for (const button of screen.queryAllByRole("button", {
+        name: /다시 시작|새로 시작/,
+      })) {
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+      }
+      expect(screen.queryByText("에이전트가 긴급 정지됨")).toBeNull();
+    },
+  );
+
+  const heldInChannel = {
+    emergency_stopped: true,
+    emergency_stop_channel: { name: "결제-운영", is_private: false },
+  };
+
+  test("에이전트 전체도 멈춰 있으면 채널 띠 대신 에이전트 정지 띠가 있다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer({ emergencyStop: STOPPED }).routes,
+        session(heldInChannel),
+      ),
+    );
+    await screen.findByText(
+      "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+    );
+    expect(
+      document.querySelectorAll("[data-status=channel-emergency-stopped]")
+        .length,
+    ).toBe(0);
+  });
+
+  test.each([
+    ["다른 정지도 잡고 있으면", "paused", false, false, "channel", "others"],
+    [
+      "다른 정지도 잡고 있으면(저장본 없음)",
+      "active",
+      false,
+      false,
+      "channel",
+      "othersOpen",
+    ],
+    [
+      "볼 수 없는 에이전트도 멈춰 있으면",
+      "paused",
+      true,
+      false,
+      "agent",
+      "agent",
+    ],
+    [
+      "볼 수 없는 에이전트가 다시 켜져 채널 정지만 남으면",
+      "paused",
+      true,
+      true,
+      "channel",
+      "way",
+    ],
+  ] as const)(
+    "%s(%s) 띠가 채널 정지만 풀면 된다고 말하는 것은 그 정지만 남았을 때다",
+    async (_name, admission_state, unread, only, whose, says) => {
+      const ways = {
+        others: agentEmergencyStopKo["agent.estop.channelOthers"],
+        othersOpen: agentEmergencyStopKo["agent.estop.channelOthersOpen"],
+        way: agentEmergencyStopKo["agent.estop.channelOff"],
+        agent: agentEmergencyStopKo["agent.estop.noticeText"],
+      };
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        routes(
+          agentServer().routes,
+          session({
+            ...heldInChannel,
+            admission_state,
+            pause_reason:
+              admission_state === "paused" ? "emergency_stopped" : null,
+            emergency_stop_binding_id: crypto.randomUUID(),
+            emergency_stop_channel_only: only,
+            ...(unread
+              ? {
+                  agent: null,
+                  agent_emergency_stop: {
+                    stopped_at: AT,
+                    stopped_by: null,
+                    reason: null,
+                  },
+                }
+              : {}),
+          }),
+        ),
+      );
+      const band = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-slot=session-stop-band]",
+        );
+        if (!found) throw new Error("no band yet");
+        return found;
+      });
+      const text = band.textContent ?? "";
+      expect(text.includes("#결제-운영")).toBe(whose === "channel");
+      for (const [way, words] of Object.entries(ways)) {
+        expect([way, text.includes(words)]).toEqual([way, way === says]);
+      }
+      expect(text).not.toContain(
+        agentEmergencyStopKo["agent.estop.channelOffOpen"],
+      );
+    },
+  );
+
+  test("끝난 세션에는 채널 정지 띠가 없다", async () => {
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer().routes,
+        session({
+          ...heldInChannel,
+          admission_state: "closed",
+          pause_reason: null,
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === `/v1/agents/${AGENT_ID}`),
+      ).toBe(true),
+    );
+    expect(
+      document.querySelectorAll("[data-status=channel-emergency-stopped]")
+        .length,
+    ).toBe(0);
   });
 
   test.each([

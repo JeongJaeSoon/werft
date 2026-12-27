@@ -24,6 +24,7 @@ import {
   type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
+  type SharedChannelsSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
@@ -160,6 +161,14 @@ const channelReading: ChannelReadingSettingStore = {
   },
 };
 
+const sharedChannelsWrites: unknown[] = [];
+const sharedChannels: SharedChannelsSettingStore = {
+  async setSharedChannels({ workspaceId, setting }) {
+    sharedChannelsWrites.push({ workspaceId, setting });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -215,6 +224,7 @@ const app = createApiApp({
       publicWebRead,
       newAgentPackages,
       channelReading,
+      sharedChannels,
       personalMcpReview,
     }),
 });
@@ -915,6 +925,50 @@ test("[보안] only an admin sets how the workspace's agents read Slack channels
   expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
 });
 
+test("only an admin sets what agents do in channels shared with another organization, naming each switch", async () => {
+  sharedChannelsWrites.length = 0;
+  const setting = {
+    shared_channel_calls: true,
+    shared_channel_tools: true,
+    shared_channel_files: false,
+  };
+  const set = (
+    headers: Record<string, string>,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) =>
+    app.request(`/v1/workspaces/${workspaceId}/shared-channels`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const admin = { Cookie: cookieFor("admin") };
+  const refusals = [
+    // Refused before the body is read.
+    await set({ Cookie: cookieFor("member") }, "not json"),
+    await set({ Authorization: `Bearer ${key.plaintext}` }, setting),
+    await set({}, setting),
+    await set(admin, setting, OTHER_WORKSPACE),
+    await set(admin, { shared_channel_tools: true }),
+    await set(admin, { ...setting, shared_channel_calls: "yes" }),
+    await set(admin, `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+  ];
+  expect(refusals.map(({ status }) => status)).toEqual([
+    403, 403, 401, 404, 400, 400, 413,
+  ]);
+  expect(sharedChannelsWrites).toEqual([]);
+
+  expect(await (await set(admin, setting)).json()).toEqual({
+    ...setting,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(sharedChannelsWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -979,7 +1033,7 @@ test("a member or an API key is refused the review switch before the body is rea
   expect(reviewWrites).toEqual([]);
 });
 
-test("an API key is refused the review switch even by a policy that allows it, so the actor stays a person", async () => {
+test("an API key is refused the review switch and the shared channels' even by a policy that allows it, so the actor stays a person", async () => {
   const allowing: AuthorizationPolicy = {
     authorize: async () => ({
       outcome: "allow",
@@ -1004,27 +1058,42 @@ test("an API key is refused the review switch even by a policy that allows it, s
         publicWebRead,
         newAgentPackages,
         channelReading,
+        sharedChannels,
         personalMcpReview,
       }),
   });
   reviewAll.set(WORKSPACE, false);
   reviewWrites.length = 0;
-  const response = await permissive.request(
-    `/v1/workspaces/${WORKSPACE}/personal-mcp-review`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key.plaintext}`,
-        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-        "Content-Type": "application/json",
+  sharedChannelsWrites.length = 0;
+  for (const [path, body] of [
+    ["personal-mcp-review", { personal_mcp_review_all: true }],
+    [
+      "shared-channels",
+      {
+        shared_channel_calls: true,
+        shared_channel_tools: true,
+        shared_channel_files: true,
       },
-      body: JSON.stringify({ personal_mcp_review_all: true }),
-    },
-  );
-  expect(response.status).toBe(403);
-  expect(await errorCode(response)).toBe("FORBIDDEN");
+    ],
+  ] as const) {
+    const response = await permissive.request(
+      `/v1/workspaces/${WORKSPACE}/${path}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key.plaintext}`,
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe("FORBIDDEN");
+  }
   expect(reviewAll.get(WORKSPACE)).toBe(false);
   expect(reviewWrites).toEqual([]);
+  expect(sharedChannelsWrites).toEqual([]);
 });
 
 test("the review switch takes a boolean and nothing else", async () => {

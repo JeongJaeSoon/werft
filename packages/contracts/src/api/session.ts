@@ -897,6 +897,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
   }),
+  emergency_stop_channel: slackStartChannelSchema.nullable().optional().meta({
+    description:
+      "The Slack channel whose emergency stop holds the session, the one `emergency_stop_binding_id` is of. `name` is told as `slack_channel`'s is: a private channel's only to a caller who is a member of it now, otherwise null with `is_private` true. Null when no channel's stop holds the session. Absent from a server older than the field.",
+  }),
+  emergency_stop_channel_only: z.boolean().nullable().optional().meta({
+    description:
+      "Whether that channel's emergency stop is all that holds the session, so that lifting it is enough. False while another channel's stop, its agent's or the workspace's holds it too. Null when no channel's stop holds the session. Absent from a server older than the field.",
+  }),
   emergency_stopped: z.boolean().optional().meta({
     description:
       "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
@@ -1021,7 +1029,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   controllable: z.boolean().optional().meta({
     description:
-      "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
+      "Whether the caller may pause, resume, restart, terminate, close or recover the session now; with `view_only` true, only whether they may interrupt, pause, terminate or close it. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
+  }),
+  view_only: z.boolean().optional().meta({
+    description:
+      "Whether the caller may only view the session: it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. Whoever may answer its pending requests still may. Absent from a server older than the field.",
   }),
   reads_only: z.boolean().optional().meta({
     description:

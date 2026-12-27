@@ -1,7 +1,8 @@
 import type { WorkerFence } from "@werft-ai/platform";
-import { and, eq, isNotNull, max, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, max, ne, sql } from "drizzle-orm";
+import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { events } from "../schema.ts";
+import { events, turns } from "../schema.ts";
 
 function ownEvents(fence: WorkerFence) {
   return and(
@@ -56,6 +57,32 @@ export async function turnWroteEvents(tx: Database, turnRowId: number) {
     )
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * The turn an event for no turn belongs to: the last this attempt ended,
+ * while it has none open. Never another attempt's turn: an attempt that has
+ * ended none of its own leaves its events on no turn, as before.
+ */
+export async function turnEndedLastBy(
+  tx: Database,
+  fence: WorkerFence,
+): Promise<number | null> {
+  const [last] = await tx
+    .select({ id: turns.id, status: turns.status })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, fence.sessionId),
+        eq(turns.attemptId, fence.attemptId),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  if (last === undefined || OPEN_TURN_STATUSES.includes(last.status)) {
+    return null;
+  }
+  return last.id;
 }
 
 export async function contiguousThrough(

@@ -265,10 +265,11 @@ describe("a task proposal's post in the card settle pass", () => {
           dedupeKey: "look_around_proposal:proposal-1",
           body: { text: WORDS, locale: "ko", looked_at: ["C0A", "C0B"] },
         },
-        channelPlace: async (_token, id) =>
-          id === "C0A"
-            ? { kind: "public_channel", sharing: "internal" }
-            : { kind: "private_channel", sharing: "internal" },
+        channelPlace: async (_token, id) => ({
+          kind: id === "C0A" ? "public_channel" : "private_channel",
+          sharing: "internal",
+          organizations: [],
+        }),
       });
       const [, , input] = calls[0] as [string, string, { blocks: unknown[] }];
       expect(input.blocks[1]).toEqual({

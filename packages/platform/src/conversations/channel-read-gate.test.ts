@@ -137,8 +137,10 @@ function setup() {
       outsidersIn: async () => state.outsiders,
       publicChannel: async () => state.unjoined,
     },
-    sharingNow: async () => state.there,
-    sharingOf: async () => state.here,
+    // Being called in a shared channel is not telling it what is said elsewhere.
+    sharingNow: async (_channel, use) =>
+      use === "call" ? "internal" : state.there,
+    sharingOf: async (_turn, use) => (use === "call" ? "internal" : state.here),
   });
   const inDm = () => {
     turn.place = { kind: "dm", personUserId: userId };

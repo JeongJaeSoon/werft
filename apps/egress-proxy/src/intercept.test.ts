@@ -9,6 +9,7 @@ import {
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import { mint } from "@werft-ai/system/wire-values";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
 import { createConnectionRequests } from "./connection-request.ts";
 import {
@@ -59,7 +60,7 @@ const egress = testAuthority("test egress authority");
 const roots = testAuthority("test public root");
 const site = roots.server("api.example.com");
 
-const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+const token = mint("egressTraceId");
 const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
 
 const READ_ONLY = {
@@ -685,6 +686,44 @@ describe("a tunnel to an API connection's address", () => {
       hanging.stop();
       silentUpstream.stop(true);
       await ends.stop();
+    }
+  });
+
+  test("a request the proxy failed on is answered though its end cannot be told", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", request_id: "row-1", headers: {} },
+    });
+    const told: string[] = [];
+    const through = await startProxy({
+      logger: {
+        ...recording,
+        info(message, fields) {
+          if (message === "Egress allowed") throw new Error("no stdout");
+          recording.info(message, fields);
+        },
+      },
+      ends: {
+        open: () => ({
+          sent() {},
+          received() {},
+          answered() {},
+          end(reason) {
+            told.push(reason);
+            if (reason === "upstream_failed") throw new Error("no stdout");
+          },
+        }),
+      },
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, get("/v1/items"));
+      expect(answer).toStartWith("HTTP/1.1 502 ");
+      expect(told[0]).toBe("upstream_failed");
+      socket.destroy();
+    } finally {
+      through.stop();
     }
   });
 

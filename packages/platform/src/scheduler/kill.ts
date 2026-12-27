@@ -5,7 +5,6 @@ import {
 } from "../workers/ports/worker-unit-of-work.ts";
 import {
   fieldsOf,
-  messageOf,
   type PassWith,
   refOf,
   resourceRefOf,
@@ -130,7 +129,7 @@ export async function kill(
     summary.killFailed.push(ref);
     logger.error("Killing execution failed; intent kept for retry", {
       ...fieldsOf(ref),
-      error: messageOf(error),
+      error,
       session_id: execution.sessionId,
     });
     return;

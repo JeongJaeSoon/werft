@@ -70,7 +70,8 @@ async function made(): Promise<World> {
   await db.execute(sql`DELETE FROM surface_bindings`);
   await db.execute(sql`DELETE FROM slack_apps`);
   await db.execute(sql`UPDATE slack_installations SET app_id = id::text`);
-  return { ...at, ...(await followUpPlace(db, at)) };
+  // `waitWorld` published the agent.
+  return { ...at, ...(await followUpPlace(db, at, { unpublished: true })) };
 }
 
 beforeEach(async () => {

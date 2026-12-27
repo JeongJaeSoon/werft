@@ -72,7 +72,9 @@ export async function threadHandoffs(w: WokenTurnWorld) {
       catalog: testCatalog(),
       runtimes: TEST_RUNTIMES,
     }),
-    sharingOf: async () => now.sharing,
+    // The agent may be called in a shared channel, and hands nothing on there.
+    sharingOf: async (_turn, use) =>
+      use === "hand_off" ? now.sharing : "internal",
     channelReads: { standing: async () => ({ ...now.reads, found: null }) },
     carriedAuthors: async () => [],
   });

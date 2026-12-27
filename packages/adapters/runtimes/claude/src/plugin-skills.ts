@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CodedError } from "@werft-ai/runtime-core";
 import type { RuntimePlugin } from "./config.ts";
 
-export class PluginTreeError extends Error {
+export class PluginTreeError extends CodedError {
   constructor(message: string) {
-    super(message);
-    this.name = "PluginTreeError";
+    super("EXTENSION_INVALID", message);
   }
 }
 
@@ -70,9 +70,7 @@ export function skillSetDifference(
 }
 
 /** A start the engine's skill set does not match; the session fails, no tool having run. */
-export class SkillSetMismatchError extends Error {
-  readonly code = "skill_set_mismatch";
-
+export class SkillSetMismatchError extends CodedError {
   constructor(list: string, difference: SkillSetDifference) {
     const parts = [
       ...(difference.missing.length === 0
@@ -83,9 +81,9 @@ export class SkillSetMismatchError extends Error {
         : [`not attached ${difference.extra.join(", ")}`]),
     ];
     super(
+      "EXTENSION_INVALID",
       `skill_set_mismatch: the engine's ${list} differ from the session's skills (${parts.join("; ")})`,
     );
-    this.name = "SkillSetMismatchError";
   }
 }
 

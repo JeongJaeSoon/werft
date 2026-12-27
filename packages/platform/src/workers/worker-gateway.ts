@@ -55,7 +55,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
-  githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
@@ -196,6 +195,11 @@ import {
 } from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
+  type ConnectedToolsRefusal,
+  githubRefused,
+  requireConnectedTools,
+} from "./github-refusals.ts";
+import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
@@ -229,6 +233,7 @@ import {
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
 import {
+  allowCheckInputOf,
   pendingControlResponseOf,
   pollPendingControl,
   quietAnswer,
@@ -271,6 +276,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import { turnTold } from "./turn-told.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
@@ -423,7 +429,6 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
     503,
     "BACKEND_UNAVAILABLE",
     `${what} could not be read`,
-    true,
   );
   error.cause = cause;
   return error;
@@ -518,6 +523,8 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
+    // Absent, a turn is told nothing of the time.
+    clockNote?: (sessionId: string, turnId: string) => Promise<string>;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -533,6 +540,8 @@ export function createWorkerGateway(
       store: GitHubPackagesStore;
       upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
     };
+    // Absent, no channel keeps GitHub's credential from an attempt.
+    connectedToolsRefusal?: ConnectedToolsRefusal;
     // Absent, a session keeps the title cut from its first message.
     titles?: { store: SessionTitleStore; titler: SessionTitler };
     // Absent, a metered call's token is refused like any unknown one. A gate
@@ -1122,7 +1131,6 @@ export function createWorkerGateway(
         503,
         "BACKEND_UNAVAILABLE",
         "The session's connection, model or repository is not in this host's catalog",
-        true,
       );
     }
     // The provider token is held to the session's spec: a session whose spec
@@ -1142,7 +1150,6 @@ export function createWorkerGateway(
         503,
         "BACKEND_UNAVAILABLE",
         "A workspace MCP server of the session has the name of another of its MCP servers",
-        true,
       );
     }
     const [first] = claimed;
@@ -1226,17 +1233,6 @@ export function createWorkerGateway(
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
 
-  function githubRefused(error: GitHubGateError): never {
-    throw new WorkerGatewayError(
-      githubRefusalStatus(error.reasonCode),
-      "GITHUB_REFUSED",
-      `GitHub work refused: ${error.reasonCode}`,
-      false,
-      undefined,
-      error.reasonCode,
-    );
-  }
-
   const accessed = egressAccessRecorder(deps.recordEgressAccess);
 
   // Another repository is reached only with the gate's own token: the gate
@@ -1255,7 +1251,7 @@ export function createWorkerGateway(
         repositoryId,
       });
     } catch (error) {
-      if (error instanceof GitHubGateError) githubRefused(error);
+      if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
       forgeUnavailable();
     }
     const entry = own(catalog.repositories, repositoryId);
@@ -1474,7 +1470,6 @@ export function createWorkerGateway(
         403,
         "FORBIDDEN",
         "The turn this token's attempt was running was stopped",
-        false,
         undefined,
         EGRESS_TURN_STOPPED_REASON,
       );
@@ -1487,7 +1482,6 @@ export function createWorkerGateway(
         stopped
           ? WORKSPACE_STOPPED_MESSAGE
           : "The attempt this token belongs to no longer owns its session",
-        false,
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
       );
@@ -1558,14 +1552,9 @@ export function createWorkerGateway(
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
-      requirePending().sessionAllowAtomic({
-        fence,
-        grantRequestId: request.request_id,
-        turnId: request.turn_id,
-        allow: request.allow,
-        inputHash: request.input_hash,
-        ...(olderWorker ? { olderWorker: true as const } : {}),
-      });
+      requirePending().sessionAllowAtomic(
+        allowCheckInputOf(fence, request, olderWorker),
+      );
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
@@ -1696,19 +1685,20 @@ export function createWorkerGateway(
             404,
             "NOT_FOUND",
             "No session is waiting in this partition",
-            true,
             undefined,
             // A worker started ahead is told to ask on.
             result.outcome === "waits_for_session"
               ? WAITS_FOR_SESSION_REASON
               : undefined,
+            undefined,
+            undefined,
+            result.outcome,
           );
         case "connection_unavailable":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
             "The session's connection, model or repository is not in this host's catalog",
-            true,
           );
         // Not retryable: the session is no longer waiting for a worker, and
         // the one that asked has nothing to do but leave.
@@ -1737,7 +1727,6 @@ export function createWorkerGateway(
             503,
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
-            true,
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -1746,7 +1735,6 @@ export function createWorkerGateway(
             409,
             "LAUNCH_FAILED",
             `This worker's image does not run the ${result.assumed.engine} sdk ${result.assumed.sdkVersion} cli ${result.assumed.cliVersion} digest scheme ${result.assumed.profileDigestScheme} its launch was configured for; the image is refused until its configured runtime is corrected`,
-            false,
             undefined,
             "worker_image_mismatch",
           );
@@ -2035,7 +2023,7 @@ export function createWorkerGateway(
         );
       }
       if (decision.kind === "unavailable") {
-        throw unanswerable(decision.message, decision.reasonCode, true);
+        throw unanswerable(decision.message, decision.reasonCode);
       }
       if (decision.kind === "refused") throw mcpRefused(decision);
       return {
@@ -2087,6 +2075,8 @@ export function createWorkerGateway(
             "GitHub Packages are not served here",
           );
         }
+        const refusalOf = deps.connectedToolsRefusal;
+        await requireConnectedTools(refusalOf, result, "packages");
         const decision = await decideGitHubPackages({
           sessionId: result.sessionId,
           attemptId: result.attemptId,
@@ -2100,7 +2090,6 @@ export function createWorkerGateway(
             403,
             "FORBIDDEN",
             `GitHub Packages request refused: ${decision.reason}`,
-            false,
             decision.receiptId ?? undefined,
             decision.reason,
           );
@@ -2117,7 +2106,6 @@ export function createWorkerGateway(
           403,
           "FORBIDDEN",
           "The public package registries are off for this session's agent",
-          false,
           undefined,
           EGRESS_PACKAGES_OFF_REASON,
           undefined,
@@ -2257,6 +2245,8 @@ export function createWorkerGateway(
           ),
         );
       }
+      const refusalOf = deps.connectedToolsRefusal;
+      await requireConnectedTools(refusalOf, result, "repository");
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
@@ -2298,7 +2288,7 @@ export function createWorkerGateway(
       } catch (error) {
         // The proxy hands git only a refusal; the session's receipt (the
         // gate's) carries the reason for the person reading the session.
-        if (error instanceof GitHubGateError) githubRefused(error);
+        if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
         forgeUnavailable();
       }
@@ -2564,12 +2554,6 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
-              const files = result.input
-                ? await deps.sessionFiles?.upToTurn(
-                    fence.sessionId as SessionId,
-                    Number(result.input.turnId),
-                  )
-                : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
@@ -2589,14 +2573,13 @@ export function createWorkerGateway(
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
-                      memory_access: result.input.memoryAccess,
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
-                      ...(files?.length ? { files } : {}),
+                      ...(await turnTold(deps, fence.sessionId, result.input)),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

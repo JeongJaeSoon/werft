@@ -2,7 +2,6 @@ import {
   createPostgresCodeChannelStore,
   createPostgresHandoffLineStore,
 } from "@werft-ai/db";
-import { messageOf } from "@werft-ai/platform";
 import type { wireAuthorization } from "../wiring/authorization.ts";
 import {
   slackOutboxSharing,
@@ -57,7 +56,7 @@ export async function slackCodeChannelStep(
       logger.info("Slack code channels pass", did);
     }
   } catch (error) {
-    logger.warn("Slack code channels pass failed", { error: messageOf(error) });
+    logger.warn("Slack code channels pass failed", { error });
   } finally {
     over.abort();
   }

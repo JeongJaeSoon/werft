@@ -6,7 +6,7 @@ import {
   type AttachedEnvironmentRequest,
   type AttachedEnvironmentResponse,
   allowCheckResponseSchema,
-  apiErrorResponseSchema,
+  apiErrorResponseReadSchema,
   appendEventsResponseSchema,
   attachedEnvironmentResponseSchema,
   type BootstrapClaimRequest,
@@ -114,6 +114,7 @@ const REFUSABLE_CAPABILITIES = [
   "classifier_park",
   "repository_instructions",
   "agent_memory",
+  "agent_memory_folders",
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",
@@ -126,6 +127,7 @@ const REFUSABLE_CAPABILITIES = [
   "session_shell_environment",
   "file_check",
   "attached_environment",
+  "grant_folder",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -559,6 +561,17 @@ export function isTransientStatus(status: number): boolean {
   return status >= 500 || status === 429;
 }
 
+/**
+ * The API error a refusal's body holds, whatever its code; null when it holds
+ * none. Without the server's own `retryable`, the status tells.
+ */
+export function readApiError(status: number, payload: unknown) {
+  const parsed = apiErrorResponseReadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  const { retryable = isTransientStatus(status), ...error } = parsed.data.error;
+  return { ...error, retryable };
+}
+
 function failure(
   path: string,
   status: number,
@@ -566,8 +579,8 @@ function failure(
   method = "POST",
   body = "",
 ): WorkerGatewayRequestError {
-  const parsed = apiErrorResponseSchema.safeParse(payload);
-  if (!parsed.success) {
+  const error = readApiError(status, payload);
+  if (error === null) {
     // Not the gateway's answer. A proxy on the way says why in plain text
     // (`egress denied: destination is not allowlisted`), and this message is
     // the only place that reason shows.
@@ -584,7 +597,7 @@ function failure(
       isTransientStatus(status),
     );
   }
-  const { code, message: detail, retryable, details } = parsed.data.error;
+  const { code, message: detail, retryable, details } = error;
   return new WorkerGatewayRequestError(
     status,
     code,

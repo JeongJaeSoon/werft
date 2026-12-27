@@ -224,7 +224,13 @@ export const routineSchema = z
         "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
     }),
     paused_reason: z
-      .enum(["person", "misses", "ignored", "managing_team_changed"])
+      .enum([
+        "person",
+        "misses",
+        "ignored",
+        "managing_team_changed",
+        "channel_shared",
+      ])
       .nullable(),
     held_reason: z
       .enum(["guest_instructions", "writer_unconfirmed"])

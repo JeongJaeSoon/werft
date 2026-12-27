@@ -36,7 +36,7 @@ import {
   unfinishedTurnMark,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { linkMovable } from "./code-channel-links.ts";
 import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
@@ -191,7 +191,8 @@ export async function progressDue(
   const link = expression(sql`session_links.id`);
   const row = sessionAlias("sessions");
   const rows = rowsOf<DueRow>(
-    await db.execute(sql`
+    await withoutJit(db, (tx) =>
+      tx.execute(sql`
       SELECT * FROM (
         SELECT
           session_links.id AS session_link_id,
@@ -211,6 +212,16 @@ export async function progressDue(
           -- (closeFinishedLinks), and takes no update after.
           CASE WHEN last.dedupe_key IS NULL AND (${sessionClosed(row)}
             OR ${personStopMark(session)} IS NOT NULL) THEN NULL
+          -- Nor of what an emergency stop held, once it is over: work that
+          -- goes on then is told anew.
+          WHEN (last.stopped OR ${row}.pause_reason = ${TURN_EMERGENCY_STOPPED_REASON})
+            AND NOT ${sessionClosed(row)}
+            AND coalesce(${sessionHoldMark(row, session)}, ${personStopMark(session)}) IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM ${slackOutbox} up
+              WHERE up.installation_id = session_links.installation_id
+                AND up.progress_key = 'progress:' || session_links.id
+                AND up.status IN ('sent', 'sending')) THEN NULL
           ELSE coalesce(
             CASE WHEN ${sessionClosed(row)} THEN 'closed:' || (
               ${lastTurnSequence(session, "ct")}
@@ -251,6 +262,7 @@ export async function progressDue(
           SELECT o.dedupe_key,
             -- A source was deleted before it went: said again without the note.
             o.status = 'voided_by_delete' AS again,
+            o.error_code = ${TURN_EMERGENCY_STOPPED_REASON} AS stopped,
             (
             SELECT count(*) FROM ${slackOutbox} c
             WHERE c.installation_id = session_links.installation_id
@@ -284,9 +296,12 @@ export async function progressDue(
           WHERE cl.installation_id = due.installation_id
             AND cl.progress_key = 'progress:' || due.session_link_id
             AND cl.dedupe_key LIKE 'progress:%:closed:%'))
-      ORDER BY due.session_link_id
+      -- A stop changes every thread at once: those last shown at work go first.
+      ORDER BY coalesce(split_part(due.last_key, ':', 4) = 'idle', false),
+        due.session_link_id
       LIMIT ${limit}
     `),
+    ),
   );
   const due: SurfaceProgressDue[] = [];
   for (const found of rows) {

@@ -17,7 +17,6 @@ import {
   type CodeChannelToTell,
   codeChannelKeys,
   type HandoffLineStore,
-  messageOf,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import type { SlackCodeChannelApi } from "./slack-code-channel-api.ts";
@@ -155,7 +154,7 @@ export function createSlackCodeChannelPass(
     ...("sessionId" in row && { session_id: row.sessionId }),
     ...(error instanceof SlackApiError
       ? { method: error.method, code: error.code, details: error.details }
-      : { error: messageOf(error) }),
+      : { error }),
   });
 
   async function open(row: CodeChannelToOpen): Promise<void> {
@@ -405,6 +404,7 @@ export function createSlackCodeChannelPass(
     // It says what the session did, so who reads there is judged as for its
     // answers, whatever kind of channel the work came from.
     const may =
+      (await deps.sharingOf(row, "tools")) === "internal" &&
       (await deps.codeChannels.ofLink(row.linkId)) === "yes" &&
       (row.told === null || (await mayTell(row.told)) === "yes");
     if (!may) return store.retry(row.id, PULL_REQUEST_AGAIN_MS);
