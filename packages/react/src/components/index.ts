@@ -3,6 +3,7 @@ export { MoreLink } from "@werft-ai/ui";
 export {
   AgentFace,
   type AgentFaceProps,
+  AgentFigure,
   type FacedAgent,
 } from "./agent-face.tsx";
 export {
@@ -290,6 +291,7 @@ export {
   StageIndicator,
   type StageIndicatorProps,
 } from "./session/stage-indicator.tsx";
+export { TalkState, type TalkStateProps } from "./session/talk-state.tsx";
 export {
   Timeline,
   type TimelineEntry,

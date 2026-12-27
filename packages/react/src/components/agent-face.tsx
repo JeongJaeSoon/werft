@@ -7,7 +7,10 @@ import {
   avatarInitials,
   CHARACTER_COLORS,
   CHARACTER_KINDS,
+  CharacterFigure,
+  type CharacterState,
   CharacterTile,
+  cn,
 } from "@werft-ai/ui";
 import type { JSX } from "react";
 
@@ -27,52 +30,72 @@ export interface AgentFaceProps {
   readonly className?: string | undefined;
 }
 
-/**
- * An agent beside its name, wherever one is named. An answer that carries no
- * character takes it from the list of agents the host has already read; this
- * never reads that list itself. Two letters stand in for an agent the list
- * does not have, or a character newer than this build.
- */
-export function AgentFace(props: AgentFaceProps): JSX.Element {
-  const client = useOptionalWerft()?.client;
-  return props.agent.character || !client ? (
-    <Face {...props} character={props.agent.character} />
-  ) : (
-    <LookedUpFace {...props} client={client} />
-  );
-}
+type Draw = (character: AgentCharacter | undefined) => JSX.Element;
 
-function LookedUpFace({
-  client,
-  ...props
-}: AgentFaceProps & { readonly client: ApiClient }) {
-  const { id, name } = props.agent;
-  const agents = useQuery({ ...agentsQuery(client), enabled: false }).data;
-  const found = agents?.items.filter((one) =>
-    id ? one.id === id : one.name === name,
-  );
-  // Two agents of one name: neither's character says which this is.
+/**
+ * An agent beside its name, wherever one is named. Two letters stand in for
+ * an agent whose character is not known.
+ */
+export function AgentFace({
+  agent,
+  size = "default",
+  className,
+}: AgentFaceProps): JSX.Element {
   return (
-    <Face
-      {...props}
-      character={found?.length === 1 ? found[0]?.character : undefined}
+    <Drawn
+      agent={agent}
+      draw={(character) =>
+        character ? (
+          <CharacterTile
+            character={character}
+            size={size}
+            className={className}
+          />
+        ) : (
+          <Letters agent={agent} size={size} className={className} />
+        )
+      }
     />
   );
 }
 
-function Face({
+/**
+ * The agent itself, large and without a tile, moving by what it is at: beside
+ * the name its conversation is headed with, and under the last message.
+ */
+export function AgentFigure({
   agent,
-  size = "default",
+  state,
   className,
-  character,
-}: AgentFaceProps & { readonly character: AgentCharacter | undefined }) {
-  const drawn =
-    character &&
-    CHARACTER_KINDS.includes(character.kind) &&
-    Object.hasOwn(CHARACTER_COLORS, character.color);
-  return drawn ? (
-    <CharacterTile character={character} size={size} className={className} />
-  ) : (
+}: {
+  readonly agent: FacedAgent;
+  readonly state?: CharacterState | undefined;
+  readonly className?: string | undefined;
+}): JSX.Element {
+  return (
+    <Drawn
+      agent={agent}
+      draw={(character) =>
+        character ? (
+          <CharacterFigure
+            character={character}
+            state={state}
+            className={className}
+          />
+        ) : (
+          <Letters
+            agent={agent}
+            size="lg"
+            className={cn("self-center", className)}
+          />
+        )
+      }
+    />
+  );
+}
+
+function Letters({ agent, size, className }: AgentFaceProps) {
+  return (
     <Avatar
       shape="square"
       size={size}
@@ -81,3 +104,48 @@ function Face({
     />
   );
 }
+
+/**
+ * Hands over the character to draw. An answer that carries none takes it from
+ * the list of agents the host has already read; this never reads that list
+ * itself. There is none for an agent the list does not have, or for a
+ * character newer than this build.
+ */
+function Drawn({
+  agent,
+  draw,
+}: {
+  readonly agent: FacedAgent;
+  readonly draw: Draw;
+}) {
+  const client = useOptionalWerft()?.client;
+  return agent.character || !client ? (
+    draw(known(agent.character))
+  ) : (
+    <LookedUp agent={agent} client={client} draw={draw} />
+  );
+}
+
+function LookedUp({
+  agent: { id, name },
+  client,
+  draw,
+}: {
+  readonly agent: FacedAgent;
+  readonly client: ApiClient;
+  readonly draw: Draw;
+}) {
+  const agents = useQuery({ ...agentsQuery(client), enabled: false }).data;
+  const found = agents?.items.filter((one) =>
+    id ? one.id === id : one.name === name,
+  );
+  // Two agents of one name: neither's character says which this is.
+  return draw(known(found?.length === 1 ? found[0]?.character : undefined));
+}
+
+const known = (character: AgentCharacter | undefined) =>
+  character &&
+  CHARACTER_KINDS.includes(character.kind) &&
+  Object.hasOwn(CHARACTER_COLORS, character.color)
+    ? character
+    : undefined;

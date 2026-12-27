@@ -171,7 +171,7 @@ describe("my sessions (/my-sessions)", () => {
       ).toEqual([true, false]),
     );
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: /지켜보는 중\s*2/ }));
+    await user.click(screen.getByRole("tab", { name: /지켜보는 일\s*2/ }));
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
     const list = within(
@@ -363,16 +363,15 @@ describe("my sessions (/my-sessions)", () => {
     );
     expect(await screen.findByText("이 상태의 세션이 없습니다.")).toBeTruthy();
     await waitFor(() =>
-      expect(tabs()).toEqual(["전체 1", "진행 중 1", "끝남 0"]),
+      expect(tabs()).toEqual(["전체 1", "진행 중 1", "끝남"]),
     );
   });
 
-  test("the total line counts sessions and their cost", async () => {
+  test("the total line sums their cost; the pages under it count them", async () => {
     renderAt("/my-sessions", server(five()).routes);
     const foot = within(await table())
       .getAllByRole("row")
       .at(-1) as HTMLElement;
-    expect(foot.textContent).toContain("5개");
     expect(foot.textContent).toContain("비용 합계");
     expect(foot.querySelector("[data-slot=table-sum]")?.textContent).toBe(
       "$4.00",

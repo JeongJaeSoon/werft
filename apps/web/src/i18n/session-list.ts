@@ -36,7 +36,6 @@ export const sessionListKo = {
   "sessionList.admin.duration": "걸린 시간",
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
-  "sessionList.admin.pageCount": "이 쪽 {count}개",
   "sessionList.source.routine": "루틴",
   "mySessions.intro": "내가 시작한 세션입니다.",
   "mySessions.tab.ended": "끝남",
@@ -44,7 +43,6 @@ export const sessionListKo = {
   "mySessions.watching.hint":
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
   "mySessions.stopped": "사람이 볼 일",
-  "mySessions.count": "{count}개",
   "mySessions.when": "시각",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
@@ -154,7 +152,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.duration": "Duration",
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
-  "sessionList.admin.pageCount": "{count} on this page",
   "sessionList.source.routine": "Routine",
   "mySessions.intro": "Sessions you started.",
   "mySessions.tab.ended": "Ended",
@@ -162,7 +159,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "mySessions.watching.hint":
     "What agents set for themselves while working. They go on when a pull request has news or a reply they wait for comes. For a thread one said it would look at again, Werft for now only records when the time comes.",
   "mySessions.stopped": "Needs a look",
-  "mySessions.count": "Total {count}",
   "mySessions.when": "When",
   "mySessions.empty":
     "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
@@ -273,7 +269,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.duration": "所要時間",
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
-  "sessionList.admin.pageCount": "このページ {count}件",
   "sessionList.source.routine": "ルーティン",
   "mySessions.intro": "自分が開始したセッションです。",
   "mySessions.tab.ended": "終了",
@@ -281,7 +276,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "mySessions.watching.hint":
     "エージェントが作業の途中で見守ると決めたものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
   "mySessions.stopped": "人の確認が必要",
-  "mySessions.count": "{count}件",
   "mySessions.when": "日時",
   "mySessions.empty":
     "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",

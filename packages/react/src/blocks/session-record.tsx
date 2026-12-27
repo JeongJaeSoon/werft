@@ -117,6 +117,7 @@ export function SessionRecord({
   requests,
   egressDenials,
   watching,
+  alone = false,
   now,
 }: {
   readonly session: SessionDetailData;
@@ -127,6 +128,8 @@ export function SessionRecord({
   readonly egressDenials?: readonly SessionEgressDenial[] | undefined;
   /** What the session watches, as far as this reader may see. */
   readonly watching?: SessionWatching | undefined;
+  /** With no activity tab around it, it is headed with that tab's name. */
+  readonly alone?: boolean;
   readonly now: number;
 }) {
   const { t, formatMessage, locale } = useBlockText();
@@ -354,10 +357,10 @@ export function SessionRecord({
     <section
       aria-labelledby={titleId}
       data-slot="session-record"
-      className="mt-6 flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", alone ? "mt-2" : "mt-6")}
     >
       <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
-        {t("session.record.title")}
+        {t(alone ? "session.tabs.activity" : "session.record.title")}
       </h2>
       {rows.length === 0 ? (
         <Text variant="meta" className="m-0 py-2">

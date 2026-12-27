@@ -421,26 +421,32 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>대화 부품</h2>
-  <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col gap-4 p-0 [&amp;>li]:min-w-0 [&amp;>li:has(>[data-slot=chat-tool-group])]:-my-1.5">
+  <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col p-0 [&amp;>li:empty]:hidden [&amp;>li]:mt-6 [&amp;>li]:min-w-0 [&amp;>li[data-gap=near]]:mt-3 [&amp;>li[data-gap=run]]:mt-2 [&amp;>li:first-child]:mt-0">
     <li>
-      <article data-slot="chat-message" data-side="other" class="flex min-w-0 gap-3 justify-start">
-        <div class="flex min-w-0 flex-col gap-0.5 max-w-[min(680px,88%)] items-start">
-          <header class="flex flex-wrap items-baseline gap-x-2 text-caption">
-            <span class="font-medium text-control text-foreground">deploy</span>
-            <span class="text-muted-foreground">14:02</span>
-          </header>
-          <div data-slot="chat-bubble" class="w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere] whitespace-pre-wrap bg-muted text-foreground">배포 전에 확인할 것이 하나 있습니다.</div>
+      <article data-slot="chat-message" data-side="other" class="group/message relative flex min-w-0 flex-col items-start">
+        <header class="sr-only">
+          <span class="sr-only">deploy</span>
+          <span class="sr-only">14:02</span>
+        </header>
+        <div class="flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1 max-md:items-start">
+          <div data-slot="chat-bubble" class="min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere w-full text-foreground">배포 전에 확인할 것이 하나 있습니다.</div>
+          <span data-slot="chat-when" class="flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only md:absolute md:right-0 md:bg-background md:pl-2 md:-top-2">
+            <span aria-hidden="true">14:02</span>
+          </span>
         </div>
       </article>
     </li>
     <li>
-      <article data-slot="chat-message" data-side="self" class="flex min-w-0 gap-3 justify-end">
-        <div class="flex min-w-0 flex-col gap-0.5 max-w-[min(680px,88%)] items-end">
-          <header class="flex flex-wrap items-baseline gap-x-2 text-caption">
-            <span class="font-medium text-control text-foreground">나</span>
-            <span class="text-muted-foreground">14:03</span>
-          </header>
-          <div data-slot="chat-bubble" class="w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere] whitespace-pre-wrap bg-primary text-primary-foreground">진행해 주세요.</div>
+      <article data-slot="chat-message" data-side="self" class="group/message relative flex min-w-0 flex-col items-end">
+        <header class="sr-only">
+          <span class="sr-only">나</span>
+          <span class="sr-only">14:03</span>
+        </header>
+        <div class="flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1 flex-row-reverse">
+          <div data-slot="chat-bubble" class="min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere w-fit max-w-[80%] rounded-card bg-bubble px-3 py-2 text-bubble-foreground max-md:max-w-[82%]">진행해 주세요.</div>
+          <span data-slot="chat-when" class="flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only pb-1 max-md:pr-3 max-md:pb-0">
+            <span aria-hidden="true">14:03</span>
+          </span>
         </div>
       </article>
     </li>
@@ -2528,7 +2534,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
   <h2>Dialog</h2>
   <h2>DetailPanel · Sheet</h2>
   <div data-slot="detail-layout" data-beside="list" class="@container">
-    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)] @min-[70rem]:gap-x-9">
+    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @min-[70rem]:gap-x-9 @min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]">
       <ul class="m-0 list-none p-0">
         <li class="border-b">
           <button type="button" class="w-full py-3 text-left">결제 오류 재현</button>
@@ -2574,7 +2580,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </button>
   </div>
   <div data-slot="detail-layout" data-beside="chat" class="@container">
-    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 justify-between lg:grid-cols-[minmax(0,60rem)_var(--werft-layout-chat-panel-width)]">
       <p class="m-0">결제 오류를 재현했습니다. 카드 승인 단계에서 시간 초과가 납니다.</p>
       <aside data-slot="detail-panel" aria-label="세션 정보" class="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-card px-4 pb-4 shadow-card pt-1 lg:block">
         <dl data-slot="key-value-list" data-variant="list" class="m-0 flex flex-col gap-1 mt-3">

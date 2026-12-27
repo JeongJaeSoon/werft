@@ -23,6 +23,7 @@ import {
   type OutputRun,
   readOutput,
 } from "./output-lines.ts";
+import { VisibleText } from "./visible-text.tsx";
 
 /*
  * Commands, what they print and code, drawn by one part wherever they stand:
@@ -89,7 +90,9 @@ function Runs({
     <>
       {runs.map((run, index) => {
         const bold = "bold" in run && run.bold;
-        if (run.ink === undefined && !bold) return run.text;
+        // biome-ignore lint/suspicious/noArrayIndexKey: runs of one fixed text.
+        const words = <VisibleText key={index} text={run.text} />;
+        if (run.ink === undefined && !bold) return words;
         return (
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: runs of one fixed text.
@@ -99,7 +102,7 @@ function Runs({
               (bold || (strong && run.ink === "name")) && "font-semibold",
             )}
           >
-            {run.text}
+            {words}
           </span>
         );
       })}

@@ -390,10 +390,12 @@ describe("a task's closing rules and closed reason", () => {
       });
       const box = await screen.findByRole("region", { name: "닫힌 이유" });
       expect(box.textContent).toBe(line);
-      const head = await screen.findByRole("heading", { level: 1 });
-      expect(head.textContent).toContain("실패");
-      expect(head.textContent).not.toContain("마침");
-      expect(head.textContent).not.toContain("보관됨");
+      const head = (await screen.findByRole("heading", { level: 1 })).closest(
+        "header",
+      );
+      expect(head?.textContent).toContain("실패");
+      expect(head?.textContent).not.toContain("마침");
+      expect(head?.textContent).not.toContain("보관됨");
       expect(
         document.querySelector("[data-slot=session-finished]")?.textContent,
       ).toMatch(/^세션을 닫음 · /);

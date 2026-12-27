@@ -1389,9 +1389,9 @@ describe("웹 DM 화면", () => {
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
       "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널 C0OPS(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
-    expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
-      "그냥 한 답",
-    );
+    const plain = (await articleOf("그냥 한 답"))?.textContent;
+    expect(plain).toContain("그냥 한 답");
+    expect(plain).not.toContain("읽은 곳");
   });
 
   test("답마다 표 이름이 다르고, 글과 답과 주제 첫 줄은 글자 방향을 스스로 정한다", async () => {

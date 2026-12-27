@@ -10,6 +10,14 @@
  * utility read the token at runtime, so it follows the dark theme.
  */
 
+/* Little height is left, as on a phone with its keyboard up. */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant short (@media (height <= 32.5rem));
+
+/* The width from which `DetailLayout` stands its panel beside the list. */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant beside (@container (width >= 70rem));
+
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @theme inline {
   /* The line under each text size, by Tailwind's step for its height on a PC:

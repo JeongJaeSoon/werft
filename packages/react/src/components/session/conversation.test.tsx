@@ -370,19 +370,21 @@ describe("Composer", () => {
     ];
     expect(classes(field.parentElement)).toEqual(
       expect.arrayContaining(
-        "items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken".split(
+        "items-end gap-2 rounded-card border bg-card p-1.75 pl-3.25 has-[textarea:focus-visible]:border-subtle-foreground has-[textarea:disabled]:bg-surface-sunken".split(
           " ",
         ),
       ),
     );
     expect(classes(field)).toEqual(
       expect.arrayContaining(
-        "min-h-7 py-1 leading-5 focus-visible:outline-0".split(" "),
+        "min-h-8 max-md:min-h-10 py-1 leading-6 focus-visible:outline-0".split(
+          " ",
+        ),
       ),
     );
     expect(classes(getByRole("button", { name: "Send" }))).toEqual(
       expect.arrayContaining(
-        "size-7 disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100".split(
+        "max-md:size-10 disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100".split(
           " ",
         ),
       ),

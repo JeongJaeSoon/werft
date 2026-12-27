@@ -10,6 +10,18 @@
 
 /* Rules live in the `werft` layer; tokens.css explains its place in the cascade. */
 @layer werft {
+  /* Lengths, so the edge fade below can move between two of them. */
+  @property --werft-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+  @property --werft-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
   /*
    * Widths here are outer widths. Without this, the dialog's padding and
    * border pushed its 360px cap out to 378px and scrolled the page sideways —
@@ -602,6 +614,44 @@
   }
 
   /*
+   * Tabs wider than a phone fade at an edge with more past it. With nothing to
+   * slide the timeline is inactive, so nothing fades; a browser without scroll
+   * timelines draws them plain.
+   */
+  @media (width < 48rem) {
+    @supports (animation-timeline: scroll(self inline)) {
+      [data-slot="tabs-list"][data-variant="line"],
+      [data-slot="link-tabs"] {
+        mask-image: linear-gradient(
+          to right,
+          transparent,
+          var(--werft-color-foreground) var(--werft-fade-start),
+          var(--werft-color-foreground) calc(100% - var(--werft-fade-end)),
+          transparent
+        );
+        animation: werft-edge-fade linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
+  }
+
+  @keyframes werft-edge-fade {
+    from {
+      --werft-fade-start: 0px;
+      --werft-fade-end: var(--werft-space-6);
+    }
+    10%,
+    90% {
+      --werft-fade-start: var(--werft-space-6);
+      --werft-fade-end: var(--werft-space-6);
+    }
+    to {
+      --werft-fade-start: var(--werft-space-6);
+      --werft-fade-end: 0px;
+    }
+  }
+
+  /*
    * A stacked row (table.tsx) on a phone opens wherever it is pressed: the
    * link or plain button that names it, in its first cell, reaches over the
    * whole row, and what else can be pressed in the row lies above it. A second
@@ -890,7 +940,9 @@
     .werft-dialog__overlay,
     .werft-dialog,
     [data-phone-window="sheet"],
-    [data-phone-window="page"] {
+    [data-phone-window="page"],
+    [data-slot="tabs-list"][data-variant="line"],
+    [data-slot="link-tabs"] {
       animation: none;
     }
 

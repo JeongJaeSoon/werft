@@ -15,8 +15,8 @@ import { ExternalLink } from "lucide-react";
 import type { SessionEventFrame } from "../sessions.ts";
 import { useBlockText } from "./text.ts";
 
-/** A save's time: the clock alone on the day it was made, else with its date. */
-function savedTime(iso: string, locale: TimestampLocale): string {
+/** The clock alone for a time of today, else with its date. */
+export function dayClock(iso: string, locale: TimestampLocale): string {
   const sameDay =
     formatTableDateTime(iso, locale, { dateAlone: true }) ===
     formatTableDateTime(new Date(), locale, { dateAlone: true });
@@ -66,7 +66,7 @@ export function FromSaveNote({
   readonly handedOver: boolean;
 }) {
   const { t, locale } = useBlockText();
-  const savedAt = savedTime(from.saved_at, locale);
+  const savedAt = dayClock(from.saved_at, locale);
   return (
     <Text
       as="div"
@@ -108,7 +108,7 @@ export function WentOnLine({ savedAt }: { readonly savedAt: string }) {
     >
       <span className="min-w-0 text-center [overflow-wrap:anywhere]">
         {t("session.event.continuedFromSave", {
-          savedAt: savedTime(savedAt, locale),
+          savedAt: dayClock(savedAt, locale),
         })}
       </span>
     </p>

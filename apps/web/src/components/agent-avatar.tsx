@@ -1,6 +1,6 @@
 import type { SessionSummary } from "@werft-ai/contracts";
 import { AgentFace } from "@werft-ai/react/components";
-import { Avatar, personInitials } from "@werft-ai/ui";
+import { Avatar, cn, personInitials } from "@werft-ai/ui";
 import { EyeOff } from "lucide-react";
 import { useMe } from "../auth/guard.tsx";
 
@@ -32,12 +32,20 @@ export function MemberPhoto({
  * The agent's tile where the server says there is an agent and not which: a
  * grey mark with no letters, so nothing hints at its name.
  */
-export function HiddenAgentTile() {
+export function HiddenAgentTile({
+  size,
+}: {
+  /** 32px, beside two lines. */
+  readonly size?: "lg" | undefined;
+}) {
   return (
     <span
       aria-hidden="true"
       data-slot="hidden-agent"
-      className="inline-grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-active text-muted-foreground"
+      className={cn(
+        "inline-grid flex-none place-items-center bg-active text-muted-foreground",
+        size === "lg" ? "size-8 rounded-control" : "size-6 rounded-sm",
+      )}
     >
       <EyeOff className="size-3.5" strokeWidth={1.5} />
     </span>

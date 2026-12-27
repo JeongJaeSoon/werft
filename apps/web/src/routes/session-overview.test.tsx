@@ -86,10 +86,7 @@ describe("the admin sessions table's columns", () => {
     show([session]);
     await rowOf(session);
     const table = screen.getByRole("table", { name: "세션 표" });
-    // The page's frame fills its place, and the rows stack on a phone.
-    expect(classes(table.closest("[data-slot=table-container]"))).toContain(
-      "w-full",
-    );
+    // The rows stack on a phone.
     expect(table.getAttribute("data-stack")).toBe("true");
     const heads = Array.from(table.querySelectorAll("thead th"));
     expect(heads.map((th) => th.getAttribute("data-ratio"))).toEqual([
@@ -493,7 +490,8 @@ describe("the admin sessions table's status", () => {
       "*:mr-1.5",
       "*:last:mr-0",
     ]);
-    expect(parts.textContent).toBe("실패 복구 필요·Release helper·김하나");
+    // A photo's initials, "하나", are hidden from screen readers.
+    expect(parts.textContent).toBe("실패 복구 필요·Release helper·하나김하나");
     // The phone has no columns: the start and the cost take a line of their own.
     const second = line?.children[1];
     expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -511,7 +509,7 @@ describe("the admin sessions table's status", () => {
       ["·", "true"],
       [AGENT, null],
       ["·", "true"],
-      ["김하나", null],
+      ["하나김하나", null],
     ]);
   });
 
@@ -667,18 +665,7 @@ describe("the admin sessions table in other languages", () => {
       Array.from(table.querySelectorAll("tfoot td")).map(
         (cell) => cell.textContent,
       ),
-    ).toEqual([
-      "このページ 1件",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "費用合計",
-      "費用合計 $0.25",
-      "",
-    ]);
+    ).toEqual(["", "", "", "", "", "", "", "費用合計", "費用合計 $0.25", ""]);
   });
 
   test("in en its sum line is English", async () => {
@@ -691,7 +678,7 @@ describe("the admin sessions table in other languages", () => {
         (cell) => cell.textContent,
       ),
     ).toEqual([
-      "1 on this page",
+      "",
       "",
       "",
       "",

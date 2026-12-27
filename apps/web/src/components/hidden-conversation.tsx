@@ -202,6 +202,8 @@ export function useConversationNames(
     person: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)
         ?.display_name ?? "—",
+    photo: (id: string | null) =>
+      members.data?.items.find((member) => member.user_id === id)?.photo_url,
     agent: (id: string | null) =>
       agents.data?.items.find((agent) => agent.id === id)?.name ?? "—",
   };

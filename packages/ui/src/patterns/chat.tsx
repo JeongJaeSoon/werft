@@ -1,5 +1,11 @@
 import { ChevronRight } from "lucide-react";
-import type { ComponentProps, JSX, ReactNode } from "react";
+import {
+  type ComponentProps,
+  type JSX,
+  type MouseEvent,
+  type ReactNode,
+  useState,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { TOUCH_CLASS } from "../foundations/touch.ts";
@@ -8,81 +14,147 @@ export type ChatSide = "self" | "other";
 
 export interface ChatMessageProps
   extends Omit<ComponentProps<"article">, "children"> {
-  /** `self`: who asked, right and filled. `other`: who answers, left, muted. */
+  /** `self`: who asked, right in a grey bubble. `other`: who answers, left, words alone. */
   readonly side: ChatSide;
-  /** Who said it, bold over the bubble. */
+  /** Who said it. Always there for a screen reader, seen when `named`. */
   readonly author: ReactNode;
-  /** When, grey after the name; a `<time>` reads best. */
+  /**
+   * Shows who said it: over the first of the answerer's messages in a run,
+   * and over every message of somebody other than the reader.
+   */
+  readonly named?: boolean;
+  /** The face or photo before the name. */
+  readonly face?: ReactNode;
+  /** When. Seen under the pointer, and after a tap where there is none. */
   readonly time?: ReactNode;
-  /** Drawn after the time, such as a link to where it was first said. */
+  /** With the time, such as a link to where it was first said. */
   readonly source?: ReactNode;
+  /** Beside the name and always seen, such as another channel it came from. */
+  readonly place?: ReactNode;
   /** `error` draws the other side's words as a failure. */
   readonly tone?: "default" | "error";
-  /** Under the bubble, such as a send receipt. */
+  /** Under the words, such as a send receipt. */
   readonly footer?: ReactNode;
   /** The words; plain text keeps its line breaks. */
   readonly children: ReactNode;
 }
 
+const ACTS = "a, button, summary, input, textarea, [role=button]";
+
 /**
- * One chat message in a bubble of one size for both sides: whoever asked on
- * the right in the primary fill, whoever answers on the left in muted grey,
- * without an avatar. Each message names its author and time again,
- * even after one from the same person.
+ * One chat message. Whoever asks is on the right in a grey bubble; whoever
+ * answers is on the left, the words alone, as wide as the chat. The name
+ * stands once over a run, so the caller says which message is `named`.
  */
 export function ChatMessage({
   side,
   author,
+  named = false,
+  face,
   time,
   source,
+  place,
   tone = "default",
   footer,
   className,
   children,
+  onClick,
   ...props
 }: ChatMessageProps): JSX.Element {
   const self = side === "self";
+  const [told, setTold] = useState(false);
+  const tell = (event: MouseEvent<HTMLElement>) => {
+    onClick?.(event);
+    if (
+      (event.target as Element).closest(ACTS) ||
+      !(document.getSelection()?.isCollapsed ?? true)
+    )
+      return;
+    setTold(!told);
+  };
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a tap only shows the time, which the header already reads out.
     <article
       data-slot="chat-message"
       data-side={side}
+      data-named={named || undefined}
+      data-told={told || undefined}
       className={cn(
-        "flex min-w-0 gap-3",
-        self ? "justify-end" : "justify-start",
+        "group/message relative flex min-w-0 flex-col",
+        self ? "items-end" : "items-start",
         className,
       )}
+      onClick={tell}
       {...props}
     >
+      <header
+        className={
+          named || place
+            ? cn(
+                "flex max-w-full items-center gap-2 text-description",
+                self ? "mb-1.5" : "mb-2",
+              )
+            : "sr-only"
+        }
+      >
+        {named ? face : null}
+        <span
+          className={cn(
+            named
+              ? "min-w-0 truncate font-semibold text-foreground"
+              : "sr-only",
+          )}
+        >
+          {author}
+        </span>
+        {place ? (
+          <span className="flex-none text-caption text-subtle-foreground">
+            {place}
+          </span>
+        ) : null}
+        {time ? <span className="sr-only">{time}</span> : null}
+      </header>
       <div
         className={cn(
-          "flex min-w-0 flex-col gap-0.5",
-          "max-w-[min(680px,88%)]",
-          self ? "items-end" : "items-start",
+          "flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1",
+          self ? "flex-row-reverse" : "max-md:items-start",
         )}
       >
-        <header className="flex flex-wrap items-baseline gap-x-2 text-caption">
-          <span className="font-medium text-control text-foreground">
-            {author}
-          </span>
-          {time ? <span className="text-muted-foreground">{time}</span> : null}
-          {source}
-        </header>
         <div
           data-slot="chat-bubble"
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere]",
-            "whitespace-pre-wrap",
+            "min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere",
             self
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted text-foreground",
-            tone === "error" &&
-              "bg-[var(--werft-tone-danger-bg)] text-destructive",
+              ? "w-fit max-w-[80%] rounded-card bg-bubble px-3 py-2 text-bubble-foreground max-md:max-w-[82%]"
+              : "w-full text-foreground",
+            tone === "error" && "text-destructive",
           )}
         >
           {children}
         </div>
-        {footer}
+        {time || source ? (
+          <span
+            data-slot="chat-when"
+            className={cn(
+              "flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none",
+              "md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0",
+              "max-md:not-group-data-told/message:sr-only",
+              self
+                ? "pb-1 max-md:pr-3 max-md:pb-0"
+                : // No room is left beside words as wide as the chat: at the
+                  // end of the line above, over the gap.
+                  cn(
+                    "md:absolute md:right-0 md:bg-background md:pl-2",
+                    named ? "md:top-2" : "md:-top-2",
+                  ),
+            )}
+          >
+            {source}
+            {time ? <span aria-hidden="true">{time}</span> : null}
+          </span>
+        ) : null}
       </div>
+      {footer}
     </article>
   );
 }
@@ -91,15 +163,18 @@ export interface ChatToolGroupProps
   extends Omit<ComponentProps<"details">, "children" | "title"> {
   /** The folded line: "도구 호출 3". */
   readonly summary: ReactNode;
-  /** After the summary, such as "실행 중" or a failure mark. */
+  /** After the summary, such as a failure mark. */
   readonly status?: ReactNode;
   /** `ChatToolItem`s, shown once the line is opened. */
   readonly children: ReactNode;
 }
 
+const TURN_CLASS =
+  "flex-none text-subtle-foreground transition-transform motion-reduce:transition-none";
+
 /**
- * The tool calls the other side made in a row, folded to one plain line
- * that opens to one grey box of their lines.
+ * The tool calls the other side made in a row, folded to one quiet line that
+ * opens to a box of their lines.
  */
 export function ChatToolGroup({
   summary,
@@ -111,24 +186,24 @@ export function ChatToolGroup({
   return (
     <details
       data-slot="chat-tool-group"
-      className={cn("group/tools min-w-0 text-control", className)}
+      className={cn("group/tools min-w-0 text-description", className)}
       {...props}
     >
       <summary
         className={cn(
           TOUCH_CLASS,
-          "flex w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-control py-0.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
+          "flex min-h-5 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-control text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
         )}
       >
+        <span className="truncate tabular-nums">{summary}</span>
         <ChevronRight
-          className="size-4 flex-none transition-transform group-open/tools:rotate-90 motion-reduce:transition-none"
+          className={cn(TURN_CLASS, "size-3.5 group-open/tools:rotate-90")}
           strokeWidth={1.5}
           aria-hidden="true"
         />
-        <span className="truncate">{summary}</span>
         {status}
       </summary>
-      <ol className="m-0 mt-2 grid min-w-0 list-none gap-1 rounded-card bg-surface-sunken px-3 py-2 font-mono text-caption text-muted-foreground">
+      <ol className="m-0 mt-2 min-w-0 list-none divide-y rounded-xl border px-3 py-1">
         {children}
       </ol>
     </details>
@@ -143,7 +218,7 @@ export interface ChatToolItemProps
   readonly target?: ReactNode;
   /** The line in the failure colour; say so in `status` too. */
   readonly failed?: boolean;
-  /** After the line, such as "실행 중". */
+  /** At the line's end, such as a failure mark. */
   readonly status?: ReactNode;
   /** Shown once the call is opened: its input and result. */
   readonly children?: ReactNode;
@@ -167,25 +242,27 @@ export function ChatToolItem({
       {...props}
     >
       <details className="group/tool min-w-0">
-        <summary
-          className={cn(
-            "flex min-w-0 cursor-pointer list-none items-baseline gap-2 rounded-control hover:text-foreground max-md:min-h-11 max-md:items-center [&::-webkit-details-marker]:hidden",
-            failed && "text-destructive hover:text-destructive",
-          )}
-        >
-          <span className="min-w-0 truncate">
-            <span>{name}</span>
-            {target ? (
-              <>
-                {" "}
-                <span>{target}</span>
-              </>
-            ) : null}
+        <summary className="flex min-h-9 min-w-0 cursor-pointer list-none items-center gap-2 rounded-control text-muted-foreground hover:text-foreground max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            className={cn(TURN_CLASS, "size-3 group-open/tool:rotate-90")}
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span
+            className={cn(
+              "max-w-[45%] flex-none truncate font-medium text-foreground",
+              failed && "text-destructive",
+            )}
+          >
+            {name}
           </span>
-          {status}
+          {target ? <span className="min-w-0 truncate">{target}</span> : null}
+          {status ? (
+            <span className="ms-auto flex-none empty:hidden">{status}</span>
+          ) : null}
         </summary>
         {children ? (
-          <div className="flex min-w-0 flex-col gap-2 py-2 font-sans">
+          <div className="flex min-w-0 flex-col gap-2 pt-0.5 pb-3.5 pl-5 max-md:pl-0">
             {children}
           </div>
         ) : null}
@@ -194,7 +271,27 @@ export function ChatToolItem({
   );
 }
 
-/** A chat's messages in order, generously spaced. */
+/** When what follows was said, in the middle: first, and after a pause. */
+export function ChatTime({
+  className,
+  ...props
+}: ComponentProps<"p">): JSX.Element {
+  return (
+    <p
+      data-slot="chat-time"
+      className={cn(
+        "m-0 text-center text-caption text-subtle-foreground tabular-nums",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/**
+ * A chat's lines in order, 24px apart. A line that goes on from the one over
+ * it says so with `data-gap="run"`, 8px; one under its time with "near", 12px.
+ */
 export function ChatList({
   className,
   ...props
@@ -203,7 +300,7 @@ export function ChatList({
     <ol
       data-slot="chat-list"
       className={cn(
-        "m-0 flex min-w-0 list-none flex-col gap-4 p-0 [&>li]:min-w-0 [&>li:has(>[data-slot=chat-tool-group])]:-my-1.5",
+        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=near]]:mt-3 [&>li[data-gap=run]]:mt-2 [&>li:first-child]:mt-0",
         className,
       )}
       {...props}

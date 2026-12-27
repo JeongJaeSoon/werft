@@ -45,6 +45,7 @@ import { Notes } from "../components/form-row.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
+import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -69,7 +70,6 @@ import {
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
-import { useDeletedCount } from "./session-cleanups.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -894,7 +894,7 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
 function CleanupOffNotice({ id }: { readonly id: string }) {
   const { t, locale } = useI18n();
   const lists = useHasPermission("session.admin_list");
-  const count = useDeletedCount();
+  const count = useCleanupCounts()?.deleted;
   if (count === 0) return null;
   return (
     <Alert variant="amber" role="status">

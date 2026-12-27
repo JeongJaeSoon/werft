@@ -17,6 +17,7 @@ import type {
 import { sessionQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
   shortSessionId,
@@ -27,16 +28,26 @@ import {
   Card,
   ChatList,
   ChatMessage,
+  ChatTime,
+  chatLooks,
   EmptyState,
   formatClockTime,
   formatTableDateTime,
   Link,
   Skeleton,
+  type SpokenLine,
   StatusDot,
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
@@ -127,11 +138,17 @@ export function DmConversation({
   agent,
   topicId,
   fresh,
+  head = null,
+  onUnder,
 }: {
   readonly agent: AgentListItem;
   readonly topicId: string | null;
   /** The next message starts a topic of its own. */
   readonly fresh: boolean;
+  /** Scrolls away with the messages, first above them. */
+  readonly head?: ReactNode;
+  /** Whether messages have gone up out of the list. */
+  readonly onUnder?: (under: boolean) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -196,7 +213,11 @@ export function DmConversation({
   // One gone while open reads the same: what was drawn is not kept.
   if (topicId !== null && isApiError(read.error, "NOT_FOUND")) {
     return (
-      <div data-status="not-found" className="flex flex-col items-start gap-1">
+      <div
+        data-status="not-found"
+        className="flex flex-col items-start gap-1 md:pt-6"
+      >
+        {head}
         <MissingTopic
           topicId={topicId}
           notFound={
@@ -212,10 +233,15 @@ export function DmConversation({
   }
   const newest = read.data?.pages[0];
   if (newest === undefined) {
-    return read.isPending ? (
-      <Skeleton lines={4} label={t("status.loading.title")} />
-    ) : (
-      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    return (
+      <div className="flex min-w-0 flex-col md:pt-6">
+        {head}
+        {read.isPending ? (
+          <Skeleton lines={4} label={t("status.loading.title")} />
+        ) : (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        )}
+      </div>
     );
   }
   return (
@@ -233,16 +259,18 @@ export function DmConversation({
           onRetry={() => void read.refetch()}
         />
       ) : null}
-      {topicId === null ? null : <WholeConversation agentId={agentId} />}
       <section
         ref={follow.ref}
+        onScroll={(event) => onUnder?.(event.currentTarget.scrollTop > 0)}
         aria-label={t("dm.messages.title")}
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
       >
+        {head}
+        {topicId === null ? null : <WholeConversation agentId={agentId} />}
         {read.hasNextPage ? (
           <Button
             type="button"
@@ -384,6 +412,48 @@ function Messages({
   const me = useMe()?.user?.display_name ?? t("members.you");
   const outcomes = messages.map(outcomeOf);
   const now = useNowFor(outcomes);
+  const looks = chatLooks(
+    messages.flatMap((message, index): SpokenLine[] => {
+      const key = message.id ?? `${message.sent_at}-${index}`;
+      const at = message.sent_at;
+      const answer = message.turns.at(-1);
+      return [
+        ...(messages[index - 1]?.topic_id === message.topic_id
+          ? []
+          : [{ id: `t-${key}`, speaker: null, at, saysTime: true }]),
+        { id: `m-${key}`, speaker: "self", words: true, own: true, at },
+        outcomes[index]?.kind === "reply"
+          ? {
+              id: `a-${key}`,
+              speaker: "agent",
+              words: true,
+              at: answer?.ended_at ?? at,
+            }
+          : { id: `n-${key}`, speaker: null, at },
+        ...message.session_ids.map((id) => ({
+          id: `s-${id}`,
+          speaker: null,
+          at,
+        })),
+      ];
+    }),
+  );
+  /** One line of the chat, its time over it where the talk had paused. */
+  const line = (id: string, children: ReactNode) => {
+    const look = looks.get(id);
+    return (
+      <Fragment key={id}>
+        {look?.time ? (
+          <li>
+            <ChatTime>
+              <Time at={look.time} now={now} />
+            </ChatTime>
+          </li>
+        ) : null}
+        <li data-gap={look?.gap}>{children}</li>
+      </Fragment>
+    );
+  };
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
   /** The hidden topics that began after one message and before another. */
@@ -407,7 +477,8 @@ function Messages({
         const key = message.id ?? `${message.sent_at}-${index}`;
         const answer = message.turns.at(-1);
         const items = [
-          <li key={`m-${key}`}>
+          line(
+            `m-${key}`,
             <ChatMessage
               side="self"
               author={me}
@@ -419,8 +490,8 @@ function Messages({
               ) : (
                 <div dir="auto">{message.body}</div>
               )}
-            </ChatMessage>
-          </li>,
+            </ChatMessage>,
+          ),
         ];
         if (messages[index - 1]?.topic_id !== message.topic_id) {
           const end = messages.findIndex(
@@ -439,10 +510,13 @@ function Messages({
         if (outcome.kind === "reply") {
           replies += 1;
           items.push(
-            <li key={`a-${key}`}>
+            line(
+              `a-${key}`,
               <ChatMessage
                 side="other"
                 author={agent.name}
+                named={looks.get(`a-${key}`)?.named === true}
+                face={<AgentFace agent={agent} size="lg" />}
                 time={
                   answer?.ended_at ? (
                     <Time at={answer.ended_at} now={now} />
@@ -465,21 +539,20 @@ function Messages({
                     />
                   </div>
                 )}
-              </ChatMessage>
-            </li>,
+              </ChatMessage>,
+            ),
           );
-        } else {
+        } else if (outcome.kind !== "none") {
           items.push(
-            <li key={`n-${key}`}>
-              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
-            </li>,
+            line(
+              `n-${key}`,
+              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+            ),
           );
         }
         for (const id of message.session_ids) {
           items.push(
-            <li key={`s-${id}`}>
-              <StartedSession id={id} agentName={agent.name} />
-            </li>,
+            line(`s-${id}`, <StartedSession id={id} agentName={agent.name} />),
           );
         }
         return [

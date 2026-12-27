@@ -134,14 +134,11 @@ function logRuns(line: string): OutputRun[] {
   const level = LEVEL.exec(rest);
   if (!level) return rest ? [...runs, { text: rest }] : runs;
   const end = level.index + level[0].length;
+  const ink: OutputInk = level[1] === undefined ? "warning" : "failure";
   return [
     ...runs,
     { text: rest.slice(0, level.index) },
-    {
-      text: level[0],
-      ink: level[1] === undefined ? "warning" : "failure",
-      bold: true,
-    },
+    { text: level[0], ink, bold: true },
     { text: rest.slice(end) },
   ].filter((run) => run.text !== "");
 }

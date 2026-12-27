@@ -6,6 +6,7 @@ import type {
   SessionDetail,
   TurnSummary,
 } from "@werft-ai/contracts";
+import { withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
@@ -97,11 +98,14 @@ const request = (patch: Record<string, unknown>): PendingRequest =>
     ...patch,
   }) as unknown as PendingRequest;
 
-const client = createApiClient({
-  baseUrl: "https://console.test",
-  fetch: (async () =>
-    new Response(null, { status: 404 })) as unknown as typeof fetch,
-});
+const client = withQueryScope(
+  createApiClient({
+    baseUrl: "https://console.test",
+    fetch: (async () =>
+      new Response(null, { status: 404 })) as unknown as typeof fetch,
+  }),
+  { actor: "someone", workspace: "somewhere" },
+);
 
 const inProvider = (node: ReactNode, locale: "ko" | "en" | "ja" = "ko") =>
   render(

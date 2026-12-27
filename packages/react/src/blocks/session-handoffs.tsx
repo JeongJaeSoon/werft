@@ -116,8 +116,7 @@ function CutWords({ children }: { readonly children: ReactNode }) {
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          // In the blue bubble a link's own colour would not be read.
-          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 in-data-[side=self]:text-inherit in-data-[side=self]:underline"
+          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11"
         >
           {t(open ? "session.events.less" : "session.events.more")}
         </button>
@@ -132,9 +131,12 @@ export function HandoffMessage({
   message,
   many = false,
   open,
+  named = true,
 }: {
   readonly handoff: HandoffView;
   readonly message: HandoffMessageView;
+  /** The first of a run, with the agent's face and name over it. */
+  readonly named?: boolean;
   /** Among those with other agents: what is asked names whom it asks. */
   readonly many?: boolean;
   /** Drawn after a request, the way to the session that does it. */
@@ -161,6 +163,16 @@ export function HandoffMessage({
   return (
     <ChatMessage
       side={asked ? "self" : "other"}
+      named={named}
+      face={
+        <AgentFace
+          agent={{
+            id: asked ? handoff.giver.agent_id : handoff.receiver.agent_id,
+            name: asked ? giver : agent,
+          }}
+          size={asked ? "default" : "lg"}
+        />
+      }
       author={
         asked
           ? many
@@ -173,11 +185,9 @@ export function HandoffMessage({
           {formatClockTime(message.created_at, locale)}
         </time>
       }
-      source={
-        <>
-          <span className="text-muted-foreground">
-            {t(`session.handoff.${message.kind}`)}
-          </span>
+      place={
+        <span className="inline-flex items-center gap-2">
+          {t(`session.handoff.${message.kind}`)}
           {open && message.kind === "request" && session
             ? renderLink({
                 to: "session",
@@ -188,7 +198,7 @@ export function HandoffMessage({
                 children: t("session.handoff.see"),
               })
             : null}
-        </>
+        </span>
       }
     >
       {open ? <CutWords>{words}</CutWords> : words}

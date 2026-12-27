@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/core";
 import { useSessionEvents, useSessionTurns, useWerft } from "@werft-ai/react";
 import { SessionChat, StreamRestMark } from "@werft-ai/react/blocks";
+import { TalkState } from "@werft-ai/react/components";
 import {
   Button,
   ConfirmDialog,
@@ -263,17 +264,22 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
-            working={
+            after={
               status === "running" ||
               status === "queued" ||
-              status === "needs_input"
+              status === "needs_input" ? (
+                <TalkState agent={{ name: agentName }} state={status}>
+                  <output>
+                    {t(
+                      status === "needs_input"
+                        ? "agents.preview.needsInput"
+                        : (`sessions.status.${status}` as const),
+                    )}
+                  </output>
+                </TalkState>
+              ) : null
             }
           />
-          {status === "needs_input" ? (
-            <Text variant="sub" role="status">
-              {t("agents.preview.needsInput")}
-            </Text>
-          ) : null}
           <Link
             to="/sessions/$id"
             params={{ id: sessionId }}

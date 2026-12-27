@@ -1,10 +1,8 @@
 import {
-  type PendingRequest,
   type SessionDetail as SessionDetailData,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import {
-  Button,
   cn,
   formatClockTime,
   formatDuration,
@@ -22,7 +20,7 @@ import {
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
-import { askerOf } from "./session-chat.tsx";
+import { askerOf } from "./session-instruction.tsx";
 import {
   cutOffReasonWords,
   type SessionStep,
@@ -73,35 +71,28 @@ export interface SessionProgressProps {
   readonly now: number;
   /** The session's cost and tokens, drawn after the line's own figures. */
   readonly usage?: ReactNode;
-  /** Drawn last, such as the mark of a paused live stream. */
-  readonly after?: ReactNode;
 }
 
 /**
- * The band over the conversation: which step of how many, the tool calls of
- * that step, the time the turns have run and what they cost, then why the
- * session is blocked. The steps themselves are in the activity tab.
+ * The band at the conversation's top: which step of how many, the tool calls
+ * of that step, the time the turns have run and what they cost. The steps
+ * themselves are in the activity tab.
  */
 export function SessionProgress({
   session,
   steps,
   now,
   usage,
-  after,
 }: SessionProgressProps) {
   const { t, locale } = useBlockText();
   const step = steps ? headStep(steps) : undefined;
-  const blocked =
-    steps && steps.steps.length > 0
-      ? blockedReason(t, session.attention)
-      : null;
   const duration = steps
     ? formatDuration(sessionTime(session, steps, now), locale)
     : null;
   return (
     <div
       data-slot="session-progress"
-      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control bg-surface-sunken px-3 py-2 text-caption text-muted-foreground"
+      className="mb-6 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control bg-surface-sunken px-3 py-2 text-caption text-muted-foreground empty:hidden"
     >
       {steps && steps.steps.length > 0 ? (
         <span className={FIGURE}>
@@ -142,66 +133,31 @@ export function SessionProgress({
         </span>
       ) : null}
       {usage}
-      {after}
-      {blocked ? (
-        <div className="w-full">
-          <BlockedNote
-            blocked={blocked}
-            agent={session.agent}
-            // With no step to sit in, the reason says what it holds up.
-            {...(steps?.focus === null
-              ? { lead: t("session.steps.blocked") }
-              : {})}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }
 
 /**
- * Says the session waits on the viewer, how many approvals and questions, and
- * takes them to the requests. Nothing while none is open.
+ * Why the session goes no further, at the conversation's end beside its
+ * state. Nothing while nothing holds it.
  */
-export function SessionInputNeeded({
-  requests,
-  onShow,
-}: {
-  readonly requests: readonly PendingRequest[];
-  readonly onShow: () => void;
-}) {
+export function SessionBlocked({
+  session,
+  steps,
+}: Pick<SessionProgressProps, "session" | "steps">) {
   const { t } = useBlockText();
-  const titleId = useId();
-  if (requests.length === 0) return null;
-  const approvals = requests.filter((r) => r.kind === "permission").length;
-  const questions = requests.length - approvals;
-  const counts = [
-    approvals > 0
-      ? t("session.needsInput.approvals", { count: approvals })
-      : null,
-    questions > 0
-      ? t("session.needsInput.questions", { count: questions })
-      : null,
-  ].filter((part) => part !== null);
-  return (
-    <section
-      data-slot="session-input-needed"
-      aria-labelledby={titleId}
-      className="flex min-w-0 flex-wrap items-center justify-between gap-x-[var(--werft-space-4)] gap-y-[var(--werft-space-2)] rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-[var(--werft-space-3)] py-[var(--werft-space-2)]"
-    >
-      <p className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-[var(--werft-space-2)] text-body">
-        <span id={titleId} className="font-medium">
-          {t("session.needsInput.title")}
-        </span>
-        <span className="text-muted-foreground tabular-nums">
-          {counts.join(" · ")}
-        </span>
-      </p>
-      <Button type="button" variant="outline" size="sm" onClick={onShow}>
-        {t("session.needsInput.show")}
-      </Button>
-    </section>
-  );
+  const blocked =
+    steps && steps.steps.length > 0
+      ? blockedReason(t, session.attention)
+      : null;
+  return blocked ? (
+    <BlockedNote
+      blocked={blocked}
+      agent={session.agent}
+      // With no step to sit in, the reason says what it holds up.
+      {...(steps?.focus === null ? { lead: t("session.steps.blocked") } : {})}
+    />
+  ) : null;
 }
 
 type Blocked = {
@@ -284,7 +240,10 @@ function BlockedNote({
   readonly lead?: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-[var(--werft-space-1)]">
+    <div
+      data-slot="session-blocked"
+      className="flex min-w-0 flex-col gap-[var(--werft-space-1)]"
+    >
       <Text
         variant="meta"
         className={cn(

@@ -12,6 +12,7 @@ import {
   Alert,
   AlertActions,
   AlertDescription,
+  Avatar,
   Badge,
   Button,
   Code,
@@ -30,6 +31,7 @@ import {
   formatTableDateTime,
   Input,
   Page,
+  personInitials,
   SearchInput,
   Section,
   Table,
@@ -68,7 +70,7 @@ import { SEARCH_MAX } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { SessionTabs, useSessionCounts } from "./sessions.tsx";
+import { SessionTabs, useSessionTabCounts } from "./sessions.tsx";
 
 type HideRequest = ListConversationHideRequestsResponse["items"][number];
 
@@ -95,7 +97,7 @@ function HiddenConversations() {
   const { client } = useWerft();
   const navigate = useNavigate();
   const notify = useNotify();
-  const sessions = useSessionCounts();
+  const sessions = useSessionTabCounts();
   const listed = useQuery(hiddenConversationsQuery(client));
   const requests = useQuery(hideRequestsQuery(client));
   const names = useConversationNames(
@@ -119,7 +121,7 @@ function HiddenConversations() {
     });
   }, [restored, t, notify, navigate]);
   return (
-    <div className="flex min-w-0 flex-col gap-10">
+    <div className="flex min-w-0 flex-col gap-10 [&>:first-child]:-mb-4">
       <SessionTabs
         value="hidden"
         counts={sessions.data}
@@ -326,7 +328,7 @@ function Requests({ names }: { readonly names: ConversationNames }) {
                       {reason}
                     </TableCell>
                     <TableCell variant="actions" keepOnPhone>
-                      <span className="inline-flex gap-2">
+                      <span className="inline-flex gap-1.5 max-md:flex-col">
                         <Button
                           id={hideButtonId(request.id)}
                           type="button"
@@ -677,6 +679,28 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
   );
 }
 
+/** Whose conversation it is, with their photo; "—" for one nobody knows. */
+function Requester({
+  id,
+  names,
+}: {
+  readonly id: string | null;
+  readonly names: ConversationNames;
+}) {
+  const name = names.person(id);
+  if (name === "—") return name;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+      <Avatar
+        initials={personInitials(name)}
+        photo={names.photo(id)}
+        className="size-5"
+      />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 function HiddenRow({
   row,
   names,
@@ -694,19 +718,39 @@ function HiddenRow({
     : t("hiddenConversations.unseen");
   const id = shortSessionId(row.name_id);
   const agent = conversation ? names.agent(conversation.agent_id) : "—";
-  const requester = conversation
-    ? names.person(conversation.requested_by_user_id)
-    : "—";
+  const requester = conversation ? (
+    <Requester id={conversation.requested_by_user_id} names={names} />
+  ) : (
+    "—"
+  );
+  const hiddenAt = formatTableDateTime(row.hidden_at, locale, {
+    now: Date.now(),
+  });
   return (
     <TableRow>
       <TableCell
-        summary={(conversation
-          ? [id, agent, requester, reasonText(t, row.reason)]
-          : [
-              id,
-              formatTableDateTime(row.hidden_at, locale, { now: Date.now() }),
-            ]
-        ).join(" · ")}
+        summary={
+          conversation ? (
+            <>
+              <span className="block truncate">
+                <Code className="text-subtle-foreground">{id}</Code>
+                {` · ${agent} · `}
+                {requester}
+                {` · ${amountText(t, conversation)}`}
+              </span>
+              <span className="block truncate">
+                {`${reasonText(t, row.reason)} · ${t(
+                  "hiddenConversations.column.by",
+                )} ${hiddenByText(t, row, names)} ${hiddenAt}`}
+              </span>
+            </>
+          ) : (
+            <>
+              <Code className="text-subtle-foreground">{id}</Code>
+              {` · ${hiddenAt}`}
+            </>
+          )
+        }
       >
         <span className="flex flex-col items-start">
           {primary ? (
@@ -765,16 +809,12 @@ function HiddenRow({
           >
             {t("hiddenConversations.restore")}
           </Button>
-        ) : row.state === "deleting" ? null : primary ? (
+        ) : row.state !== "deleting" && primary ? (
           <UndoDeletionButton
             row={row}
             label={t("hiddenConversations.undoOf", { id })}
           />
-        ) : (
-          <span className="text-muted-foreground">
-            {t("hiddenConversations.askOwner")}
-          </span>
-        )}
+        ) : null}
       </TableCell>
     </TableRow>
   );

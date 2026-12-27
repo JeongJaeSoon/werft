@@ -411,7 +411,8 @@ describe("the session that handed work on", () => {
 
   test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
     const head = async () =>
-      (await screen.findByRole("heading", { level: 1 })).textContent;
+      (await screen.findByRole("heading", { level: 1 })).closest("header")
+        ?.textContent;
     open({ given: [docs()] });
     await line();
     expect(await head()).toContain("진행 중");

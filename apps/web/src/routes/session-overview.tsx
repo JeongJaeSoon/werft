@@ -14,12 +14,14 @@ import {
   useShownWait,
 } from "@werft-ai/react/components";
 import {
+  Avatar,
   Badge,
   Button,
   Code,
   cn,
   formatClockTime,
   formatDuration,
+  personInitials,
   StatusText,
   Table,
   TableBody,
@@ -73,7 +75,7 @@ export function SessionsOverview({
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const cost = pageCost(sessions);
   return (
-    <TableContainer label={t("sessions.tableLabel")} className="w-full">
+    <TableContainer label={t("sessions.tableLabel")}>
       <Table stackOnPhone={true} aria-label={t("sessions.tableLabel")}>
         <TableHeader>
           <TableRow>
@@ -117,9 +119,7 @@ export function SessionsOverview({
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>
-              {t("sessionList.admin.pageCount", { count: sessions.length })}
-            </TableCell>
+            <TableCell />
             <TableCell />
             <TableCell />
             <TableCell />
@@ -166,9 +166,8 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
       ? null
       : t(`sessions.admission.${session.admission_state}`);
   const reminder = sessionReminderOf(session);
-  const detail = [
+  const parts = [
     admission,
-    waited,
     reminder?.state === "next"
       ? `${t("session.chat.reminder.watching")} · ${t(
           "session.chat.reminder.next",
@@ -184,22 +183,35 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   return {
     dot,
     status: t(waitKey ?? label ?? "shell.statusUnknown"),
-    // A word apart from the status, in the cell's size, as the design's sub text.
-    detail: detail.map((part) => (
+    // Words apart from the status, in the cell's size, as the design's sub text.
+    detail: parts.map((part) => (
       <Fragment key={part}>
         {" "}
-        <span
-          className={
-            since && isLate(since, now) && part === waited
-              ? LATE
-              : "text-subtle-foreground"
-          }
-        >
-          {part}
-        </span>
+        <span className="text-subtle-foreground">{part}</span>
       </Fragment>
     )),
+    /** Since when the oldest open request waits, and how long that is. */
+    wait:
+      since && waited
+        ? { since, text: waited, late: isLate(since, now) }
+        : null,
   };
+}
+
+/** How long a session has waited, after its state's word. */
+export function WaitWords({
+  wait,
+}: {
+  readonly wait: ReturnType<typeof useSessionRowStatus>["wait"];
+}) {
+  return wait ? (
+    <>
+      {" "}
+      <span className={wait.late ? LATE : "text-subtle-foreground"}>
+        {wait.text}
+      </span>
+    </>
+  ) : null;
 }
 
 /** Who asked for a session, as its page says it: a routine for one a routine began. */
@@ -212,6 +224,32 @@ export function useSessionRequester(): (
     if (session.routine_source) return t("sessionList.source.routine");
     return session.created_by?.display_name;
   };
+}
+
+/** Who asked for a session, a person with their photo; nothing where nobody is known. */
+export function SessionRequester({
+  session,
+}: {
+  readonly session: SessionSummary;
+}) {
+  const name = useSessionRequester()(session);
+  if (name === undefined) return null;
+  const person =
+    session.routine_deleted || session.routine_source
+      ? null
+      : session.created_by;
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle">
+      {person ? (
+        <Avatar
+          initials={personInitials(name)}
+          photo={person.photo_url ?? undefined}
+          className="size-5"
+        />
+      ) : null}
+      <span className="min-w-0 truncate">{name}</span>
+    </span>
+  );
 }
 
 /** Where a session was started: its routine's times, else the surface and its Slack channel. */
@@ -250,7 +288,7 @@ function Row({
 }) {
   const { t, locale } = useI18n();
   const unknown = t("sessionList.unknown");
-  const { dot, status, detail } = useSessionRowStatus(session, now);
+  const { dot, status, detail, wait } = useSessionRowStatus(session, now);
   const source = useSessionSource()(session);
   const shortId = shortSessionId(session.id);
   // Untitled, the row shows the id's head; the link's name keeps it whole.
@@ -299,13 +337,14 @@ function Row({
           <>
             <span className={PHONE_LINE}>
               <StatusText status={dot}>{status}</StatusText>
+              <WaitWords wait={wait} />
               {detail}
               <span aria-hidden="true">·</span>
               <span>{agentName}</span>
               {requester ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{requester}</span>
+                  <SessionRequester session={session} />
                 </>
               ) : null}
             </span>
@@ -364,9 +403,12 @@ function Row({
       <TableCell variant="nowrap" {...NO_STOP}>
         <span className="sr-only">{t("sessions.column.status")}: </span>
         <StatusText status={dot}>{status}</StatusText>
+        <WaitWords wait={wait} />
         {detail}
       </TableCell>
-      <TableCell {...NO_STOP}>{requester ?? unknown}</TableCell>
+      <TableCell {...NO_STOP}>
+        {requester ? <SessionRequester session={session} /> : unknown}
+      </TableCell>
       <TableCell className="text-subtle-foreground" {...NO_STOP}>
         {source}
       </TableCell>

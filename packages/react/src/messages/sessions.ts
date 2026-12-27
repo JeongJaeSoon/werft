@@ -183,10 +183,6 @@ export const sessionsKo = {
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
-  "session.needsInput.title": "내 입력이 필요합니다",
-  "session.needsInput.approvals": "승인 {count}건",
-  "session.needsInput.questions": "질문 {count}건",
-  "session.needsInput.show": "요청 보기",
   "session.pending.empty": "답을 기다리는 요청이 없습니다.",
   "session.pending.permission": "권한 요청: {tool}",
   "action.tool.runCommand": "명령 실행",
@@ -212,9 +208,9 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지 답할 수 있습니다",
   "session.pending.waitedNow": "1분 미만 기다림",
-  "session.pending.waitedMinutes": "{minutes}분 기다림",
-  "session.pending.waitedHours": "{hours}시간 기다림",
-  "session.pending.waitedHoursMinutes": "{hours}시간 {minutes}분 기다림",
+  "session.pending.waitedMinutes": "{minutes}분째 기다림",
+  "session.pending.waitedHours": "{hours}시간째 기다림",
+  "session.pending.waitedHoursMinutes": "{hours}시간 {minutes}분째 기다림",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
   "session.pending.closed": "취소됨",
   "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
@@ -290,7 +286,7 @@ export const sessionsKo = {
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "이유 쓰기",
+  "session.answer.denyReasonOpen": "이유 적고 거절",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -314,11 +310,11 @@ export const sessionsKo = {
 
   "session.composer.label": "다음 지시",
   "session.composer.send": "보내기",
-  "session.composer.hint":
-    "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 지금 턴이 끝나면 다음 턴으로 이어집니다.",
+  "session.composer.keys": "Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
+  "session.composer.hint": "지금 턴이 끝나면 다음 턴으로 이어집니다.",
   "session.composer.drained": "답하면 하던 곳에서 이어 갑니다.",
   "session.composer.hintParked":
-    "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
+    "세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "끝나지 않은 세션만 메시지를 받습니다.",
   "session.composer.held":
@@ -659,10 +655,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
-  "session.needsInput.title": "Your input is needed",
-  "session.needsInput.approvals": "{count} approvals",
-  "session.needsInput.questions": "{count} questions",
-  "session.needsInput.show": "View requests",
   "session.pending.empty": "Nothing is waiting for an answer.",
   "session.pending.permission": "Permission request: {tool}",
   "action.tool.runCommand": "Run a command",
@@ -774,7 +766,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.denyReason": "Why deny? (optional)",
-  "session.answer.denyReasonOpen": "Add a reason",
+  "session.answer.denyReasonOpen": "Deny with a reason",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -798,11 +790,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
 
   "session.composer.label": "Next instruction",
   "session.composer.send": "Send",
-  "session.composer.hint":
-    "Enter sends; Shift+Enter starts a new line. It runs as the next turn once this one ends.",
+  "session.composer.keys": "Enter sends; Shift+Enter starts a new line.",
+  "session.composer.hint": "It runs as the next turn once this one ends.",
   "session.composer.drained": "Reply to go on from where it stopped.",
   "session.composer.hintParked":
-    "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
+    "The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
   "session.composer.inactive":
     "Only a session that has not ended takes messages.",
@@ -1144,10 +1136,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
-  "session.needsInput.title": "あなたの入力が必要です",
-  "session.needsInput.approvals": "承認 {count}件",
-  "session.needsInput.questions": "質問 {count}件",
-  "session.needsInput.show": "リクエストを見る",
   "session.pending.empty": "回答を待っているリクエストはありません。",
   "session.pending.permission": "権限リクエスト: {tool}",
   "action.tool.runCommand": "コマンド実行",
@@ -1256,7 +1244,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.denyReason": "拒否する理由(任意)",
-  "session.answer.denyReasonOpen": "理由を書く",
+  "session.answer.denyReasonOpen": "理由を書いて拒否",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
@@ -1280,11 +1268,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
 
   "session.composer.label": "次の指示",
   "session.composer.send": "送信",
+  "session.composer.keys": "Enterで送信、Shift+Enterで改行します。",
   "session.composer.hint":
-    "Enterで送信、Shift+Enterで改行します。現在のターンが終わると、次のターンとして実行されます。",
+    "現在のターンが終わると、次のターンとして実行されます。",
   "session.composer.drained": "返信すると中断したところから続けます。",
   "session.composer.hintParked":
-    "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
+    "セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
     "メッセージを受け付けるのは未完了のセッションのみです。",

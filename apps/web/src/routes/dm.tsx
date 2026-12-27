@@ -7,13 +7,14 @@ import {
 import type { AgentListItem } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  AgentFace,
+  AgentFigure,
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
 } from "@werft-ai/react/components";
 import {
   Button,
+  ChatHead,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -24,7 +25,6 @@ import {
   Skeleton,
   Text,
   useMediaQuery,
-  usePageBreadcrumb,
 } from "@werft-ai/ui";
 import { PanelRight } from "lucide-react";
 import { useState } from "react";
@@ -108,7 +108,8 @@ function AgentConversation({
   readonly fresh: boolean;
 }) {
   const { t, locale } = useI18n();
-  const breadcrumb = usePageBreadcrumb();
+  // The conversation has gone under the head.
+  const [under, setUnder] = useState(false);
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const panel = useOpened("panel");
   const phone = useMediaQuery(PHONE_QUERY, false);
@@ -117,63 +118,66 @@ function AgentConversation({
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agentTeamText(t, agent)].filter(Boolean);
   const open = t("dm.panel.open");
+  const standing = <RosterStateText state={rosterState(agent)} />;
+  // On a phone it goes up with the conversation: the header line keeps the
+  // name and the state.
+  const head = (
+    <ChatHead
+      face={<AgentFigure agent={agent} className="size-10" />}
+      title={agent.name}
+      state={standing}
+      line={
+        <Text variant="sub" className="wrap-anywhere">
+          {about.join(" · ")}
+        </Text>
+      }
+      under={under && !phone}
+      actions={
+        <>
+          <DetailPanelTrigger
+            asChild={true}
+            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={open}
+              title={open}
+            >
+              <PanelRight strokeWidth={1.5} aria-hidden="true" />
+            </Button>
+          </DetailPanelTrigger>
+          {/* Only who may read the agent's page gets its summary. */}
+          {agent.summary ? (
+            <Button asChild={true} variant="outline">
+              <RouterLink to="/agents/$id" params={{ id: agent.id }}>
+                {t("dm.about")}
+              </RouterLink>
+            </Button>
+          ) : null}
+        </>
+      }
+    />
+  );
   return (
     <PageFrame className={CHAT_FRAME}>
       <DetailPanelRoot open={panel.open} onOpenChange={panel.setOpen}>
-        <header
-          data-slot="page-header"
-          className="flex min-w-0 items-start justify-between gap-4"
-        >
-          <div className="flex min-w-0 flex-col gap-1">
-            {breadcrumb}
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              {/* On a phone the header line already says the name. */}
-              <h1 className="m-0 flex min-w-0 items-center gap-3 font-medium text-title max-md:sr-only">
-                <AgentFace agent={agent} size="lg" />
-                <span className="[overflow-wrap:anywhere]">{agent.name}</span>
-              </h1>
-              <RosterStateText state={rosterState(agent)} />
-            </div>
-            <Text variant="sub" className="[overflow-wrap:anywhere]">
-              {about.join(" · ")}
-            </Text>
-          </div>
-          <div className="flex flex-none items-center gap-2">
-            <DetailPanelTrigger
-              asChild={true}
-              className={phoneHeaderSlot ? "max-md:hidden" : undefined}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={open}
-                title={open}
-              >
-                <PanelRight strokeWidth={1.5} aria-hidden="true" />
-              </Button>
-            </DetailPanelTrigger>
-            {/* Only who may read the agent's page gets its summary. */}
-            {agent.summary ? (
-              <Button asChild={true} variant="outline">
-                <RouterLink to="/agents/$id" params={{ id: agent.id }}>
-                  {t("dm.about")}
-                </RouterLink>
-              </Button>
-            ) : null}
-          </div>
-          {phoneHeaderSlot
-            ? createPortal(
+        {phone ? null : head}
+        {phoneHeaderSlot
+          ? createPortal(
+              <>
+                <span className="me-1 md:hidden">{standing}</span>
                 <DetailPanelTrigger asChild={true}>
                   <PhoneHeaderButton aria-label={open} title={open}>
                     <PanelRight aria-hidden="true" />
                   </PhoneHeaderButton>
-                </DetailPanelTrigger>,
-                phoneHeaderSlot,
-              )
-            : null}
-        </header>
-        <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
+                </DetailPanelTrigger>
+              </>,
+              phoneHeaderSlot,
+            )
+          : null}
+        <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
           {stop ? (
             <Text
               as="p"
@@ -195,6 +199,8 @@ function AgentConversation({
             agent={agent}
             topicId={topicId}
             fresh={fresh}
+            head={phone ? head : null}
+            onUnder={setUnder}
           />
           <DetailPanel
             label={t("dm.panel.label")}

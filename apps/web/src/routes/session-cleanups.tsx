@@ -1,7 +1,6 @@
 import {
   useInfiniteQuery,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -36,7 +35,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { SessionTabs, useSessionCounts } from "./sessions.tsx";
+import { SessionTabs, useSessionTabCounts } from "./sessions.tsx";
 
 export type CleanupList = "notified" | "deleted" | "deferred";
 export type SessionCleanupsSearch = { readonly tab?: CleanupList };
@@ -74,11 +73,6 @@ const NOTICE = {
   failed: "sessionCleanups.notice.failed",
 } as const satisfies Record<Item["slack_notice"], MessageKey>;
 
-const NOTICE_DETAIL = {
-  no_thread: "sessionCleanups.noticeDetail.no_thread",
-  failed: "sessionCleanups.noticeDetail.failed",
-} as const satisfies Partial<Record<Item["slack_notice"], MessageKey>>;
-
 const DEFERRED_REASON = {
   push_request_undecided:
     "sessionCleanups.deferredReason.push_request_undecided",
@@ -113,26 +107,6 @@ export function sessionCleanupsSearch(
 const listKey = (client: ApiClient, list: CleanupList) =>
   scopedKey(client, "session-cleanups", list);
 
-/**
- * How many of the caller's workspace sessions are deleted and can still be
- * restored; undefined while unknown, or for one who may not list them.
- */
-export function useDeletedCount(): number | undefined {
-  const { client } = useWerft();
-  const lists = useHasPermission("session.admin_list");
-  const read = useQuery({
-    queryKey: scopedKey(client, "session-cleanups", "counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/admin/session-cleanups", {
-          params: { query: { state: "deleted", limit: 1 } },
-        }),
-      ) as Promise<CleanupPage>,
-    enabled: lists,
-  });
-  return lists ? read.data?.counts.deleted : undefined;
-}
-
 /** The `deleted` list carries the sessions being purged too. */
 const countOf = (counts: Counts, list: CleanupList) =>
   list === "deleted" ? counts.deleted + counts.purging : counts[list];
@@ -159,7 +133,7 @@ function Cleanups() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const sessions = useSessionCounts();
+  const sessions = useSessionTabCounts();
   const { tab = "notified" } = sessionCleanupsSearch(
     useSearch({ strict: false }),
   );
@@ -202,9 +176,9 @@ function Cleanups() {
               key={list}
               asChild
               current={list === tab}
-              count={count}
+              count={count || undefined}
               countLabel={
-                count === undefined
+                !count
                   ? undefined
                   : t("sessionCleanups.tabCount", {
                       count: number.format(count),
@@ -222,7 +196,7 @@ function Cleanups() {
           );
         })}
       </LinkTabs>
-      {counts && counts.purged > 0 ? (
+      {tab === "deleted" && counts && counts.purged > 0 ? (
         <Text variant="meta">
           {t("sessionCleanups.purged", {
             count: number.format(counts.purged),
@@ -242,9 +216,9 @@ function Cleanups() {
         <div className="flex flex-col gap-4">
           <RowList
             variant="joined"
+            framed={false}
             aria-label={t(TAB[tab])}
-            // The settings layout zeroes the row inset; a framed list needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
+            className="[--werft-row-padding-x:var(--werft-space-0)]"
           >
             {items.map((item) => (
               <CleanupRow key={item.session_id} list={tab} item={item} />
@@ -358,8 +332,8 @@ function linesOf(
     item.delete_after
       ? t("sessionCleanups.deleteAfter", { at: at(item.delete_after) })
       : t("sessionCleanups.deleteAfterPending"),
-    item.slack_notice === "no_thread" || item.slack_notice === "failed"
-      ? t(NOTICE_DETAIL[item.slack_notice])
+    item.slack_notice === "failed"
+      ? t("sessionCleanups.noticeDetail.failed")
       : "",
   ].filter(Boolean);
 }

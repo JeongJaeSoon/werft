@@ -59,11 +59,14 @@ export {
   ChatMessage,
   type ChatMessageProps,
   type ChatSide,
+  ChatTime,
   ChatToolGroup,
   type ChatToolGroupProps,
   ChatToolItem,
   type ChatToolItemProps,
 } from "./chat.tsx";
+export { ChatHead, type ChatHeadProps } from "./chat-head.tsx";
+export { chatLooks, type LineLook, type SpokenLine } from "./chat-looks.ts";
 export {
   CallBox,
   CodeBox,
@@ -191,6 +194,7 @@ export {
   RequestCard,
   type RequestCardProps,
 } from "./request-card.tsx";
+export { RequestStack, type RequestStackProps } from "./request-stack.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   focusBack,
@@ -233,3 +237,4 @@ export {
   type StepsItemState,
   type StepsProps,
 } from "./steps.tsx";
+export { VisibleText } from "./visible-text.tsx";
