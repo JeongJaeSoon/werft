@@ -54,7 +54,6 @@ import {
   Textarea,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { Lock } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
@@ -80,6 +79,7 @@ import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
+  DecisionModelLock,
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
@@ -393,29 +393,6 @@ export function AchievementRulesScreen() {
       </div>
       {setup.dialogs}
     </Page>
-  );
-}
-
-// The header's "검토 모델 설정" is the way out; the notice only names the lock.
-function DecisionModelLock() {
-  const { t } = useI18n();
-  const titleId = useId();
-  return (
-    <div className="absolute inset-0 flex justify-center rounded-card bg-background/90">
-      {/* Sticky, so the notice stays in view over a long page. */}
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a notice */}
-      <div
-        role="group"
-        aria-labelledby={titleId}
-        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start text-center text-foreground"
-      >
-        <Lock aria-hidden="true" className="size-6" />
-        <Text id={titleId} weight="medium">
-          {t("decisionModel.lock.title")}
-        </Text>
-        <Text weight="medium">{t("decisionModel.lock.body")}</Text>
-      </div>
-    </div>
   );
 }
 

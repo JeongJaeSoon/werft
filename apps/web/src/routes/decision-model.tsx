@@ -18,10 +18,11 @@ import {
   RowList,
   SettingRow,
   Skeleton,
+  Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Lock, Plus } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import {
   permissionReason,
@@ -60,6 +61,29 @@ export function useAchievementJudge() {
     enabled: workspaceId !== "",
     retry: false,
   });
+}
+
+// The header's "검토 모델 설정" is the way out; the notice only names the lock.
+export function DecisionModelLock() {
+  const { t } = useI18n();
+  const titleId = useId();
+  return (
+    <div className="absolute inset-0 flex justify-center rounded-card bg-background/90">
+      {/* Sticky, so the notice stays in view over a long page. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a notice */}
+      <div
+        role="group"
+        aria-labelledby={titleId}
+        className="sticky top-[30vh] mx-4 mt-16 flex max-w-prose flex-col items-center gap-2 self-start text-center text-foreground"
+      >
+        <Lock aria-hidden="true" className="size-6" />
+        <Text id={titleId} weight="medium">
+          {t("decisionModel.lock.title")}
+        </Text>
+        <Text weight="medium">{t("decisionModel.lock.body")}</Text>
+      </div>
+    </div>
+  );
 }
 
 /**
