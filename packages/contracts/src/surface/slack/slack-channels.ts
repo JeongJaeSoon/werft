@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { slackIdSchema } from "../../access-control/agent-identities.ts";
+import { SLACK_MEMBER_CACHE_TTL_MS } from "../../domain/slack-member-cache.ts";
 import { opaqueCursorSchema } from "../../shared/index.ts";
 
 export const lookupSlackChannelsQuerySchema = z
@@ -101,13 +102,6 @@ export type SlackChannel = z.infer<typeof slackChannelSchema>;
 export type SearchSlackChannelsResponse = z.infer<
   typeof searchSlackChannelsResponseSchema
 >;
-
-/**
- * How long a channel's member list read from Slack answers the member check.
- * Events cannot keep it right on their own: a deleted channel sends none, so
- * this expiry is what bounds a stale answer.
- */
-export const SLACK_MEMBER_CACHE_TTL_MS = 5 * 60_000;
 
 /**
  * How long Slack's word on whether another organization shares a channel

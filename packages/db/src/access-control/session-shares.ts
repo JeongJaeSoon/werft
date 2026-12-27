@@ -71,13 +71,13 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
-  sessionCleanupHid,
   sessionFrozen,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { administers, agentUsable, workspaceManager } from "./administers.ts";
+import { sessionCleanupHid } from "./cleaned-sessions.ts";
 import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,

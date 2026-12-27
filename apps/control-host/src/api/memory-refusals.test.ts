@@ -37,6 +37,7 @@ import {
   InvalidCursorError,
   type MemoryFileService,
   SessionServiceError,
+  viewerFor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -171,10 +172,13 @@ describe("an agent's memory refusals over the real policy and store", () => {
     });
     memory = createMemoryFileService({
       ...deps,
-      dms: createPostgresDirectMessageReadStore(db),
       store: createPostgresMemoryFileStore(db, "disabled"),
-      channels: { named: async () => null },
-      membersAlone: async () => false,
+      readers: {
+        viewerFor: (caller) => viewerFor(deps.authorization, caller),
+        dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
+        channelNamed: async () => null,
+        membersAlone: async () => false,
+      },
     });
     await db
       .insert(workspaces)

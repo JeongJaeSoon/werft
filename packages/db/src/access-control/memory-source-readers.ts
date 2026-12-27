@@ -1,7 +1,7 @@
 import { MEMORY_HARVEST_WHOLE_TURN_PATH } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessionCleanupHid } from "../sessions/index.ts";
+import { sessionCleanupHid } from "./cleaned-sessions.ts";
 import {
   channelKindOf,
   uuidIn,

@@ -35,12 +35,9 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { ChannelReadAudience } from "../conversations/channel-read-gate.ts";
-import type { DirectMessageReadStore } from "../conversations/ports/direct-message-read-store.ts";
-import { viewerFor } from "../sessions/index.ts";
-import type { SessionStartChannels } from "../sessions/ports/session-start-channels.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
 import type { MemoryHeldReader } from "./memory-refusal-list.ts";
+import type { MemoryReaders } from "./ports/memory-readers.ts";
 
 /**
  * A person who reads an agent's memory files, and changes them: all they may
@@ -56,11 +53,6 @@ export type MemoryFileReader = MemoryHeldReader & {
   agentId: AgentId;
   manages: boolean;
 };
-
-/** Whether everyone who reads a channel is known to be of the company now. */
-export type MemoryMembersAlone = (
-  channel: Parameters<ChannelReadAudience["outsidersIn"]>[0],
-) => Promise<boolean>;
 
 export type MemoryFileEdit =
   | { outcome: "written"; revision: number }
@@ -111,7 +103,7 @@ export interface MemoryFileStore {
   preview(
     reader: MemoryFileReader,
     documentIds: PreviewMemoryFilesRequest["document_ids"],
-    membersAlone: MemoryMembersAlone,
+    membersAlone: MemoryReaders["membersAlone"],
   ): Promise<PreviewMemoryFilesResponse>;
   /** Null when `to` names a team that does not manage the agent now. */
   move(
@@ -171,10 +163,8 @@ const written = <R extends { outcome: string }>(
 export function createMemoryFileService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  dms: Pick<DirectMessageReadStore, "dmConversation">;
   store: MemoryFileStore;
-  channels: Pick<SessionStartChannels, "named">;
-  membersAlone: MemoryMembersAlone;
+  readers: MemoryReaders;
 }) {
   const { authorization, store } = deps;
   const readerOf = async (
@@ -191,7 +181,7 @@ export function createMemoryFileService(deps: {
         "Only a person reads an agent's memory files",
       );
     }
-    const held = await viewerFor(authorization, caller);
+    const held = await deps.readers.viewerFor(caller);
     const manages = await wouldAllow(
       authorization,
       caller,
@@ -201,7 +191,7 @@ export function createMemoryFileService(deps: {
     if (manages) {
       await requirePermitted(authorization, caller, "agent.manage", agent);
     } else {
-      const id = await deps.dms.dmConversation({
+      const id = await deps.readers.dmConversation({
         workspaceId: caller.ownerId,
         agentId,
         personUserId: userId,
@@ -238,8 +228,8 @@ export function createMemoryFileService(deps: {
     const nameOf = (channelId: string) => {
       let name = found.get(channelId);
       if (name === undefined) {
-        name = deps.channels
-          .named({
+        name = deps.readers
+          .channelNamed({
             workspaceId: reader.workspaceId,
             agentId: reader.agentId,
             channelId,
@@ -354,7 +344,7 @@ export function createMemoryFileService(deps: {
       const { document_ids } = await body();
       return named(
         reader,
-        await store.preview(reader, document_ids, deps.membersAlone),
+        await store.preview(reader, document_ids, deps.readers.membersAlone),
       );
     },
 

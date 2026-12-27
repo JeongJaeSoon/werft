@@ -107,7 +107,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   lost_checkpoint_notices: "session_ids",
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
-  session_cleanups: "state slack_notice deferred_reason",
+  session_cleanups: "state share_scope slack_notice deferred_reason",
   session_forks:
     "owner_id request_key source_manifest_ref source_manifest_sha256 source_manifest_version status failure_reason copied -first_input origin",
   session_links:
@@ -147,7 +147,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
   memory_promotions: "source_body_sha256 released_body_sha256",
-  memory_revisions: "+title +body body_sha256 sources +unmerged",
+  // Of the lines deleted from a file it keeps digests alone.
+  memory_revisions: "+title +body body_sha256 sources +unmerged removed",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.

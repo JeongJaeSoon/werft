@@ -46,6 +46,7 @@ import {
   type RoutineThreadFinder,
   type SessionStartChannels,
   type SurfaceBindingService,
+  viewerFor,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
@@ -102,15 +103,18 @@ export function agentSettingRoutes(deps: {
   const memoryFiles = createMemoryFileService({
     authorization,
     agents,
-    dms: createPostgresDirectMessageReadStore(db),
     store: createPostgresMemoryFileStore(db, deps.deletionRecords),
-    channels: deps.startChannels,
-    async membersAlone(channel) {
-      const [sharing, outsiders] = await Promise.all([
-        sharingOf(channel),
-        deps.channelReads.outsidersIn(channel),
-      ]);
-      return sharing === "internal" && outsiders === "absent";
+    readers: {
+      viewerFor: (caller) => viewerFor(authorization, caller),
+      dmConversation: createPostgresDirectMessageReadStore(db).dmConversation,
+      channelNamed: (question) => deps.startChannels.named(question),
+      async membersAlone(channel) {
+        const [sharing, outsiders] = await Promise.all([
+          sharingOf(channel),
+          deps.channelReads.outsidersIn(channel),
+        ]);
+        return sharing === "internal" && outsiders === "absent";
+      },
     },
   });
   const access = createMemoryAccessService({
