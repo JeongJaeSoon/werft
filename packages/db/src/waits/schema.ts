@@ -1,6 +1,7 @@
 import {
   type ConversationTopicId,
   type ConversationTurnId,
+  type PushRoot,
   type SessionId,
   TASK_INTERPRETATION_TEXT_MAX,
   WAIT_END_REASON_VALUES,
@@ -42,8 +43,9 @@ import { sqlList } from "../schema-shared.ts";
  * without being copied. The place is a session or a conversation topic, each
  * with the turn that armed it last. One open row stands for a place and a target:
  * arming it again changes the row. The note, the agent's own words, is kept
- * only while the row is open, and the baseline holds the numbers seen at
- * arming, never text.
+ * only while the row is open, or till its end date once a restart of the
+ * session ended it, and the baseline holds the numbers seen at arming, never
+ * text.
  */
 export const agentWaits = pgTable(
   "agent_waits",
@@ -58,12 +60,18 @@ export const agentWaits = pgTable(
     armedTurnSequence: integer("armed_turn_sequence"),
     topicId: uuid("topic_id").$type<ConversationTopicId>(),
     armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>(),
+    // The mention in the thread it rests on, which a chain never changes.
+    sourceTs: text("source_ts"),
     targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
     repositoryId: text("repository_id"),
-    // Null until the pull request the session's push opens has a number.
+    // 0 for a commit with no pull request: the version before this one reads
+    // null as a wait on a push, and stops reading every wait at a row that
+    // names neither.
     pullRequestNumber: integer("pull_request_number"),
-    // The session's own push it waits on first, and the branch it goes to.
-    // No foreign key: a session's cleanup takes both rows.
+    // The commit whose checks it waits for; null for one armed before that.
+    commitSha: text("commit_sha"),
+    // The session's own push a wait of an earlier version waits on first, and
+    // the branch it goes to. Nothing writes them any more.
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
@@ -89,11 +97,21 @@ export const agentWaits = pgTable(
     wakeCount: integer("wake_count").notNull().default(0),
     wokenAt: timestamp("woken_at", { withTimezone: true }),
     nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    // When Slack is asked again about writers it said nothing of, and how
+    // often it was for this wake: the wait is not judged meanwhile.
+    authorCheckAt: timestamp("author_check_at", { withTimezone: true }),
+    authorChecks: integer("author_checks").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<WaitEndReason>(),
+    // The wait a restart ended that a person armed again as this one. No
+    // foreign key: a session's cleanup takes both rows.
+    rearmedFrom: uuid("rearmed_from").$type<WaitId>(),
+    // That person as a turn's requester, whose request it carries on in place
+    // of its arming turn's, until a turn arms it again.
+    askerRoot: jsonb("asker_root").$type<PushRoot>(),
   },
   (table) => [
     foreignKey({
@@ -146,6 +164,16 @@ export const agentWaits = pgTable(
     index("agent_waits_next_check_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.state} <> 'ended'`),
+    index("agent_waits_author_check_idx")
+      .on(table.authorCheckAt)
+      .where(sql`${table.authorCheckAt} IS NOT NULL`),
+    // Armed again once, however often the button is pressed.
+    uniqueIndex("agent_waits_rearmed_from_uniq")
+      .on(table.rearmedFrom)
+      .where(sql`${table.rearmedFrom} IS NOT NULL`),
+    index("agent_waits_kept_note_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.state} = 'ended' AND ${table.note} IS NOT NULL`),
     index("agent_waits_session_idx").on(table.sessionId),
     index("agent_waits_topic_idx").on(table.topicId),
     index("agent_waits_armed_turn_idx").on(table.armedTurnId),
@@ -174,6 +202,7 @@ export const agentWaits = pgTable(
       "agent_waits_place_check",
       sql`(${table.sessionId} IS NULL) = (${table.armedTurnSequence} IS NULL)
         AND (${table.topicId} IS NULL) = (${table.armedTurnId} IS NULL)
+        AND (${table.topicId} IS NULL) = (${table.sourceTs} IS NULL)
         AND num_nonnulls(${table.sessionId}, ${table.topicId}) = 1`,
     ),
     check(
@@ -181,7 +210,7 @@ export const agentWaits = pgTable(
       sql`CASE
         WHEN ${table.targetKind} IN ('pr_checks', 'pr_review', 'pr_merged')
           THEN ${table.repositoryId} IS NOT NULL AND char_length(${table.repositoryId}) BETWEEN 1 AND 256
-            AND coalesce(${table.pullRequestNumber} > 0, ${table.pushIntentId} IS NOT NULL)
+            AND coalesce(${table.pullRequestNumber} > 0 OR (${table.pullRequestNumber} = 0 AND ${table.commitSha} IS NOT NULL), ${table.pushIntentId} IS NOT NULL)
             AND ${table.slackThreadKey} IS NULL
         WHEN ${table.targetKind} = 'slack_reply'
           THEN ${table.slackThreadKey} IS NOT NULL AND char_length(${table.slackThreadKey}) BETWEEN 1 AND 256
@@ -193,6 +222,10 @@ export const agentWaits = pgTable(
       sql`(${table.pushIntentId} IS NULL) = (${table.pushBranch} IS NULL)
         AND (${table.pushBranch} IS NULL OR char_length(${table.pushBranch}) BETWEEN 1 AND 256)
         AND (${table.pushIntentId} IS NULL OR (${table.sessionId} IS NOT NULL AND ${table.repositoryId} IS NOT NULL))`,
+    ),
+    check(
+      "agent_waits_commit_check",
+      sql`${table.commitSha} IS NULL OR (${table.targetKind} = 'pr_checks' AND ${table.commitSha} ~ '^[0-9a-f]{40}$')`,
     ),
     check(
       "agent_waits_baseline_check",
@@ -225,11 +258,12 @@ export const agentWaits = pgTable(
       sql`(${table.heldReason} IS NULL) = (${table.heldAt} IS NULL)
         AND (${table.state} <> 'held' OR ${table.heldReason} IS NOT NULL)`,
     ),
-    // Ended says how and when, and keeps no note; an open row says neither.
+    // Ended says how and when, and keeps no note but one a restart ended, for
+    // whoever arms it again; an open row says neither.
     check(
       "agent_waits_ended_check",
       sql`CASE ${table.state}
-        WHEN 'ended' THEN ${table.endReason} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.note} IS NULL
+        WHEN 'ended' THEN ${table.endReason} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND (${table.note} IS NULL OR ${table.endReason} = 'restarted')
         ELSE ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
       END`,
     ),

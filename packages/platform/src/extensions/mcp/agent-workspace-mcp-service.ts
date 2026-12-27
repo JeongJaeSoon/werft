@@ -17,6 +17,7 @@ import {
   OUTRANKED,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../../access-control/index.ts";
 import type {
   AgentWorkspaceMcpServerRow,
@@ -27,6 +28,7 @@ import type {
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
 import { SAVED_SINCE } from "./refusals.ts";
+import { heldToolCount } from "./server-view.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -82,6 +84,7 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
             display_name: connection.connectedBy.displayName,
           },
     connected_at: connection.connectedAt?.toISOString() ?? null,
+    tool_count: heldToolCount(record),
   };
 }
 
@@ -109,6 +112,7 @@ const listOf = (
       read_only: tool.readOnly,
       workspace_allowed: tool.workspaceAllowed,
       agent_blocked: tool.agentBlocked,
+      ...(tool.agentAccountOnly ? { agent_account_only: true as const } : {}),
     })),
     ...(row.sessionLeftOut === undefined
       ? {}
@@ -141,9 +145,22 @@ export function createAgentWorkspaceMcpService(deps: {
   const { authorization, store, connections } = deps;
   const target = (agentId: string) => ({ kind: "agent", id: agentId }) as const;
 
-  async function listed(workspaceId: string, agentId: string) {
-    const rows = await store.list(workspaceId, agentId);
-    if (rows === null) throw NOT_FOUND();
+  /** `manages` is asked only for what whoever does not manage the agent may not see. */
+  async function listed(
+    workspaceId: string,
+    agentId: string,
+    manages: () => Promise<boolean> = async () => true,
+  ) {
+    const all = await store.list(workspaceId, agentId);
+    if (all === null) throw NOT_FOUND();
+    const rows =
+      !all.some((row) => row.tools.some((tool) => tool.agentAccountOnly)) ||
+      (await manages())
+        ? all
+        : all.map((row) => ({
+            ...row,
+            tools: row.tools.filter((tool) => !tool.agentAccountOnly),
+          }));
     const subject = {
       kind: "agent",
       agentId: agentId.toLowerCase() as AgentId,
@@ -178,7 +195,9 @@ export function createAgentWorkspaceMcpService(deps: {
         "agent.settings_read",
         target(agentId),
       );
-      return listed(caller.ownerId, agentId);
+      return listed(caller.ownerId, agentId, () =>
+        wouldAllow(authorization, caller, "agent.manage", target(agentId)),
+      );
     },
 
     async put(

@@ -82,13 +82,13 @@ export function CallList({
   const scale = Math.max(10, Math.ceil(longest / 5_000) * 5);
   const heads: { words: string; className: string }[] = [
     { words: m.columnTime, className: "w-23" },
-    { words: m.result, className: "w-27" },
-    { words: m.columnModel, className: "w-33" },
+    { words: m.result, className: "w-25" },
+    { words: m.columnModel, className: "w-30" },
     { words: m.agent, className: cn("w-28", ROOMY) },
     { words: m.columnPlace, className: "" },
-    { words: m.columnTokens, className: cn("w-22 text-right", ROOMY) },
-    { words: m.firstResponse, className: cn("w-23 text-right", ROOMY) },
-    { words: m.took, className: "w-22 text-right" },
+    { words: m.columnTokens, className: cn("w-20 text-right", ROOMY) },
+    { words: m.firstResponse, className: cn("w-19 text-right", ROOMY) },
+    { words: m.took, className: "w-20 text-right" },
   ];
   return (
     <div className="@container/calls min-w-0">
@@ -231,8 +231,8 @@ function CallRow({
       <td className={cn(CELL, ROOMY)} title={agent}>
         <Marked mark={<AgentMark label={agent} />}>{agent}</Marked>
       </td>
-      <td className={cn(CELL, WIDE)}>
-        <TwoLines first={place} second={<CallWorkText call={call} />} />
+      <td className={cn(CELL, WIDE, "py-2")}>
+        <TwoLines whole first={place} second={<CallWorkText call={call} />} />
       </td>
       <td className={cn(CELL, ROOMY, "text-right")}>
         {call.tokens === null ? (
@@ -285,10 +285,13 @@ function TwoLines({
   first,
   second,
   end = false,
+  whole = false,
 }: {
   readonly first: ReactNode;
   readonly second: ReactNode;
   readonly end?: boolean;
+  /** `first` says itself where it is cut. */
+  readonly whole?: boolean;
 }) {
   return (
     <span
@@ -297,7 +300,9 @@ function TwoLines({
         end ? "justify-items-end" : "justify-items-start",
       )}
     >
-      <span className="max-w-full truncate leading-5">{first}</span>
+      <span className={cn("max-w-full leading-5", !whole && "truncate")}>
+        {first}
+      </span>
       <span className="max-w-full truncate text-caption text-subtle-foreground leading-4 empty:hidden">
         {second}
       </span>

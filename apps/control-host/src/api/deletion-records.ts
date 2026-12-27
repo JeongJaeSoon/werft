@@ -4,6 +4,7 @@ import {
   deletionRecordNotWritten,
   deletionsReplayed,
   markDeletionsReplayed,
+  releaseBookedDeletions,
   servedBy,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -136,11 +137,16 @@ const SKIPPED = {
     "A deletion record could not be read by this release and was not applied; what it deleted may be back",
   other_workspace:
     "A deletion record names another workspace than the one its target is in and was not applied",
+  place_deleted:
+    "A deletion record names a conversation in whose place another one is deleted and was not applied; sessions only it names may be shown",
+  hidden_since:
+    "A deletion record names a conversation that was hidden again after it and was not applied: what was hidden since stays as it is, and sessions only the record names may be shown",
 } as const;
 
 /**
- * Carries out every recorded deletion that the database lacks, then says so
- * in it, which the slack, scheduler and reconciler roles wait for.
+ * Carries out every recorded deletion that the database lacks, lets go of the
+ * booked ones that may have been called off since, then says so in it, which
+ * the slack, scheduler and reconciler roles wait for.
  */
 async function replayDeletions(
   db: Database,
@@ -150,13 +156,10 @@ async function replayDeletions(
   // Before the listing: a database put in this one's place meanwhile may lack
   // more than the listed records, and is not marked.
   const since = await servedBy(db);
+  const keys = records === "disabled" ? [] : await records.list();
   if (records !== "disabled") {
-    const applied = await applyDeletionRecords(
-      db,
-      records,
-      await records.list(),
-      (key, why) =>
-        logger[why === "unreadable" ? "warn" : "error"](SKIPPED[why], { key }),
+    const applied = await applyDeletionRecords(db, records, keys, (key, why) =>
+      logger[why === "unreadable" ? "warn" : "error"](SKIPPED[why], { key }),
     );
     if (applied > 0) {
       logger.warn(
@@ -164,6 +167,13 @@ async function replayDeletions(
         { records: applied },
       );
     }
+  }
+  const released = await releaseBookedDeletions(db, keys);
+  if (released > 0) {
+    logger.warn(
+      "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations stay hidden, and their workspaces' primary owners are told",
+      { conversations: released },
+    );
   }
   await markDeletionsReplayed(db, since);
 }

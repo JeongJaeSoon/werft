@@ -62,7 +62,7 @@ If the changed attachments cannot settle a skill list (for example, attachments 
 
 ## Runtime packages
 
-Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > System > Session rules > Installed software**.
+Skill scripts use the Python packages, system packages and commands in the session's worker image. In a session of an agent with [public package downloads](/agents/network-access#package-registries) on, `npm`, `pip` and `go` can fetch more packages. No checkpoint includes fetched packages, so a worker that takes the session over has to fetch them again, and system packages cannot be installed from inside a session. See what the image holds under **Settings > System > Session rules > Installed software**.
 
 - A worker announces its image's package list when it takes a session, and the server keeps a list only the first time it sees it. The lists belong to this installation's worker images, so every workspace sees the same lists.
 - Images are told apart by the first 12 characters of their list digest. The image first reported most recently is at the top, marked **latest**; choose another image to see its list. Each list shows when it was first reported.

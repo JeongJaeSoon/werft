@@ -6,21 +6,21 @@ import {
   type PendingQuestion,
   type PostSessionAnswerRequest,
   type ReceiptActor,
+  writesToAgent,
 } from "@werft-ai/contracts";
-import type { CallerLimitDimension, WorkerFence } from "@werft-ai/platform";
+import {
+  type CallerLimitDimension,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  type WorkerFence,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
-  notExists,
-  notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -28,7 +28,6 @@ import type { Database } from "../queries.ts";
 import {
   pendingRequests,
   permissionGrants,
-  pushIntents,
   receipts,
   sessions,
   turnContinuations,
@@ -104,7 +103,18 @@ export type ParkExpiryFacts = {
   group: "waiting" | "answered" | "expired";
   // A person acted on the session: an answer, or their new input.
   woken?: boolean;
+  // Every request of it asks to write to another agent (`asksOnlyToWrite`).
+  onlyToWrite?: boolean;
 };
+
+/**
+ * Whether all the parked turn waits for is to write to another agent, which
+ * its own agent does without: unanswered, nothing is sent and it goes on.
+ */
+export const asksOnlyToWrite = (rows: readonly { payload: unknown }[]) =>
+  rows.every(({ payload }) =>
+    writesToAgent((payload as { tool?: string }).tool ?? ""),
+  );
 
 /**
  * What the platform closing its own park (an answer, a person's input, an
@@ -114,6 +124,7 @@ export type ParkExpiryFacts = {
  * group on. A system park carries on a group a person answered, and an
  * all-expired one only once a person acts on the session: until then it
  * stays paused, its requests still answerable, holding no execution slot.
+ * One that asked only to write to another agent goes on without it at once.
  * A person's pause, or any other state, holds.
  */
 export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
@@ -124,7 +135,9 @@ export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
   ) {
     return "hold";
   }
-  return facts.group === "answered" || facts.woken === true
+  return facts.group === "answered" ||
+    facts.woken === true ||
+    facts.onlyToWrite === true
     ? "carry_on"
     : "hold";
 }
@@ -235,6 +248,41 @@ async function recordLapsed(
   });
 }
 
+/** The surface's line that a turn ended on a request that expired, once per turn. */
+export type ExpiredWaitLine = {
+  tellWaitEnded(
+    tx: Database,
+    turn: { sessionId: string; turnRowId: number },
+  ): Promise<unknown>;
+};
+
+/** A turn its worker ended on a request that expired live: recorded and told. */
+export async function endExpiredWait(
+  tx: Database,
+  surface: ExpiredWaitLine,
+  turn: { sessionId: string; turnRowId: number },
+  now: Date,
+) {
+  const expired = await tx
+    .select({ id: pendingRequests.requestId })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.sessionId, turn.sessionId),
+        eq(pendingRequests.turnId, turn.turnRowId),
+        isNull(pendingRequests.answeredAt),
+        sql`${pendingRequests.expiresAt} <= statement_timestamp()`,
+      ),
+    );
+  await recordInputWaitStage(tx, {
+    ...turn,
+    stage: "ended",
+    requestIds: expired.map(({ id }) => id),
+    now,
+  });
+  await surface.tellWaitEnded(tx, turn);
+}
+
 /** Lapsed requests of a turn carried on: settled and recorded as declined. */
 async function expireLapsedParked(
   tx: Database,
@@ -254,11 +302,12 @@ async function expireLapsedParked(
  * answers is queued behind what the session already holds (turns run in
  * sequence order, which checkpoint coverage relies on), its allows become
  * grants, and a session the park paused goes `resuming` once no group is
- * left. A group that only expired under a system park stays paused until a
- * person answers it, writes to the session or resumes it, and then carries
- * on with the denials; under a pause a person took over it stays until they
- * resume it (parkExpiryOutcome). A person's input wakes only a park nothing
- * of which is still open. The caller holds the session row lock.
+ * left. A group that only expired under a system park stays paused, unless it
+ * only asked to write to another agent, until a person answers it, writes to
+ * the session or resumes it, and then carries on with the denials; under a
+ * pause a person took over it stays until they resume it (parkExpiryOutcome).
+ * A person's input wakes only a park nothing of which is still open. The
+ * caller holds the session row lock.
  */
 export async function closeParkedGroup(
   tx: Database,
@@ -328,12 +377,10 @@ export async function closeParkedGroup(
   if (!(parkedBySystem || session.admissionState === "active")) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
-  // Input wakes a park that is all lapsed: one still waiting on an answer
-  // keeps it, as before, behind the turn that answer carries on.
-  if (
-    input.by === "input" &&
-    (!parkedBySystem || waitingFor > 0 || groups.length === 0)
-  ) {
+  // Input wakes a park that is all lapsed, or whose questions a stop took
+  // back: one still waiting on an answer keeps it, as before, behind the turn
+  // that answer carries on.
+  if (input.by === "input" && (!parkedBySystem || waitingFor > 0)) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
   const woken = input.by === "answer" || input.by === "input";
@@ -358,6 +405,7 @@ export async function closeParkedGroup(
       pauseReason: session.pauseReason,
       group: state,
       woken,
+      onlyToWrite: asksOnlyToWrite(group.rows),
     });
     if (outcome === "hold") {
       if (parkedBySystem) held.push(group.turnRowId);
@@ -394,11 +442,13 @@ export async function closeParkedGroup(
     };
   }
   // The pause lifts only once no group it holds is left, and only for a
-  // turn to carry on: one carried earlier may be waiting on a group that a
-  // cancel, not an answer, took away.
+  // turn to carry on: the input itself, or one carried earlier, which may be
+  // waiting on a group that a cancel, not an answer, took away.
   if (
     continued + refused < groups.length ||
-    (continued === 0 && !(await continuationQueued(tx, session.id)))
+    (continued === 0 &&
+      input.by !== "input" &&
+      !(await continuationQueued(tx, session.id)))
   ) {
     return {
       outcome: "ok",
@@ -433,9 +483,8 @@ export async function closeParkedGroup(
  * session the platform's park holds paused with nothing of it still open:
  * each group carries on, its lapsed requests as denials, ahead of the input,
  * and the session goes `resuming`. False for a bot's, a key's or the
- * platform's input, and when the park still waits on an answer, holds
- * nothing, or its workspace is being reclaimed. The caller holds the session
- * row lock.
+ * platform's input, and when the park still waits on an answer or its
+ * workspace is being reclaimed. The caller holds the session row lock.
  */
 export async function wakeLapsedPark(
   tx: Database,
@@ -517,6 +566,7 @@ async function continueParkedTurn(
   const [parkedTurn] = await tx
     .select({
       sequence: turns.sequence,
+      askedSequence: turns.askedSequence,
       actorId: turns.actorId,
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
@@ -529,7 +579,6 @@ async function continueParkedTurn(
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
-  const parkedSequence = parkedTurn?.sequence ?? 0;
   // A caller limit set since the park refuses the turn going on, as it
   // would refuse an input from its requester: the group ends unused.
   const limited = await carriedTurnRefusal(
@@ -549,28 +598,6 @@ async function continueParkedTurn(
     return { refused: limited };
   }
   const sequence = await carryingSequence(tx, session.id);
-  // A turn counts when it ran or still will before this one: one cancelled
-  // or failed before it started (a revoked continuation, a launch given up
-  // on) left nothing, a continuation of this very group is the turn taking
-  // over, and input taken while the park held the session runs after.
-  const [intervening] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, session.id),
-        gt(turns.sequence, parkedSequence),
-        lt(turns.sequence, sequence),
-        or(
-          isNotNull(turns.attemptId),
-          notInArray(turns.status, ["cancelled", "failed"]),
-        ),
-        notExists(
-          sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id} AND c.parked_turn_id = ${group.turnRowId})`,
-        ),
-      ),
-    )
-    .limit(1);
   const [turn] = await tx
     .insert(turns)
     .values({
@@ -598,6 +625,7 @@ async function continueParkedTurn(
               turn: String(parkedTurn.sequence),
               reason: "continuation",
             }),
+      askedSequence: parkedTurn?.askedSequence ?? parkedTurn?.sequence ?? null,
       sources: await sources.continuedSources(tx, session.id),
       textAuthors: [],
       // Back from a person's answer, someone waits on it as on a message of
@@ -615,12 +643,6 @@ async function continueParkedTurn(
   await tx
     .insert(turnContinuations)
     .values({ turnId: turn.id, parkedTurnId: group.turnRowId });
-  await carryPushIntents(tx, sources.notices, {
-    parkedTurnRowId: group.turnRowId,
-    continuationRowId: turn.id,
-    // A turn between the park and this one may have left its own commits.
-    intervened: intervening !== undefined,
-  });
   await enqueueWithin(tx, {
     sessionId: session.id,
     turnId: turn.id,
@@ -638,48 +660,6 @@ async function continueParkedTurn(
     );
   }
   return "continued";
-}
-
-/**
- * The pushes a parked turn asked to make when it ended stay deferred through
- * the park. The turn that carries it on takes them over and pins them at its
- * own end, whose checkpoint holds the parked turn's commits. When another
- * turn runs first, that checkpoint would hold work the push never asked
- * for, so they end as superseded, visible in the intent list.
- */
-export async function carryPushIntents(
-  tx: Database,
-  notices: SessionThreadNotices,
-  input: {
-    parkedTurnRowId: number;
-    continuationRowId: number;
-    intervened: boolean;
-  },
-) {
-  const held = and(
-    eq(pushIntents.turnId, input.parkedTurnRowId),
-    eq(pushIntents.status, "deferred"),
-  );
-  const rows = await tx
-    .update(pushIntents)
-    .set(
-      input.intervened
-        ? {
-            status: "cancelled",
-            refusalCode: "superseded_by_turn",
-            settledAt: sql`now()`,
-            updatedAt: sql`now()`,
-          }
-        : { turnId: input.continuationRowId, updatedAt: sql`now()` },
-    )
-    .where(held)
-    .returning({ id: pushIntents.id });
-  if (input.intervened) {
-    await notices.enqueueEndedIntentNotices(
-      tx,
-      rows.map((row) => row.id),
-    );
-  }
 }
 
 function answeredByPerson(row: GroupRow): boolean {
@@ -720,6 +700,11 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
+    if (row.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
+      return payload.kind === "permission"
+        ? `- Your ${tool} call: the agent's managing team changed before anyone answered, so it is denied.`
+        : "- Your question: the agent's managing team changed before anyone answered.";
+    }
     if (answer === null) {
       return payload.kind === "permission"
         ? `- Your ${tool} call: nobody answered before it expired, so it is denied.`

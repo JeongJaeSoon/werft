@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
@@ -36,14 +43,14 @@ import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
-import { newAdmin } from "../testing/people.ts";
 import { createPostgresChannelIntroductionTurns } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
 import {
   beginShadowDay,
   endShadowDays,
-  setConversationRollout,
+  raiseToAnswering,
 } from "./conversation-rollout.ts";
+import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 
 const INVITED_AT = new Date("2026-12-18T09:00:00.000Z");
 const DAY_OVER = new Date(INVITED_AT.getTime() + SHADOW_DAY_MS);
@@ -51,6 +58,23 @@ const DAY_NOT_OVER = new Date(DAY_OVER.getTime() - 1);
 // Days begun before any other test's, so a batch of one reads them first.
 const LONG_AGO = new Date("2020-01-01T00:00:00.000Z");
 const LONG_AGO_LATER = new Date("2020-06-01T00:00:00.000Z");
+
+// The receipts of a new agent's first day, none of a person.
+const RAISED = {
+  operation: "set_conversation_rollout",
+  by: "shadow_day",
+  before: "off",
+  after: "on",
+  actor: null,
+};
+const BEGUN = {
+  operation: "set_agent_proactive",
+  by: "shadow_day",
+  before: "waiting",
+  after: "listening",
+  actor: null,
+};
+const ENDED = { ...BEGUN, before: "listening", after: "on" };
 
 /**
  * `real` as a pass sees it when something is written after it read its list
@@ -88,7 +112,7 @@ describe("a new agent's shadow day", () => {
 
   const turns = () =>
     createPostgresChannelIntroductionTurns(db, {
-      noticeText: "notice",
+      noticeText: () => "notice",
       openForMs: async () => 60_000,
       greetingText: () => "greeting",
     });
@@ -151,6 +175,7 @@ describe("a new agent's shadow day", () => {
       managingTeamId: await fixtureTeam(db, workspaceId),
       slug: `shadow-${counter}`,
       name: "agent",
+      conversationShadowAwaitsInvite: true,
     });
     const appId = `A0SHADOW${counter}`;
     await db.insert(slackApps).values({
@@ -353,14 +378,14 @@ describe("a new agent's shadow day", () => {
       return row;
     };
     const receipts = async () =>
-      rowsOf<{ by: string; before: string; after: string; actor: unknown }>(
+      rowsOf<typeof RAISED>(
         await db.execute(sql`
-          SELECT result->>'by' AS by, result->>'before' AS before,
+          SELECT operation, result->>'by' AS by, result->>'before' AS before,
             result->>'after' AS after, actor
           FROM receipts
-          WHERE operation = 'set_conversation_rollout'
+          WHERE operation IN ('set_agent_proactive', 'set_conversation_rollout')
             AND target_ref->'resource'->>'id' = ${agentId}
-          ORDER BY created_at, result->>'after'`),
+          ORDER BY created_at, operation`),
       );
     const introState = async (channelId: string) =>
       rowsOf<{ state: string }>(
@@ -404,19 +429,17 @@ describe("a new agent's shadow day", () => {
     });
   });
 
-  test("a person's first invite queues the channel's introduction, and once its guest check passed the agent listens in shadow from that invite, with one receipt of no person", async () => {
+  test("a person's first invite queues the channel's introduction, and once its guest check passed the agent answers when called and only listens to the rest from that invite, with receipts of no person", async () => {
     const w = await world();
     expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
     expect((await w.agent())?.rollout).toBe("off");
     expect((await w.woken("C0FIRST")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
   });
 
   test("a new agent with only a home channel is introduced there as in any other, so its day begins and it is on a day later", async () => {
@@ -424,12 +447,12 @@ describe("a new agent's shadow day", () => {
     expect(await w.invite("C0HOME", INVITED_AT, true)).toBe("queued");
     expect((await w.woken("C0HOME")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
     await endShadowDays(db, DAY_OVER, 1_000);
-    expect((await w.agent())?.rollout).toBe("on");
+    expect((await w.agent())?.since).toBeNull();
   });
 
   test("a new agent that does not speak first is greeted, not offered tasks, so its day begins and it is on a day later", async () => {
@@ -441,14 +464,14 @@ describe("a new agent's shadow day", () => {
     expect(await w.invite("C0QUIET", INVITED_AT)).toBe("queued");
     const intro = await w.due("C0QUIET");
     expect(intro.quiet).toBe(true);
-    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await turns().greetAtomic(intro, "en")).toBe("greeted");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
     await endShadowDays(db, DAY_OVER, 1_000);
-    expect((await w.agent())?.rollout).toBe("on");
+    expect((await w.agent())?.since).toBeNull();
     const [offered] = rowsOf<{ count: number }>(
       await db.execute(sql`
         SELECT count(*)::int AS count FROM task_proposals
@@ -457,17 +480,34 @@ describe("a new agent's shadow day", () => {
     expect(offered?.count).toBe(0);
   });
 
-  test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {
+  for (const [name, reported] of [
+    ["has ever asked a turn", false],
+    ["is there now, though one was", true],
+  ] as const)
+    test(`no conversation runtime ${name}: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt`, async () => {
+      const w = await world();
+      await runtime(reported, false);
+      expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
+      expect((await w.woken("C0FIRST")).outcome).toBe("issued");
+      expect(await w.agent()).toEqual({
+        rollout: "off",
+        awaitsInvite: true,
+        since: null,
+      });
+      expect(await w.receipts()).toEqual([]);
+    });
+
+  test("an agent that answers when called already begins its day while the conversation runtime is away", async () => {
     const w = await world();
-    await runtime(false);
+    await raiseToAnswering(db, INVITED_AT, 100);
+    await runtime(true, false);
     expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
     expect((await w.woken("C0FIRST")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "off",
-      awaitsInvite: true,
-      since: null,
+      rollout: "on",
+      awaitsInvite: false,
+      since: INVITED_AT,
     });
-    expect(await w.receipts()).toEqual([]);
   });
 
   test("an invite after a conversation runtime has asked a turn begins the day from that invite, not from the one before", async () => {
@@ -480,13 +520,11 @@ describe("a new agent's shadow day", () => {
     expect(await w.invite("C0SECOND", later)).toBe("queued");
     expect((await w.woken("C0SECOND")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: later,
     });
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
   });
 
   test("a first invite to a channel with a guest or a person of another organization does not begin the day", async () => {
@@ -524,27 +562,24 @@ describe("a new agent's shadow day", () => {
     expect(await w.invite("C0SECOND", later)).toBe("queued");
     expect((await w.woken("C0SECOND")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
-    expect(await w.receipts()).toHaveLength(1);
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
   });
 
-  test("a millisecond before the day is over the agent stays in shadow; at the day it is on, with a receipt of no person", async () => {
+  test("a millisecond before the day is over the agent still listens; at the day it speaks first, with a receipt of no person", async () => {
     const w = await listening();
     await endShadowDays(db, DAY_NOT_OVER, 1_000);
-    expect((await w.agent())?.rollout).toBe("shadow");
+    expect((await w.agent())?.since).not.toBeNull();
     expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
     expect(await w.agent()).toEqual({
       rollout: "on",
       awaitsInvite: false,
       since: null,
     });
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-      { by: "shadow_day", before: "shadow", after: "on", actor: null },
-    ]);
+    expect(await w.receipts()).toEqual([BEGUN, RAISED, ENDED]);
   });
 
   const dayRecord = async (agentId: string) =>
@@ -577,116 +612,46 @@ describe("a new agent's shadow day", () => {
     });
   });
 
-  test("a switch a person chose during the day keeps no record of it, and raising it by hand later writes none", async () => {
-    const w = await listening();
-    await setConversationRollout(db, {
-      ...w.place,
-      rollout: "shadow",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    await endShadowDays(db, DAY_OVER, 1_000);
-    await setConversationRollout(db, {
-      ...w.place,
-      rollout: "on",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    expect(await dayRecord(w.place.agentId)).toEqual({
-      startedAt: null,
-      endedAt: null,
-    });
-  });
-
-  test("no conversation runtime has ever asked a turn: a day past its end turns nothing on, and the agent is on once one has", async () => {
+  test("no conversation runtime has ever asked a turn: a day past its end does not end, and does once one has", async () => {
     const w = await listening();
     await runtime(false);
     const long = new Date(DAY_OVER.getTime() + SHADOW_DAY_MS);
     expect(await endShadowDays(db, long, 1_000)).toBe(0);
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
     await runtime(true);
     expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
-    expect((await w.agent())?.rollout).toBe("on");
+    expect((await w.agent())?.since).toBeNull();
   });
 
   test("a runtime that asked once and is not there now: a day past its end turns nothing on until one is back", async () => {
     const w = await listening();
     await runtime(true, false);
     expect(await endShadowDays(db, DAY_OVER, 1_000)).toBe(0);
-    expect((await w.agent())?.rollout).toBe("shadow");
+    expect((await w.agent())?.since).not.toBeNull();
     await runtime(true);
     expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
-    expect((await w.agent())?.rollout).toBe("on");
+    expect((await w.agent())?.since).toBeNull();
   });
 
-  test("shadow a person chose during the day stays shadow past it, and a later invite is not introduced", async () => {
-    const w = await listening();
-    const kept = await setConversationRollout(db, {
-      ...w.place,
-      rollout: "shadow",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    expect(kept.outcome).toBe("unchanged");
-    expect(await w.agent()).toEqual({
-      rollout: "shadow",
-      awaitsInvite: false,
-      since: null,
-    });
-    await endShadowDays(
-      db,
-      new Date(DAY_OVER.getTime() + SHADOW_DAY_MS),
-      1_000,
-    );
-    expect((await w.agent())?.rollout).toBe("shadow");
-    expect(await w.invite("C0LATER", DAY_OVER)).toBe("rollout_not_on");
-  });
-
-  test("off a person chose before any invite stays off: the invite is not introduced and begins no day", async () => {
+  test("a new agent raised before its first invite begins its day at that invite as any other", async () => {
     const w = await world();
-    await setConversationRollout(db, {
-      ...w.place,
-      rollout: "off",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    expect(await w.invite("C0FIRST", INVITED_AT)).toBe("rollout_not_on");
-    await endShadowDays(db, DAY_OVER, 1_000);
+    await raiseToAnswering(db, INVITED_AT, 1_000);
+    expect(await w.invite("C0FIRST", INVITED_AT)).toBe("queued");
+    expect((await w.woken("C0FIRST")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "off",
+      rollout: "on",
       awaitsInvite: false,
-      since: null,
+      since: INVITED_AT,
     });
-    expect(await w.receipts()).toEqual([]);
-  });
-
-  test("off a person chose during the day stays off past it, and shadow they choose after stays shadow", async () => {
-    const w = await listening();
-    await setConversationRollout(db, {
-      ...w.place,
-      rollout: "off",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    await endShadowDays(db, DAY_OVER, 1_000);
-    expect(await w.agent()).toEqual({
-      rollout: "off",
-      awaitsInvite: false,
-      since: null,
-    });
-    await setConversationRollout(db, {
-      ...w.place,
-      rollout: "shadow",
-      by: await newAdmin(db, w.place.workspaceId),
-    });
-    await endShadowDays(db, DAY_OVER, 1_000);
-    expect(await w.agent()).toEqual({
-      rollout: "shadow",
-      awaitsInvite: false,
-      since: null,
-    });
+    expect(await w.receipts()).toEqual([
+      { ...RAISED, by: "answers_when_called" },
+      BEGUN,
+    ]);
   });
 
   /** Every day other tests left running is over: a batch then reads only what a test sets up. */
@@ -705,18 +670,18 @@ describe("a new agent's shadow day", () => {
     expect(await w.approve("C0PRIVATE", approvedAt)).toBe("queued");
     expect((await w.woken("C0PRIVATE")).outcome).toBe("issued");
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: approvedAt,
     });
     const over = new Date(approvedAt.getTime() + SHADOW_DAY_MS);
     await endShadowDays(db, new Date(over.getTime() - 1), 1_000);
-    expect((await w.agent())?.rollout).toBe("shadow");
+    expect((await w.agent())?.since).not.toBeNull();
     expect(await endShadowDays(db, over, 1_000)).toBe(1);
-    expect((await w.agent())?.rollout).toBe("on");
+    expect((await w.agent())?.since).toBeNull();
   });
 
-  test("the pass that begins a day does not end it: off, shadow and on do not follow each other in one pass, even when the invite was days before the approval", async () => {
+  test("the pass that begins a day does not end it, even when the invite was days before the approval", async () => {
     await drain();
     const w = await world();
     await w.invitePrivate("C0PRIVATE", INVITED_AT);
@@ -725,10 +690,8 @@ describe("a new agent's shadow day", () => {
     expect((await w.woken("C0PRIVATE")).outcome).toBe("issued");
     const samePass = new Date(approvedAt.getTime() + 1_000);
     expect(await endShadowDays(db, samePass, 1_000)).toBe(0);
-    expect((await w.agent())?.rollout).toBe("shadow");
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect((await w.agent())?.since).not.toBeNull();
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
   });
 
   test("an agent deleted during its day is not turned on, and holds no place in a batch of one", async () => {
@@ -739,15 +702,13 @@ describe("a new agent's shadow day", () => {
     await live.setSince(LONG_AGO_LATER);
     await gone.remove();
     expect(await endShadowDays(db, DAY_OVER, 1)).toBe(1);
-    expect((await live.agent())?.rollout).toBe("on");
+    expect((await live.agent())?.since).toBeNull();
     expect(await gone.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: LONG_AGO,
     });
-    expect(await gone.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect(await gone.receipts()).toEqual([BEGUN, RAISED]);
   });
 
   test("an agent deleted after the pass listed it is not turned on", async () => {
@@ -755,38 +716,26 @@ describe("a new agent's shadow day", () => {
     const w = await listening();
     await w.setSince(LONG_AGO);
     await endShadowDays(racing(db, w.remove), DAY_OVER, 1);
-    expect((await w.agent())?.rollout).toBe("shadow");
-    expect(await w.receipts()).toEqual([
-      { by: "shadow_day", before: "off", after: "shadow", actor: null },
-    ]);
+    expect((await w.agent())?.since).not.toBeNull();
+    expect(await w.receipts()).toEqual([BEGUN, RAISED]);
   });
 
-  test("a day judged again once its agent is locked: a switch moved off meanwhile (a person's choice, or an older version's that leaves its day behind) stays, and a day begun again meanwhile is not over", async () => {
+  test("a day judged again once its agent is locked: a switch an older version moved off meanwhile stays, and a day begun again meanwhile is not over", async () => {
     type Listening = Awaited<ReturnType<typeof listening>>;
     const changes: {
       why: string;
       meanwhile: (w: Listening) => Promise<unknown>;
-      rollout: "off" | "shadow";
+      left: { rollout: "off" | "on"; since: Date };
     }[] = [
-      {
-        why: "a person's choice",
-        meanwhile: async (w: Listening) =>
-          setConversationRollout(db, {
-            ...w.place,
-            rollout: "off",
-            by: await newAdmin(db, w.place.workspaceId),
-          }),
-        rollout: "off",
-      },
       {
         why: "an older version's choice, which leaves its day behind",
         meanwhile: (w: Listening) => w.leaveAs("off", false, LONG_AGO),
-        rollout: "off",
+        left: { rollout: "off", since: LONG_AGO },
       },
       {
         why: "a day begun again",
         meanwhile: (w: Listening) => w.setSince(DAY_OVER),
-        rollout: "shadow",
+        left: { rollout: "on", since: DAY_OVER },
       },
     ];
     for (const change of changes) {
@@ -798,13 +747,12 @@ describe("a new agent's shadow day", () => {
         DAY_OVER,
         1,
       );
-      expect({ why: change.why, rollout: (await w.agent())?.rollout }).toEqual({
+      expect({ why: change.why, ...(await w.agent()) }).toEqual({
         why: change.why,
-        rollout: change.rollout,
+        awaitsInvite: false,
+        ...change.left,
       });
-      expect(
-        (await w.receipts()).filter((receipt) => receipt.after === "on"),
-      ).toEqual([]);
+      expect(await w.receipts()).toEqual([BEGUN, RAISED]);
     }
   });
 
@@ -820,39 +768,38 @@ describe("a new agent's shadow day", () => {
     await early.setSince(LONG_AGO);
     await late.setSince(LONG_AGO_LATER);
     expect(await endShadowDays(db, DAY_OVER, 1)).toBe(1);
-    expect((await early.agent())?.rollout).toBe("on");
-    expect((await late.agent())?.rollout).toBe("shadow");
+    expect((await early.agent())?.since).toBeNull();
+    expect((await late.agent())?.since).not.toBeNull();
     expect(await endShadowDays(db, DAY_OVER, 1)).toBe(1);
-    expect((await late.agent())?.rollout).toBe("on");
+    expect((await late.agent())?.since).toBeNull();
   });
 
-  test("a switch an older version moved off or on, leaving its day behind, is not turned on by the day, and holds no place in a batch of one", async () => {
+  test("a day an older version kept in shadow ends as any other, its agent raised; a switch it moved off, leaving its day behind, is not, and holds no place in a batch of one", async () => {
     await drain();
-    const off = await listening();
-    const on = await listening();
-    const live = await listening();
+    const off = await world();
+    const live = await world();
     await off.leaveAs("off", false, LONG_AGO);
-    await on.leaveAs("on", false, LONG_AGO);
-    await live.setSince(LONG_AGO_LATER);
+    await live.leaveAs("shadow", false, LONG_AGO_LATER);
     expect(await endShadowDays(db, DAY_OVER, 1)).toBe(1);
-    expect((await live.agent())?.rollout).toBe("on");
+    expect(await live.agent()).toEqual({
+      rollout: "on",
+      awaitsInvite: false,
+      since: null,
+    });
+    expect(await live.receipts()).toEqual([
+      ENDED,
+      { ...RAISED, before: "shadow" },
+    ]);
     expect(await off.agent()).toEqual({
       rollout: "off",
       awaitsInvite: false,
       since: LONG_AGO,
     });
-    expect(await on.agent()).toEqual({
-      rollout: "on",
-      awaitsInvite: false,
-      since: LONG_AGO,
-    });
-    expect(
-      (await off.receipts()).filter((receipt) => receipt.after === "on"),
-    ).toEqual([]);
+    expect(await off.receipts()).toEqual([]);
   });
 
-  test("a channel's place says shadowListening on the agent's own day alone, not for a shadow a person chose", async () => {
-    const w = await listening();
+  test("a channel's place says awaitsInvite until the day begins, and shadowListening only on a day an older version kept in the rollout", async () => {
+    const w = await world();
     const read = () =>
       createPostgresJudgmentBufferStore(db).place({
         kind: "channel",
@@ -861,14 +808,161 @@ describe("a new agent's shadow day", () => {
         teamId: "T0SHADOW",
         channelId: "C0FIRST",
       });
+    expect(await read()).toMatchObject({ awaitsInvite: true });
+    await w.leaveAs("on", false, INVITED_AT);
+    expect(await read()).not.toHaveProperty("awaitsInvite");
+    expect(await read()).not.toHaveProperty("shadowListening");
+    await w.leaveAs("shadow", false, INVITED_AT);
     expect(await read()).toMatchObject({
       rollout: "shadow",
       shadowListening: true,
     });
     await w.leaveAs("shadow", false, null);
     expect(await read()).not.toHaveProperty("shadowListening");
-    await w.leaveAs("on", false, INVITED_AT);
-    expect(await read()).not.toHaveProperty("shadowListening");
+  });
+
+  describe("having every agent answer when called", () => {
+    const raise = (limit = 1_000) => raiseToAnswering(db, INVITED_AT, limit);
+    const proactive = async (agentId: string) =>
+      (
+        await db
+          .select({ enabled: agents.proactiveEnabled })
+          .from(agents)
+          .where(eq(agents.id, agentId))
+      )[0]?.enabled;
+    /** None another test left to raise: a batch then reads only this test's. */
+    beforeEach(async () => {
+      await runtime(true);
+      await raise(10_000);
+    });
+
+    test.each<
+      [string, "off" | "shadow" | "on", boolean, Date | null, object, boolean]
+    >([
+      [
+        "off by a person: answers, speaking first turned off",
+        "off",
+        false,
+        null,
+        { rollout: "on", awaitsInvite: false, since: null },
+        false,
+      ],
+      [
+        "shadow by a person: answers, speaking first turned off",
+        "shadow",
+        false,
+        null,
+        { rollout: "on", awaitsInvite: false, since: null },
+        false,
+      ],
+      [
+        "off by a person, an old day left behind: the same",
+        "off",
+        false,
+        LONG_AGO,
+        { rollout: "on", awaitsInvite: false, since: null },
+        false,
+      ],
+      [
+        "a new agent: answers, and still waits for its first invite",
+        "off",
+        true,
+        null,
+        { rollout: "on", awaitsInvite: true, since: null },
+        true,
+      ],
+      [
+        "a first day an older version kept in shadow: untouched",
+        "shadow",
+        false,
+        INVITED_AT,
+        { rollout: "shadow", awaitsInvite: false, since: INVITED_AT },
+        true,
+      ],
+      [
+        "already on: untouched",
+        "on",
+        false,
+        null,
+        { rollout: "on", awaitsInvite: false, since: null },
+        true,
+      ],
+    ])("%s", async (_name, rollout, awaits, since, after, speaksFirst) => {
+      const w = await world();
+      await w.leaveAs(rollout, awaits, since);
+      const raised = await raise();
+      expect(await w.agent()).toEqual(after as never);
+      expect(await proactive(w.place.agentId)).toBe(speaksFirst);
+      const moved = rollout === "off" || (rollout === "shadow" && !since);
+      expect(raised).toBe(moved ? 1 : 0);
+      expect(await w.receipts()).toEqual(
+        moved
+          ? [{ ...RAISED, by: "answers_when_called", before: rollout }]
+          : [],
+      );
+      expect(await raise()).toBe(0);
+    });
+
+    test("with no conversation runtime there, none is raised, whether one reported before or not", async () => {
+      const w = await world();
+      await w.leaveAs("off", false, null);
+      await runtime(false);
+      expect(await raise()).toBe(0);
+      await runtime(true, false);
+      expect(await raise()).toBe(0);
+      expect((await w.agent())?.rollout).toBe("off");
+      await runtime(true);
+      expect(await raise()).toBe(1);
+    });
+
+    test("a pass cut short goes on where it stopped: each agent is raised once, its receipt with it", async () => {
+      const [first, second] = [await world(), await world()];
+      expect(await raise(1)).toBe(1);
+      expect(await raise(1)).toBe(1);
+      expect(await raise(1)).toBe(0);
+      for (const w of [first, second]) {
+        expect(await w.receipts()).toHaveLength(1);
+      }
+    });
+
+    test("an agent raised by another pass after this one listed it is not raised twice, nor one deleted", async () => {
+      const w = await world();
+      expect(
+        await raiseToAnswering(
+          racing(db, () => raise()),
+          INVITED_AT,
+          1,
+        ),
+      ).toBe(0);
+      expect(await w.receipts()).toHaveLength(1);
+      const gone = await world();
+      expect(
+        await raiseToAnswering(racing(db, gone.remove), INVITED_AT, 1),
+      ).toBe(0);
+      expect(await gone.receipts()).toEqual([]);
+    });
+
+    test("a channel owes no notice while the agent waits or its speaking first is off, and one once it is turned on", async () => {
+      const told = (w: Awaited<ReturnType<typeof world>>) =>
+        unnoticedSlackChannels(db, { limit: 1_000 }).then((channels) =>
+          channels
+            .filter((channel) => channel.agentId === w.place.agentId)
+            .map((channel) => channel.channelId),
+        );
+      const waiting = await world();
+      await waiting.invite("C0WAITING", INVITED_AT);
+      const chosen = await world();
+      await chosen.leaveAs("off", false, null);
+      await chosen.invite("C0CHOSEN", INVITED_AT);
+      expect(await raise()).toBe(2);
+      expect(await told(waiting)).toEqual([]);
+      expect(await told(chosen)).toEqual([]);
+      await db
+        .update(agents)
+        .set({ proactiveEnabled: true })
+        .where(eq(agents.id, chosen.place.agentId));
+      expect(await told(chosen)).toEqual(["C0CHOSEN"]);
+    });
   });
 
   test("beginShadowDay says whether it began the day: not for a deleted agent, not without a runtime report, once with one, never twice", async () => {
@@ -889,7 +983,7 @@ describe("a new agent's shadow day", () => {
     await runtime(true);
     expect(await begin()).toBe(true);
     expect(await w.agent()).toEqual({
-      rollout: "shadow",
+      rollout: "on",
       awaitsInvite: false,
       since: INVITED_AT,
     });
@@ -946,59 +1040,67 @@ describe("a new agent's shadow day", () => {
   });
 });
 
-describe("the agents already there when the shadow day came", () => {
+describe("the agents already there when the first day came apart from the rollout", () => {
   const tag = readJournal(MIGRATIONS_FOLDER).find((entry) =>
-    entry.tag.endsWith("_conversation_shadow_day"),
+    entry.tag.endsWith("_conversation_first_day_apart"),
   )?.tag;
   let client: PGlite;
   let before: string;
-  const agentId = randomUUID();
 
   beforeAll(async () => {
-    if (tag === undefined) throw new Error("no shadow day migration");
+    if (tag === undefined) throw new Error("no first day migration");
     client = new PGlite();
     before = migrationsThrough(tag, { exclusive: true });
     await migrate(drizzle(client), { migrationsFolder: before });
     await client.exec("SET session_replication_role = replica");
-    await client.query(
-      "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'a', 'a', $3)",
-      [agentId, randomUUID(), randomUUID()],
-    );
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
   }, 120_000);
   afterAll(async () => {
     await client.close();
     rmSync(before, { recursive: true, force: true });
   });
 
-  test("keep the switch their people set and wait for no invite; one created after waits", async () => {
-    const after = randomUUID();
-    await client.query(
-      "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'b', 'b', $3)",
-      [after, randomUUID(), randomUUID()],
+  test("a day left behind on an agent already on is over; one waiting, listening or set by a person keeps its values", async () => {
+    const kinds = [
+      ["on-day-left-behind", "on", false, INVITED_AT],
+      ["on-wait-left-behind", "on", true, null],
+      ["waiting", "off", true, null],
+      ["listening", "shadow", false, INVITED_AT],
+      ["off-by-a-person", "off", false, null],
+      ["shadow-by-a-person", "shadow", false, null],
+    ] as const;
+    for (const [slug, rollout, awaits, since] of kinds) {
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id,
+           conversation_rollout, conversation_shadow_awaits_invite,
+           conversation_shadow_since)
+         VALUES ($1, $2, $3, 'a', $4, $5, $6, $7)`,
+        [
+          randomUUID(),
+          randomUUID(),
+          slug,
+          randomUUID(),
+          rollout,
+          awaits,
+          since,
+        ],
+      );
+    }
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    const { rows } = await client.query(
+      `SELECT slug, conversation_rollout AS rollout,
+         conversation_shadow_awaits_invite AS awaits,
+         conversation_shadow_since AS since
+       FROM agents`,
     );
-    const { rows } = await client.query<{
-      id: string;
-      conversation_rollout: string;
-      conversation_shadow_awaits_invite: boolean;
-      conversation_shadow_since: Date | null;
-    }>(
-      `SELECT id, conversation_rollout, conversation_shadow_awaits_invite,
-         conversation_shadow_since
-       FROM agents WHERE id IN ($1, $2)`,
-      [agentId, after],
+    const over = { rollout: "on", awaits: false, since: null };
+    expect(rows).toHaveLength(kinds.length);
+    expect(rows).toEqual(
+      expect.arrayContaining(
+        kinds.map(([slug, rollout, awaits, since]) => ({
+          slug,
+          ...(rollout === "on" ? over : { rollout, awaits, since }),
+        })),
+      ),
     );
-    expect(rows.find((row) => row.id === agentId)).toEqual({
-      id: agentId,
-      conversation_rollout: "off",
-      conversation_shadow_awaits_invite: false,
-      conversation_shadow_since: null,
-    });
-    expect(rows.find((row) => row.id === after)).toEqual({
-      id: after,
-      conversation_rollout: "off",
-      conversation_shadow_awaits_invite: true,
-      conversation_shadow_since: null,
-    });
   });
 });

@@ -6,6 +6,7 @@ import {
   storedSourceSet,
   type TurnInputTopic,
 } from "@werft-ai/platform";
+import type { SlackPostFile } from "./slack-post-files.ts";
 
 /** At most this many posts behind a reply are read for its work's one turn. */
 export const SLACK_TASK_REPLY_BATCH_MAX = 20;
@@ -23,6 +24,8 @@ export type BatchPost = {
   inboundEventId: string | null;
   /** Who its author is to the workspace, a reply M1 kept quiet's too. */
   kind?: SlackUserKind;
+  /** What was attached to it, when its author is of the workspace. */
+  files?: SlackPostFile[];
 };
 
 /** The replies one turn takes: the lead's is the turn's own post. */
@@ -82,8 +85,14 @@ export function slackBatchMessage(
       ? "Replies in this thread, oldest first. Act on the requests; the context is there to read."
       : "Messages in this thread, oldest first. Answer every request in one reply, saying whose request each part answers; the context is there to read.",
     ...posts.map(
-      (post) =>
-        `${post.role === "request" ? "Request" : "Context"} from <@${post.slackUserId}>:\n${post.text}`,
+      (post) => `${headingOf(post.role, post.slackUserId)}\n${post.text}`,
     ),
   ].join("\n\n");
 }
+
+const headingOf = (role: "request" | "context", slackUserId: string) =>
+  `${role === "request" ? "Request" : "Context"} from <@${slackUserId}>:`;
+
+/** Whether a batch's message holds a request of the person. */
+export const batchAsksFor = (message: string, slackUserId: string) =>
+  message.includes(`\n\n${headingOf("request", slackUserId)}\n`);

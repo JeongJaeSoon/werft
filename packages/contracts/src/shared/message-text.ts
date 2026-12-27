@@ -1,0 +1,34 @@
+import { z } from "zod";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "./agent-card.ts";
+
+export const MESSAGE_MAX_BYTES = 32 * 1024;
+export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
+export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * An agent save may carry `agents_md` up to its own refusal size; the rest of
+ * the body keeps the default room.
+ */
+export const AGENT_SAVE_BODY_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
+const utf8 = new TextEncoder();
+export const messageTextSchema = z
+  .string()
+  .min(1)
+  .refine((text) => utf8.encode(text).length <= MESSAGE_MAX_BYTES, {
+    message: `Message exceeds ${MESSAGE_MAX_BYTES} UTF-8 bytes`,
+    // Lets HTTP handlers answer 413 instead of the generic 400.
+    params: { code: PAYLOAD_TOO_LARGE_ISSUE },
+  })
+  .meta({ description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8` });
+/**
+ * A message a client sends. Stored and queued messages keep
+ * `messageTextSchema`, so one written before the blank rule still reads.
+ */
+export const messageInputSchema = messageTextSchema
+  // "" is already refused by the length check; one issue is enough.
+  .refine((text) => text === "" || text.trim() !== "", {
+    message: "Message is blank",
+  })
+  .meta({
+    description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, not whitespace alone`,
+  });

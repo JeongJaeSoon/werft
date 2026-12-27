@@ -59,8 +59,8 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
   // Continue a session whose context cannot be restored on a new
   // engine session that does not remember the turns before it. Nothing is
   // restored, the checkpoints so far are retired, and queued input runs. On
-  // a session with no committed checkpoint, a turn whose outcome is unknown
-  // runs again as a new turn; target_turn_id, when sent, must name it.
+  // a session with no committed checkpoint, a turn whose outcome is unknown is
+  // left behind, not run again; target_turn_id, when sent, must name it.
   z
     .object({
       ...recoveryDecisionBase,
@@ -94,9 +94,8 @@ export const restartSessionResponseSchema = z
 export const controlAcceptedResponseSchema = receiptAcceptedResponseSchema;
 /**
  * A turn a command would have carried on for its requester (a parked turn
- * going on, an input start_fresh runs again) that a caller limit set since
- * refuses them, as it would refuse an input of theirs now. The command itself
- * was taken.
+ * going on) that a caller limit set since refuses them, as it would refuse an
+ * input of theirs now. The command itself was taken.
  */
 export const carriedTurnRefusalSchema = z
   .object({
@@ -112,13 +111,7 @@ export const resumeSessionResponseSchema = receiptAcceptedResponseSchema.extend(
     }),
   },
 );
-export const recoveryDecisionResponseSchema =
-  receiptAcceptedResponseSchema.extend({
-    refused: carriedTurnRefusalSchema.optional().meta({
-      description:
-        "Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay.",
-    }),
-  });
+export const recoveryDecisionResponseSchema = receiptAcceptedResponseSchema;
 // The 202 itself says that a kill undoes nothing the execution already did
 // outside; the receipt repeats it once the kill is observed.
 export const terminateSessionResponseSchema = receiptAcceptedResponseSchema

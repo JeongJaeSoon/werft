@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { expectedMigrationHead } from "@werft-ai/db";
+import { expectedMigrationHead, expectedMigrations } from "@werft-ai/db";
 import { installationLimitProblems } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -14,21 +14,17 @@ import { createReadinessProbe, type QueryRunner } from "./readiness.ts";
 
 const databases: PGlite[] = [];
 
-// The newest journal entry, read without expectedMigrationHead() so the
-// assertions below can tell that function's answer from the file's.
-function journalLastTag(): string {
-  const journal = JSON.parse(
-    readFileSync(
-      join(
-        import.meta.dir,
-        "../../../../packages/db/migrations/meta/_journal.json",
-      ),
-      "utf8",
-    ),
-  ) as { entries: { tag: string }[] };
-  const last = journal.entries.at(-1);
-  if (!last) throw new Error("migration journal is empty");
-  return last.tag;
+// The newest migration file, found without expectedMigrationHead() so the
+// assertions below can tell that function's answer from the folder's. A name
+// is a number or a longer time, and both sort in the order they run.
+function lastMigration(): string {
+  const folder = join(import.meta.dir, "../../../../packages/db/migrations");
+  const last = readdirSync(folder)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()
+    .at(-1);
+  if (!last) throw new Error("no migration files");
+  return last.replace(/\.sql$/, "");
 }
 
 async function database(migrated: boolean): Promise<PGlite> {
@@ -45,10 +41,10 @@ const environment = { DATABASE_URL: "postgres://x", AUTH_MODE: "api-key" };
 const requiredEnv = ["DATABASE_URL", "AUTH_MODE"];
 
 describe("readiness probe", () => {
-  test("journal head is the last migration tag", () => {
-    // Read from the journal, not pinned: a literal tag here conflicts in every
+  test("the expected head is the newest migration file", () => {
+    // Read from the folder, not pinned: a literal tag here conflicts in every
     // migration PR.
-    expect(expectedMigrationHead().tag).toBe(journalLastTag());
+    expect(expectedMigrationHead().tag).toBe(lastMigration());
   });
 
   test("passes on a migrated database with the required configuration", async () => {
@@ -130,6 +126,34 @@ describe("readiness probe", () => {
     ).toEqual({ ready: true });
   }, 30_000);
 
+  test("a build waits for its own migration, whatever later ones the database ran", async () => {
+    const db = await database(true);
+    const late = {
+      tag: "20970101000000_late",
+      when: Date.UTC(2097, 0, 1),
+      hash: "late",
+    };
+    const probe = createReadinessProbe({
+      db,
+      requiredEnv,
+      environment,
+      expected: { head: late, migrations: [...expectedMigrations(), late] },
+    });
+    const record = (hash: string, when: number) =>
+      db.query(
+        'INSERT INTO "drizzle"."__drizzle_migrations" (hash, created_at) VALUES ($1, $2)',
+        [hash, when],
+      );
+    await record("newer", late.when + 1);
+    expect(await probe()).toEqual({
+      ready: false,
+      check: "schema",
+      reason: `expected migrations up to ${late.tag}: the database is missing migration ${late.tag}`,
+    });
+    await record(late.hash, late.when);
+    expect(await probe()).toEqual({ ready: true });
+  }, 30_000);
+
   test("fails the schema check on an unmigrated or stale database", async () => {
     const empty = await database(false);
     expect(
@@ -146,7 +170,7 @@ describe("readiness probe", () => {
       environment,
     })();
     expect(result).toMatchObject({ ready: false, check: "schema" });
-    expect(result.ready === false && result.reason).toContain(journalLastTag());
+    expect(result.ready === false && result.reason).toContain(lastMigration());
 
     // Same timestamp, different SQL behind it: not the schema this build ships.
     const rewritten = await database(true);

@@ -13,6 +13,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  agentOfRelease,
   allowingPolicy,
   allowRepositories,
   sessionReleases,
@@ -99,7 +100,7 @@ test("a session whose release card still names a variable is accepted", async ()
     body: JSON.stringify({
       repository_id: "sample-app",
       message: "Run without variables.",
-      agent_release_id: releaseId,
+      agent_id: await agentOfRelease(db, releaseId),
     }),
   });
   expect(response.status).toBe(201);

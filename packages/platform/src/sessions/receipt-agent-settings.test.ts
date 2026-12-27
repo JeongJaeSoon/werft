@@ -101,6 +101,7 @@ function service(
       visibleTo: async () => sessionVisible,
       originOf: async () => null,
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     },
   });
   const unreachable = new Proxy(

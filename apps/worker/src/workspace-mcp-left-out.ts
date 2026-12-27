@@ -19,7 +19,7 @@ const WHY = {
  * left workspace MCP servers out: the engine sees no such tools and nothing
  * else tells it why. Servers are left out whole, never some of their tools.
  */
-export function leftOutInputLine(
+function leftOutInputLine(
   config: Pick<RuntimeConfig, "workspace_mcp_left_out">,
 ): string | undefined {
   const left = config.workspace_mcp_left_out ?? [];
@@ -36,6 +36,30 @@ export function leftOutInputLine(
     ...(more > 0 ? [`- and ${more} more`] : []),
   ].join("\n");
 }
+
+/**
+ * The line for servers with no account to call them on until the person signs
+ * in to theirs again. They are told under the answer once; an answer to what
+ * they ask of such a server has to come from the agent.
+ */
+function signInAgainInputLine(
+  config: Pick<RuntimeConfig, "workspace_mcp_sign_in_again">,
+): string | undefined {
+  const servers = config.workspace_mcp_sign_in_again ?? [];
+  if (servers.length === 0) return undefined;
+  const more = servers.length - NAMES_SHOWN;
+  const named = [
+    ...servers.slice(0, NAMES_SHOWN),
+    ...(more > 0 ? [`${more} more`] : []),
+  ].join(", ");
+  return `The person you are working for connected an account of their own to these MCP servers and has to sign in to it again: ${named}. No other account is there to use, so none of their tools can be called here. If the person asks for something that needs one of them, say they have to sign in again, under My account in the web console. The tools are back from the first message after they do.`;
+}
+
+/** Which workspace MCP servers the session lacks, and why. */
+export const absentServersInputLine = (config: RuntimeConfig) =>
+  [leftOutInputLine(config), signInAgainInputLine(config)]
+    .filter((line) => line !== undefined)
+    .join("\n\n") || undefined;
 
 /** What the attempt's first input starts with: `before`, then any restore gap. */
 export function firstInputLine(

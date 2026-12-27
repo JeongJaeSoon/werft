@@ -14,6 +14,7 @@ import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import {
   controlIntentOf,
   pendingControlInputOf,
+  pendingControlResponseOf,
 } from "./pending-control-wire.ts";
 import type {
   WorkerFence,
@@ -96,6 +97,34 @@ describe("controlIntentOf", () => {
 
   test("no control goes out as null", () => {
     expect(controlIntentOf(null)).toBeNull();
+  });
+});
+
+describe("pendingControlResponseOf", () => {
+  const response = (result: { cancelled?: string[] }) =>
+    pendingControlResponseSchema.parse(
+      pendingControlResponseOf(
+        { outcome: "ok", control: null, answers: [], ...result },
+        poll(),
+        undefined,
+      ),
+    );
+
+  test("each request the platform cancelled goes out with why", () => {
+    const { cancelled } = response({ cancelled: ["req_1", "req_2"] });
+    expect(cancelled?.map((request) => request.request_id)).toEqual([
+      "req_1",
+      "req_2",
+    ]);
+    for (const { message } of cancelled ?? []) {
+      expect(message).toContain("managing team changed");
+    }
+  });
+
+  test("a poll with nothing cancelled does not say so", () => {
+    for (const none of [{}, { cancelled: [] }]) {
+      expect(response(none)).toEqual({ control: null, answers: [] });
+    }
   });
 });
 

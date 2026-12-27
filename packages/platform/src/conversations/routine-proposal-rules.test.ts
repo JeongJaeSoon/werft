@@ -38,6 +38,12 @@ describe("routineDraftSources", () => {
     ],
   };
 
+  test("past tasks are left out, and alone make no draft", () => {
+    expect(routineDraftSources([{ kind: "past_tasks" }], usable)).toBe(
+      "unknown_server",
+    );
+  });
+
   test("finds each place by its name, and watches one named twice once", () => {
     expect(
       routineDraftSources(
@@ -56,10 +62,25 @@ describe("routineDraftSources", () => {
     ).toEqual([
       { kind: "code", repositoryId: "r1", name: "acme/app" },
       { kind: "ci", repositoryId: "r1", name: "acme/app" },
-      { kind: "past_tasks" },
       { kind: "connector", serverId: "s1", name: "sentry" },
       { kind: "connector", serverId: "s3", name: "linear" },
     ]);
+  });
+
+  test("a place with no repository named is the agent's only one, and refuses the draft where it has none or more", () => {
+    const watched = [{ kind: "ci" as const }, { kind: "issues" as const }];
+    const only = usable.repositories.slice(0, 1);
+    expect(
+      routineDraftSources(watched, { ...usable, repositories: only }),
+    ).toEqual([
+      { kind: "ci", repositoryId: "r1", name: "acme/app" },
+      { kind: "issues", repositoryId: "r1", name: "acme/app" },
+    ]);
+    for (const repositories of [[], usable.repositories]) {
+      expect(routineDraftSources(watched, { ...usable, repositories })).toBe(
+        "unknown_repository",
+      );
+    }
   });
 
   test("a name that is none of the agent's, or more than one, refuses the draft", () => {

@@ -1,14 +1,22 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
+
+export { dataBlock } from "../data-block.ts";
+export {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./code-channel-work.ts";
 export {
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
+  callerOf,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
-export { dataBlock } from "./data-block.ts";
+export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,
   placeSource,
+  SESSION_READ_TOO_MUCH,
   SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
@@ -20,7 +28,12 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
-export type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
+export type {
+  AskedAuthor,
+  AuthorStanding,
+  CarriedAuthors,
+  ReadBefore,
+} from "./text-authors.ts";
 export {
   shareScopeOf,
   type ThreadOpening,

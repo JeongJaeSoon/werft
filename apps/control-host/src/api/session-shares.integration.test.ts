@@ -62,6 +62,7 @@ import {
   testApiApp,
 } from "../testing/api-app.ts";
 import {
+  agentOfRelease,
   allowRepositories,
   releaseIn,
   sessionReleases,
@@ -472,7 +473,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       "/v1/sessions",
       { ...asCookie(cookies.creator), "Idempotency-Key": crypto.randomUUID() },
       {
-        agent_release_id: releaseId,
+        agent_id: await agentOfRelease(db, releaseId),
         repository_id: "sample-app",
         message: "Summarise the minutes.",
       },
@@ -1061,6 +1062,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(Object.keys(item ?? {}).sort()).toEqual([
       "admission_state",
       "agent_release_id",
+      "agent_settings_id",
       "created_at",
       "created_by_api_key_id",
       "created_by_user_id",

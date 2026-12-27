@@ -41,7 +41,7 @@ export async function fetchBranchInstructions(
   input: Parameters<RefreshInstructions>[0] & {
     instructionFiles: readonly string[];
     repositoryTransport: ((token: string) => string) | null;
-    egressReportToken?: string | undefined;
+    egressTraceId?: string | undefined;
   },
 ): Promise<PinnedInstructions | null> {
   const { repository } = input.descriptor;
@@ -54,7 +54,7 @@ export async function fetchBranchInstructions(
   const git: Git = (args, options = {}) =>
     runGit(args, {
       cwd: options.cwd ?? input.into,
-      egressReportToken: input.egressReportToken,
+      egressTraceId: input.egressTraceId,
       extra: { env: { GIT_DIR: input.into } },
       network: options.network === true ? remote : null,
       overrides: [],

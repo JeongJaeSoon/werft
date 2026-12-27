@@ -540,7 +540,7 @@ describe("a worker asked to go", () => {
       ).toMatchObject({ released: true });
       expect(await sessionState()).toEqual({
         admission: "active",
-        status: "idle",
+        status: "queued",
       });
       await confirmExecutionGone(db, worker.executionId);
       const { worker: next } = await claimLaunch(db, gateway, worker.sessionId);

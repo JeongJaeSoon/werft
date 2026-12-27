@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type RoutineNotice,
   routineNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -23,6 +24,9 @@ export const routineRunNoticeKey = (runId: string) => `routine-run:${runId}`;
 
 /** One "server was down" line per run, under its first line. */
 export const routineRunDownKey = (runId: string) => `routine-run-down:${runId}`;
+
+/** One line per run that was kept from its thread's work. */
+export const routineRunHeldKey = (runId: string) => `routine-run-held:${runId}`;
 
 /** One "paused itself" line per run that paused its routine. */
 export const routinePausedKey = (runId: string) => `routine-paused:${runId}`;
@@ -157,14 +161,21 @@ export function createPostgresRoutinePausedLines(
 }
 
 /**
- * The grey line a run the server let pass leaves in its thread, in the
- * language of its first line, once, with no [Pause] of its own.
+ * The lines a run that did no work leaves in its thread, in the language of
+ * its first line, each once, with no [Pause] of their own: the server let it
+ * pass, or it was kept from its thread's work.
  */
-export function createPostgresRoutineRunDownLines(
+export function createPostgresRoutineRunLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-): RoutinePassDeps["serverDown"] {
-  return async ({ routine, run }, place, ts) => {
+): Pick<RoutinePassDeps, "serverDown" | "codeChannelHeld"> {
+  const post = async (
+    { routine, run }: Parameters<RoutinePassDeps["serverDown"]>[0],
+    place: Parameters<RoutinePassDeps["serverDown"]>[1],
+    ts: string,
+    notice: RoutineNotice,
+    dedupeKey: string,
+  ) => {
     const [first] = rowsOf<{ locale: UserLocale | null }>(
       await db.execute(sql`
         SELECT body->>'locale' AS locale FROM slack_outbox
@@ -183,15 +194,29 @@ export function createPostgresRoutineRunDownLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, {
-          kind: "server_down",
-          name: routine.name,
-          count: 1,
-        }),
+        text: routineNoticeText(locale, notice),
         locale,
       },
-      dedupeKey: routineRunDownKey(run.id),
+      dedupeKey,
     });
+  };
+  return {
+    serverDown: (open, place, ts) =>
+      post(
+        open,
+        place,
+        ts,
+        { kind: "server_down", name: open.routine.name, count: 1 },
+        routineRunDownKey(open.run.id),
+      ),
+    codeChannelHeld: (open, place, ts, again) =>
+      post(
+        open,
+        place,
+        ts,
+        { kind: "code_channel_held", name: open.routine.name, again },
+        routineRunHeldKey(open.run.id),
+      ),
   };
 }
 
@@ -204,33 +229,67 @@ export type RoutineRunLine = {
   body: { text: string; locale?: UserLocale };
 };
 
+type LineRow = {
+  workspace_id: string;
+  slack_app_id: string;
+  channel_id: string;
+  slack_ts: string;
+  body: RoutineRunLine["body"];
+};
+const lineOf = (row: LineRow): RoutineRunLine => ({
+  workspaceId: row.workspace_id,
+  slackAppId: row.slack_app_id,
+  channelId: row.channel_id,
+  ts: row.slack_ts,
+  body: row.body,
+});
+
 /** A run's first line as it went up; null for one Slack never confirmed. */
 export async function routineRunLine(
   db: Database,
   runId: string,
 ): Promise<RoutineRunLine | null> {
-  const [row] = rowsOf<{
-    workspace_id: string;
-    slack_app_id: string;
-    channel_id: string;
-    slack_ts: string;
-    body: RoutineRunLine["body"];
-  }>(
+  const [row] = rowsOf<LineRow>(
     await db.execute(sql`
       SELECT workspace_id, slack_app_id, channel_id, slack_ts, body
       FROM slack_outbox
       WHERE dedupe_key = ${routineRunNoticeKey(runId)}
         AND slack_ts IS NOT NULL`),
   );
-  return row === undefined
-    ? null
-    : {
-        workspaceId: row.workspace_id,
-        slackAppId: row.slack_app_id,
-        channelId: row.channel_id,
-        ts: row.slack_ts,
-        body: row.body,
-      };
+  return row === undefined ? null : lineOf(row);
+}
+
+/**
+ * The lines about a routine that is on now that still have [Turn back on], as
+ * they went up; none for a routine that is not on.
+ */
+export async function resumedRoutineLines(
+  db: Database,
+  routineId: string,
+): Promise<(RoutineRunLine & { id: string })[]> {
+  const rows = rowsOf<LineRow & { id: string }>(
+    await db.execute(sql`
+      SELECT o.id, o.workspace_id, o.slack_app_id, o.channel_id, o.slack_ts,
+        o.body
+      FROM routines r
+      JOIN slack_outbox o ON o.installation_id = r.installation_id
+        AND o.agent_id = r.agent_id AND o.kind = 'routine_notice'
+        AND o.body->>'resume_routine_id' = r.id::text
+      WHERE r.id = ${routineId}::uuid AND r.state = 'on'
+        AND o.slack_ts IS NOT NULL
+      ORDER BY o.seq`),
+  );
+  return rows.map((row) => ({ id: row.id, ...lineOf(row) }));
+}
+
+/** The line's post has no [Turn back on] any more. */
+export async function closeResumedLine(
+  db: Database,
+  id: string,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE slack_outbox SET body = body - 'resume_routine_id'
+    WHERE id = ${id}::uuid`);
 }
 
 /** Whether `ts` is the first line of a run of the routine that is over. */

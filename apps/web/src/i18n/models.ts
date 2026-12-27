@@ -1,5 +1,5 @@
 /**
- * The card's model picker and the release form's model check, kept apart
+ * The card's model picker and the settings form's model check, kept apart
  * from ko.ts and en.ts like sessions.ts; both catalogs spread these in.
  */
 export const modelsKo = {
@@ -42,7 +42,7 @@ export const modelsKo = {
   "agentCard.modelsFailed":
     "모델 목록을 불러오지 못해 저장할 수 없습니다: {reason}",
 
-  "agent.releases.modelRefused":
+  "agent.settingsHistory.modelRefused":
     "카드 모델 {card}을(를) 연결 {connection}이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
 
   "agent.modelRemoved.title":
@@ -57,9 +57,9 @@ export const modelsKo = {
     "채널 글에 끼어들지 판단하고 채널 요약을 접을 때 쓰는 모델입니다. 고른 연결이 제공하는 모델 중에서 고르고, 비워 두면 카드 모델을 씁니다. 성과 판정의 판정 모델과는 따로입니다.",
   "agentCard.judgmentModelUncatalogedWarning":
     "이 판단 모델은 연결의 모델 목록에 없어 판단을 돌리지 않습니다. 이 카드로는 설정을 쓸 수 없으니 연결이 제공하는 모델이나 카드 모델 사용으로 바꾸세요.",
-  "agent.releases.judgmentModelRefused":
+  "agent.settingsHistory.judgmentModelRefused":
     "판단 모델 {model}을(를) 연결 {connection}이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 연결의 모델을 고르거나 카드 모델 사용으로 바꾸세요.",
-  "agent.releases.field.judgmentModel": "판단 모델",
+  "agent.settingsHistory.field.judgmentModel": "판단 모델",
   "agent.save.reason.judgment_model_not_in_connection":
     "연결이 제공하지 않는 판단 모델입니다",
 };
@@ -104,7 +104,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "agentCard.modelsFailed":
     "Could not load the models, so you cannot save: {reason}",
 
-  "agent.releases.modelRefused":
+  "agent.settingsHistory.modelRefused":
     "Connection {connection} does not offer the card's model {card}, so these settings cannot be used. Choose a connection that offers it, or change the model.",
 
   "agent.modelRemoved.title":
@@ -119,9 +119,9 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
     "The model that judges whether to step into channel messages and folds channel summaries. Choose among the models the chosen connection offers; left empty, the card's model is used. It is separate from the decision model of achievement judging.",
   "agentCard.judgmentModelUncatalogedWarning":
     "This judgment model is not on the connection's model list, so no judgment runs. Settings with this card cannot be used: choose a model the connection offers, or use the card's model.",
-  "agent.releases.judgmentModelRefused":
+  "agent.settingsHistory.judgmentModelRefused":
     "Connection {connection} does not offer the judgment model {model}, so these settings cannot be used. Choose one of its models, or use the card's model.",
-  "agent.releases.field.judgmentModel": "Judgment model",
+  "agent.settingsHistory.field.judgmentModel": "Judgment model",
   "agent.save.reason.judgment_model_not_in_connection":
     "The connection does not offer this judgment model",
 };
@@ -166,7 +166,7 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "agentCard.modelsFailed":
     "モデルを読み込めなかったため、保存できません: {reason}",
 
-  "agent.releases.modelRefused":
+  "agent.settingsHistory.modelRefused":
     "接続 {connection} はカードのモデル {card} を提供していないため、この設定は使えません。このモデルを提供する接続を選ぶか、モデルを変更してください。",
 
   "agent.modelRemoved.title":
@@ -181,9 +181,9 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
     "チャンネルの投稿に加わるかを判断し、チャンネルの要約をまとめるときに使うモデルです。選んだ接続が提供するモデルから選び、空のままならカードのモデルを使います。成果判定の判定モデルとは別です。",
   "agentCard.judgmentModelUncatalogedWarning":
     "この判断モデルは接続のモデル一覧にないため、判断は実行されません。このカードでは設定を使えないので、接続が提供するモデルかカードのモデルに変更してください。",
-  "agent.releases.judgmentModelRefused":
+  "agent.settingsHistory.judgmentModelRefused":
     "接続 {connection} は判断モデル {model} を提供していないため、この設定は使えません。この接続のモデルを選ぶか、カードのモデルを使ってください。",
-  "agent.releases.field.judgmentModel": "判断モデル",
+  "agent.settingsHistory.field.judgmentModel": "判断モデル",
   "agent.save.reason.judgment_model_not_in_connection":
     "接続が提供していない判断モデルです",
 };

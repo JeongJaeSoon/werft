@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
 import {
@@ -11,6 +11,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { insertPullRequestOutcome } from "../action/pull-requests.ts";
+import {
+  createPostgresAchievementJudgments,
+  createPostgresJudgmentEgress,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import {
@@ -18,7 +22,7 @@ import {
   sessionPinColumns,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
-import { createPostgresAchievementJudgments } from "./achievement-judgments.ts";
+import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import {
   createPostgresAchievementRuleStore,
   insertBuiltinAchievementTypes,
@@ -305,6 +309,137 @@ describe("the release an achievement is counted for", () => {
 
     expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
     expect(await releasesCounted(sessionId)).toEqual([release]);
+  });
+});
+
+const MESSAGE = { teamId: "T1", channelId: "C1", ts: "1700000001.000001" };
+
+describe("a session that is not judged", () => {
+  /** A session with a pull request to count, whose turn came from MESSAGE. */
+  async function countable(part: "direct" | "inherited" = "direct") {
+    const { workspaceId, release } = await workspace();
+    const sessionId = await session(workspaceId, release);
+    await turn(sessionId, 1, release, "ended");
+    const source = {
+      team_id: MESSAGE.teamId,
+      channel_id: MESSAGE.channelId,
+      ts: MESSAGE.ts,
+    };
+    await db
+      .update(schema.turns)
+      .set({ sources: { direct: [], inherited: [], [part]: [source] } })
+      .where(eq(schema.turns.sessionId, sessionId));
+    await pullRequest(workspaceId, sessionId);
+    return { workspaceId, sessionId };
+  }
+  type Countable = Awaited<ReturnType<typeof countable>>;
+  const deleteMessage = async ({ workspaceId }: Countable) => {
+    await db
+      .insert(schema.deletedSources)
+      .values({ workspaceId, ...MESSAGE, deletedAt: new Date() });
+  };
+  const hide = async ({ sessionId }: Countable) => {
+    await db
+      .insert(schema.hiddenSessions)
+      .values({ sessionId, hiddenId: randomUUID(), relation: "own" });
+  };
+  const close = ({ sessionId }: Countable) =>
+    db
+      .update(schema.sessions)
+      .set({ admissionState: "closed", status: "stopped" })
+      .where(eq(schema.sessions.id, sessionId));
+
+  test("counts nothing and is no failure once a message it came from is deleted, directly or not, ended or not", async () => {
+    for (const part of ["direct", "inherited"] as const) {
+      const it = await countable(part);
+      if (part === "inherited") await close(it);
+      await deleteMessage(it);
+      expect(await judged(it.sessionId)).toEqual([{ status: "skipped" }]);
+      expect(await releasesCounted(it.sessionId)).toEqual([]);
+    }
+  });
+
+  test("counts nothing while an admin hides it", async () => {
+    const it = await countable();
+    await hide(it);
+    expect(await judged(it.sessionId)).toEqual([{ status: "skipped" }]);
+    expect(await releasesCounted(it.sessionId)).toEqual([]);
+  });
+
+  test("a judgment under way sends nothing more and writes nothing, and what was counted before stands", async () => {
+    for (const stop of [deleteMessage, hide]) {
+      const it = await countable();
+      expect(await judged(it.sessionId)).toEqual([{ status: "succeeded" }]);
+      const [counted] = await db
+        .select()
+        .from(schema.sessionAchievements)
+        .where(eq(schema.sessionAchievements.sessionId, it.sessionId));
+      if (!counted) throw new Error("nothing counted");
+      const store = createPostgresAchievementJudgments(db);
+      const egress = createPostgresJudgmentEgress(db);
+      await db.transaction((tx) =>
+        queueAchievementJudgment(tx, it.sessionId, { trigger: "manual" }),
+      );
+      await db
+        .update(schema.achievementJudgments)
+        .set({ nextAttemptAt: sql`now() - interval '1 second'` })
+        .where(eq(schema.achievementJudgments.status, "queued"));
+      const [claimed] = await store.claim({ max: 1, leaseMs: 60_000 });
+      if (!claimed) throw new Error("nothing claimed");
+      const context = await store.context(claimed);
+      if (!context) throw new Error("not judged");
+      const tokenHash = randomBytes(32);
+      expect(await egress.issueToken(claimed, tokenHash)).toBe(true);
+      expect((await egress.authorizeToken({ tokenHash })).outcome).toBe("ok");
+
+      await stop(it);
+      expect(await egress.authorizeToken({ tokenHash })).toEqual({
+        outcome: "invalid_token",
+      });
+      const { ruleFamilyId, evidenceId } = counted;
+      expect(
+        await store.finish(claimed, {
+          status: "succeeded",
+          errorCode: null,
+          rules: [counted.ruleId],
+          evidenceIds: [],
+          since: context.since.at,
+          achievements: [
+            {
+              ...counted,
+              evidenceKind: "github_pull_request",
+              evidenceId: randomUUID(),
+              payload: null,
+              judge: "luna",
+              reviewState: "needs_review",
+            },
+          ],
+          luna: {
+            connectionId: "luna-main",
+            inputDigest: "digest",
+            declined: [{ ruleFamilyId, evidenceId }],
+          },
+        }),
+      ).toBe(true);
+      expect(
+        await db
+          .select({
+            id: schema.sessionAchievements.id,
+            supersededAt: schema.sessionAchievements.supersededAt,
+          })
+          .from(schema.sessionAchievements)
+          .where(eq(schema.sessionAchievements.sessionId, it.sessionId)),
+      ).toEqual([{ id: counted.id, supersededAt: null }]);
+      expect(
+        await db
+          .select({
+            status: schema.achievementJudgments.status,
+            errorCode: schema.achievementJudgments.errorCode,
+          })
+          .from(schema.achievementJudgments)
+          .where(eq(schema.achievementJudgments.id, claimed.id)),
+      ).toEqual([{ status: "skipped", errorCode: null }]);
+    }
   });
 });
 

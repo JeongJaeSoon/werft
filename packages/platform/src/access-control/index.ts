@@ -7,10 +7,12 @@ export {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "./caller-limit.ts";
+export { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
 export {
   consoleSessionRequired,
   consoleUserOf,
 } from "./console-session.ts";
+export { watchReaderOf } from "./conversation-follow-ups.ts";
 export { sentIfMatchOf } from "./if-match.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
@@ -19,6 +21,7 @@ export {
   type AgentUsageReader,
   type AuthorizationPolicy,
   type Caller,
+  callerFor,
   conversationViewerFor,
   deciderKeyOf,
   MANAGEMENT_ROLES,
@@ -30,10 +33,12 @@ export {
   agentPrivateError,
   isAgentPrivate,
   permitted,
+  readsPresentTeamOnly,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
   requireSessionRead,
+  unlessUnseen,
   wouldAllow,
 } from "./require-permitted.ts";
 export {
@@ -52,3 +57,4 @@ export {
   TEAM_NOT_FOUND,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
+export { watchViewerOf } from "./watches.ts";

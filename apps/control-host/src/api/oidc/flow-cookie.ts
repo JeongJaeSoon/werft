@@ -14,6 +14,26 @@ const FORMAT_VERSION = 1;
  */
 export type FlowPurpose = "login" | "invite" | "link" | "test" | "reauth";
 
+/**
+ * What a `link` flow is bound to: who links, the session they started it from
+ * and what they proved themselves with before it.
+ */
+export type LinkStart = {
+  userId: string;
+  sessionId: string;
+  proof:
+    | { kind: "password_entered" }
+    | {
+        kind: "provider";
+        sessionId: string;
+        issuer: string;
+        subject: string;
+        confirmationId: string;
+        /** Whether the provider said when they signed in. */
+        timed: boolean;
+      };
+};
+
 /** One sign-in flow, from the start request to the callback. */
 export type LoginFlow = {
   purpose: FlowPurpose;
@@ -40,8 +60,7 @@ export type LoginFlow = {
   };
   /** An `invite` flow: the one invite it was started with. */
   invite?: { inviteId: string };
-  /** A `link` flow: who links, and the session they started it from. */
-  link?: { userId: string; sessionId: string };
+  link?: LinkStart;
   /**
    * A `reauth` flow: who signs in again, from which session, to do what, and
    * the id the database knows this one confirmation by once it is used.
@@ -86,6 +105,17 @@ function textsOf(value: unknown, names: readonly string[]): boolean {
   );
 }
 
+function linkOf(value: unknown): boolean {
+  if (!textsOf(value, ["userId", "sessionId"])) return false;
+  const proof = (value as { proof?: Partial<LinkStart["proof"]> }).proof;
+  return (
+    proof?.kind === "password_entered" ||
+    (proof?.kind === "provider" &&
+      textsOf(proof, ["sessionId", "issuer", "subject", "confirmationId"]) &&
+      typeof proof.timed === "boolean")
+  );
+}
+
 function reauthOf(value: unknown): boolean {
   return (
     textsOf(value, ["userId", "sessionId", "confirmationId"]) &&
@@ -117,8 +147,7 @@ function flowOf(value: unknown): LoginFlow | null {
     // That it is there is for the callback that ends the flow to require.
     (flow.invite !== undefined &&
       (flow.purpose !== "invite" || !textsOf(flow.invite, ["inviteId"]))) ||
-    (flow.link !== undefined &&
-      (flow.purpose !== "link" || !textsOf(flow.link, ["userId", "sessionId"])))
+    (flow.link !== undefined && (flow.purpose !== "link" || !linkOf(flow.link)))
   ) {
     return null;
   }

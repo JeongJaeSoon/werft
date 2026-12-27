@@ -13,7 +13,7 @@ Docker 運用者が、単一サーバーホスト上で旧 quota 設定のまま
 
 ## 準備 [#준비물]
 
-- **workspace 移行**: 対象 volume を掴むコンテナがないこと（停止中コンテナ含む、実行中なら先に terminate）。セッションが `closed` でなく未完了の回収 claim がないこと、quota preflight（`verifyWorkspaceQuota`）が通ることが必要です。helper イメージは digest 固定で daemon に事前 pull しておきます（既定 `DEFAULT_MIGRATION_HELPER_IMAGE`、`--helper-image` または `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で変更）。
+- **workspace 移行**: 対象 volume を掴むコンテナがないこと（停止中コンテナ含む、実行中なら先に pause）。セッションが `closed` でなく未完了の回収 claim がないこと、quota preflight（`verifyWorkspaceQuota`）が通ることが必要です。helper イメージは digest 固定で daemon に事前 pull しておきます（既定 `DEFAULT_MIGRATION_HELPER_IMAGE`、`--helper-image` または `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で変更）。
 - **アドレスプール拡張**: Docker daemon 管理権限、保守時間、同一ホスト上の全 compose project と合意した非重複 CIDR、各設置の `EXECUTION_INSTALLATION_ID` と `EXECUTION_SLOT_LIMIT` の一覧。
 
 ## 手順 [#단계]

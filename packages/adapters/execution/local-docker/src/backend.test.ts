@@ -873,6 +873,10 @@ class FakeDocker {
 }
 
 const RESOURCES = { cpus: 1.5, memoryBytes: 2 * 1024 ** 3, pidsLimit: 512 };
+const LOG_LIMIT = {
+  Config: { "max-file": "5", "max-size": "50m" },
+  Type: "json-file",
+};
 
 /** Container creates for workers: every launch also runs an inode helper. */
 function workerCreates(docker: FakeDocker) {
@@ -1287,8 +1291,9 @@ describe("LocalDockerBackend.ensureExecution", () => {
       [LABELS.operationId]: "op-1",
       [LABELS.sessionId]: intent.sessionId,
     });
-    expect(body.HostConfig).toEqual({
+    expect(body.HostConfig as Record<string, unknown>).toEqual({
       CapDrop: ["ALL"],
+      LogConfig: LOG_LIMIT,
       Memory: RESOURCES.memoryBytes,
       Mounts: [
         {
@@ -1426,6 +1431,34 @@ describe("LocalDockerBackend.ensureExecution", () => {
       providerRef: unlabelled.id,
       state: "running",
     });
+  });
+
+  test("a container from before the log limit keeps running, and the session's next one has the limit", async () => {
+    const intent = intentFor();
+    const body = await createBodyOf(intent);
+    const before: Record<string, unknown> = body.HostConfig;
+    expect(before.LogConfig).toEqual(LOG_LIMIT);
+    delete before.LogConfig;
+    const old = docker.add(containerNameFor(intent, "test-a"), body);
+
+    expect(await backend.ensureExecution(intent)).toEqual({
+      created: false,
+      providerRef: old.id,
+      state: "running",
+    });
+    // Not stale either, which is what the scheduler would replace it for.
+    expect(await backend.inspect(intent)).not.toHaveProperty("stale");
+    expect(await backend.listManaged()).toMatchObject([{ current: true }]);
+    expect(workerRemovals(docker)).toHaveLength(0);
+
+    await backend.terminate(intent);
+    const next = { ...intent, generation: 2, operationId: "op-2" };
+    expect(await backend.ensureExecution(next)).toMatchObject({
+      created: true,
+    });
+    expect(
+      docker.containers.get(containerNameFor(next, "test-a"))?.body.HostConfig,
+    ).toHaveProperty("LogConfig", LOG_LIMIT);
   });
 
   test("a launch the registry no longer holds tears nothing down", async () => {

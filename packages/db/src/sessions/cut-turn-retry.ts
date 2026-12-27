@@ -19,11 +19,11 @@ import {
   routineTurnClosed,
   turnRequesterKindOf,
 } from "./attempt-requesters.ts";
-import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import {
   type CutTurnTrace,
-  cutTurnTokenHeld,
-  cutTurnTrace,
+  cutRequestAfterRetrySince,
+  cutRequestTokenHeld,
+  cutRequestTrace,
 } from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
@@ -88,19 +88,19 @@ export type CutTurnSession = Pick<
 >;
 
 /**
- * Runs a cut-off turn's input again by itself when nothing says the turn
- * reached outside (cutTurnTrace: no mark of a call let out on the turn or its
- * attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
+ * Runs a cut-off turn's input again by itself when nothing says a run of that
+ * request reached outside (cutRequestTrace: no mark of a call let out on the
+ * turn or its attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
  * Not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
  * or attempt that began before every control-host marked what a turn let
- * out (cutTurnAfterRetrySince); not for an attempt whose calls may have gone
- * out without its token (cutTurnTokenHeld). A turn passed
+ * out (cutRequestAfterRetrySince); not for an attempt whose calls may have
+ * gone out without its token (cutRequestTokenHeld). A turn passed
  * over is left to a person's [Continue], as every cut-off turn was before.
  * Who started the session is not read: only the turn row and what it names.
  *
- * The new turn copies the cut-off one, as a start_fresh rerun does, and is
+ * The new turn copies the cut-off one, and is
  * the one continuation a person's [Continue] of that turn would queue: it
  * takes that continuation's key, so a press answers with it. Its launch
  * waits out the startup backoff, on the column the launch gate reads; the
@@ -172,6 +172,7 @@ export async function retryCutTurn(
       textAuthors: textAuthorsAgain(cut),
       prependedTurn: cut.sequence,
       prependSkipReason: "retry",
+      askedSequence: cut.askedSequence ?? cut.sequence,
       sentByPerson: cut.sentByPerson,
       fromPersonMessage: cut.fromPersonMessage,
       ...(await carriedTurnQueue(tx, session.id, cut)),
@@ -236,18 +237,11 @@ async function passOver(
   if ((await findIdempotent(tx, input.continuation)) !== undefined) {
     return "continued";
   }
-  if (!(await cutTurnAfterRetrySince(tx, cut.id))) return "before_since";
-  const held = await cutTurnTokenHeld(tx, {
-    ownerId: session.ownerId,
-    sessionId: session.id,
-    turnRowId: cut.id,
-  });
-  if (!held) return "token_not_held";
-  const trace = await cutTurnTrace(tx, {
-    ownerId: session.ownerId,
-    sessionId: session.id,
-    turnSequence: cut.sequence,
-  });
+  // The runs before a person's [Continue] too: this one may have left none
+  // where an earlier one of the same request did.
+  if (!(await cutRequestAfterRetrySince(tx, cut))) return "before_since";
+  if (!(await cutRequestTokenHeld(tx, cut))) return "token_not_held";
+  const trace = await cutRequestTrace(tx, cut);
   if (trace !== null) return trace;
   if (!(await requesterStands(tx, session, cut, input.requesters))) {
     return "requester_gone";

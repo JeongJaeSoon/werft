@@ -2212,7 +2212,13 @@ describe("who uses a repository's skills", () => {
       principal: ws.owner.caller,
     });
     expect(attached.outcome).toBe("recorded");
-    const session = async (status: string, bundleIds: string[]) => {
+    const session = async (
+      state: Pick<
+        typeof schema.sessions.$inferInsert,
+        "status" | "admissionState"
+      >,
+      bundleIds: string[],
+    ) => {
       const id = randomUUID();
       await db.insert(schema.sessions).values({
         id,
@@ -2222,7 +2228,7 @@ describe("who uses a repository's skills", () => {
         repoUrl: "https://example.invalid/app.git",
         branch: "main",
         createdByUserId: ws.owner.userId,
-        status,
+        ...state,
         extensions: bundleIds.map((bundleId) => ({
           bundle_id: bundleId,
           name: "skills:pdf",
@@ -2231,10 +2237,10 @@ describe("who uses a repository's skills", () => {
       return id;
     };
     // Two live sessions on the two versions, one on both, and one ended.
-    await session("running", [one.bundle.id]);
-    await session("queued", [one.bundle.id, two.bundle.id]);
-    await session("stopped", [two.bundle.id]);
-    await session("running", [randomUUID()]);
+    await session({ status: "running" }, [one.bundle.id]);
+    await session({ status: "queued" }, [one.bundle.id, two.bundle.id]);
+    await session({ admissionState: "closed" }, [two.bundle.id]);
+    await session({ status: "running" }, [randomUUID()]);
     expect(await ws.repositories.usage(ws.workspaceId, ws.id)).toEqual({
       agents: 1,
       sessions: 2,

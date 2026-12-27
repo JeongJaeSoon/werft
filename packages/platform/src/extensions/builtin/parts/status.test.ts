@@ -127,6 +127,7 @@ function policy(
         throw new Error("not used");
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       async privateChannels() {
         options.asked?.push("privateChannels");
         return [

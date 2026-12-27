@@ -146,6 +146,7 @@ function harness(
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     logger: overrides.logger ?? silent,
+    outsideTurnCheckpoint: { idleRetryMs: [20] },
     runtimes,
     timeouts: { ...timeouts, ...overrides.timeouts },
     workspace: overrides.workspace ?? noWorkspace,
@@ -1294,6 +1295,87 @@ describe("WorkerHost turn loop", () => {
     expect(gateway.releases).toEqual([]);
   });
 
+  describe("started ahead of its session", () => {
+    const refused = (
+      status: number,
+      code: "NOT_FOUND" | "BACKEND_UNAVAILABLE" | "UNAUTHORIZED",
+      details?: unknown,
+    ) =>
+      new WorkerGatewayRequestError(
+        status,
+        code,
+        code,
+        code !== "UNAUTHORIZED",
+        details,
+      );
+    const waits = () =>
+      refused(404, "NOT_FOUND", { reason_code: "waits_for_session" });
+
+    /** Told to wait for twice the claim timeout, then answered `last`. */
+    function waiting(last: (() => Error)[]) {
+      const gateway = new FakeWorkerGateway();
+      const claim = gateway.bootstrapClaim.bind(gateway);
+      const waitedUntil = performance.now() + 400;
+      gateway.bootstrapClaim = async (request) => {
+        await Bun.sleep(2);
+        if (performance.now() < waitedUntil) throw waits();
+        const refusal = last.shift();
+        if (refusal !== undefined) throw refusal();
+        return claim(request);
+      };
+      const logged: string[] = [];
+      const { host } = harness([], {
+        gateway,
+        logger: { ...silent, info: (event) => logged.push(event) },
+        sleep: () => Bun.sleep(1),
+        timeouts: { claimTimeoutMs: 200 },
+      });
+      return { gateway, host, logged };
+    }
+
+    test("it asks past the claim timeout, an unanswered ask included, until it is given one", async () => {
+      const { gateway, host, logged } = waiting([
+        () => refused(503, "BACKEND_UNAVAILABLE"),
+      ]);
+
+      await host.runLoop();
+
+      expect(gateway.releases).toHaveLength(1);
+      // Said once, not at every ask.
+      expect(
+        logged.filter((event) => event === "worker.claim.waiting_for_session"),
+      ).toHaveLength(1);
+    });
+
+    test("given none while its credential lived, it leaves with nothing claimed", async () => {
+      const { gateway, host } = waiting([
+        () => refused(401, "UNAUTHORIZED"),
+        () => refused(401, "UNAUTHORIZED"),
+      ]);
+
+      expect((await host.runLoop()).outcome).toBe("unclaimed");
+      expect(gateway.calls).not.toContain("useCredential");
+    });
+
+    test("told to stop while it waits, it leaves at once with nothing claimed", async () => {
+      const gateway = new FakeWorkerGateway();
+      gateway.bootstrapClaim = async () => {
+        await Bun.sleep(2);
+        throw waits();
+      };
+      const { host } = harness([], { gateway });
+      const running = host.runLoop();
+      await Bun.sleep(20);
+      host.drain("received SIGTERM");
+
+      expect(await running).toMatchObject({
+        outcome: "unclaimed",
+        reason: "received SIGTERM",
+      });
+      expect(gateway.calls).not.toContain("useCredential");
+    });
+  });
+
   test("leaves at once, unclaimed, when the session waits on an operator instead", async () => {
     const gateway = new FakeWorkerGateway();
     let claims = 0;
@@ -1446,41 +1528,6 @@ describe("WorkerHost approvals", () => {
     expect(gateway.calls.lastIndexOf("pendingControl")).toBeLessThan(
       gateway.calls.lastIndexOf("release"),
     );
-  });
-
-  test("denies a request nobody answered rather than holding the turn open", async () => {
-    const gateway = new FakeWorkerGateway();
-    // The gateway's expiry, not the worker's own timeout, bounds a request
-    // it registered.
-    const register = gateway.registerPending.bind(gateway);
-    gateway.registerPending = async (request) => ({
-      ...(await register(request)),
-      expires_in_ms: 20,
-    });
-    const { host, runtime } = harness(
-      [
-        { type: "await-input" },
-        {
-          type: "permissions",
-          requests: [
-            {
-              input: { command: "ls" },
-              requestId: "req-silent",
-              tool: "Bash",
-              toolUseId: "toolu_silent",
-            },
-          ],
-        },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-      ],
-      { gateway },
-    );
-    gateway.enqueue("do some work");
-
-    const summary = await host.runLoop();
-
-    expect(runtime.permissionDecisions[0]?.behavior).toBe("deny");
-    expect(summary.turns[0]?.status).toBe("completed");
   });
 });
 
@@ -4610,8 +4657,7 @@ describe("WorkerHost checkpoint publishing", () => {
     gateway.enqueue("a turn whose manifest is refused");
 
     const loop = host.runLoop();
-    // The idle exit's try is refused too, so the worker stays on; the next
-    // idle timeout's try lands and lets it go.
+    // Refused at the idle exit too, the worker stays on until a try lands.
     while (!warnings.includes("worker.idle.stop_blocked")) await Bun.sleep(2);
     refusing = false;
     const summary = await loop;

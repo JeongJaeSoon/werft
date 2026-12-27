@@ -15,6 +15,7 @@ import {
 } from "../access-control/index.ts";
 import type { CallerLimitDimension } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { ExtensionRefusal } from "../extensions/index.ts";
+import { handedWorkError } from "./handed-work.ts";
 import { agentBudgetZeroError, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal } from "./ports/origin-wording.ts";
@@ -47,7 +48,8 @@ export function idempotencyConflict(): never {
 }
 
 // Pausing/paused, resuming and closed each have their own code; stopped
-// requires an explicit resume; recovery_required blocks all input.
+// requires an explicit resume; recovery_required takes only a person's message
+// that starts it over.
 const ADMISSION_REJECTIONS: Record<
   Exclude<AdmissionState, "active">,
   { code: ApiErrorCode; message: string }
@@ -232,6 +234,15 @@ export function sessionRefusals(
     caller_limited: (result: { dimension: CallerLimitDimension }) =>
       callerLimitedError(result.dimension),
     preview_refused: previewRefused,
+    handed_work: handedWorkError,
+    // Only what carries handoffs on meets it, and reads its own record.
+    handoff_ended: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "The handoff this input comes from has moved on since it was read",
+        undefined,
+        { reason_code: "handoff_ended" },
+      ),
     superseded: () =>
       new SessionServiceError(
         "CONTROL_SUPERSEDED",

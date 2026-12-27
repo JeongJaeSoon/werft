@@ -1,6 +1,7 @@
 import {
   MESSAGE_MAX_BYTES,
   messageTextSchema,
+  type SessionDetail,
   type SlackNotice,
   type SlackNoticeMessage,
   type UserLocale,
@@ -14,6 +15,7 @@ import type { SlackThreadMessage } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
 import { mentionsBot } from "./slack-mention.ts";
+import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 
 /** At most this many posts are read for the replies a stop left unheard. */
 export const SLACK_HELD_REPLY_MAX = 50;
@@ -34,6 +36,7 @@ export type HeldReplyPost = {
   body: string;
   slackUserId: string;
   botId?: string;
+  files?: SlackPostFile[];
 };
 
 /**
@@ -133,10 +136,18 @@ export function heldReplyPosts(
       return [];
     }
     const body = unescapeSlackText(post.text);
-    if (!messageTextSchema.safeParse(body).success || isStopRequest(body)) {
+    if (
+      !messageTextSchema.safeParse(body).success ||
+      isStopRequest(withoutFileNames(body))
+    ) {
       return [];
     }
-    const kept = { ts: post.ts, body, slackUserId: post.user };
+    const kept = {
+      ts: post.ts,
+      body,
+      slackUserId: post.user,
+      ...(post.files === undefined ? {} : { files: post.files }),
+    };
     return [post.botId === undefined ? kept : { ...kept, botId: post.botId }];
   });
 }
@@ -226,6 +237,33 @@ export function stoppedWorkNotice(
   return "workPaused";
 }
 
+/** What a press on an earlier release's start-over button is told, by where the
+ * session stands now. */
+export function startFreshPressNotice(
+  now: Pick<
+    SessionDetail,
+    "admission_state" | "pause_reason" | "stopped_before_answer"
+  >,
+): SlackNoticeMessage {
+  switch (now.admission_state) {
+    case "closing":
+    case "closed":
+      return "startFreshEnded";
+    case "active":
+    case "resuming":
+      return "startFreshGoneOn";
+    case "recovery_required":
+      return now.stopped_before_answer
+        ? "startFreshPressed"
+        : "needsPersonRecovery";
+    default:
+      return stoppedWorkNotice({
+        admission: now.admission_state,
+        pauseReason: now.pause_reason ?? null,
+      });
+  }
+}
+
 /** A stop that left the session open; `othersWait`: it goes on by itself. */
 export function stoppedNotice(
   stopped: { othersWait?: true } & (
@@ -274,7 +312,8 @@ export function stoppedWorkLocale(stopped: StoppedWork): {
 
 /**
  * What a post in the thread of stopped or paused work comes to;
- * none is a turn but a `resume` that takes and a `take`. `resume`: the
+ * none is a turn but a `go_on`, a `resume` that takes and a `take`. `go_on`:
+ * a person stopped the work, and a person's call carries it on. `resume`: the
  * session's resume is asked for whoever called, and one it refuses (no right
  * to control it, nothing to restore) is `tell_alone`. `take`: the work is
  * parked for a person's answer, or paused for heavy token use, and the call
@@ -284,6 +323,7 @@ export function stoppedWorkLocale(stopped: StoppedWork): {
  */
 export type StoppedWorkHandling =
   | "resume"
+  | "go_on"
   | "take"
   | "tell_alone"
   | "tell_thread"
@@ -292,6 +332,7 @@ export type StoppedWorkHandling =
 export function stoppedWorkHandling(post: {
   admission: StoppedWork["admission"];
   pauseReason: StoppedWork["pauseReason"];
+  byPerson: boolean;
   /** A mention of the agent, or a DM. */
   called: boolean;
   fromBot: boolean;
@@ -309,6 +350,7 @@ export function stoppedWorkHandling(post: {
   if (post.fromBot) return parked && post.called ? "take" : "nothing";
   if (!post.called) return "tell_thread";
   if (parked) return "take";
+  if (post.byPerson) return "go_on";
   // Only stopped work comes back by a mention: a pause is lifted where its
   // line says, and work still stopping has nothing to resume yet.
   return post.admission === "stopped" ? "resume" : "tell_alone";

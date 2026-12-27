@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentId } from "@werft-ai/contracts";
 import {
   chooseMcpAccount,
@@ -5,10 +6,12 @@ import {
   type McpChannelGuests,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpAudience,
   WorkspaceMcpAudienceChannel,
+  WorkspaceMcpCallableTools,
   WorkspaceMcpConnectionOwner,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
@@ -41,7 +44,7 @@ export type WorkspaceMcpUsedConnection = {
   state: "active" | "needs_reauth";
   generation: number;
   authKind: "none" | "oauth" | "bearer";
-};
+} & WorkspaceMcpCallableTools;
 
 async function guestsOf(
   state: Pick<WorkspaceMcpSessionState, "workspaceId" | "agentId">,
@@ -65,10 +68,13 @@ async function guestsOf(
   return guests;
 }
 
-async function placeOf(
-  state: Pick<WorkspaceMcpSessionState, "workspaceId" | "agentId">,
+/**
+ * The place a session's audience makes, for the one choice of the account.
+ * `guestsOf` is asked of its channels only once each is known to be on.
+ */
+export async function mcpAccountPlaceOf(
   audience: WorkspaceMcpAudience | null,
-  deps: WorkspaceMcpConnectionDeps,
+  guestsOf: (channel: WorkspaceMcpAudienceChannel) => Promise<McpChannelGuests>,
 ): Promise<McpAccountPlace> {
   if (audience === null) return { kind: "wide_web" };
   if (audience.kind !== "channels") return audience;
@@ -80,9 +86,7 @@ async function placeOf(
   ) {
     return { kind, switchedOn: false, guests: "unknown" };
   }
-  const guests = await Promise.all(
-    audience.channels.map((channel) => guestsOf(state, channel, deps)),
-  );
+  const guests = await Promise.all(audience.channels.map(guestsOf));
   return {
     kind,
     switchedOn: true,
@@ -96,7 +100,8 @@ async function placeOf(
 /**
  * Whose connection an exchange with the server uses now, or null when there
  * is none for it. One that has to be signed in again is still the one: the
- * call is refused on it, never moved to another's.
+ * call is refused on it, never moved to another's. A person's own is the
+ * exception: until they sign in again it is as if they had none.
  */
 export async function usedMcpConnection(
   state: Pick<
@@ -106,27 +111,38 @@ export async function usedMcpConnection(
     | "connection"
     | "authKind"
     | "agentConnection"
+    | "personConnection"
     | "audience"
+    | keyof WorkspaceMcpCallableTools
   >,
   deps: WorkspaceMcpConnectionDeps,
 ): Promise<WorkspaceMcpUsedConnection | null> {
-  const { connection, agentConnection } = state;
+  const { connection, agentConnection, personConnection } = state;
   const agentId = state.agentId as AgentId;
   const choice = chooseMcpAccount({
-    place: await placeOf(
-      state,
-      agentConnection === null ? null : state.audience,
-      deps,
+    place: await mcpAccountPlaceOf(
+      agentConnection === null && personConnection === null
+        ? null
+        : state.audience,
+      (channel) => guestsOf(state, channel, deps),
     ),
     personalChosen: false,
     connections: {
-      // No call uses a person's own connection yet.
-      user: null,
+      user: personConnection?.userId ?? null,
       agent: agentConnection === null ? null : agentId,
       workspace: connection !== null && connection.state !== "none",
     },
   });
   if (choice.outcome === "refused") return null;
+  if (choice.account.kind === "user" && personConnection !== null) {
+    const { userId, ...own } = personConnection;
+    return {
+      subject: { kind: "user", userId },
+      owner: "user",
+      state: "active",
+      ...own,
+    };
+  }
   if (choice.account.kind === "agent" && agentConnection !== null) {
     return {
       subject: { kind: "agent", agentId },
@@ -145,14 +161,50 @@ export async function usedMcpConnection(
       state: connection.state,
       generation: connection.generation,
       authKind: state.authKind,
+      tools: state.tools,
+      toolBlocks: state.toolBlocks,
+      unlisted: state.unlisted,
     };
   }
   return null;
 }
 
+/** The used connection's mark on the server's sessions, no one's name in it. */
+export const usedConnectionMark = (
+  serverId: string,
+  { subject, generation }: WorkspaceMcpUsedConnection,
+) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([serverId, workspaceMcpSubjectRef(subject), generation]),
+    )
+    .digest("hex")
+    .slice(0, 16);
+
 /** The used connection as a `call_mcp` receipt names it. */
 export const usedConnectionResult = (used: WorkspaceMcpUsedConnection) => ({
   connection_generation: used.generation,
   connection_owner: used.owner,
+  ...(used.subject.kind === "user"
+    ? { connection_user_id: used.subject.userId }
+    : {}),
   connection_auth_kind: used.authKind,
 });
+
+/**
+ * What a call's receipt keeps for the line under its turn's answer: any call
+ * while the person's own account is to be signed in to again, and with none
+ * connected only a write under the agent's.
+ */
+export function ownAccountUnusedResult(
+  unused: WorkspaceMcpSessionState["ownAccountUnused"],
+  used: WorkspaceMcpUsedConnection,
+  tool: string,
+) {
+  const told =
+    unused?.reason === "sign_in_again" ||
+    (unused?.reason === "not_connected" &&
+      used.owner === "agent" &&
+      unused.writes.includes(tool));
+  return told ? { own_account_unused: unused.reason } : {};
+}

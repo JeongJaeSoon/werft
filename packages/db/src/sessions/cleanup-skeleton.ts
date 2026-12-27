@@ -3,9 +3,13 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   TURN_AGENT_DELETED_REASON,
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_RAN_LONG_REASON,
+  TURN_REQUESTER_DISABLED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
   TURN_STALLED_REASON,
@@ -17,12 +21,15 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
-import { OWN_INPUT_STOPPED_REASON } from "./stop-control.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
+import {
+  OWN_INPUT_STOPPED_REASON,
+  WAIT_TURNED_OFF_REASON,
+} from "./stop-control.ts";
 
 /**
  * A column of a row the purge leaves as a skeleton: kept as it is, or
@@ -52,19 +59,24 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_REQUESTER_DISABLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_RAN_LONG_REASON,
   TURN_WORKER_DRAINED_REASON,
   EGRESS_TURN_STOPPED_REASON,
-  START_FRESH_RERUN_REASON,
+  START_FRESH_REASON,
   "closed",
   "terminated",
   "stop_requested",
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
   OWN_INPUT_STOPPED_REASON,
+  WAIT_TURNED_OFF_REASON,
   "execution_gone",
   "operator_abandoned",
   "operator_confirmed",
@@ -153,6 +165,8 @@ export const SESSION_SKELETON = {
   checkpoint_restore_attempt_id: NULLED,
   context_reset_turn_sequence: NULLED,
   context_reset_checkpoint_revision: NULLED,
+  unsaved_turn_sequence: NULLED,
+  unsaved_told_at: NULLED,
   context_restart_requested_at: NULLED,
   workspace_restore_revision: NULLED,
   last_transcript_persisted_at: "keep",
@@ -161,12 +175,16 @@ export const SESSION_SKELETON = {
   workspace_reclaim_claimed_at: "keep",
   workspace_reclaimed_at: "keep",
   workspace_stamp: NULLED,
+  workspace_away_attempt_id: NULLED,
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",
   // Where the session came from, not what it holds.
   forked_from_session_id: "keep",
   forked_from_revision: "keep",
+  handed_by_agent_id: "keep",
+  handed_from_session_id: "keep",
+  handed_share_scope: "keep",
   pod_id: "keep",
   pinned: "keep",
   last_turn_at: "keep",
@@ -182,6 +200,7 @@ export const SESSION_SKELETON = {
   preview: "keep",
   closed_to_guests: "keep",
   told_channel_ids: NULLED,
+  found_by_search: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -204,6 +223,7 @@ export const SESSION_SKELETON = {
   restore_failure_count: "keep",
   restore_retry_at: "keep",
   restore_failure_reason: { emptied: "NULL", unless: RESTORE_FAILURE_CODES },
+  restore_success_count: "keep",
   partition: "keep",
   pause_reason: "keep",
   paused_at: "keep",
@@ -277,6 +297,7 @@ export const TURN_SKELETON = {
   agents_md_digest: NULLED,
   prepended_turn: "keep",
   prepend_skip_reason: "keep",
+  asked_sequence: "keep",
   first_reply_at: "keep",
   queue_owner: "keep",
   queue_source: "keep",
@@ -287,6 +308,7 @@ export const TURN_SKELETON = {
   sent_by_person: "keep",
   from_person_message: "keep",
   forward_allowed_at: "keep",
+  sign_in_again: NULLED,
 } as const satisfies Record<string, Left>;
 
 /**

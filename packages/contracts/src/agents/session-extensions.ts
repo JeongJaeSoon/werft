@@ -58,6 +58,28 @@ export const workspaceMcpLeftOutSchema = z.array(
 export type WorkspaceMcpLeftOut = z.infer<typeof workspaceMcpLeftOutSchema>;
 
 /**
+ * A server a session's turn would call on its holder's own account, which has
+ * to be signed in to again, with no other account to call it on.
+ */
+export const ownAccountSignInSchema = z.object({
+  id: z.uuid(),
+  name: mcpServerIdSchema,
+  /** The connection's: signing in makes another. */
+  generation: z.number().int().nonnegative(),
+});
+export type OwnAccountSignIn = z.infer<typeof ownAccountSignInSchema>;
+
+/** The workspace servers a claim says its session goes without, and why. */
+export const absentWorkspaceMcpShape = {
+  // Left out of the snapshot, whole. Only sent to a worker that announced
+  // `workspace_mcp_ordered`.
+  workspace_mcp_left_out: workspaceMcpLeftOutSchema.min(1).optional(),
+  // To be signed in to again (`OwnAccountSignIn`), by name. Only sent to a
+  // worker that announced the capability of the same name.
+  workspace_mcp_sign_in_again: z.array(mcpServerIdSchema).min(1).optional(),
+};
+
+/**
  * The workspace MCP servers an agent had on as a session starts, taken again
  * at each of its turn boundaries (`sessions.workspace_mcp_start`), each with
  * its URL and the tools stored then. The session calls the tools still
@@ -78,5 +100,11 @@ export const workspaceMcpStartSchema = z.object({
   // A list this image cannot read costs the session only the notice, never
   // its servers.
   left_out: workspaceMcpLeftOutSchema.optional().catch(undefined),
+  // The servers of `sign_in_again` are in neither list above.
+  sign_in_again: z
+    .array(ownAccountSignInSchema)
+    .min(1)
+    .optional()
+    .catch(undefined),
 });
 export type WorkspaceMcpStart = z.infer<typeof workspaceMcpStartSchema>;

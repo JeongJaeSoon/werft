@@ -112,8 +112,9 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CHECKPOINT_MOVED:
     "요청 뒤에 세션이 다시 저장됐습니다 — 요청을 거부하고 새로 요청하세요.",
   PUSH_NOT_PUSHED:
-    "아직 push되지 않은 요청입니다 — push가 끝난 뒤 PR을 여세요.",
-  PULL_REQUEST_MISSING: "이 요청으로 연 PR이 없습니다 — PR을 먼저 여세요.",
+    "이 세션이 이 브랜치를 push하지 않았습니다 — 먼저 git push로 올리세요.",
+  PULL_REQUEST_MISSING:
+    "이 세션이 연 PR 중에 그 번호가 없습니다 — PR을 먼저 여세요.",
   PULL_REQUEST_MERGED: "머지된 PR은 닫거나 다시 열 수 없습니다.",
   PULL_REQUEST_MERGE_BLOCKED:
     "GitHub가 지금은 머지하지 않습니다 — 필수 check, 리뷰, 대화 해결을 확인하세요.",
@@ -274,9 +275,9 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   CHECKPOINT_MOVED:
     "The session saved again after the request — reject it and request again.",
   PUSH_NOT_PUSHED:
-    "This request hasn't been pushed yet — open the PR after the push finishes.",
+    "This session hasn't pushed that branch — push it with git push first.",
   PULL_REQUEST_MISSING:
-    "No PR was opened from this request — open the PR first.",
+    "This session opened no PR with that number — open the PR first.",
   PULL_REQUEST_MERGED: "A merged PR can't be closed or reopened.",
   PULL_REQUEST_MERGE_BLOCKED:
     "GitHub won't merge it now — check required checks, reviews and open conversations.",
@@ -451,9 +452,9 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   CHECKPOINT_MOVED:
     "リクエストの後にセッションがまた保存されました — リクエストを拒否して、新しくリクエストしてください。",
   PUSH_NOT_PUSHED:
-    "まだ push されていないリクエストです — push が終わってから PR を開いてください。",
+    "このセッションはこのブランチを push していません — 先に git push で送ってください。",
   PULL_REQUEST_MISSING:
-    "このリクエストで開いた PR がありません — 先に PR を開いてください。",
+    "このセッションが開いた PR にその番号はありません — 先に PR を開いてください。",
   PULL_REQUEST_MERGED: "マージ済みの PR は閉じることも再オープンもできません。",
   PULL_REQUEST_MERGE_BLOCKED:
     "GitHub は今はマージしません — 必須チェック、レビュー、未解決の会話を確認してください。",

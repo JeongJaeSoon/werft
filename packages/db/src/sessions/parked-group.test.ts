@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ADMISSION_STATE_VALUES } from "@werft-ai/contracts";
+import { ADMISSION_STATE_VALUES, WRITES_TO_AGENT } from "@werft-ai/contracts";
 import {
+  asksOnlyToWrite,
   continuationMessage,
   type ParkExpiryFacts,
   parkExpiryOutcome,
@@ -113,5 +114,36 @@ describe("parkExpiryOutcome, every case", () => {
         }
       }
     }
+  });
+
+  test("a group that only asked to write to another agent differs in one case: a system park's all-expired one goes on by itself", () => {
+    const moved = cells.filter(
+      (facts) =>
+        parkExpiryOutcome({ ...facts, onlyToWrite: true }) !==
+        parkExpiryOutcome(facts),
+    );
+    expect(moved).toEqual([
+      {
+        admission: "paused",
+        pauseReason: "awaiting_input",
+        group: "expired",
+        woken: false,
+      },
+    ]);
+  });
+
+  test("a group asks only to write to another agent when every request of it does", () => {
+    const asks = (...tools: string[]) =>
+      asksOnlyToWrite(
+        tools.map((tool) => ({ payload: { kind: "permission", tool } })),
+      );
+    expect(asks(...WRITES_TO_AGENT)).toBe(true);
+    for (const tool of WRITES_TO_AGENT) {
+      expect(asks(tool)).toBe(true);
+      expect(asks(tool, "Bash")).toBe(false);
+    }
+    expect(
+      asksOnlyToWrite([{ payload: { kind: "question", questions: [] } }]),
+    ).toBe(false);
   });
 });

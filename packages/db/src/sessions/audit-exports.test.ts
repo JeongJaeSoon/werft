@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   callerFor,
@@ -16,9 +17,11 @@ import { workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { auditExportProof } from "./audit-export-key.ts";
 import {
   AUDIT_EXPORT_TABLES,
   type AuditExportTable,
+  auditExportKeyMatches,
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,
@@ -30,9 +33,16 @@ import { recordEgressDenial } from "./egress-denials.ts";
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 
+const KEY = randomBytes(32).toString("hex");
+const OTHER_KEY = randomBytes(32).toString("hex");
+
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  await client.query(
+    "INSERT INTO werft_private.audit_export_key (value) VALUES ($1)",
+    [KEY],
+  );
 });
 
 afterEach(async () => {
@@ -67,7 +77,12 @@ const INSERT: Record<
     "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(hours => $2::int), 'owner', $1::uuid, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
   tool_call_audits:
     "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(hours => $2::int), $1::uuid, 'owner', gen_random_uuid(), 9007199254740993, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+  // Its workspace is never null, so it is not one of PLAIN_TABLES.
+  inbound_events:
+    "INSERT INTO inbound_events (id, workspace_id, agent_id, source, kind, dedupe_key, target_kind, facts, received_at) VALUES (gen_random_uuid(), $1::uuid, gen_random_uuid(), 'slack', 'slack_reply', gen_random_uuid()::text, 'none', '{}', now() - make_interval(hours => $2::int)) RETURNING id",
 };
+const SETTLE_INBOUND =
+  "UPDATE inbound_events SET state = 'dropped', reason = 'expired', settled_at = now() WHERE id = $1";
 const PLAIN_TABLES = [
   "receipts",
   "authz_decisions",
@@ -198,6 +213,9 @@ describe("an installation that has not turned the export on", () => {
       [receipt],
     );
     await client.query("DELETE FROM authz_decisions");
+    await client.query(SETTLE_INBOUND, [
+      await row("inbound_events", workspaceId),
+    ]);
     const { id } = await accessed();
     await client.query(
       "UPDATE egress_accesses SET connections = connections + 1 WHERE id = $1",
@@ -367,6 +385,7 @@ describe("a start cut off part way", () => {
           { table_name: "authz_decisions" },
           { table_name: "egress_accesses" },
           { table_name: "egress_denials" },
+          { table_name: "inbound_events" },
           { table_name: "launch_plans" },
           { table_name: "receipts" },
           { table_name: "tool_call_audits" },
@@ -404,6 +423,7 @@ describe("a start cut off part way", () => {
       { table_name: "egress_denials" },
       { table_name: "egress_accesses" },
       { table_name: "launch_plans" },
+      { table_name: "inbound_events" },
     ]);
   });
 });
@@ -442,6 +462,37 @@ describe("the mark of an audit row", () => {
     }
   });
 
+  test("an inbound event goes out as it came in, and again with how it ended once it settles", async () => {
+    const workspaceId = await workspace();
+    const id = await row("inbound_events", workspaceId, 3);
+    const { at } = await one<{ at: string }>(
+      `SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM inbound_events WHERE id = $1`,
+      [id],
+    );
+    const received = await pick("inbound_events");
+    if (received === null) throw new Error("nothing picked");
+    expect(received.workspaceId).toBe(workspaceId);
+    expect(received.rows.map((sent) => [sent.id, sent.at])).toEqual([[id, at]]);
+    expect(JSON.parse(received.rows[0]?.line ?? "{}").row.state).toBe(
+      "received",
+    );
+    await client.query(SETTLE_INBOUND, [id]);
+    expect(
+      await confirmAuditExportBundle(db, KEY, {
+        table: "inbound_events",
+        workspaceId,
+        ...stored(),
+        rows: received.rows,
+      }),
+    ).toBe(0);
+    const settled = await pick("inbound_events");
+    expect(settled?.rows.map((sent) => sent.id)).toEqual([id]);
+    expect(JSON.parse(settled?.rows[0]?.line ?? "{}").row).toMatchObject({
+      state: "dropped",
+      reason: "expired",
+    });
+  });
+
   test("a receipt settled keeps its one mark, at a larger version, dated when it first went up", async () => {
     const id = await row("receipts", await workspace());
     const [written] = await marksOf("receipts");
@@ -473,7 +524,7 @@ describe("the mark of an audit row", () => {
     const bundle = await pick("receipts");
     if (bundle === null) throw new Error("nothing picked");
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "receipts",
         workspaceId: null,
         ...stored(),
@@ -571,7 +622,7 @@ describe("the mark of an egress access", () => {
     const bundle = await pick("egress_accesses");
     if (bundle === null) throw new Error("nothing picked");
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "egress_accesses",
         workspaceId: bundle.workspaceId,
         ...stored(),
@@ -689,7 +740,7 @@ describe("the mark of an egress denial", () => {
     const bundle = await pick("egress_denials");
     if (bundle === null) throw new Error("nothing picked");
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "egress_denials",
         workspaceId: bundle.workspaceId,
         ...stored(),
@@ -717,7 +768,7 @@ describe("the mark of an egress denial", () => {
     const bundle = await pick("egress_denials");
     if (bundle === null) throw new Error("nothing picked");
     expect(JSON.parse(bundle.rows[0]?.line ?? "{}").row.count).toBe(1);
-    await confirmAuditExportBundle(db, {
+    await confirmAuditExportBundle(db, KEY, {
       table: "egress_denials",
       workspaceId: bundle.workspaceId,
       ...stored(),
@@ -823,7 +874,7 @@ describe("the count of a counted read", () => {
     expect(line.counted.count).toBe(2);
     expect(line.row).toMatchObject({ id, ordinary_allow: true });
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "authz_decisions",
         workspaceId: bundle.workspaceId,
         ...stored(),
@@ -961,7 +1012,7 @@ describe("a bundle", () => {
       const bundle = await pick("authz_decisions");
       if (bundle === null) break;
       seen.push([bundle.workspaceId, bundle.rows.map(({ id }) => id).sort()]);
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "authz_decisions",
         workspaceId: bundle.workspaceId,
         ...stored(),
@@ -1048,6 +1099,28 @@ describe("a bundle", () => {
 describe("confirming a bundle", () => {
   beforeEach(() => startAuditExport(db));
 
+  /** The confirmation as a statement, proved with the database's key. */
+  const confirmQuery = (
+    rows: { id: string; version: string }[],
+    table: AuditExportTable = "receipts",
+  ): [string, [string, string]] => {
+    const now = new Date().toISOString();
+    const text = JSON.stringify({
+      object_key: "k",
+      version_id: "v",
+      sha256: "s",
+      table,
+      workspace_id: null,
+      first_at: now,
+      last_at: now,
+      rows: rows.map(({ id, version }) => ({ id, version })),
+    });
+    return [
+      "SELECT public.audit_export_confirm($1, $2)",
+      [text, auditExportProof(KEY, "confirm", text)],
+    ];
+  };
+
   test("records its object, with its rows' first and last times, and takes its marks down", async () => {
     const workspaceId = await workspace();
     await row("tool_call_audits", workspaceId, 3);
@@ -1056,7 +1129,7 @@ describe("confirming a bundle", () => {
     if (bundle === null) throw new Error("nothing picked");
     const object = stored();
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "tool_call_audits",
         workspaceId,
         ...object,
@@ -1092,7 +1165,7 @@ describe("confirming a bundle", () => {
       [changed],
     );
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "receipts",
         workspaceId: null,
         ...stored(),
@@ -1126,13 +1199,13 @@ describe("confirming a bundle", () => {
       ...stored(),
       rows: bundle.rows,
     } as const;
-    expect(await confirmAuditExportBundle(db, confirmed)).toBe(1);
+    expect(await confirmAuditExportBundle(db, KEY, confirmed)).toBe(1);
     // A row written since, which a second confirmation must leave marked
     // even when it is handed that row's mark.
     const later = await row("authz_decisions", null);
     const [mark] = await marksOf("authz_decisions");
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         ...confirmed,
         rows: [
           ...bundle.rows,
@@ -1154,7 +1227,7 @@ describe("confirming a bundle", () => {
     const id = await row("receipts", null);
     const [mark] = await marksOf("receipts");
     expect(
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "authz_decisions",
         workspaceId: null,
         ...stored(),
@@ -1165,30 +1238,86 @@ describe("confirming a bundle", () => {
     ).toBe(0);
     expect(await marksOf("receipts")).toHaveLength(1);
     await expect(
-      confirmAuditExportBundle(db, {
+      confirmAuditExportBundle(db, KEY, {
         table: "receipts",
         workspaceId: null,
         ...stored(),
         rows: [],
       }),
     ).rejects.toThrow("at least one row");
-    await expect(
-      client.query(
-        "SELECT audit_export_confirm('k', 'v', 's', 'receipts', NULL, now(), now(), '[]'::jsonb)",
-      ),
-    ).rejects.toThrow("audit_export_bundles_rows_check");
+    await expect(client.query(...confirmQuery([]))).rejects.toThrow(
+      "audit_export_bundles_rows_check",
+    );
   });
 
-  test("the three functions run by their owner's right on a pinned search_path, and read their own tables whatever schema the caller puts first", async () => {
+  test("[보안] a confirmation made without this database's key changes nothing, and one made with it still goes through", async () => {
+    await row("receipts", null);
+    const bundle = await pick("receipts");
+    if (bundle === null) throw new Error("nothing picked");
+    const input = {
+      table: "receipts",
+      workspaceId: null,
+      ...stored(),
+      rows: bundle.rows,
+    } as const;
+    const untouched = async () => {
+      expect(await marksOf("receipts")).toHaveLength(1);
+      expect(await bundles()).toEqual([]);
+    };
+    expect(await auditExportKeyMatches(db, OTHER_KEY)).toBe(false);
+    expect(await confirmAuditExportBundle(db, OTHER_KEY, input)).toBe(
+      "key_differs",
+    );
+    await untouched();
+    // A proof of another bundle, and one made for the match question.
+    const [statement, [text, proof]] = confirmQuery(bundle.rows);
+    for (const [body, given] of [
+      [text.replace('"receipts"', '"authz_decisions"'), proof],
+      [text, auditExportProof(KEY, "match", text)],
+      [text, null],
+    ]) {
+      await expect(
+        client.query(statement, [body, given]),
+      ).rejects.toMatchObject({ code: "WX001" });
+      await untouched();
+    }
+    expect(await auditExportKeyMatches(db, KEY)).toBe(true);
+    expect(await confirmAuditExportBundle(db, KEY, input)).toBe(1);
+    expect(await marksOf("receipts")).toEqual([]);
+  });
+
+  test("[보안] a database that holds no key takes no confirmation", async () => {
+    await client.query("DELETE FROM werft_private.audit_export_key");
+    await row("receipts", null);
+    const bundle = await pick("receipts");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(await auditExportKeyMatches(db, KEY)).toBe(false);
+    expect(
+      await confirmAuditExportBundle(db, KEY, {
+        table: "receipts",
+        workspaceId: null,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe("key_differs");
+    expect(await marksOf("receipts")).toHaveLength(1);
+  });
+
+  test("the four functions run by their owner's right on a pinned search_path, and read their own tables whatever schema the caller puts first", async () => {
     expect(
       (
         await client.query(
-          "SELECT proname::text AS name, prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname IN ('audit_export_mark', 'audit_export_confirm', 'audit_export_start') ORDER BY 1",
+          "SELECT proname::text AS name, prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname IN ('audit_export_mark', 'audit_export_confirm', 'audit_export_key_matches', 'audit_export_start') ORDER BY 1",
         )
       ).rows,
     ).toEqual([
       {
         name: "audit_export_confirm",
+        definer: true,
+        config: ["search_path=pg_catalog, pg_temp"],
+      },
+      {
+        name: "audit_export_key_matches",
         definer: true,
         config: ["search_path=pg_catalog, pg_temp"],
       },
@@ -1225,10 +1354,7 @@ describe("confirming a bundle", () => {
         )
       ).rows;
       if (mark === undefined) throw new Error("the trigger wrote no mark");
-      await client.query(
-        "SELECT public.audit_export_confirm('k', 'v', 's', 'authz_decisions', NULL, now(), now(), $1::jsonb)",
-        [JSON.stringify([mark])],
-      );
+      await client.query(...confirmQuery([mark], "authz_decisions"));
       expect(
         (
           await client.query(
@@ -1280,6 +1406,31 @@ describe("rows from before the start", () => {
       expect(await marked(table)).toEqual([]);
     },
   );
+
+  test("an installation whose export started before inbound events were audited takes the ones from before with its next start", async () => {
+    const workspaceId = await workspace();
+    const before = await row("inbound_events", workspaceId, 1);
+    await client.query("DELETE FROM audit_export_marks");
+    await client.query(
+      "DELETE FROM audit_export_backfills WHERE table_name = 'inbound_events'",
+    );
+    expect(await backlog("inbound_events", 10)).toEqual({
+      marked: 0,
+      done: false,
+    });
+    expect(await startAuditExport(db)).toBe("started");
+    // Dated past the start's margin, so it is its trigger's to mark alone.
+    await client.query(
+      INSERT.inbound_events.replace("now() -", "now() + interval '1 day' -"),
+      [workspaceId, 0],
+    );
+    await client.query("DELETE FROM audit_export_marks");
+    expect(await backlog("inbound_events", 10)).toEqual({
+      marked: 1,
+      done: true,
+    });
+    expect(await marked("inbound_events")).toEqual([[before, workspaceId]]);
+  });
 
   test("a call that fails part way marks nothing and moves nothing, and the next goes on from the same place", async () => {
     const { asTriggerMarked } = await unmarked("authz_decisions", 4);

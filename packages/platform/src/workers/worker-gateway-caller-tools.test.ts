@@ -122,19 +122,24 @@ describe("MCP decisions do not move with the limit", () => {
       restore_runtime_configs: response.restore_runtime_configs?.map(mcpOnly),
     });
     const github = {
-      githubMcp: { releaseId: "rel-1", tools: ["mcp__github__request_push"] },
+      githubMcp: {
+        releaseId: "rel-1",
+        tools: ["mcp__github__open_pull_request"],
+      },
     };
     const limited = await claim({
       ...github,
-      callerToolsDeny: ["Bash", "mcp__github__request_push"],
+      callerToolsDeny: ["Bash", "mcp__github__open_pull_request"],
     });
     const open = await claim(github);
     expect(limited.runtime_config.tools).toEqual([
       "Read",
       "Write",
-      "mcp__github__request_push",
+      "mcp__github__open_pull_request",
     ]);
-    expect(open.runtime_config.tools).toContain("mcp__github__request_push");
+    expect(open.runtime_config.tools).toContain(
+      "mcp__github__open_pull_request",
+    );
     expect(limited.runtime_config.mcp_servers?.map((s) => s.name)).toEqual([
       "github",
     ]);

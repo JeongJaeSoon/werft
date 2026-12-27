@@ -35,6 +35,7 @@ import {
   sessions,
   slackInstallations,
 } from "../schema.ts";
+import type { AnswerPost } from "../sessions/index.ts";
 import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { joinFixtureTeam } from "./fixture-team.ts";
 import { testWorkerGateway } from "./gateway.ts";
@@ -62,7 +63,8 @@ export async function askingWorld(db: Database): Promise<AskingWorld> {
   await db.insert(slackInstallations).values({
     id: installationId,
     workspaceId,
-    appId: "A0ASKING",
+    // An app is in a Slack team once, and a test may make more than one world.
+    appId: `A${installationId.slice(0, 8).toUpperCase()}`,
     teamId: TEAM,
     botUserId: "U0BOT",
     status: "verified",
@@ -226,6 +228,8 @@ export async function answerAs(
     /** What the policy reads of the presser, when the write reads another. */
     judgedAs?: LinkedSurfaceStanding;
     sessions?: (stored: SessionAccess) => SessionAccess;
+    /** The Slack posts a reply in the thread was written in, and its key. */
+    reply?: { posts: readonly AnswerPost[]; idempotencyKey: string };
   } = {},
 ): Promise<string> {
   const stored = createPostgresSessionShareStore(db);
@@ -248,6 +252,7 @@ export async function answerAs(
   try {
     await service.answer(caller, sessionId, {
       idempotencyKey: randomUUID(),
+      ...options.reply,
       body,
     });
     return "ok";

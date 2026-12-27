@@ -78,6 +78,9 @@ function channel(options: {
 
   const judge = createM1Judge({
     gate: async () => true,
+    bots: async () => {
+      throw new Error("no post names anyone");
+    },
     release: async () => ready,
     context: {
       assemble: async (_ref, input) => ({
@@ -102,8 +105,14 @@ function channel(options: {
 
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   > = {
+    answerStarted: async () => {},
     waiting: async () => {},
     waited: async () => true,
     recordBatch: async () => {

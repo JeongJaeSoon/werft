@@ -5,6 +5,7 @@ import {
   type AgentIdentityStore,
   type BoundReplyStore,
   type ChannelMemberStore,
+  type CodeChannelStore,
   type ConversationStore,
   createThreadSessionRouter,
   type JudgmentBufferStore,
@@ -14,6 +15,7 @@ import {
   type SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import {
+  type CodeChannelGate,
   createRowDelivery,
   createSlackAppHomeHandler,
   createSlackAudience,
@@ -21,11 +23,16 @@ import {
   createSlackChannelConversionHandler,
   createSlackChannelLifecycleHandler,
   createSlackChannelSharingHandler,
+  createSlackCodeChannelEvents,
+  createSlackCodeChannelInput,
   createSlackGuestPauseHandler,
   createSlackMemberCacheInvalidator,
   createSlackMemberJoinedHandler,
   createSlackMemberLeftHandler,
+  createSlackPostFoot,
+  createSlackReactionHandler,
   createSlackSessionHandler,
+  createSlackSessionStoppedHandler,
   createSlackWelcome,
   type SlackAudienceCache,
   type SlackChannelRef,
@@ -86,7 +93,11 @@ export interface SlackInboundDeps {
   threadConversations: Param<
     typeof createSlackSessionHandler
   >["threadConversations"];
-  stops: Param<typeof createSlackSessionHandler>["stops"];
+  hides: Param<typeof createSlackSessionHandler>["hides"];
+  stops: Param<typeof createSlackSessionHandler>["stops"] &
+    Param<typeof createSlackCodeChannelEvents>["stops"];
+  restarts: Param<typeof createSlackSessionHandler>["restarts"];
+  pending: Param<typeof createSlackSessionHandler>["pending"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
   releaseRepositoryRefusal: Param<
@@ -97,14 +108,18 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
   homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
+  home: Param<typeof createSlackAppHomeHandler>["home"];
   introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
+  emojiAsks: Param<typeof createSlackReactionHandler>["asks"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
+  codeChannels: { store: CodeChannelStore; gate: CodeChannelGate };
   /**
    * How long a reply of work going on waits for its judgment; null while its
    * setting cannot be read.
    */
   taskReplyWaitMs?: number | null;
+  closeLinks?: boolean;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
@@ -112,12 +127,15 @@ export interface SlackInboundDeps {
 }
 
 /**
- * The channel sharing handler wraps the member-cache void, which wraps the
+ * What a code channel's events are heard as goes first and wraps the channel
+ * sharing handler, which wraps the member-cache void, which wraps the
  * guest pause (when given), which wraps the channel conversion handler,
  * which wraps
  * the channel lifecycle handler, which wraps the
  * left-handler, which wraps the joined-handler, which wraps the Home tab
- * handler, which wraps the session handler.
+ * handler, which wraps the stop button's, which wraps the emoji's, which wraps
+ * what keeps a thread's words from work that left it, which wraps the session
+ * handler.
  */
 export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
   const { secrets } = deps;
@@ -130,6 +148,11 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     logger: deps.logger,
     ...(deps.audienceCache === undefined ? {} : { cache: deps.audienceCache }),
   });
+  const threadSessions = createThreadSessionRouter({
+    links: deps.sessionLinks,
+    sessions: deps.sessions,
+    conversations: deps.conversations,
+  });
   const sessionHandler = createSlackSessionHandler({
     inbox: deps.inbox,
     leaseMs: deps.leaseMs,
@@ -141,21 +164,21 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
     threadConversations: deps.threadConversations,
-    threadSessions: createThreadSessionRouter({
-      links: deps.sessionLinks,
-      sessions: deps.sessions,
-      conversations: deps.conversations,
-    }),
+    hides: deps.hides,
+    threadSessions,
     buffer: deps.buffer,
     boundReplies: deps.boundReplies,
     botTalk: deps.botTalk,
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
+    ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: deps.mentionTurns,
     audience,
     sessions: deps.sessions,
     stops: deps.stops,
+    restarts: deps.restarts,
+    pending: deps.pending,
     agentDetails: deps.agentDetails,
     releaseRepositoryRefusal: deps.releaseRepositoryRefusal,
     slack: slackApi,
@@ -186,12 +209,47 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       agents: deps.identities,
       apps: deps.homeAgents,
       bindings: deps.bindings,
+      links: deps.links,
       readers: deps.homeReaders,
+      home: deps.home,
       slack: slackApi,
       botToken,
       settingsUrl: (agentId) =>
         slackAgentSettingsUrl(deps.consoleOrigin, agentId),
-      next: sessionHandler,
+      connectUrl: slackConnectUrl(deps.consoleOrigin),
+      logger: deps.logger,
+      next: createSlackSessionStoppedHandler({
+        authorization: deps.authorization,
+        agents: deps.identities,
+        links: deps.links,
+        bindings: deps.bindings,
+        threadSessions,
+        stops: deps.stops,
+        notices: deps.notices,
+        slack: slackApi,
+        botToken,
+        connectUrl: slackConnectUrl(deps.consoleOrigin),
+        logger: deps.logger,
+        next: createSlackReactionHandler({
+          agents: deps.identities,
+          bindings: deps.bindings,
+          asks: deps.emojiAsks,
+          audience,
+          readers: deps.homeReaders,
+          notices: deps.notices,
+          slack: slackApi,
+          botToken,
+          logger: deps.logger,
+          next: createSlackCodeChannelInput({
+            codeChannels: deps.codeChannels.store,
+            gate: deps.codeChannels.gate,
+            agents: deps.identities,
+            notices: deps.notices,
+            logger: deps.logger,
+            next: sessionHandler,
+          }),
+        }),
+      }),
     }),
   });
   const conversion = createSlackChannelConversionHandler({
@@ -226,16 +284,31 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
             next: conversion,
           }),
   });
-  return createSlackChannelSharingHandler({
+  return createSlackCodeChannelEvents({
+    authorization: deps.authorization,
+    codeChannels: deps.codeChannels.store,
     agents: deps.identities,
-    audience,
+    links: deps.links,
     bindings: deps.bindings,
+    stops: deps.stops,
+    notices: deps.notices,
+    slack: slackApi,
     botToken,
-    next: chain,
+    connectUrl: slackConnectUrl(deps.consoleOrigin),
+    logger: deps.logger,
+    next: createSlackChannelSharingHandler({
+      agents: deps.identities,
+      audience,
+      bindings: deps.bindings,
+      botToken,
+      next: chain,
+    }),
   });
 }
 
 export interface SlackOutboundDeps {
+  /** Reads what the line under an agent's post says. */
+  posts: Param<typeof createSlackPostFoot>["posts"];
   apiUrl: string;
   /** What the delivery's Slack calls send through; the global fetch when unset. */
   fetch?: typeof fetch;
@@ -248,18 +321,23 @@ export interface SlackOutbound {
   api: ReturnType<typeof createSlackBotApi>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   delivery: ReturnType<typeof createRowDelivery>;
+  foot: ReturnType<typeof createSlackPostFoot>;
 }
 
 export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
   const api = slackBotApi(deps);
   const botToken = (workspaceId: string, slackAppId: string) =>
     slackBotToken(deps.secrets, workspaceId, slackAppId);
+  const { posts, logger } = deps;
+  const foot = createSlackPostFoot({ posts, slack: api, logger });
   return {
     api,
     botToken,
+    foot,
     delivery: createRowDelivery({
       slack: api,
-      logger: deps.logger,
+      logger,
+      foot,
       botToken,
       consoleOrigin: deps.consoleOrigin,
     }),

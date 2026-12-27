@@ -15,6 +15,19 @@ export async function digestFile(
   return { bytes, sha256: hash.digest("hex") };
 }
 
+/** What the captured untracked files store, one part's digest counted once. */
+export function distinctUntrackedBytes(
+  files: readonly UntrackedCapture[],
+): number {
+  const parts = new Map<string, number>();
+  for (const file of files) {
+    for (const part of file.parts) parts.set(part.sha256, part.bytes);
+  }
+  let total = 0;
+  for (const bytes of parts.values()) total += bytes;
+  return total;
+}
+
 const HASH_CHUNK_BYTES = 1024 * 1024;
 
 /**

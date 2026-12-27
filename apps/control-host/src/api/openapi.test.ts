@@ -44,7 +44,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "acceptInvite",
   "activateAgent",
   "createAgent",
-  "createAgentRelease",
+  "saveAgentSettings",
   "createApiKey",
   "createInvite",
   "disableMember",
@@ -89,17 +89,11 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
-  "delete /v1/agents/{id}/api-connections/{connection_id}",
-  "delete /v1/workspace/api-connections/{id}",
   "get /v1/admin/sessions",
-  "get /v1/agents/{id}/api-connections",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/agents/{id}/api-connections",
   "post /v1/admin/sessions/{id}/execution-restore",
   "post /v1/admin/sessions/{id}/execution-revocation",
   "post /v1/admin/sessions/{id}/recovery-decisions",
-  "post /v1/workspace/api-connections",
-  "put /v1/agents/{id}/api-connections/{connection_id}/key",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
@@ -326,7 +320,7 @@ describe("OpenAPI document", () => {
           "Events",
           "Pending requests",
           "Session control",
-          "Push requests",
+          "Pushes & pull requests",
           "GitHub work",
         ],
       },
@@ -473,7 +467,14 @@ describe("OpenAPI document", () => {
         "/readyz",
         "/v1",
         "/v1/admin/audit-targets",
+        "/v1/admin/conversation-hide-requests",
+        "/v1/admin/conversation-hide-requests/{id}/refuse",
+        "/v1/admin/conversation-hiding-preview",
         "/v1/admin/frozen-sessions",
+        "/v1/admin/hidden-conversations",
+        "/v1/admin/hidden-conversations/{id}",
+        "/v1/admin/hidden-conversations/{id}/deletion",
+        "/v1/admin/hidden-conversations/{id}/restore",
         "/v1/conversations/{conversation_id}/audit-read",
         "/v1/workspaces/{id}/audit-slack-text",
         "/v1/admin/session-cleanups",
@@ -487,6 +488,9 @@ describe("OpenAPI document", () => {
         "/v1/openapi.json",
         "/v1/pending-requests",
         "/v1/console/stream",
+        "/v1/conversation-hide-requests",
+        "/v1/conversation-hide-requests/{id}",
+        "/v1/conversation-hiding",
         "/v1/audit/actors",
         "/v1/audit/events",
         "/v1/audit/events/counts",
@@ -545,6 +549,7 @@ describe("OpenAPI document", () => {
         "/v1/linked-accounts/mcp-servers",
         "/v1/linked-accounts/mcp-servers/{id}/disconnect",
         "/v1/linked-accounts/mcp-servers/{id}/oauth/complete",
+        "/v1/linked-accounts/mcp-servers/{id}/tools/refresh",
         "/v1/linked-accounts/mcp-servers/{id}/oauth/start",
         "/v1/linked-accounts/mcp-servers/{id}/token",
         "/v1/linked-accounts/slack/callback",
@@ -570,6 +575,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/github/workflow-dispatches",
         "/v1/sessions/{id}/github/workflow-runs/{run_id}",
         "/v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
+        "/v1/sessions/{id}/handoffs",
         "/v1/sessions/{id}/interrupt",
         "/v1/sessions/{id}/launch-records",
         "/v1/sessions/{id}/messages",
@@ -578,12 +584,14 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/outputs/{path}",
         "/v1/sessions/{id}/pause",
         "/v1/sessions/{id}/pending-requests",
-        "/v1/sessions/{id}/push-requests",
-        "/v1/sessions/{id}/push-requests/{push_request_id}",
-        "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
-        "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments",
+        "/v1/sessions/{id}/pushes",
+        "/v1/sessions/{id}/pull-requests",
+        "/v1/sessions/{id}/pull-requests/{number}",
+        "/v1/sessions/{id}/pull-requests/{number}/comments",
+        "/v1/sessions/{id}/rearm",
         "/v1/sessions/{id}/recovery-decisions",
         "/v1/sessions/{id}/restart",
+        "/v1/sessions/{id}/restarts",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
         "/v1/sessions/{id}/terminate",
@@ -598,6 +606,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/channel-reading",
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
+        "/v1/workspaces/{id}/new-agent-packages",
         "/v1/workspaces/{id}/web-fetch-preflight",
         "/v1/workspaces/{id}/web-search",
         "/v1/workspaces/{id}/public-web-read",
@@ -625,7 +634,12 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/github-packages/allowlist",
         "/v1/workspaces/{id}/slack/config-token",
         "/v1/workspaces/{id}/slack/overdue-purges",
+        "/v1/workspaces/{id}/slack/system-app",
+        "/v1/workspaces/{id}/slack/system-app/install",
+        "/v1/workspaces/{id}/slack/system-app/install/complete",
+        "/v1/workspaces/{id}/slack/system-app/test-notice",
         "/v1/workspaces/{id}/slack/apps/{app_id}",
+        "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/workspaces/{id}/primary-owner",
@@ -636,10 +650,11 @@ describe("OpenAPI document", () => {
         "/v1/agents/counts",
         "/v1/agents/shadow-day-results",
         "/v1/agents/{id}",
-        "/v1/agents/{id}/releases",
+        "/v1/agents/{id}/settings",
         "/v1/agents/{id}/skills",
         "/v1/agents/{id}/skills/{name}",
         "/v1/agents/{id}/slack-bindings",
+        "/v1/agents/{id}/slack-bindings/{binding_id}",
         "/v1/agents/{id}/slack-bindings/{binding_id}/approve",
         "/v1/agents/{id}/slack-bindings/{binding_id}/reject",
         "/v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop",
@@ -666,6 +681,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
         "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
         "/v1/agents/{id}/github/pull-request",
         "/v1/agents/{id}/github/activity",
@@ -680,6 +696,7 @@ describe("OpenAPI document", () => {
         "/v1/watches",
         "/v1/waits/{wait_id}/cancel",
         "/v1/waits/{wait_id}/seen",
+        "/v1/session-endings/{id}/seen",
         "/v1/agents/{id}/task-proposals/{proposal_id}/start",
         "/v1/agents/{id}/memory/refusals",
         "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
@@ -715,7 +732,6 @@ describe("OpenAPI document", () => {
         "/v1/teams",
         "/v1/my-teams",
         "/v1/teams/{team_id}",
-        "/v1/teams/{team_id}/budget-limit",
         "/v1/teams/{team_id}/managing-slack-channel",
         "/v1/teams/{team_id}/members",
         "/v1/teams/{team_id}/members/{user_id}",
@@ -735,6 +751,7 @@ describe("OpenAPI document", () => {
         "/v1/routines/{id}/resume",
         "/v1/routines/{id}/channels",
         "/v1/routines/{id}/instructions",
+        "/v1/routines/{id}/run",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
         "/v1/agents/{id}/dm/topics",
@@ -754,6 +771,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/egress-accesses",
         "/v1/workspace/egress-requests",
         "/v1/agents/{id}/egress-requests",
+        "/v1/workspace/egress-requests/file",
+        "/v1/agents/{id}/egress-requests/file",
         "/v1/workspace/egress-denials",
         "/v1/agents/{id}/egress-denials",
         "/v1/agents/{id}/egress-allow-requests",
@@ -797,6 +816,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
+        "/v1/agents/{id}/managing-team/change",
+        "/v1/agents/{id}/managing-team/review",
         "/v1/invites",
         "/v1/invites/accept",
         "/v1/invites/{id}",
@@ -1256,16 +1277,15 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, with no field for its settings but a preview's; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string; deprecated?: true }>;
+      properties: Record<string, { description?: string }>;
     };
-    expect(request.required).not.toContain("agent_id");
-    expect(request.required).not.toContain("agent_release_id");
-    expect(request.properties.agent_id?.deprecated).toBeUndefined();
-    expect(request.properties.agent_release_id?.deprecated).toBe(true);
+    expect(request.properties).toHaveProperty("agent_id");
+    expect(request.properties.settings_id?.description).toContain("preview");
+    expect(request.properties).not.toHaveProperty("agent_release_id");
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

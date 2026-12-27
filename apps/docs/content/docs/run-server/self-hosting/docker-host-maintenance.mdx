@@ -13,7 +13,7 @@ Docker 운영자가 단일 서버 호스트에서 이전 quota 설정으로 만�
 
 ## 준비물
 
-- **workspace 이전**: 대상 세션에 붙은 컨테이너가 없어야 한다(정지된 컨테이너 포함, 실행 중이면 먼저 terminate). 세션이 `closed`가 아니고 끝나지 않은 회수 claim이 없어야 하며, quota preflight(`verifyWorkspaceQuota`)가 통과해야 한다. helper 이미지는 digest로 고정돼 daemon에 미리 있어야 한다(기본값 `DEFAULT_MIGRATION_HELPER_IMAGE`, `--helper-image` 또는 `EXECUTION_WORKSPACE_MIGRATION_IMAGE`로 변경).
+- **workspace 이전**: 대상 세션에 붙은 컨테이너가 없어야 한다(정지된 컨테이너 포함, 실행 중이면 먼저 pause). 세션이 `closed`가 아니고 끝나지 않은 회수 claim이 없어야 하며, quota preflight(`verifyWorkspaceQuota`)가 통과해야 한다. helper 이미지는 digest로 고정돼 daemon에 미리 있어야 한다(기본값 `DEFAULT_MIGRATION_HELPER_IMAGE`, `--helper-image` 또는 `EXECUTION_WORKSPACE_MIGRATION_IMAGE`로 변경).
 - **주소 풀 확장**: Docker daemon 관리 권한, 유지보수 시간, 같은 호스트의 모든 compose project와 합의된 비충돌 CIDR, 각 설치의 `EXECUTION_INSTALLATION_ID`와 `EXECUTION_SLOT_LIMIT` 목록.
 
 ## 단계

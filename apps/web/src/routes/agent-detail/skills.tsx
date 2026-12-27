@@ -316,7 +316,7 @@ function SkillRow({
       : null;
   return (
     <TableRow className="max-md:flex-wrap max-md:gap-y-1">
-      <TableCell summary={what}>
+      <TableCell summary={version?.description || undefined}>
         <span className="flex min-w-0 items-center gap-2">
           {version ? <SkillSourceIcon source={version.source} /> : null}
           <Code size="inherit" className="truncate">

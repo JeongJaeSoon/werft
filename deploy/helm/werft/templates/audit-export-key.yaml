@@ -1,0 +1,19 @@
+# The audit export's key, made anew at each install and upgrade: a hook ahead
+# of the migrate Job, which puts it in the database, and mounted by the
+# reconciler alone, which proves with it that a confirmation is the export's.
+# Nobody enters or keeps it. A reconciler already running reads the new one
+# within minutes and waits until then. A rollback runs no hook of either, so
+# the two still agree. `helm uninstall` leaves it: delete it by hand.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "ap.auditExportKeyName" . }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "audit-export-key") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+type: Opaque
+stringData:
+  key: {{ randAlphaNum 64 | quote }}

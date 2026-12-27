@@ -14,6 +14,7 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import type { SlackPostFile } from "./slack-post-files.ts";
 
 type AskDeps = {
   slack: Pick<SlackBotApi, "userInfo">;
@@ -22,19 +23,25 @@ type AskDeps = {
 type Asked = { agentId: string; teamId: string; botToken: string };
 
 /** A post of one channel as the handler read it; `botId` when a bot wrote it. */
-type ReadPost = { ts: string; slackUserId: string; botId?: string | undefined };
+type ReadPost = {
+  ts: string;
+  slackUserId: string;
+  botId?: string | undefined;
+  files?: SlackPostFile[];
+};
 
-/** The posts with who wrote them, for whoever keeps their authors. */
+/** The posts with who wrote them, and the files a turn may read of them. */
 export const writtenPosts = (
   place: { teamId: string; channelId: string },
   posts: readonly ReadPost[],
 ): WrittenPost[] =>
-  posts.map(({ ts, slackUserId, botId }) => ({
+  posts.map(({ ts, slackUserId, botId, files }) => ({
     place: { teamId: place.teamId, channelId: place.channelId, ts },
     writer:
       botId === undefined
         ? { kind: "slack_user", id: slackUserId }
         : { kind: "bot", id: botId, userId: slackUserId },
+    ...(files === undefined || files.length === 0 ? {} : { files }),
   }));
 
 /**

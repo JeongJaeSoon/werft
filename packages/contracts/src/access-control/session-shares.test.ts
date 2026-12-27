@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { auditReadRequestSchema } from "./session-shares.ts";
+import { auditReadRequestSchema } from "./session-share-requests.ts";
 
 const parse = (body: object) => auditReadRequestSchema.safeParse(body);
 

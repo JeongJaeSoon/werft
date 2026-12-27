@@ -364,7 +364,7 @@ describe("app shell", () => {
     ).toEqual([
       ["모든 팀 보기", "/teams"],
       ["내 계정", "/account"],
-      ["연동 계정", "/account#linked-accounts"],
+      ["내 계정 연결", "/account#linked-accounts"],
       ["언어한국어", null],
       ["테마시스템 설정", null],
       ["개인 API 키", "/account#api-keys"],
@@ -770,7 +770,7 @@ describe("app shell", () => {
     ).toEqual([
       "모든 팀 보기",
       "내 계정",
-      "연동 계정",
+      "내 계정 연결",
       "언어한국어",
       "테마시스템 설정",
       "개인 API 키",
@@ -1189,7 +1189,7 @@ describe("my teams in the account menu", () => {
   // What the menu held before teams came to it, all still there.
   const ACCOUNT_ITEMS = [
     ["내 계정", "/account"],
-    ["연동 계정", "/account#linked-accounts"],
+    ["내 계정 연결", "/account#linked-accounts"],
     ["언어한국어", null],
     ["테마시스템 설정", null],
     ["개인 API 키", "/account#api-keys"],

@@ -1,3 +1,4 @@
+import type { AnswerChannelsRead } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import { RETRYABLE_SESSION_CODES } from "./conversation-tasks.ts";
@@ -78,14 +79,18 @@ export async function continueThreadWork(
   input: {
     idempotencyKey: string;
     message(): Promise<string>;
+    /** As `AcceptSessionInput.foundBySearch`, whichever session takes it. */
+    foundBySearch?: AnswerChannelsRead;
     opening(): Promise<ThreadOpening>;
   },
 ): Promise<ThreadWorkResult> {
+  const found = input.foundBySearch && { foundBySearch: input.foundBySearch };
   try {
     if (target.kind === "route") {
       const added = await deps.threads.append(caller, target.sessionId, {
         idempotencyKey: input.idempotencyKey,
         body: { message: await input.message(), mode: "enqueue" },
+        ...found,
       });
       return {
         kind: "routed",
@@ -97,7 +102,10 @@ export async function continueThreadWork(
       kind: "opened",
       sessionId:
         target.sessionId ??
-        (await deps.threads.open(caller, target.link, await input.opening())),
+        (await deps.threads.open(caller, target.link, {
+          ...(await input.opening()),
+          ...found,
+        })),
     };
   } catch (error) {
     if (!(error instanceof SessionServiceError)) throw error;

@@ -1,0 +1,291 @@
+import {
+  CLOSING_ADMISSION_STATES,
+  finalReplyText,
+  type HandoffEndReason,
+  type HandoffId,
+  TURN_AGENT_DELETED_REASON,
+  type TurnStatus,
+  UNFINISHED_TURN_STATUSES,
+  withStoredNeutralFields,
+} from "@werft-ai/contracts";
+import { maskSecrets } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { dbNow, fromDbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  answersSaid,
+  budgetRefusedOnTurn,
+  cancelQueuedInput,
+  mayGoOnFromCut,
+  parkStanding,
+  sessionAlias,
+  sessionCleanedUp,
+  waitsAtSave,
+  waitsOnPerson,
+} from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { takeUp } from "./handoff-looks.ts";
+import {
+  type HandoffRow,
+  lockHandoff,
+  moveHandoff,
+  readInSession,
+  writeMessage,
+} from "./handoff-rows.ts";
+
+/** The condition other domains hold a session's end back by: a wait is open. */
+export type SessionGoesOn = (session: "s") => SQL<boolean>;
+
+/** The turn the session `s` ran last. */
+const LAST_TURN = sql`LEFT JOIN LATERAL (
+  SELECT t.id, t.sequence, t.status, t.terminal_reason
+  FROM turns t WHERE t.session_id = s.id
+  ORDER BY t.sequence DESC LIMIT 1) last ON true`;
+
+/** Whether the handoff `u` waits for a word of its giver's. */
+const WAITS = sql<boolean>`u.state IN ('asking', 'held')`;
+
+/** Whether it does, and the word is there to be brought to its session. */
+export const ANSWERED = sql<boolean>`(${WAITS} AND EXISTS (
+  SELECT 1 FROM handoff_messages a WHERE a.handoff_id = u.id
+    AND a.kind = 'answer' AND a.delivered_at IS NULL))`;
+
+/** Whether the session `s` is over, whatever ended it. */
+export const SESSION_OVER = sql<boolean>`(
+  s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+  OR s.source_deleted_at IS NOT NULL)`;
+
+/** Whether the session `s` that asked its giver can take no answer any more. */
+const askingOver = () => sql<boolean>`(${SESSION_OVER}
+  OR ${sessionCleanedUp(sql`s.id`)})`;
+
+/**
+ * Whether the work of the session `s` is over: it was cut off and stays so, or
+ * it runs no turn, none is in line or parked till a person answers, nothing it
+ * waits for will wake it, and it does not go on from a cut-off turn. A turn
+ * that is run again, or one an answer queues, is written with the end of the
+ * one before it, so it is never missed in between.
+ */
+const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
+  ${SESSION_OVER} OR ${waitsOnPerson("s")}
+  OR (NOT ${goesOn("s")} AND NOT ${mayGoOnFromCut("s")} AND NOT EXISTS (
+    SELECT 1 FROM turns t WHERE t.session_id = s.id
+      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+    AND ${parkStanding("s")} IS DISTINCT FROM 'open'))`;
+
+type EndedWork = {
+  source_deleted: boolean;
+  waits_on_person: boolean;
+  /** Its last answer, if any, is not what the work came to. */
+  unfinished: boolean;
+  not_answered: boolean;
+  turn_id: number;
+  sequence: number;
+  status: TurnStatus;
+  terminal_reason: string | null;
+  budget_refused: boolean;
+};
+
+/** What the turn answered last, as Slack posts a turn's answer. */
+async function answerOf(tx: Database, turnId: number): Promise<string> {
+  const said = await answersSaid(tx, [turnId]);
+  return finalReplyText(
+    said.map(({ payload, neutral }) => ({
+      payload: withStoredNeutralFields(payload, neutral),
+    })),
+  );
+}
+
+function endOf(work: EndedWork, answer: string): HandoffEndReason {
+  if (work.source_deleted) return "source_deleted";
+  if (work.not_answered) return "not_answered";
+  // The last turn may be one in line behind the turn that was cut off.
+  if (work.waits_on_person && work.unfinished && !work.budget_refused) {
+    return "failed";
+  }
+  switch (work.status) {
+    case "completed":
+      return answer === "" ? "failed" : "done";
+    case "interrupted":
+    case "cancelled":
+      if (work.terminal_reason === "requester_disabled") return "asker_gone";
+      return work.terminal_reason === TURN_AGENT_DELETED_REASON
+        ? "agent_unavailable"
+        : "stopped";
+    case "failed":
+      return work.budget_refused ? "no_budget" : "failed";
+    // Its session closed under it.
+    case "queued":
+    case "running":
+    case "needs_input":
+      return "stopped";
+    case "outcome_unknown":
+      return "failed";
+  }
+}
+
+export const endedWork = (
+  db: Database,
+  goesOn: SessionGoesOn,
+  limit: number,
+): Promise<HandoffId[]> =>
+  takeUp(
+    db,
+    {
+      joins: sql`JOIN sessions s ON s.id = u.receiver_session_id`,
+      which: sql`((u.state = 'working' AND ${workOver(goesOn)})
+        OR (${WAITS} AND (${askingOver()} OR ${waitsOnPerson("s")})))`,
+    },
+    limit,
+  );
+
+/** What the settling of a handoff asks of other domains. */
+export type HandoffEndParts = {
+  /** Whether something the session waits for will wake it. */
+  goesOn: SessionGoesOn;
+  /** Ends what a session waits for, its row held: it wakes it no more. */
+  endWaits(tx: Database, sessionId: string): Promise<void>;
+};
+
+/**
+ * Holds the handoff's session where it was cut off and stays so, before the
+ * handoff itself: an answer it takes locks the two in that order.
+ */
+async function holdCutOff(tx: Database, id: HandoffId): Promise<boolean> {
+  const held = rowsOf(
+    await tx.execute(sql`
+      SELECT s.id FROM sessions s
+      WHERE s.id = (SELECT u.receiver_session_id FROM agent_handoffs u
+          WHERE u.id = ${id}::uuid)
+        AND ${waitsOnPerson("s")}
+      FOR UPDATE OF s`),
+  );
+  return held.length > 0;
+}
+
+/**
+ * Ends the handoff, `u` in the lists above, with what its session came to. One
+ * that has moved on meanwhile is left: it is judged again under the lock. With
+ * the work of a session that was cut off end the input in line there and what
+ * it waits for, so neither has it go on with work that is over.
+ */
+export async function settleHandoff(
+  tx: Database,
+  { goesOn, endWaits }: HandoffEndParts,
+  id: HandoffId,
+): Promise<void> {
+  const held = await holdCutOff(tx, id);
+  const handoff = await lockHandoff(tx, { id });
+  const sessionId = handoff?.receiverSessionId ?? null;
+  if (handoff === null || sessionId === null) return;
+  const cutOff = held && (await stillCutOff(tx, sessionId));
+  const { state } = handoff;
+  if (state === "working") await settleWork(tx, goesOn, handoff, cutOff);
+  else if (state === "asking" || state === "held") {
+    await settleAsking(tx, handoff, cutOff);
+  } else return;
+  if (!cutOff) return;
+  await cancelQueuedInput(tx, sessionId, {
+    now: await dbNow(tx),
+    by: "the end of the work another agent handed on",
+  });
+  await endWaits(tx, sessionId);
+}
+
+async function stillCutOff(tx: Database, sessionId: string): Promise<boolean> {
+  const still = rowsOf(
+    await tx.execute(sql`SELECT 1 FROM sessions s
+      WHERE s.id = ${sessionId}::uuid AND ${waitsOnPerson("s")}`),
+  );
+  return still.length > 0;
+}
+
+/** Ends work that waits for an answer its session can take no more. */
+async function settleAsking(
+  tx: Database,
+  handoff: HandoffRow,
+  cutOff: boolean,
+): Promise<void> {
+  // The turn that asked is no result, however it ended.
+  const [over] = rowsOf<{ source_deleted: boolean }>(
+    await tx.execute(sql`
+      SELECT s.source_deleted_at IS NOT NULL AS source_deleted
+      FROM sessions s
+      WHERE s.id = ${handoff.receiverSessionId}::uuid
+        AND (${cutOff}::boolean OR ${askingOver()})`),
+  );
+  if (over === undefined) return;
+  await moveHandoff(tx, handoff, {
+    state: "ended",
+    reason: over.source_deleted
+      ? "source_deleted"
+      : cutOff
+        ? "failed"
+        : "stopped",
+  });
+}
+
+const unansweredFor = (afterMs: number) => sql`(${WAITS} AND NOT ${ANSWERED}
+  AND (SELECT max(q.created_at) FROM handoff_messages q
+    WHERE q.handoff_id = u.id AND q.kind = 'question')
+    <= ${fromDbNow(-afterMs)})`;
+
+export const unanswered = (
+  db: Database,
+  limit: number,
+  afterMs: number,
+): Promise<HandoffId[]> => takeUp(db, { which: unansweredFor(afterMs) }, limit);
+
+/** Ends the handoff if its question still has no answer. */
+export async function endUnanswered(
+  tx: Database,
+  id: HandoffId,
+  afterMs: number,
+): Promise<void> {
+  const handoff = await lockHandoff(tx, { id });
+  if (handoff === null) return;
+  const still = rowsOf(
+    await tx.execute(sql`SELECT 1 FROM agent_handoffs u
+      WHERE u.id = ${id}::uuid AND ${unansweredFor(afterMs)}`),
+  );
+  if (still.length === 0) return;
+  await moveHandoff(tx, handoff, { state: "ended", reason: "not_answered" });
+}
+
+async function settleWork(
+  tx: Database,
+  goesOn: SessionGoesOn,
+  handoff: HandoffRow,
+  cutOff: boolean,
+): Promise<void> {
+  const { id, receiverSessionId } = handoff;
+  if (receiverSessionId === null) return;
+  const [work] = rowsOf<EndedWork>(
+    await tx.execute(sql`
+      SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
+        ${waitsOnPerson("s")} AS waits_on_person,
+        ${waitsAtSave(sessionAlias("s"))} OR ${goesOn("s")}
+          OR last.status <> 'completed' AS unfinished,
+        ${parkStanding("s")} IS NOT DISTINCT FROM 'lapsed' AS not_answered,
+        last.id::int AS turn_id, last.sequence, last.status,
+        last.terminal_reason,
+        ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused
+      FROM sessions s ${LAST_TURN}
+      WHERE s.id = ${receiverSessionId}::uuid AND ${workOver(goesOn)}`),
+  );
+  // One cut off since its session was looked at is ended at the next look.
+  if (work === undefined || work.waits_on_person !== cutOff) return;
+  const answer =
+    work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
+  const reason = endOf(work, answer);
+  if (reason === "done") {
+    await writeMessage(tx, id, {
+      kind: "result",
+      writtenKey: `turn:${work.sequence}`,
+      text: maskSecrets(answer),
+      read: await readInSession(tx, receiverSessionId, work.sequence),
+    });
+  }
+  await moveHandoff(tx, handoff, { state: "ended", reason });
+}

@@ -1,27 +1,30 @@
 import type {
   AgentId,
+  ConversationId,
   SessionId,
   UserId,
   WaitEndReason,
   WaitHeldCause,
   WaitHeldReason,
   WaitId,
+  WaitNoticeSubject,
   WaitState,
   WaitStopReason,
+  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { PageRow } from "../../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../../inbound/ports/inbound-event-store.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-import type { PullRequestWaitKind } from "../wait-github-read.ts";
 
-/** A session's wait as a list shows it, with what came in for it. */
+/** A wait as a list shows it, with what came in for it. */
 export type WaitListed = {
   id: WaitId;
   workspaceId: WorkspaceId;
   agentId: AgentId;
-  sessionId: SessionId;
+  /** Where it was armed, and goes on. */
+  place: { sessionId: SessionId } | { conversationId: ConversationId };
   state: WaitState;
   heldReason: WaitHeldReason | null;
   /** Of a `same_failure` hold whose turns were refused the model. */
@@ -30,12 +33,20 @@ export type WaitListed = {
   connectionRefused: boolean;
   endReason: WaitEndReason | null;
   target: {
-    kind: PullRequestWaitKind;
-    /** `owner/name`, or the catalog's id once the repository left it. */
-    repository: string;
-    /** Null while the push that opens it is on its way. */
+    kind: WaitTargetKind;
+    /**
+     * `owner/name`, or the catalog's id once the repository left it; null
+     * for a reply.
+     */
+    repository: string | null;
+    /**
+     * Null for a commit with no pull request, a push that opens it later, and
+     * a reply.
+     */
     pullRequestNumber: number | null;
-    /** The branch of the session's push it waits on; null for none. */
+    /** The commit whose checks it waits for; null for one of a number alone. */
+    commitSha: string | null;
+    /** The branch of the push an earlier version's wait hangs on; null for none. */
     branch: string | null;
     url: string | null;
   };
@@ -44,11 +55,21 @@ export type WaitListed = {
   expiresAt: Date;
   heldAt: Date | null;
   endedAt: Date | null;
-  /** The Slack thread the session answers in; null for one with none. */
+  /** The Slack thread it answers in; null for a session with none. */
   thread: { teamId: string; channelId: string; ts: string } | null;
   note: string | null;
   /** The last ones, oldest first. */
   events: InboundEvent[];
+};
+
+/** The wait an armed line tells of, as its redraw reads it. */
+export type SurfaceCardWait = WaitNoticeSubject & {
+  /** Null while it is open. */
+  endReason: WaitEndReason | null;
+  /** An emergency stop holds it. */
+  stopped: boolean;
+  /** Turned off while a turn it had started was at work. */
+  atWork: boolean;
 };
 
 export type WaitListScope = {
@@ -57,9 +78,9 @@ export type WaitListScope = {
   agentId: string | null;
   /** Only those this person asked for; null for anyone's. */
   askedBy: UserId | null;
-  /** Null for any session's. */
+  /** The session's and those of the thread it is the work of; null for any. */
   sessionId: SessionId | null;
-  /** Only those armed in a session this viewer sees, neither listed nor counted otherwise. */
+  /** Only those armed where this viewer sees, neither listed nor counted otherwise. */
   viewer: SessionViewer;
 };
 
@@ -76,8 +97,9 @@ export type StoppedWait = {
   heldCause: WaitHeldCause | null;
   /** `owner/name`, or the catalog's id once the repository left it. */
   repository: string;
-  /** Null where its pull request was never opened. */
+  /** Null where it has none, or was never opened. */
   pullRequestNumber: number | null;
+  commitSha: string | null;
   stoppedAt: Date;
 };
 
@@ -102,7 +124,7 @@ export interface StoppedWaitStore {
   }): Promise<boolean>;
 }
 
-/** Every call stays in the workspace it names, and tells of sessions' waits. */
+/** Every call stays in the workspace it names. */
 export interface WaitListStore {
   /**
    * Newest first by when armed, then id. A cursor the store did not mint
@@ -124,11 +146,16 @@ export interface WaitListStore {
   find(workspaceId: WorkspaceId, id: WaitId): Promise<WaitListed | null>;
   /**
    * Ends the wait for a person in the console, with its receipt in the same
-   * transaction; a turn it woke already runs on. When it had ended already:
-   * the row as it is and no receipt. Null when the workspace has none.
+   * transaction, and the turn it woke that has not started; one at work goes
+   * on to its end (`turnGoesOn`). When it had ended already: the row as it is
+   * and no receipt. Null when the workspace has none.
    */
   cancelAudited(
     input: { workspaceId: WorkspaceId; id: WaitId },
     audit: { principal: Principal; receiptId: string },
-  ): Promise<{ wait: WaitListed; receiptId: string | null } | null>;
+  ): Promise<{
+    wait: WaitListed;
+    receiptId: string | null;
+    turnGoesOn: boolean;
+  } | null>;
 }

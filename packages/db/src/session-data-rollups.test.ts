@@ -120,7 +120,7 @@ async function attempt(client: PGlite, sessionId: string): Promise<string> {
   const executionId = `exec-${crypto.randomUUID()}`;
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)
-     VALUES ($1, $2, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($1, $2, 'local_docker', 1, 'running', 'running')`,
     [executionId, sessionId],
   );
   const id = `att-${crypto.randomUUID()}`;

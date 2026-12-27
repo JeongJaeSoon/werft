@@ -28,8 +28,7 @@ const MOVED = {
   access: { tab: "connect", section: "con-mcp" },
   "settings#set-mcp": { tab: "connect", section: "con-mcp" },
   "permissions#acc-addr": { tab: "connect", section: "con-addr" },
-  // The tab has no secrets section; the addresses they go to are nearest.
-  "permissions#acc-secret": { tab: "connect", section: "con-addr" },
+  "permissions#acc-secret": { tab: "connect", section: "con-secret" },
   "permissions#acc-web": { tab: "connect", section: "con-web" },
   admins: { tab: "permissions", section: "acc-admins" },
 } as const satisfies Record<
@@ -75,7 +74,7 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
 /** The tab holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  releases: "settings",
+  history: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;
 

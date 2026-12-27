@@ -49,6 +49,8 @@ export type StartableRoutineProposal = {
   /** When Slack last said so; null when it never did. */
   sharingObservedAt: Date | null;
   draft: ConversationRoutineDraft;
+  /** When the agent's managing team last changed; null when it never did. */
+  teamChangedAt: string | null;
 };
 
 /** A routine draft's proposal: turned on once, or closed past its time. */
@@ -61,16 +63,19 @@ export interface RoutineProposalStartStore {
    * Turns the routine on, once: in one transaction an open proposal before
    * its expiry makes its routine, as `createdByUserId`, with its receipt,
    * and moves to `started`. One past its expiry moves to `expired` instead
-   * and makes nothing; one moved on before says what it moved to.
+   * and makes nothing; one moved on before says what it moved to. The press
+   * was judged as of `teamChangedAt`: `team_changed` when the agent's managing
+   * team changed since, nothing made and the proposal still open.
    */
   start(input: {
     workspaceId: string;
     proposalId: string;
     createdByUserId: string;
+    teamChangedAt: string | null;
     /** The draft's schedule and zone, read again as a routine's are. */
     schedule: RoutineSchedule;
     timeZone: RoutineTimeZone;
     nextRunAt: number;
     audit: { principal: Principal; receiptId: string };
-  }): Promise<"started" | "already_started" | "expired">;
+  }): Promise<"started" | "already_started" | "expired" | "team_changed">;
 }

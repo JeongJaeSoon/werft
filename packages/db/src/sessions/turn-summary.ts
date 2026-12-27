@@ -1,5 +1,8 @@
 import {
+  isCutOffTurnReason,
   knownSurface,
+  type McpRefusal,
+  type OwnAccountUnused,
   type TurnSummary,
   turnStatusSchema,
 } from "@werft-ai/contracts";
@@ -8,8 +11,14 @@ import {
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
+import type { Database } from "../queries.ts";
 import { type turns, users, workerLaunches } from "../schema.ts";
-import { workspaceToolsSkippedOfTurn } from "./turn-projections.ts";
+import { cutRequestTrace } from "./cut-turn-trace.ts";
+import {
+  mcpRefusalsOfTurn,
+  ownAccountsUnusedOfTurn,
+  workspaceToolsSkippedOfTurn,
+} from "./turn-projections.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 
 export type TurnRead = {
@@ -21,6 +30,8 @@ export type TurnRead = {
   launchedAt: Date | null;
   /** Why it left the workspace's MCP servers unused; null when it did not. */
   toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
+  ownAccountsUnused: readonly OwnAccountUnused[] | null;
+  mcpRefusals: readonly McpRefusal[] | null;
 };
 
 /** What a read of a turn takes from beside its row, its session joined. */
@@ -28,6 +39,8 @@ export const turnBeside = () => ({
   creatorName: users.displayName,
   launchedAt: workerLaunches.createdAt,
   toolsSkipped: workspaceToolsSkippedOfTurn,
+  ownAccountsUnused: ownAccountsUnusedOfTurn,
+  mcpRefusals: mcpRefusalsOfTurn,
 });
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -53,6 +66,9 @@ function requesterView(row: {
       carried !== null &&
       typeof carried === "object" &&
       !Array.isArray(carried),
+    ...(Array.isArray(auth?.via) && auth.via.length > 0
+      ? { by_agent: true as const }
+      : {}),
   };
 }
 
@@ -64,7 +80,8 @@ export function slackPlaceOf(
   return agentId && message ? { agentId, channelId: message.channel_id } : null;
 }
 
-export function summarizeTurn(
+export async function summarizeTurn(
+  db: Database,
   {
     turn: row,
     awaitingInput,
@@ -72,10 +89,16 @@ export function summarizeTurn(
     sourceDeletedAt,
     launchedAt,
     toolsSkipped,
+    ownAccountsUnused,
+    mcpRefusals,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
-): TurnRecord {
+): Promise<TurnRecord> {
+  const reachedOutside =
+    row.status === "failed" &&
+    isCutOffTurnReason(row.terminalReason) &&
+    (await cutRequestTrace(db, row)) !== null;
   return {
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
@@ -105,6 +128,7 @@ export function summarizeTurn(
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
         : null,
+    ...(reachedOutside ? { may_have_reached_outside: true } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),
     started_at: row.startedAt?.toISOString() ?? null,
@@ -112,5 +136,10 @@ export function summarizeTurn(
     context: turnContextOf(row.resultJson),
     timing: turnTimingOf(row, launchedAt),
     ...(toolsSkipped === null ? {} : { workspace_tools_skipped: toolsSkipped }),
+    ...(ownAccountsUnused === null
+      ? {}
+      : { own_accounts_unused: [...ownAccountsUnused] }),
+    // The service leaves it out for all but who asked for the turn.
+    ...(mcpRefusals === null ? {} : { mcp_refusals: [...mcpRefusals] }),
   };
 }

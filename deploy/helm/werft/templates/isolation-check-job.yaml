@@ -170,6 +170,8 @@ spec:
                 if [ -z "${node_tried:-}" ]; then
                   for port in $NODE_PORTS; do node_unknown "$port" "the check ended before trying it"; done
                 fi
+                # The scheduler reads both lines, and shows them for this version.
+                echo "version  ${WERFT_VERSION:-0.0.0-unknown}"
                 printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"
                 exit 0
               }

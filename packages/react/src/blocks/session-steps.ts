@@ -3,13 +3,16 @@ import {
   isCutOffTurnReason,
   type PendingRequest,
   type SessionDetail,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_RAN_LONG_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   type TurnSummary,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type { SessionEventFrame } from "../sessions.ts";
+import type { BlockText } from "./text.ts";
 
 /** The words of a cut-off turn whose reason has its own; each view words the rest. */
 export function cutOffReasonWords(reason: string | null | undefined) {
@@ -19,8 +22,29 @@ export function cutOffReasonWords(reason: string | null | undefined) {
   if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
     return "session.event.storageUnavailable" as const;
   }
+  if (reason === TURN_CONVERSATION_HIDDEN_REASON) {
+    return "session.event.conversationHidden" as const;
+  }
   return undefined;
 }
+
+/**
+ * What to know of a cut-off turn, under it; empty for nothing. `goesOn`: its
+ * continue button is there.
+ */
+export const cutTurnNotes = (
+  of: {
+    workerGone: boolean | undefined;
+    outside: boolean | undefined;
+    goesOn: boolean;
+  },
+  t: BlockText,
+  locale: UserLocale,
+): string =>
+  [
+    ...(of.workerGone ? [t("session.event.workerGoneNote")] : []),
+    ...(of.outside && of.goesOn ? [t("session.event.cutTurnOutsideNote")] : []),
+  ].join(locale === "ja" ? "" : " ");
 
 /**
  * Where one turn of the session stands. A turn is a step: the API has no plan,

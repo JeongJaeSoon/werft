@@ -96,7 +96,7 @@ async function runTool(
 
 describe("a tool whose run fails after it made an agent still deletes it", () => {
   test("stop-resume.mjs", async () => {
-    const api = fakeApi({ releaseStatus: 500 });
+    const api = fakeApi({ settingsStatus: 500 });
     const id = crypto.randomUUID();
 
     const exit = await runTool(
@@ -122,7 +122,7 @@ describe("a tool whose run fails after it made an agent still deletes it", () =>
   test("seat-load", async () => {
     const scenario = "scripts/seat-load/scenarios/d-s4.json";
     const { slots } = JSON.parse(readFileSync(join(root, scenario), "utf8"));
-    const api = fakeApi({ releaseStatus: 500, slots });
+    const api = fakeApi({ settingsStatus: 500, slots });
 
     const exit = await runTool(
       (dir) => [

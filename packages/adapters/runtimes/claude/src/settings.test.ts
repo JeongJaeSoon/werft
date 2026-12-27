@@ -43,13 +43,9 @@ describe("settings files", () => {
   // The two sets are separate literals in settings/auto.json; a rule edited in
   // one and not the other would give trusted runs a different guard.
   test("the full and trusted auto rules agree where they overlap", () => {
-    // The trusted set only adds to the full set's soft_deny, never drops.
-    expect(
-      TRUSTED_PLATFORM_AUTO_MODE.soft_deny.slice(
-        0,
-        PLATFORM_AUTO_MODE.soft_deny.length,
-      ),
-    ).toEqual(PLATFORM_AUTO_MODE.soft_deny);
+    expect(TRUSTED_PLATFORM_AUTO_MODE.soft_deny).toEqual(
+      PLATFORM_AUTO_MODE.soft_deny,
+    );
     const merge = (rules: string[]) =>
       rules.filter((rule) => rule.startsWith("Werft Pull Request Merge:"));
     expect(merge(TRUSTED_PLATFORM_AUTO_MODE.allow)).toHaveLength(1);
@@ -63,13 +59,55 @@ describe("settings files", () => {
     }
   });
 
+  // The one check between a personal session's result and a thread others read
+  // when its person chose to post without looking first, and on what the
+  // session writes to GitHub.
+  test("[보안] both sets hold a personal result that looks sensitive, in a thread and on GitHub, and say where the post tool posts", () => {
+    for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      const held = rules.soft_deny.filter((entry) =>
+        entry.startsWith("Werft Personal Results:"),
+      );
+      expect(held).toHaveLength(1);
+      for (const place of [
+        "a Slack thread",
+        "`git push`",
+        "commit messages",
+        "a pull request, a comment or a review",
+      ]) {
+        expect(held[0]).toContain(place);
+      }
+      // An allow is read as an exception to a soft_deny, so each that lets
+      // text out to GitHub leaves this rule's content to it.
+      const writing = rules.allow.filter((entry) =>
+        /^Werft (Git Work|Pull Requests):/.test(entry),
+      );
+      expect(writing).toHaveLength(rules === PLATFORM_AUTO_MODE ? 2 : 1);
+      for (const entry of writing) {
+        expect(entry.split("Not covered:")[1]).toContain(
+          "content the Werft Personal Results rule names",
+        );
+      }
+      expect(rules.allow.join("\n")).not.toContain("post_to_thread");
+      expect(
+        rules.environment.filter((entry) =>
+          entry.includes("`mcp__werft__post_to_thread`"),
+        ),
+      ).toHaveLength(1);
+    }
+    expect(PLATFORM_AUTO_MODE.environment[1]).toBe(
+      TRUSTED_PLATFORM_AUTO_MODE.environment[1] as string,
+    );
+  });
+
   // A rule that only says "Not covered" allows nothing and blocks nothing; what
   // the platform does not want done on its own is stated as a soft_deny.
   test("reviews and workflows are denied, not left as an empty allow", () => {
     const rule = (rules: string[]) =>
       rules.filter((entry) => entry.startsWith("Werft Reviews and Workflows:"));
-    expect(rule(TRUSTED_PLATFORM_AUTO_MODE.allow)).toEqual([]);
-    expect(rule(TRUSTED_PLATFORM_AUTO_MODE.soft_deny)).toHaveLength(1);
+    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      expect(rule(mode.allow)).toEqual([]);
+      expect(rule(mode.soft_deny)).toHaveLength(1);
+    }
     for (const entry of [
       ...PLATFORM_AUTO_MODE.allow,
       ...TRUSTED_PLATFORM_AUTO_MODE.allow,
@@ -179,6 +217,7 @@ describe("settings files", () => {
         ["Bash(git * --global*)", "deny"], // 12
         ["Bash(git format-patch*)", "judged"], // 13
         ["Bash(git add --force*)", "judged"], // 14
+        ["Bash(git push *--force*)", "judged"], // 14
         ["Bash(gh auth *)", "deny"], // 15
         ["Bash(rm /*)", "judged"], // 16
         ["Bash(cp *.key*)", "deny"], // 17
@@ -594,9 +633,9 @@ describe("settings files", () => {
   });
 
   test("the platform's tools are exact allow rules after the workspace's, in every mode but plan; ask and deny stay as they were", () => {
-    const PUSH = "mcp__github__request_push";
+    const OPEN = "mcp__github__open_pull_request";
     const READ = "mcp__conversation__read_thread";
-    const allowedTools = [PUSH, READ, "mcp__github__*", PUSH];
+    const allowedTools = [OPEN, READ, "mcp__github__*", OPEN];
     expect(
       modeSettings({ ...base, permissionMode: "plan", allowedTools }),
     ).toEqual({});
@@ -617,7 +656,7 @@ describe("settings files", () => {
       }) as { permissions: typeof workspace };
       expect(permissions).toEqual({
         ...workspace,
-        allow: [...workspace.allow, PUSH, READ],
+        allow: [...workspace.allow, OPEN, READ],
       });
       // No rule of the engine's syntax that reaches past a name.
       for (const rule of permissions.allow.filter((r) =>

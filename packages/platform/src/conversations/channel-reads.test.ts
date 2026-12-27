@@ -114,7 +114,7 @@ function setup() {
       },
     },
     turns: {
-      deletedAmong: async (_workspaceId, posts) =>
+      withheldAmong: async (_workspaceId, posts) =>
         posts.filter(({ ts }) => state.deleted.includes(ts)),
       async addDirectSources(_turnId, keys, written) {
         seen.sources.push(...keys);

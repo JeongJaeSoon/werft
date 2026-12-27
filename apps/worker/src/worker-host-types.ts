@@ -1,23 +1,33 @@
 import { createHash } from "node:crypto";
 import type {
+  BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointRef,
   ClaimPrincipal,
+  HideAsk,
   MemoryAccess,
   MemoryDropped,
   MemoryFilesRequest,
   MemoryHarvestRequest,
   RefusedCall,
+  ReleaseRequest,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
   TranscriptReport,
   TurnContextReport,
+  TurnFile,
+  WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
+  WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -27,12 +37,15 @@ import {
   type ImageRuntime,
   type ParkedApproval,
   type RuntimeEvent,
+  type RuntimeStart,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import type { SecretScrubber } from "@werft-ai/system";
 import type { BoundaryStopAsk } from "./boundary-stop.ts";
+import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
   CaptureRefusal,
   RuntimeResumePlan,
@@ -53,8 +66,10 @@ import type { WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
 
-/** Where the claim's object store token goes. */
-export type ObjectStoreAccess = { useToken(token: string): void };
+/** Where the claim's object store token and prefix go. */
+export type ObjectStoreAccess = {
+  useToken(token: string, prefix?: string): void;
+};
 
 /** The gateway client plus the one thing a claim changes about it. */
 export interface WorkerGatewaySession extends WorkerGatewayClient {
@@ -84,8 +99,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The claim's `egress_report` token for the engine's proxy variables. */
-  egressReportToken?: string;
+  /** The claim's egress trace ID for the engine's proxy variables. */
+  egressTraceId?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**
@@ -95,9 +110,12 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   maxBudgetUsd?: number;
   /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
   memoryDirectory?: string;
+  /** The claim's `hide_ask`. */
+  hideAsk?: HideAsk;
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
+  repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };
@@ -221,6 +239,25 @@ export type WorkerHostOptions = {
     folderNotice(): string | undefined;
     noticeSent(): void;
   };
+  /**
+   * Lays out the files attached to the session's messages before a turn's
+   * input goes, and answers the line that input says of its own.
+   */
+  turnFiles?: {
+    take(
+      scope: WorkerScope,
+      files: readonly TurnFile[] | undefined,
+    ): Promise<string | undefined>;
+  };
+  /**
+   * Checks the files a completed turn's agent picked to send against the
+   * session's secret values. Never throws; `cancelled` ends it early.
+   */
+  sentFiles?: (
+    scope: WorkerScope,
+    scrubber: Pick<SecretScrubber, "scrub">,
+    cancelled: () => boolean,
+  ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
@@ -245,6 +282,10 @@ export type WorkerHostOptions = {
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
   ) => Promise<void>;
+  /** Puts what those managers download on the prepared workspace's volume. */
+  packageDirectories?: () => Promise<void>;
+  /** Leaves them removable by any version's worker, once the engine is gone. */
+  releasePackageDirectories?: () => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
   /** Hands in the image's package list the claim asked for; never throws. */
@@ -267,8 +308,10 @@ export type Stop = {
    * failure does.
    */
   requested?: true;
-  /** Why an idle stop came before the idle timeout, for the stop count. */
-  cause?: "budget_exceeded" | "drain_requested";
+  /** Why an idle stop is not the idle timeout's, for the stop count. */
+  cause?: "budget_exceeded" | "drain_requested" | "unsaved";
+  /** With `unsaved`: the turn no checkpoint covers, for the release to name. */
+  unsaved?: NonNullable<ReleaseRequest["unsaved"]>;
 };
 
 /**
@@ -359,6 +402,8 @@ export type Turn = {
    * kept for the checkpoint, and the park control that asked, if one did.
    */
   parking?: { approvals: ParkedApproval[]; controlId?: string };
+  /** The turn is being cut because a request it waited on expired. */
+  waitExpired?: true;
   /** The turn was asked to stop before its next tool, or ran long. */
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
@@ -388,6 +433,34 @@ export type Turn = {
 
 export const TELEMETRY_SHUTDOWN_MS = 1_500;
 export const CLAIM_RETRY_MS = 1_000;
+export const claimRequestOf = ({
+  execution,
+  imageRuntime,
+}: Pick<
+  WorkerHostOptions,
+  "execution" | "imageRuntime"
+>): BootstrapClaimRequest => ({
+  capabilities: WORKER_CAPABILITIES,
+  execution_id: execution.id,
+  execution_generation: execution.generation,
+  credential: { kind: "launch_nonce", nonce: execution.bootstrapNonce },
+  ...(imageRuntime === undefined
+    ? {}
+    : {
+        image_runtime: {
+          engine: imageRuntime.engine,
+          sdk_version: imageRuntime.sdkVersion,
+          cli_version: imageRuntime.cliVersion,
+          profile_digest_scheme: imageRuntime.profileDigestScheme,
+        },
+      }),
+});
+/** Whether a refused claim says the worker was started ahead of its session. */
+export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
+  typeof details === "object" &&
+  details !== null &&
+  "reason_code" in details &&
+  details.reason_code === WAITS_FOR_SESSION_REASON;
 export const GATEWAY_RETRY_MS = 500;
 // How long a turn's memory harvest is waited for. The turn is finalized by
 // then; past this the folder is put back and the next input is asked for.
@@ -454,6 +527,17 @@ export const OUTSIDE_TURN_CHECKPOINT = {
   retryHoldMs: 120_000,
   /** How long one commit keeps answering 5xx before it counts as failed. */
   commitRetryMs: 30_000,
+  /**
+   * From an idle worker's capture that failed to its next, the last step
+   * repeating, each spread by `idleRetrySpread` either way: the workers an
+   * outage of the store stopped do not all come back to it at once. A
+   * workspace over its limit is not read again: nothing changes it while
+   * idle, and each try reads all of it.
+   */
+  idleRetryMs: [
+    60_000, 120_000, 240_000, 480_000, 900_000,
+  ] as readonly number[],
+  idleRetrySpread: 0.1,
 };
 export type OutsideTurnCheckpoint = typeof OUTSIDE_TURN_CHECKPOINT;
 
@@ -473,6 +557,9 @@ export type OwedCheckpoint = {
   holdSpent: boolean;
   /** Why the last capture that failed was refused. */
   refused?: CaptureRefusal["reason"];
+  /** The idle worker's captures of it that failed, and when the next is due. */
+  idleFailures?: number;
+  idleRetryAt?: number;
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */
@@ -498,6 +585,11 @@ export function owedModeOf(
 export const INTERRUPT_GRACE_MS = 5_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 export const ENGINE_EXIT_GRACE_MS = 5_000;
+/**
+ * The most the package directories may hold up the way out. Go's modules are
+ * downloaded removable already, so giving up on a huge tree loses little.
+ */
+export const PACKAGE_RELEASE_MS = 2_000;
 /** Kept back from the stop grace for the release call. */
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */
@@ -506,8 +598,8 @@ export const TOOL_USE_FRAME_WAIT_MS = 10_000;
 // again a minute later, this many times; then the turn waits live.
 export const PARK_NOT_NOW_MAX = 5;
 /**
- * The most an approval-wait checkpoint may take, lease to upload. Past it
- * the request is registered without one, and a crash leaves the turn unknown
+ * The most an approval-wait checkpoint may take once its lease is held. Past
+ * it the request is registered without one, and a crash leaves the turn unknown
  * as before.
  */
 export const APPROVAL_CHECKPOINT_MS = 10_000;
@@ -624,6 +716,32 @@ export function unsavedTerminal(
     status: "failed",
     reason: TURN_STORAGE_UNAVAILABLE_REASON,
   };
+}
+
+/** What a turn whose input never went out settles as, once something ends it. */
+export function unsentTerminal(turn: Turn): Settlement | undefined {
+  if (turn.sent || turn.closed || !turn.fresh) return undefined;
+  if (!turn.timedOut && !turn.interrupting) return undefined;
+  return {
+    status: turn.timedOut ? "failed" : "interrupted",
+    reason: turn.timedOut
+      ? TURN_TIMEOUT_BEFORE_INPUT_REASON
+      : TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+    result: null,
+    usage: null,
+  };
+}
+
+/** How a turn cut while it waited on a person ends; undefined unless that cut ended it. */
+export function waitEnd(
+  turn: Turn | undefined,
+  reported: Settlement,
+): Settlement | undefined {
+  if (reported.status !== "interrupted") return undefined;
+  if (turn?.parking)
+    return { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON };
+  if (turn?.waitExpired)
+    return { ...reported, reason: TURN_INPUT_WAIT_EXPIRED_REASON };
 }
 
 /** A turn cut at a limit settles with the limit's reason, unless something else ended it. */

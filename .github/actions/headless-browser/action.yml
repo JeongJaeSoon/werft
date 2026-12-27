@@ -1,0 +1,18 @@
+name: Headless browser
+description: >-
+  Chrome for Testing's headless shell, the build playwright-core (package.json)
+  drives, as WEB_E2E_BROWSER.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHROME_SHELL_VERSION: 156.0.8078.4
+        CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+        echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
+        unzip -q shell.zip
+        echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"

@@ -32,6 +32,7 @@ export function registerAgentWorkspaceMcpRoutes(
     | "putAgentBearerToken"
     | "startAgentOAuth"
     | "completeAgentOAuth"
+    | "refreshAgentTools"
     | "disconnectAgent"
   >,
 ) {
@@ -121,6 +122,15 @@ export function registerAgentWorkspaceMcpRoutes(
       params.server_id,
       body,
     );
+    return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
+      servers: await service.list(caller, params.id),
+    });
+  });
+
+  apiRoute(router, "refreshAgentMcpTools", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const caller = context.get("caller");
+    await connections.refreshAgentTools(caller, params.id, params.server_id);
     return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
       servers: await service.list(caller, params.id),
     });

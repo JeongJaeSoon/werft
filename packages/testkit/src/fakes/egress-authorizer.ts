@@ -1,5 +1,10 @@
-/** One request the fake read: its path, its body, and which it is from 1. */
-export type FakeAuthorizerRequest = { path: string; body: string; n: number };
+/** One request the fake read, `n` which it is from 1. */
+export type FakeAuthorizerRequest = {
+  path: string;
+  headers: Headers;
+  body: string;
+  n: number;
+};
 
 /**
  * The egress authorizer over HTTP, as the egress proxy's tests need it: each
@@ -18,6 +23,7 @@ export function startFakeEgressAuthorizer(
       bodies.push(body);
       return answer({
         path: new URL(request.url).pathname,
+        headers: request.headers,
         body,
         n: bodies.length,
       });

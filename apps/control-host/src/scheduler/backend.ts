@@ -2,6 +2,7 @@ import {
   KubernetesBackend,
   KubernetesClient,
   kubernetesConnectionFromEnv,
+  removeOldDockerCheckPods,
 } from "@werft-ai/execution-kubernetes";
 import {
   LocalDockerBackend,
@@ -62,7 +63,15 @@ export async function schedulerBackendFor(
   // the PVC's size: nothing here for the scheduler to probe.
   return {
     backend: new KubernetesBackend(config, client),
-    preflight: async () => {},
+    preflight: async (context) => {
+      // What a scheduler that died during a Docker check left behind. Never
+      // a reason to hold a pass back.
+      await removeOldDockerCheckPods(client, config).catch((error: unknown) =>
+        context.logger.warn("Old Docker check Pods not removed", {
+          error: messageOf(error),
+        }),
+      );
+    },
   };
 }
 

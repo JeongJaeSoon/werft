@@ -11,18 +11,19 @@ import {
   type JudgmentRule,
   type JudgmentVoidedReason,
   M1_PROMPT_VERSION,
-  type TaskProposalStartResult,
 } from "@werft-ai/contracts";
 import {
+  ANSWER_RESUME_MS,
   type ClaimedReplyJudgment,
   type ConversationUnsolicitedTurnInput,
   JUDGMENT_BATCH_DEADLINE_MS,
-  type JudgmentAnswerStore,
   type M1JudgmentStore,
   type M1Place,
   type M1Record,
   m1CallKey,
+  type StoredSourceSet,
   type SummaryFoldStore,
+  sourceSetOf,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -33,7 +34,6 @@ import {
   channelMarksSettledAt,
   createChannelSummaryFoldStore,
   dropBufferedInputs,
-  dropTopicIfEmpty,
   dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
   lockedReadChanges,
@@ -41,8 +41,9 @@ import {
   type ReadChanges,
   type ReadMessage,
   sessionWorkClosed,
-  tallyStaleTurn,
   tellPlaceFreed,
+  tellReplyWaiting,
+  threadEngagedBefore,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -50,9 +51,19 @@ import {
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, joinTurn, sessionAdmission } from "../sessions/index.ts";
+import { joinTurn, sessionAdmission } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import {
+  answerDue,
+  answerStarted,
+  answerTooLateAt,
+  heldWorkClosed,
+  owedAnswer,
+  resumeAnswers,
+  unlessResumedElsewhere,
+} from "./answer-resumes.ts";
+import { replyKeyOf } from "./conversation-replies.ts";
 
 /**
  * Writes the waiting judgment of an unmentioned reply, in the transaction that
@@ -109,6 +120,7 @@ export async function requestReplyJudgment(
         WHERE b.agent_id = t.agent_id AND b.surface = 'slack'
           AND b.external_surface_id = ${input.channelId} AND b.external_shared)
     ON CONFLICT (input_id) WHERE input_id IS NOT NULL DO NOTHING`);
+  await tellReplyWaiting(tx);
 }
 
 export async function takeJudgmentForTurn(
@@ -185,18 +197,22 @@ const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 const stamp = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
 /**
- * How long a waiting reply's judgment (alias `j`) is worth making: a reply
+ * Till when a waiting reply's judgment (alias `j`) is worth making: a reply
  * of work going on as long as the buffer holds it, which then goes on to the
- * work; null for a person's reply in a thread the agent took part in, kept
+ * work; one judged again as its answer never started, till that answer is too
+ * late; null for a person's reply in a thread the agent took part in, kept
  * until it is judged (`awaitingReplyJudgment`). Built when asked: the
  * buffer's time is another module's, not yet set while this one loads.
  */
-const replyFreshFor = () => sql`CASE
-  WHEN j.grade = 'm1_to_task' THEN ${secs(JUDGMENT_BUFFER_TTL_MS)} END`;
+const replyFreshTill = () => sql`least(
+  CASE WHEN j.grade = 'm1_to_task'
+    THEN j.created_at + ${secs(JUDGMENT_BUFFER_TTL_MS)} END,
+  CASE WHEN j.answer_due_at IS NOT NULL
+    THEN ${answerTooLateAt(sql`j.refs[1]`)} END)`;
 
 /** Whether a waiting reply's judgment (alias `j`) is still worth making at `at`. */
 const replyFresh = (at: SQL) =>
-  sql`((j.created_at > ${at} - ${replyFreshFor()}) IS NOT FALSE)`;
+  sql`((${at} < ${replyFreshTill()}) IS NOT FALSE)`;
 
 /**
  * The gate a judgment passes before its call and again before its record:
@@ -258,27 +274,6 @@ export function m1GateOpenForWrite(
 }
 
 /** A record's verdict and what it read, as its columns hold them. */
-/**
- * The post a record's unasked turn answers, when the agent's rollout is
- * `on`: its buffered row goes with the others, and its topic stays for the
- * turn, written after this record. Read under the gate's lock on the agent.
- */
-async function unaskedTurnPost(
-  tx: Database,
-  agentId: string,
-  target: string | null,
-  posts: readonly { inputId: string; ts: string }[],
-): Promise<string | undefined> {
-  const post = posts.find((each) => each.ts === target);
-  if (post === undefined) return undefined;
-  const [agent] = rowsOf<{ on: boolean }>(
-    await tx.execute(sql`
-      SELECT conversation_rollout = 'on' AS on FROM agents
-      WHERE id = ${agentId}::uuid`),
-  );
-  return agent?.on === true ? post.inputId : undefined;
-}
-
 function verdictColumns(record: M1Record) {
   const sources = storedSourceSet({
     direct: record.sources.keys,
@@ -305,7 +300,8 @@ function verdictColumns(record: M1Record) {
  * read deleted, is voided. The marks of what it read are locked to the end of
  * `tx` either way, so call it before the gate, as a hold takes a mark's lock
  * before the agent's row. A called judgment that failed is voided alike, so it
- * keeps no deleted message's place; one never called read nothing.
+ * keeps no deleted message's place; one never called read nothing, unless what
+ * it read is its reason (`addressed_to_other_agent`).
  */
 async function voidedBy(
   tx: Database,
@@ -320,7 +316,10 @@ async function voidedBy(
   /** Now, under the marks' locks: when a judgment again reads its input. */
   at: string;
 } | null> {
-  if (record.attempts === 0 || messages.length === 0) return null;
+  const readNothing =
+    record.attempts === 0 &&
+    record.verdict.reason !== "addressed_to_other_agent";
+  if (readNothing || messages.length === 0) return null;
   const changes = await lockedReadChanges(tx, {
     ...place,
     messages,
@@ -359,6 +358,32 @@ type WaitingRow = {
   refs: string[];
   /** Its input is held in the buffer: no session's turn took the reply. */
   held: boolean;
+};
+
+/** A waiting row's judgment as `keepUnread` kept it, the reply's edit mark then beside its sources. */
+type UnreadJudgment = {
+  sources: StoredSourceSet & { edit_mark: string | null };
+  release_id: string | null;
+  call_key: M1Record["callKey"];
+  attempts: number;
+};
+
+const unreadRecord = (
+  ts: string,
+  { sources: kept, ...call }: UnreadJudgment,
+): M1Record => {
+  const { edit_mark: _, ...stored } = kept;
+  const sources = sourceSetOf(stored);
+  return {
+    verdict: { outcome: "failed", decision: "quiet", reason: "malformed" },
+    refs: [ts],
+    target: null,
+    sources: { keys: [...sources.direct], overflow: sources.overflow },
+    releaseId: call.release_id,
+    callKey: call.call_key,
+    attempts: call.attempts,
+    summary: null,
+  };
 };
 
 /** A waiting row's `held`, over alias `j`. */
@@ -430,6 +455,64 @@ async function dropReply(
         RETURNING id`),
     ).length > 0
   );
+}
+
+/**
+ * Gives up, for good, every unasked answer of the judgments `covered` picks
+ * (over alias `j`) that is not in Slack yet, in an emergency stop's
+ * transaction or a hide's: a reply still waiting for its judgment is judged no
+ * more, and an answer decided on is not started, judged again or sent again,
+ * during the stop or after it. The caller cancels the posts after this, as a
+ * look at an unconfirmed send takes its judgment before its post.
+ */
+export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
+  const waiting = rowsOf<
+    Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
+  >(
+    await tx.execute(sql`
+      SELECT j.id, j.grade, j.input_id, ${heldInput}
+      FROM conversation_judgments j
+      WHERE j.outcome IS NULL AND ${covered}
+      ORDER BY j.id`),
+  );
+  for (const row of waiting) {
+    await dropReply(tx, row, {
+      outcome: "not_called",
+      reason: "model_unavailable",
+    });
+  }
+  const owed = rowsOf<{ input_id: string }>(
+    await tx.execute(sql`
+      SELECT j.input_id::text AS input_id FROM conversation_judgments j
+      WHERE j.answer_due_at IS NOT NULL AND j.outcome IS NOT NULL
+        AND j.grade <> 'm1_to_task' AND j.input_id IS NOT NULL
+        AND ${covered}
+      ORDER BY j.input_id`),
+  );
+  await dropBufferedInputs(
+    tx,
+    owed.map((row) => row.input_id),
+  );
+  // Of those not due, only one Slack could still be given: past
+  // ANSWER_RESUME_MS nothing starts or sends it.
+  await tx.execute(sql`
+    UPDATE conversation_judgments j
+    SET answer_resume = 'stopped', answer_due_at = NULL,
+      answer = CASE WHEN j.turn_id IS NULL THEN 'not_started' ELSE j.answer END,
+      input_id = CASE WHEN j.answer_due_at IS NULL OR j.grade = 'm1_to_task'
+        THEN j.input_id END
+    WHERE j.target_ts IS NOT NULL
+      AND (j.answer IS NULL OR j.answer = 'replied')
+      AND j.answer_resume IS DISTINCT FROM 'unconfirmed'
+      AND (j.answer_due_at IS NOT NULL
+        OR j.judged_at > now() - ${secs(ANSWER_RESUME_MS)}
+          -- A shadow's judgment answers nothing.
+          AND (j.turn_id IS NOT NULL OR EXISTS (SELECT 1 FROM agents a
+            WHERE a.id = j.agent_id AND a.conversation_rollout = 'on')))
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+        WHERE o.dedupe_key = ${replyKeyOf(sql`j.turn_id`)}
+          AND o.status = 'sent')
+      AND ${covered}`);
 }
 
 /**
@@ -712,13 +795,30 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         }
         const columns = verdictColumns(record);
         const judgmentId = conversationJudgmentIdSchema.parse(randomUUID());
+        const owed = await owedAnswer(
+          tx,
+          batch.agentId,
+          columns.target,
+          judged,
+          "overheard",
+        );
+        // Let go of while it was judged, by an emergency stop or a channel no
+        // longer heard: not answered, though the gate is open again.
+        if (owed !== undefined) {
+          const held = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_inputs
+              WHERE id = ${owed}::uuid AND buffer_expires_at IS NOT NULL`),
+          );
+          if (held.length === 0) return { outcome: "closed" };
+        }
         await tx.execute(sql`
           INSERT INTO conversation_judgments (
             id, workspace_id, agent_id, conversation_id, grade,
             slack_team_id, slack_channel_id, refs, sources,
             judgment_batch_id, release_id, call_key, attempts,
             prompt_version, outcome, decision, reason, summary, target_ts,
-            judged_at
+            input_id, answer_due_at, judged_at
           ) VALUES (
             ${judgmentId}::uuid, ${batch.workspaceId}::uuid,
             ${batch.agentId}::uuid, ${batch.conversationId}::uuid,
@@ -727,12 +827,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             ${batch.id}::uuid, ${record.releaseId}, ${record.callKey},
             ${record.attempts}, ${M1_PROMPT_VERSION}, ${columns.outcome},
             ${columns.decision}, ${columns.reason}, ${record.summary},
-            ${columns.target}, now()
+            ${columns.target}, ${owed ?? null}::uuid, ${answerDue(owed)}, now()
           )`);
         await dropBufferedInputs(
           tx,
-          judged.map((post) => post.inputId),
-          await unaskedTurnPost(tx, batch.agentId, columns.target, judged),
+          judged.flatMap((post) =>
+            post.inputId === owed ? [] : [post.inputId],
+          ),
         );
         return { outcome: "written", judgmentId };
       });
@@ -749,10 +850,12 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       // never given up: its dead judge's claim is let go, as a judge that
       // waited it out lets it go, and it waits at its place in line.
       const lapsed = rowsOf<
-        Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
+        Pick<WaitingRow, "id" | "grade" | "input_id" | "held"> & {
+          fresh: boolean;
+        }
       >(
         await db.execute(sql`
-          SELECT id, grade, input_id, ${heldInput}
+          SELECT id, grade, input_id, ${heldInput}, ${replyFresh(at)} AS fresh
           FROM conversation_judgments j
           WHERE outcome IS NULL
             AND (NOT ${replyFresh(at)}
@@ -765,6 +868,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           await db.transaction((tx) =>
             dropReply(tx, row, { outcome: "failed", reason: "timed_out" }),
           );
+          continue;
+        }
+        if (!row.fresh) {
+          // Judged again too late: its record stays and says so.
+          await db.transaction(async (tx) => {
+            if (row.input_id !== null) {
+              await dropBufferedInputs(tx, [row.input_id]);
+            }
+            await tx.execute(sql`
+              UPDATE conversation_judgments SET outcome = 'failed',
+                decision = 'quiet', reason = 'timed_out', judged_at = now(),
+                answer_due_at = NULL, answer_resume = 'too_late'
+              WHERE id = ${row.id}::uuid AND outcome IS NULL`);
+          });
           continue;
         }
         // Judged again under the row's own condition: a judge that wrote
@@ -898,17 +1015,21 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               ? []
               : rowsOf<{
                   topic_id: ConversationTopicId;
+                  thread_ts: string | null;
                   received_at: Date | string;
                   body: string | null;
                   edit_mark: string | null;
                   fresh_till: Date | string | null;
                   claim: string | null;
+                  unread: UnreadJudgment | null;
                   replier: string | null;
                   called: boolean;
                   bot_user_ids: string[];
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
+                    (SELECT tt.slack_thread_ts FROM conversation_topics tt
+                      WHERE tt.id = i.topic_id) AS thread_ts,
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
@@ -919,34 +1040,34 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                         AND n.workspace_id = i.workspace_id
                         AND n.provider = 'slack_bot' AND n.status = 'active'
                         AND s.team_id = i.slack_team_id) AS bot_user_ids,
-                    -- A mention of the agent before the reply: the thread's
-                    -- first message, one a session took, or one a
-                    -- conversation turn answers, which keeps no input.
-                    EXISTS (
-                      SELECT 1 FROM conversation_topics tp
-                      JOIN conversation_engagements e
-                        ON e.agent_id = i.agent_id
-                        AND e.workspace_id = i.workspace_id
-                        AND e.team_id = i.slack_team_id
-                        AND e.channel_id = i.slack_channel_id
-                      WHERE tp.id = i.topic_id AND e.kind = 'mention'
-                        AND e.ts::numeric < i.slack_ts::numeric
-                        AND (e.ts = tp.slack_thread_ts OR EXISTS (
-                          SELECT 1 FROM conversation_inputs ci
-                          WHERE ci.topic_id = tp.id
-                            AND ci.slack_ts = e.ts) OR EXISTS (
-                          SELECT 1 FROM conversation_turns ct
-                          WHERE ct.id = e.conversation_turn_id
-                            AND ct.topic_id = tp.id))) AS called,
+                    -- A mention of the agent in the thread before the reply.
+                    ${threadEngagedBefore(
+                      {
+                        workspaceId: sql`i.workspace_id`,
+                        agentId: sql`i.agent_id`,
+                        teamId: sql`i.slack_team_id`,
+                        channelId: sql`i.slack_channel_id`,
+                        threadTs: sql`(SELECT tp.slack_thread_ts
+                          FROM conversation_topics tp WHERE tp.id = i.topic_id)`,
+                        ts: sql`i.slack_ts`,
+                      },
+                      sql`e.kind = 'mention'`,
+                    )} AS called,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
-                    (SELECT least(j.created_at + ${replyFreshFor()},
+                    (SELECT least(${replyFreshTill()},
                         j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
                       FROM conversation_judgments j
                       WHERE j.id = ${row.id}::uuid) AS fresh_till,
                     -- Which claim this is, for the write that ends it.
                     (SELECT j.claimed_at::text FROM conversation_judgments j
                       WHERE j.id = ${row.id}::uuid) AS claim,
+                    (SELECT jsonb_build_object('sources', j.sources,
+                        'release_id', j.release_id, 'call_key', j.call_key,
+                        'attempts', j.attempts)
+                      FROM conversation_judgments j
+                      WHERE j.id = ${row.id}::uuid
+                        AND j.sources IS NOT NULL) AS unread,
                     -- In one snapshot with the text, for the write's check.
                     (SELECT m.marked_at::text FROM edited_sources m
                       WHERE m.workspace_id = i.workspace_id
@@ -986,6 +1107,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             ...(post.claim === null ? {} : { claim: post.claim }),
             ...(post.replier === null ? {} : { replier: post.replier }),
             ...(lastAttempt === 0 ? {} : { lastAttempt }),
+            ...(post.unread === null ||
+            post.unread.sources.edit_mark !== post.edit_mark
+              ? {}
+              : { unread: unreadRecord(ts, post.unread) }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
               workspaceId: row.workspace_id,
@@ -1000,6 +1125,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               teamId: row.slack_team_id,
               channelId: row.slack_channel_id,
               topicId: post.topic_id,
+              ...(post.thread_ts === null ? {} : { threadTs: post.thread_ts }),
               key: inputId,
               posts: [
                 {
@@ -1028,25 +1154,33 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       }
     },
 
-    async heldWorkClosed(id) {
-      // The work it was held for; a record from before that was kept, by
-      // the thread's links as of its hold.
-      const [row] = rowsOf<{ admission: string | null }>(
-        await db.execute(sql`
-          SELECT CASE WHEN j.work_session_id IS NOT NULL THEN (
-              SELECT ${workAdmission} ${fromSessions("s")}
-              WHERE s.id = j.work_session_id)
-            ELSE ${threadWorkAdmission(
-              sql`j.agent_id`,
-              sql`i.topic_id`,
-              sql`i.received_at`,
-            )} END AS admission
-          FROM conversation_judgments j
-          JOIN conversation_inputs i ON i.id = j.input_id
-          WHERE j.id = ${id}::uuid AND j.grade = 'm1_to_task'
-            AND i.buffer_expires_at IS NOT NULL`),
-      );
-      return row !== undefined && sessionWorkClosed(row.admission ?? undefined);
+    async answerStarted(id) {
+      await unlessResumedElsewhere(db, (tx) => answerStarted(tx, id));
+    },
+
+    async resumeAnswers(options = {}) {
+      const at = options.now === undefined ? sql`now()` : stamp(options.now);
+      return resumeAnswers(db, at);
+    },
+
+    heldWorkClosed: (id) => heldWorkClosed(db, id),
+
+    async keepUnread(id, record, editMark) {
+      const { sources } = record;
+      const kept: UnreadJudgment["sources"] = {
+        ...(storedSourceSet({
+          direct: sources.keys,
+          inherited: [],
+          overflow: sources.overflow,
+        }) ?? { direct: [], inherited: [] }),
+        edit_mark: editMark,
+      };
+      await db.execute(sql`
+        UPDATE conversation_judgments
+        SET sources = ${JSON.stringify(kept)}::jsonb,
+          release_id = ${record.releaseId}, call_key = ${record.callKey},
+          attempts = ${record.attempts}
+        WHERE id = ${id}::uuid AND outcome IS NULL`);
     },
 
     async finishReply(id, record, options = {}) {
@@ -1093,7 +1227,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       const mine =
         options.claim === undefined
           ? sql.empty()
-          : sql`AND claimed_at::text = ${options.claim}`;
+          : options.letGo === true
+            ? sql`AND (claimed_at IS NULL OR claimed_at::text = ${options.claim})`
+            : sql`AND claimed_at::text = ${options.claim}`;
       const stillMine = (wrote: boolean) => {
         if (!wrote && options.claim !== undefined) throw claimGone.abort();
         return wrote;
@@ -1244,6 +1380,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   decision = 'quiet', reason = 'provider_error',
                   judged_at = clock_timestamp()
                 WHERE id = ${id}::uuid AND outcome IS NULL`);
+              } else {
+                // What `keepUnread` kept was of the text as it was.
+                await tx.execute(sql`
+                UPDATE conversation_judgments SET sources = NULL
+                WHERE id = ${id}::uuid AND outcome IS NULL`);
               }
               return { voided: voided.reason, rejudge };
             }
@@ -1265,19 +1406,29 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             return { voided: voided.reason, rejudge: null };
           }
           const columns = verdictColumns(record);
-          if (ownsHeldText(row) && row.input_id !== null) {
-            // A held reply's speak answers the reply itself.
-            await dropBufferedInputs(
-              tx,
-              [row.input_id],
-              await unaskedTurnPost(tx, row.agent_id, columns.target, [
-                { inputId: row.input_id, ts: columns.target ?? "" },
-              ]),
-            );
+          // A held reply's speak answers the reply itself; one that only asks
+          // (`btw`) goes to its work when no turn answers it.
+          const owed =
+            row.held && row.input_id !== null && columns.taskReplyKind !== "btw"
+              ? await owedAnswer(
+                  tx,
+                  row.agent_id,
+                  columns.target,
+                  [{ inputId: row.input_id, ts: columns.target ?? "" }],
+                  "in_thread",
+                )
+              : undefined;
+          if (
+            ownsHeldText(row) &&
+            row.input_id !== null &&
+            owed === undefined
+          ) {
+            await dropBufferedInputs(tx, [row.input_id]);
           }
           const written = rowsOf(
             await tx.execute(sql`
             UPDATE conversation_judgments SET
+              refs = ${textArray(record.refs)},
               sources = ${columns.sources}::jsonb,
               release_id = ${record.releaseId}, call_key = ${record.callKey},
               attempts = ${record.attempts}, outcome = ${columns.outcome},
@@ -1286,6 +1437,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               -- reply of work going on keeps a quiet only within its wait.
               target_ts = ${columns.target},
               task_reply_kind = ${columns.taskReplyKind},
+              answer_due_at = ${answerDue(owed)},
               judged_at = clock_timestamp()
             WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
             RETURNING id`),
@@ -1301,81 +1453,6 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         );
         return still === undefined ? "dropped" : "released";
       }
-    },
-  };
-}
-
-/**
- * What came of a reply judged as starting its thread's proposal, on its
- * record: written once, so a pass that runs again changes nothing.
- */
-export async function recordProposalStart(
-  db: Database,
-  judgmentId: ConversationJudgmentId,
-  result: TaskProposalStartResult,
-): Promise<void> {
-  await db.execute(sql`
-    UPDATE conversation_judgments SET start_result = ${result}
-    WHERE id = ${judgmentId}::uuid AND task_reply_kind = 'start'
-      AND start_result IS NULL`);
-}
-
-/**
- * What became of M1's judgments that spoke, on their records: each written
- * once, so a pass that runs again changes nothing.
- */
-export function createPostgresJudgmentAnswers(
-  db: Database,
-): JudgmentAnswerStore {
-  return {
-    async notStarted(judgmentId, answer) {
-      await db.execute(sql`
-        UPDATE conversation_judgments SET answer = ${answer}
-        WHERE id = ${judgmentId}::uuid AND target_ts IS NOT NULL
-          AND turn_id IS NULL AND answer IS NULL`);
-    },
-
-    async topicUnused(topicId) {
-      await db.transaction((tx) => dropTopicIfEmpty(tx, topicId));
-    },
-
-    async ended(turnId, stale) {
-      // Read off the ended turn: its decision, or the refusal its permit
-      // kept. A turn a delete voided answered nothing. One dropped unrun
-      // is counted with the write, so once.
-      return db.transaction(async (tx) => {
-        const [written] = rowsOf<{
-          workspace_id: string;
-          agent_id: string;
-          slack_team_id: string;
-          slack_channel_id: string;
-        }>(
-          await tx.execute(sql`
-            UPDATE conversation_judgments j SET answer = CASE
-                WHEN t.state = 'decided' AND t.decision = 'reply' THEN 'replied'
-                WHEN t.state = 'decided' THEN 'no_reply'
-                WHEN t.state = 'voided_by_delete' THEN 'source_deleted'
-                WHEN p.refusal = 'budget' THEN 'budget_refused'
-                ELSE 'no_decision'
-              END
-            FROM conversation_turns t
-            LEFT JOIN conversation_turn_permits p ON p.turn_id = t.id
-            WHERE t.id = ${turnId}::uuid AND j.turn_id = t.id
-              AND t.state <> 'running' AND j.answer IS NULL
-            RETURNING j.workspace_id, j.agent_id, j.slack_team_id,
-              j.slack_channel_id`),
-        );
-        if (written === undefined) return false;
-        if (stale) {
-          await tallyStaleTurn(tx, {
-            workspaceId: written.workspace_id,
-            agentId: written.agent_id,
-            teamId: written.slack_team_id,
-            channelId: written.slack_channel_id,
-          });
-        }
-        return true;
-      });
     },
   };
 }

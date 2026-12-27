@@ -43,8 +43,10 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   channel_introduction: true,
   publish_notice: true,
   publish_dm: true,
+  finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
+  thread_post: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -58,11 +60,13 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   emergency_stop_notice: false,
   routine_notice: false,
   budget_notice: false,
+  handoff_line: false,
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
-  // No post.
+  // No words of its own.
   reaction: false,
+  file_post: false,
 };
 
 const CARD_BLOCKS = [
@@ -120,7 +124,7 @@ const row = (
 });
 
 type Sent = {
-  method: "post" | "ephemeral" | "edit" | "reaction";
+  method: "post" | "ephemeral" | "edit" | "reaction" | "files";
   text?: string;
   blocks?: unknown[];
 };
@@ -156,6 +160,7 @@ async function deliver(
       addReaction: send("reaction") as NonNullable<
         SlackBotSender["addReaction"]
       >,
+      postFiles: send("files") as NonNullable<SlackBotSender["postFiles"]>,
       userImage: async () => null,
     },
     botToken: async () => "bot",
@@ -257,7 +262,11 @@ describe("the AI line on outbox rows", () => {
   const post = answerOf(false, 12_000);
   // Only an answer is long enough for sections; every other kind goes
   // through the same cut, so short text covers its line.
-  const LONG = new Set<SurfaceOutboxKind>(["reply", "conversation_reply"]);
+  const LONG = new Set<SurfaceOutboxKind>([
+    "reply",
+    "conversation_reply",
+    "thread_post",
+  ]);
   const brief = fc
     .array(
       fc.oneof(
@@ -531,6 +540,16 @@ describe("the AI line on outbox rows", () => {
       ),
     ).toEqual([
       "#general @ada see <https://example.com/a?x=1&amp;y=2>, `https://c.example`",
+    ]);
+  });
+
+  test("a link keeps its address when a word follows it with no space", async () => {
+    expect(
+      await sections(
+        "[PR #5](https://c.example/a/5)에 올렸어요. (https://c.example/b_(c)).",
+      ),
+    ).toEqual([
+      "PR #5 (<https://c.example/a/5>)에 올렸어요. (<https://c.example/b_(c)>).",
     ]);
   });
 

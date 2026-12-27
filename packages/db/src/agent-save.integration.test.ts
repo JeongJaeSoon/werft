@@ -192,12 +192,12 @@ integration("a card save releases on PostgreSQL", () => {
       card: card("v1", "claude-opus-5"),
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(made.release.status).toBe("applied");
-    expect(made.agent.active_release_id).toBe(made.release.release_id);
+    expect(made.settings_save.status).toBe("applied");
+    expect(made.agent.active_settings_id).toBe(made.settings_save.settings_id);
     expect(made.draft).toBeNull();
     expect(made.versions.map((v) => v.card.model)).toEqual(["claude-opus-5"]);
-    expect(made.active_release?.connection_id).toBe(TEST_CONNECTION_ID);
-    expect(made.active_release?.runtime_config_snapshot.model).toBe(
+    expect(made.active_settings?.connection_id).toBe(TEST_CONNECTION_ID);
+    expect(made.active_settings?.runtime_config_snapshot.model).toBe(
       "claude-opus-5",
     );
     expect(made.effective_behavior.applied).toEqual({
@@ -210,16 +210,16 @@ integration("a card save releases on PostgreSQL", () => {
   test("a create without a connection stays a draft agent", async () => {
     const caller = await owner();
     const made = await newAgent(caller);
-    expect(made.release.status).toBe("unchanged");
-    expect(made.agent.active_release_id).toBeNull();
+    expect(made.settings_save.status).toBe("unchanged");
+    expect(made.agent.active_settings_id).toBeNull();
     expect(made.draft).toBeNull();
     // A card saved with no connection to release on still names its version.
-    expect(made.release.version_id).toBe(made.versions[0]?.id as string);
+    expect(made.settings_save.version_id).toBe(made.versions[0]?.id as string);
     const edited = await service().updateAgent(caller, made.agent.id, {
       card: card("v2"),
     });
-    expect(edited.release.status).toBe("unchanged");
-    expect(edited.release.version_id).toBe(
+    expect(edited.settings_save.status).toBe("unchanged");
+    expect(edited.settings_save.version_id).toBe(
       edited.versions.at(-1)?.id as string,
     );
   });
@@ -243,7 +243,7 @@ integration("a card save releases on PostgreSQL", () => {
         },
       }),
     });
-    const { release } = await snapshotting.createRelease(
+    const { settings: release } = await snapshotting.createRelease(
       caller,
       made.agent.id,
       {
@@ -281,7 +281,7 @@ integration("a card save releases on PostgreSQL", () => {
     expect(read.instructions_length).toBe(text.length);
     const first = await store().findRelease(
       caller.ownerId,
-      made.release.release_id as string,
+      made.settings_save.settings_id as string,
     );
     if (!first || "unreadable" in first) throw new Error("release not read");
     expect(first.instructions_length).toBeNull();
@@ -294,10 +294,10 @@ integration("a card save releases on PostgreSQL", () => {
     const again = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v1"),
     });
-    expect(again.release).toEqual({
+    expect(again.settings_save).toEqual({
       status: "unchanged",
       reason: null,
-      release_id: null,
+      settings_id: null,
       version_id: made.versions[0]?.id as string,
     });
     expect(await releaseCount(made.agent.id)).toBe(1);
@@ -306,7 +306,7 @@ integration("a card save releases on PostgreSQL", () => {
     const legacy = await agentsService.updateAgent(caller, made.agent.id, {
       card: { ...card("v1"), role: "분석가", instructions: "옛 지시" },
     });
-    expect(legacy.release.status).toBe("unchanged");
+    expect(legacy.settings_save.status).toBe("unchanged");
     expect(await releaseCount(made.agent.id)).toBe(1);
     expect(await versionCount(made.agent.id)).toBe(2);
   });
@@ -318,18 +318,20 @@ integration("a card save releases on PostgreSQL", () => {
     const second = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2"),
     });
-    expect(second.release.status).toBe("applied");
-    expect(second.release.release_id).not.toBe(made.release.release_id);
+    expect(second.settings_save.status).toBe("applied");
+    expect(second.settings_save.settings_id).not.toBe(
+      made.settings_save.settings_id,
+    );
     expect(await releaseCount(made.agent.id)).toBe(2);
     const back = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v1"),
     });
     // The old content has its version and its release already.
-    expect(back.release.status).toBe("applied");
-    expect(back.release.release_id).toBe(made.release.release_id);
+    expect(back.settings_save.status).toBe("applied");
+    expect(back.settings_save.settings_id).toBe(made.settings_save.settings_id);
     expect(await versionCount(made.agent.id)).toBe(2);
     expect(await releaseCount(made.agent.id)).toBe(2);
-    expect(back.agent.active_release_id).toBe(made.release.release_id);
+    expect(back.agent.active_settings_id).toBe(made.settings_save.settings_id);
     const reasons = await pool.query(
       `SELECT result->>'reason' AS reason FROM receipts
        WHERE operation = 'activate_agent' AND target_ref->'resource'->>'id' = $1
@@ -350,9 +352,9 @@ integration("a card save releases on PostgreSQL", () => {
     const moved = await agentsService.updateAgent(caller, made.agent.id, {
       connection_id: NEWER,
     });
-    expect(moved.release.status).toBe("applied");
-    expect(moved.active_release?.connection_id).toBe(NEWER);
-    expect(moved.active_release?.runtime_config_snapshot.model).toBe(
+    expect(moved.settings_save.status).toBe("applied");
+    expect(moved.active_settings?.connection_id).toBe(NEWER);
+    expect(moved.active_settings?.runtime_config_snapshot.model).toBe(
       "claude-sonnet-5",
     );
     expect(await versionCount(made.agent.id)).toBe(1);
@@ -372,14 +374,16 @@ integration("a card save releases on PostgreSQL", () => {
     const refused = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2", "gpt-never"),
     });
-    expect(refused.release).toEqual({
+    expect(refused.settings_save).toEqual({
       status: "failed",
       reason: "model_not_in_connection",
-      release_id: null,
+      settings_id: null,
       version_id: refused.versions.at(-1)?.id as string,
     });
     expect(refused.draft?.failure).toBe("model_not_in_connection");
-    expect(refused.agent.active_release_id).toBe(made.release.release_id);
+    expect(refused.agent.active_settings_id).toBe(
+      made.settings_save.settings_id,
+    );
     expect(await versionCount(made.agent.id)).toBe(2);
     expect(refused.effective_behavior.draft?.model).toBe("gpt-never");
     expect(refused.effective_behavior.applied?.model).toBe("claude-sonnet-5");
@@ -388,7 +392,7 @@ integration("a card save releases on PostgreSQL", () => {
       card: card("v1"),
       connection_id: TEST_CONNECTION_ID,
     });
-    expect(discarded.release.status).toBe("unchanged");
+    expect(discarded.settings_save.status).toBe("unchanged");
     expect(discarded.draft).toBeNull();
   });
 
@@ -423,13 +427,13 @@ integration("a card save releases on PostgreSQL", () => {
     const b = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v1"),
     });
-    expect(b.release.status).toBe("unchanged");
+    expect(b.settings_save.status).toBe("unchanged");
     expect(b.draft).toBeNull();
     const activated = await agentsStore.activate({
       principal: caller,
       workspaceId: caller.ownerId,
       agentId: made.agent.id,
-      releaseId: release.release.id,
+      releaseId: release.settings.id,
       expectedRevision: b.agent.activation_revision,
       approvedBy: caller.actor?.userId ?? "",
       intent: {
@@ -449,7 +453,7 @@ integration("a card save releases on PostgreSQL", () => {
       }),
     ).toBe(false);
     const now = await agentsService.getAgent(caller, made.agent.id);
-    expect(now.agent.active_release_id).toBe(made.release.release_id);
+    expect(now.agent.active_settings_id).toBe(made.settings_save.settings_id);
     expect(now.draft).toBeNull();
   });
 
@@ -491,7 +495,7 @@ integration("a card save releases on PostgreSQL", () => {
         principal: caller,
         workspaceId: caller.ownerId,
         agentId: made.agent.id,
-        releaseId: release.release.id,
+        releaseId: release.settings.id,
         expectedRevision: made.agent.activation_revision,
         approvedBy: caller.actor?.userId ?? "",
         intent: {
@@ -516,7 +520,7 @@ integration("a card save releases on PostgreSQL", () => {
       agentsService.updateAgent(caller, made.agent.id, { card: card("X") }),
       agentsService.updateAgent(caller, made.agent.id, { card: card("Y") }),
     ]);
-    const statuses = results.map((r) => r.release.status).sort();
+    const statuses = results.map((r) => r.settings_save.status).sort();
     // Each is applied, or replaced by the other: never both left pending.
     expect(statuses.every((s) => s === "applied" || s === "superseded")).toBe(
       true,
@@ -525,7 +529,7 @@ integration("a card save releases on PostgreSQL", () => {
     const now = await agentsService.getAgent(caller, made.agent.id);
     expect(now.draft).toBeNull();
     const activeCard = now.versions.find(
-      (v) => v.id === now.active_release?.version_id,
+      (v) => v.id === now.active_settings?.version_id,
     )?.card;
     const tagOf = (c: typeof activeCard) => c?.rules[0]?.text ?? "";
     const lastJudged = now.versions
@@ -560,16 +564,16 @@ integration("a card save releases on PostgreSQL", () => {
       github,
     });
     await agentsService.activateAgent(caller, made.agent.id, {
-      release_id: pinned.release.id,
+      settings_id: pinned.settings.id,
       expected_revision: made.agent.activation_revision,
     });
     const saved = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2"),
     });
-    expect(saved.release.status).toBe("applied");
-    expect(saved.active_release?.id).not.toBe(pinned.release.id);
-    expect(saved.active_release?.policy_pins.github).toEqual(github);
-    expect(saved.active_release?.repository_id).toBe("app");
+    expect(saved.settings_save.status).toBe("applied");
+    expect(saved.active_settings?.id).not.toBe(pinned.settings.id);
+    expect(saved.active_settings?.policy_pins.github).toEqual(github);
+    expect(saved.active_settings?.repository_id).toBe("app");
 
     await db.insert(agentGitHubSettings).values({
       agentId: made.agent.id,
@@ -583,9 +587,9 @@ integration("a card save releases on PostgreSQL", () => {
     const withRow = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v3"),
     });
-    expect(withRow.release.status).toBe("applied");
-    expect(withRow.active_release?.policy_pins.github).toBeUndefined();
-    expect(withRow.active_release?.repository_id).toBeNull();
+    expect(withRow.settings_save.status).toBe("applied");
+    expect(withRow.active_settings?.policy_pins.github).toBeUndefined();
+    expect(withRow.active_settings?.repository_id).toBeNull();
   });
 
   // A copy of `from` whose GitHub pin carries what a newer build may write,
@@ -615,7 +619,7 @@ integration("a card save releases on PostgreSQL", () => {
     const caller = await owner();
     const agentsService = service();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const active = made.release.release_id ?? "";
+    const active = made.settings_save.settings_id ?? "";
     const pin = {
       repositories: ["app"],
       push_approval: true,
@@ -638,9 +642,11 @@ integration("a card save releases on PostgreSQL", () => {
     });
 
     const detail = await agentsService.getAgent(caller, made.agent.id);
-    expect(detail.releases.map((release) => release.id)).toEqual([active]);
-    expect(detail.active_release?.id).toBe(active);
-    expect(detail.unreadable_releases).toEqual([
+    expect(detail.settings_history.map((release) => release.id)).toEqual([
+      active,
+    ]);
+    expect(detail.active_settings?.id).toBe(active);
+    expect(detail.unreadable_settings).toEqual([
       { id: topKey, reason_code: "policy_pins_unreadable" },
       { id: nonBoolean, reason_code: "policy_pins_unreadable" },
     ]);
@@ -664,13 +670,13 @@ integration("a card save releases on PostgreSQL", () => {
     expect(
       await refusalOf(
         agentsService.activateAgent(caller, made.agent.id, {
-          release_id: topKey,
+          settings_id: topKey,
           expected_revision: detail.agent.activation_revision,
         }),
       ),
     ).toEqual(refused);
     const after = await agentsService.getAgent(caller, made.agent.id);
-    expect(after.agent.active_release_id).toBe(active);
+    expect(after.agent.active_settings_id).toBe(active);
     expect(after.agent.activation_revision).toBe(
       detail.agent.activation_revision,
     );
@@ -679,7 +685,7 @@ integration("a card save releases on PostgreSQL", () => {
     expect(
       await refusalOf(
         agentsService.activateAgent(caller, other.agent.id, {
-          release_id: topKey,
+          settings_id: topKey,
           expected_revision: other.agent.activation_revision,
         }),
       ),
@@ -690,28 +696,31 @@ integration("a card save releases on PostgreSQL", () => {
     const caller = await owner();
     const agentsService = service();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const unreadable = await newerBuildRelease(made.release.release_id ?? "", {
-      repositories: ["app"],
-      push_approval: true,
-      features: {
-        workflows: false,
-        actions: false,
-        checks: false,
-        issues: false,
-        review: false,
+    const unreadable = await newerBuildRelease(
+      made.settings_save.settings_id ?? "",
+      {
+        repositories: ["app"],
+        push_approval: true,
+        features: {
+          workflows: false,
+          actions: false,
+          checks: false,
+          issues: false,
+          review: false,
+        },
+        actions_allow: [],
+        future_top: true,
       },
-      actions_allow: [],
-      future_top: true,
-    });
+    );
     await db
       .update(agents)
       .set({ activeReleaseId: unreadable })
       .where(eq(agents.id, made.agent.id));
 
     const detail = await agentsService.getAgent(caller, made.agent.id);
-    expect(detail.agent.active_release_id).toBe(unreadable);
-    expect(detail.active_release).toBeNull();
-    expect(detail.unreadable_releases).toEqual([
+    expect(detail.agent.active_settings_id).toBe(unreadable);
+    expect(detail.active_settings).toBeNull();
+    expect(detail.unreadable_settings).toEqual([
       { id: unreadable, reason_code: "policy_pins_unreadable" },
     ]);
     const before = await releaseCount(made.agent.id);
@@ -735,13 +744,13 @@ integration("a card save releases on PostgreSQL", () => {
     const cardOnly = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2"),
     });
-    expect(cardOnly.release.status).toBe("unchanged");
+    expect(cardOnly.settings_save.status).toBe("unchanged");
     const withConnection = await agentsService.updateAgent(
       caller,
       made.agent.id,
       { card: card("v3"), connection_id: TEST_CONNECTION_ID },
     );
-    expect(withConnection.release).toMatchObject({
+    expect(withConnection.settings_save).toMatchObject({
       status: "failed",
       reason: "release_unreadable",
     });
@@ -755,16 +764,16 @@ integration("a card save releases on PostgreSQL", () => {
     const saved = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2", "claude-opus-5"),
     });
-    expect(saved.release.status).toBe("applied");
+    expect(saved.settings_save.status).toBe("applied");
     const before = await agentsService.getAgent(caller, made.agent.id);
     await agentsService.activateAgent(caller, made.agent.id, {
-      release_id: made.release.release_id ?? "",
+      settings_id: made.settings_save.settings_id ?? "",
       expected_revision: before.agent.activation_revision,
     });
     const after = await agentsService.getAgent(caller, made.agent.id);
     expect(after.behavior_revision).toBe(before.behavior_revision + 1);
-    expect(after.agent.active_release_id).toBe(made.release.release_id);
-    expect(after.active_release?.runtime_config_snapshot.model).toBe(
+    expect(after.agent.active_settings_id).toBe(made.settings_save.settings_id);
+    expect(after.active_settings?.runtime_config_snapshot.model).toBe(
       "claude-sonnet-5",
     );
     expect(after.draft).toBeNull();

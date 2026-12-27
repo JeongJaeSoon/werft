@@ -5,7 +5,7 @@ description: Configure an agent's .memory access level and limits, and inspect h
 
 This page explains how workspace admins and agent admins configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
 
-Each agent has one memory folder laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions.
+Each agent has one memory folder laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions. When the responsible team changes, the memory goes over with the agent and the new team sees it ([When the responsible team changes](/agents/permissions#change-team)).
 
 Each run attempt initializes `.memory` from the server's current revisions, so a long session sees changes from other sessions on its next attempt. Workers read only `.memory`. Files copied or moved elsewhere under HOME are not harvested, and moving the entire `.memory` folder to another name submits its files as deleted (server revisions stay intact).
 

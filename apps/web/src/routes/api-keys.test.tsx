@@ -49,7 +49,7 @@ function agent(id: string, name: string): Agent {
     managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
     managing_team_name: "Finance",
     status: "active",
-    active_release_id: null,
+    active_settings_id: null,
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -228,6 +228,10 @@ describe("API key", () => {
       ]);
       expect(cells(laptop)[5]).toContain(OTHER_KEY_ID);
       expect(cells(unnamed)[3]).toBe("사용 기록 없음");
+      // No heading stands over a phone's date, so it says what it is.
+      expect(laptop?.querySelector(SUMMARY)?.textContent).toMatch(
+        /^만료 2월 1일/,
+      );
       expect(unnamed?.querySelector(SUMMARY)?.textContent).toBe(
         "만료 없음·세션 보기",
       );

@@ -24,7 +24,7 @@ const NEWER = {
   packages: {
     python: { openpyxl: "3.1.5", XlsxWriter: "3.3.5", pypdf: "7.2.0" },
     system: { git: "1:2.47.3-0+deb13u1", "poppler-utils": "25.03.0-5" },
-    commands: ["git", "git", "pdftotext", "jq"],
+    commands: ["git", "git", "pdftotext", "less"],
   },
 };
 const OLDER = {
@@ -94,6 +94,62 @@ describe("installed software", () => {
     ]);
   });
 
+  test("the tools that install, build and test a repository are listed with what each is for", async () => {
+    open([
+      {
+        ...NEWER,
+        packages: {
+          python: {},
+          system: { make: "4.4.1-2" },
+          commands: ["curl", "g++", "gcc", "go", "jq", "make", "node"].concat([
+            "npm",
+            "npx",
+            "pip",
+          ]),
+        },
+      },
+    ]);
+    const list = await screen.findByRole("list", { name: "개발 도구" });
+    expect(
+      [...list.querySelectorAll("details")].map((task) => [
+        task.querySelector("summary")?.textContent,
+        [...task.querySelectorAll("li")].map((row) => row.textContent),
+      ]),
+    ).toEqual([
+      [
+        "PythonPython 스크립트 실행과 패키지 설치",
+        ["pipPython 패키지 설치 · 명령버전 정보 없음"],
+      ],
+      [
+        "JavaScript스크립트 실행과 패키지 설치",
+        [
+          "nodeJavaScript 프로그램 실행 · 명령버전 정보 없음",
+          "npmJavaScript 패키지 설치와 스크립트 실행 · 명령버전 정보 없음",
+          "npxnpm 패키지의 명령 실행 · 명령버전 정보 없음",
+        ],
+      ],
+      [
+        "GoGo 프로그램 빌드와 시험",
+        ["goGo 프로그램 빌드와 시험 · 명령버전 정보 없음"],
+      ],
+      [
+        "빌드 도구Makefile 실행, C와 C++ 컴파일",
+        [
+          "makeMakefile에 적은 작업 실행 · 시스템 패키지 · 명령4.4.1-2",
+          "gccC 컴파일 · 명령버전 정보 없음",
+          "g++C++ 컴파일 · 명령버전 정보 없음",
+        ],
+      ],
+      [
+        "셸명령 실행과 파일 찾기",
+        [
+          "curl주소로 요청 보내기와 파일 받기 · 명령버전 정보 없음",
+          "jqJSON에서 값 뽑기와 바꾸기 · 명령버전 정보 없음",
+        ],
+      ],
+    ]);
+  });
+
   test("the full list draws a name once, with every kind it comes as, and filters by kind", async () => {
     open();
     const user = await openAll();
@@ -101,7 +157,7 @@ describe("installed software", () => {
     expect(names(table)).toEqual([
       "XlsxWriter",
       "git",
-      "jq",
+      "less",
       "openpyxl",
       "pdftotext",
       "poppler-utils",
@@ -112,8 +168,8 @@ describe("installed software", () => {
       "git코드 변경 기록 관리시스템 패키지 · 명령1:2.47.3-0+deb13u1",
     );
     // No line of its own: the kind's.
-    expect(within(table).getByText("jq").closest("tr")?.textContent).toBe(
-      "jq셸에서 실행하는 명령명령버전 정보 없음",
+    expect(within(table).getByText("less").closest("tr")?.textContent).toBe(
+      "less셸에서 실행하는 명령명령버전 정보 없음",
     );
     await user.click(screen.getByRole("button", { name: "시스템 패키지 2" }));
     expect(names(table)).toEqual(["git", "poppler-utils"]);
@@ -170,9 +226,9 @@ describe("installed software", () => {
     open();
     const user = await setupUser();
     const box = await searchBox();
-    await user.type(box, "jq");
+    await user.type(box, "less");
     expect(names(screen.getByRole("table", { name: "찾은 결과" }))).toEqual([
-      "jq",
+      "less",
     ]);
     await user.clear(box);
     await user.type(box, "terraform");

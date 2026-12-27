@@ -44,11 +44,11 @@ describe("any other server", () => {
     const github = server({
       name: "github",
       platform: true,
-      tools: ["Read", "mcp__github__request_push", "mcp__docs__search"],
-      trusted: ["mcp__github__request_push", "mcp__github__not_exposed"],
+      tools: ["Read", "mcp__github__open_pull_request", "mcp__docs__search"],
+      trusted: ["mcp__github__open_pull_request", "mcp__github__not_exposed"],
     });
     expect(servedMcpTools(github)).toEqual([]);
-    expect(exposedMcpTools(github)).toEqual(["mcp__github__request_push"]);
+    expect(exposedMcpTools(github)).toEqual(["mcp__github__open_pull_request"]);
   });
 });
 

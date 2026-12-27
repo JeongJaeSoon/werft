@@ -18,6 +18,7 @@ import {
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionHiddenByAdmin, sessionHidingOf } from "./cleanup-hidden.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { insertPrincipalReceipt } from "./receipt-writes.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -34,6 +35,11 @@ export type SessionCleanupAdminParts = Pick<
 // Put back by the cleanup and not told again since; one an admin restored
 // has no deferred_at.
 const DEFERRED = sql`(c.state = 'restored' AND c.deferred_at IS NOT NULL)`;
+
+// The workspace's, but for a session an admin hid with its conversation: that
+// one is kept, purged and brought back with the conversation.
+const cleanedUpOf = (workspaceId: string) =>
+  sql`c.workspace_id = ${workspaceId}::uuid AND NOT ${sessionHiddenByAdmin(sql`c.session_id`)}`;
 
 // Each list's rows and the time it pages on, soonest first (the deferred,
 // first put off first). A notice whose line is not settled has no delete
@@ -78,7 +84,7 @@ async function countsOf(
       SELECT CASE WHEN ${DEFERRED} THEN 'deferred' ELSE c.state END AS state,
         count(*)::int AS n
       FROM session_cleanups c
-      WHERE c.workspace_id = ${workspaceId}::uuid
+      WHERE ${cleanedUpOf(workspaceId)}
         AND (c.state IN ('notified', 'deleted', 'purging', 'purged')
           OR ${DEFERRED})
       GROUP BY 1`),
@@ -127,7 +133,7 @@ export function createPostgresSessionCleanupAdmin(
                 ELSE ${microsecondText(at)} END AS at_text
             FROM session_cleanups c
             JOIN ${sessions} ON ${sessions}.id = c.session_id
-            WHERE c.workspace_id = ${workspaceId}::uuid AND ${which}
+            WHERE ${cleanedUpOf(workspaceId)} AND ${which}
               ${
                 after === undefined
                   ? sql``
@@ -178,7 +184,9 @@ export function createPostgresSessionCleanupAdmin(
           ownerId: workspaceId,
           attempt,
         });
-        if (!session) return { outcome: "not_found" as const };
+        if (!session || (await sessionHidingOf(tx, sessionId)) !== null) {
+          return { outcome: "not_found" as const };
+        }
         const [row] = rowsOf<{
           restored_at: Date | string;
           deleted_at: Date | string;

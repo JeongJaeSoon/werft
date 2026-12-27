@@ -15,8 +15,6 @@ import {
   createPendingRequestService,
   type SessionCatalog,
   type TimedParkSettings,
-  UNKNOWN_AUTHOR,
-  UNRECORDED_AUTHOR,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -25,7 +23,6 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
-import { queuePushFollowUps } from "./action/push-follow-ups.ts";
 import { conversationSessionSourceParticipation } from "./conversations/index.ts";
 import {
   createPostgresPendingRequests,
@@ -41,7 +38,6 @@ import {
   agentReleases,
   agentUsage,
   authzDecisions,
-  installationConfig,
   linkedAccounts,
   pendingRequests,
   permissionGrants,
@@ -57,7 +53,6 @@ import {
 import { attemptRequestersOf } from "./sessions/attempt-requesters.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
-import { markPostAuthorsSince } from "./sessions/post-authors-since.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { carriedTurnRefusal } from "./sessions/turn-caller-limit.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
@@ -909,142 +904,6 @@ describe("a timed park, timed parks on", () => {
   });
 });
 
-describe("a push's follow-up", () => {
-  // A push the asking turn's intent made.
-  async function pushOf(asking: Asking) {
-    const pushRequestId = crypto.randomUUID();
-    await client.query("SET session_replication_role = replica");
-    await client.query(
-      `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id)
-       VALUES ($1::uuid, $2, $3::uuid, 'repo', 1, repeat('a', 40), 'agent/' || $3::text || '-b' || left(replace($1::text, '-', ''), 12), 'requested', '{}', $1::uuid)`,
-      [pushRequestId, asking.workspaceId, asking.sessionId],
-    );
-    await client.query(
-      `INSERT INTO push_intents (id, owner_id, session_id, turn_id, attempt_id, repository_id, target_branch, status, pinned_revision, push_request_id, actor)
-       VALUES ($1, $2, $3::uuid, $4, 'att', 'repo', 'agent/b', 'requested', 1, $5, '{}')`,
-      [
-        crypto.randomUUID(),
-        asking.workspaceId,
-        asking.sessionId,
-        asking.turnRowId,
-        pushRequestId,
-      ],
-    );
-    await client.query("SET session_replication_role = origin");
-    return pushRequestId;
-  }
-
-  const queueNow = (asking: Asking, pushRequestId: string) =>
-    createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: LIMITS,
-      principal: { ownerId: asking.workspaceId },
-      sessionId: asking.sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      message: "A person approved the push.",
-      platform: { pushRequestId, decision: "approve" },
-    });
-
-  async function queueHeld(asking: Asking, pushRequestId: string) {
-    await client.query(
-      "INSERT INTO push_follow_ups (push_request_id, session_id, message) VALUES ($1, $2, 'note')",
-      [pushRequestId, asking.sessionId],
-    );
-    return queuePushFollowUps(db, slackSessionThreadNotices, {
-      session: await sessionRow(asking.sessionId),
-    });
-  }
-
-  test("queued at once: refused as an input of the person who pushed", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    await asking.limit(["Bash"]);
-    expect(await queueNow(asking, pushRequestId)).toEqual({
-      outcome: "caller_limited",
-      dimension: "tool",
-    });
-    expect(await turnCount(asking.sessionId)).toBe(1);
-    await expectRecorded(asking);
-  });
-
-  test("queued at once: as before without the limit", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    await asking.limit(["Bash"], "C0OTHER");
-    expect((await queueNow(asking, pushRequestId)).outcome).toBe("accepted");
-    expect(await turnCount(asking.sessionId)).toBe(2);
-  });
-
-  test("held to a turn's end: dropped under the limit", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    await asking.limit(["Bash"]);
-    expect(await queueHeld(asking, pushRequestId)).toBe(0);
-    expect(await turnCount(asking.sessionId)).toBe(1);
-    const held = await client.query("SELECT 1 FROM push_follow_ups");
-    expect(held.rows).toHaveLength(0);
-    await expectRecorded(asking);
-  });
-
-  test("held to a turn's end: queued as before without it", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    expect(await queueHeld(asking, pushRequestId)).toBe(1);
-    expect(await turnCount(asking.sessionId)).toBe(2);
-  });
-
-  test("held to a turn's end: in the line of the person whose turn asked for the push, from now", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    expect(await queueHeld(asking, pushRequestId)).toBe(1);
-    expect(await placeOf(asking.sessionId, 2)).toEqual({
-      owner: `user:${asking.by.actor?.userId}`,
-      source: "chat",
-      joinedNow: true,
-    });
-  });
-
-  test("queued at once: in the line of the person whose turn asked for the push, from now", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    expect((await queueNow(asking, pushRequestId)).outcome).toBe("accepted");
-    expect(await placeOf(asking.sessionId, 2)).toEqual({
-      owner: `user:${asking.by.actor?.userId}`,
-      source: "chat",
-      joinedNow: true,
-    });
-  });
-
-  test("held to a turn's end or queued at once: no person's turn, though a person's turn asked for the push", async () => {
-    const held = await askingSession();
-    await markFirstTurn(held, true);
-    expect(await queueHeld(held, await pushOf(held))).toBe(1);
-    const now = await askingSession();
-    await markFirstTurn(now, true);
-    expect((await queueNow(now, await pushOf(now))).outcome).toBe("accepted");
-    expect(await sentByPerson(held.sessionId, 2)).toBe(false);
-    expect(await sentByPerson(now.sessionId, 2)).toBe(false);
-  });
-
-  test("held to a turn's end, the asking turn not found: in the agent's own line, from chat", async () => {
-    const asking = await askingSession();
-    const pushRequestId = await pushOf(asking);
-    await client.query("DELETE FROM push_intents");
-    const releaseId = (await sessionRow(asking.sessionId)).agentReleaseId;
-    if (releaseId === null) throw new Error("no release");
-    const [release] = await db
-      .select({ agentId: agentReleases.agentId })
-      .from(agentReleases)
-      .where(eq(agentReleases.id, releaseId));
-    expect(await queueHeld(asking, pushRequestId)).toBe(1);
-    expect(await placeOf(asking.sessionId, 2)).toEqual({
-      owner: `agent:${release?.agentId}`,
-      source: "chat",
-      joinedNow: true,
-    });
-  });
-});
-
 describe("start_fresh on an unknown turn", () => {
   // The worker was lost with the turn's outcome unknown.
   async function unknownTurn() {
@@ -1070,192 +929,26 @@ describe("start_fresh on an unknown turn", () => {
     return asking;
   }
 
-  const startFresh = async (asking: Asking) =>
-    createPostgresSessionControl(db).decideRecoveryAtomic({
-      principal: asking.by,
-      sessionId: asking.sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      decision: {
-        decision: "start_fresh",
-        expected_revision: (await sessionRow(asking.sessionId)).revision,
-        reason: "go on",
-      },
-      now: new Date(),
-    });
-
-  const inputReceipt = async (sessionId: string) => {
-    const [row] = await db
-      .select({ id: receipts.id })
-      .from(receipts)
-      .where(eq(receipts.operation, "create_session"));
-    if (!row) throw new Error(`no input receipt for ${sessionId}`);
-    return row.id;
-  };
-
-  test("does not run the input again under the limit; its receipt is an input refusal", async () => {
-    const asking = await unknownTurn();
-    await asking.limit(["Bash"]);
-    expect(await startFresh(asking)).toMatchObject({
-      outcome: "accepted",
-      response: {
-        refused: { reason_code: "caller_limited", dimension: "tool" },
-      },
-    });
-    expect(await turnCount(asking.sessionId)).toBe(1);
-    await expectReceiptRefused(await inputReceipt(asking.sessionId));
-    await expectRecorded(asking);
-  });
-
-  test("tells the Slack requester once, in the thread, to them alone", async () => {
+  test("runs nothing again, so a limit on its requester neither refuses it nor tells anyone", async () => {
     const asking = await unknownTurn();
     await fromSlack(asking);
     await asking.limit(["Bash"]);
-    await startFresh(asking);
-    expect(await slackNotices()).toEqual([
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
       {
-        kind: "notice",
-        channelId: CHANNEL,
-        threadTs: "1700000000.000100",
-        slackUserId: "UREQUESTER",
-        text: SLACK_NOTICE_MESSAGES.en.callerLimitedTool,
+        principal: asking.by,
+        sessionId: asking.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: (await sessionRow(asking.sessionId)).revision,
+          reason: "go on",
+        },
+        now: new Date(),
       },
-    ]);
-  });
-
-  test("a replay of the decision says no refusal", async () => {
-    const asking = await unknownTurn();
-    await asking.limit(["Bash"]);
-    const request = {
-      principal: asking.by,
-      sessionId: asking.sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      decision: {
-        decision: "start_fresh" as const,
-        expected_revision: (await sessionRow(asking.sessionId)).revision,
-        reason: "go on",
-      },
-      now: new Date(),
-    };
-    const control = createPostgresSessionControl(db);
-    const first = await control.decideRecoveryAtomic(request);
-    const replay = await control.decideRecoveryAtomic(request);
-    expect(first).toMatchObject({
-      outcome: "accepted",
-      response: {
-        refused: { reason_code: "caller_limited", dimension: "tool" },
-      },
-    });
-    expect(replay).toMatchObject({
-      outcome: "replayed",
-      response: {
-        receipt_id: first.outcome === "accepted" && first.response.receipt_id,
-      },
-    });
-    expect(
-      replay.outcome === "replayed" ? replay.response.refused : null,
-    ).toBeUndefined();
-  });
-
-  test("runs it again in the first run's owner and source, and joins the line now", async () => {
-    const asking = await unknownTurn();
-    const agentId = crypto.randomUUID();
-    const keyId = crypto.randomUUID();
-    await placeFirstTurn(asking, {
-      owner: `agent:${agentId}`,
-      source: `key:${keyId}`,
-    });
-    expect((await startFresh(asking)).outcome).toBe("accepted");
-    expect(await placeOf(asking.sessionId, 2)).toEqual({
-      owner: `agent:${agentId}`,
-      source: `key:${keyId}`,
-      joinedNow: true,
-    });
-  });
-
-  test("a first run stored with none has them read from its requester", async () => {
-    const asking = await unknownTurn();
-    await placeFirstTurn(asking, null);
-    expect((await startFresh(asking)).outcome).toBe("accepted");
-    expect(await placeOf(asking.sessionId, 2)).toEqual({
-      owner: `user:${asking.by.actor?.userId}`,
-      source: "chat",
-      joinedNow: true,
-    });
-  });
-
-  test("runs it again with the authors of the posts the first run was given", async () => {
-    const guest = {
-      kind: "slack_user" as const,
-      team_id: "T0OPS",
-      id: "U0GUEST",
-      standing: "guest" as const,
-    };
-    for (const [kept, since, expected] of [
-      [[guest], null, [guest]],
-      // Kept by no release yet, and left out by one that keeps them.
-      [null, null, [UNRECORDED_AUTHOR]],
-      [null, "2020-01-01T00:00:00Z", [UNKNOWN_AUTHOR]],
-    ] as const) {
-      const asking = await unknownTurn();
-      await db
-        .update(turns)
-        .set({ textAuthors: kept === null ? null : [...kept] })
-        .where(eq(turns.id, asking.turnRowId));
-      if (since !== null) {
-        await markPostAuthorsSince(db as unknown as Database);
-        await db.update(installationConfig).set({ value: since });
-      }
-      expect((await startFresh(asking)).outcome).toBe("accepted");
-      const [again] = await db
-        .select({ textAuthors: turns.textAuthors })
-        .from(turns)
-        .where(
-          and(eq(turns.sessionId, asking.sessionId), eq(turns.sequence, 2)),
-        );
-      expect(again?.textAuthors).toEqual([...expected]);
-    }
-  });
-
-  test("runs a person's input again as a person's turn", async () => {
-    const asking = await unknownTurn();
-    await markFirstTurn(asking, true);
-    expect((await startFresh(asking)).outcome).toBe("accepted");
-    expect(await sentByPerson(asking.sessionId, 2)).toBe(true);
-  });
-
-  test("runs an input no person sent again as no person's turn", async () => {
-    const asking = await unknownTurn();
-    await markFirstTurn(asking, false);
-    expect((await startFresh(asking)).outcome).toBe("accepted");
-    expect(await sentByPerson(asking.sessionId, 2)).toBe(false);
-  });
-
-  test("runs an input a person's message handed on again as handed on", async () => {
-    const asking = await unknownTurn();
-    await db
-      .update(turns)
-      .set({ fromPersonMessage: true })
-      .where(eq(turns.id, asking.turnRowId));
-    expect((await startFresh(asking)).outcome).toBe("accepted");
-    const [rerun] = await db
-      .select({ from: turns.fromPersonMessage })
-      .from(turns)
-      .where(and(eq(turns.sessionId, asking.sessionId), eq(turns.sequence, 2)));
-    expect(rerun?.from).toBe(true);
-  });
-
-  test("runs it again as before without one", async () => {
-    const asking = await unknownTurn();
-    const woken = await schedulerWakes();
-    const decided = await startFresh(asking);
-    await client.query("SELECT 1");
-    expect(woken).toContain("queued");
+    );
     expect(decided.outcome).toBe("accepted");
-    expect(
-      decided.outcome === "accepted" ? decided.response.refused : null,
-    ).toBeUndefined();
-    expect(await turnCount(asking.sessionId)).toBe(2);
+    expect(await turnCount(asking.sessionId)).toBe(1);
+    expect(await slackNotices()).toEqual([]);
   });
 });

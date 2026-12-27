@@ -762,7 +762,7 @@ describe("menu search", () => {
         [
           ["내 계정", null],
           ["언어·테마", "내 계정"],
-          ["연동 계정", "내 계정"],
+          ["내 계정 연결", "내 계정"],
           ["로그인 수단", "내 계정"],
           ["로그인한 기기", "내 계정"],
           ["개인 API 키", "내 계정"],
@@ -781,7 +781,7 @@ describe("menu search", () => {
     const user = await openByRow();
     for (const [word, rows] of [
       ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
-      ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
+      ["연결·도구", ["앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"]],
       [
         "시스템 설정",
         [
@@ -891,6 +891,7 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual([
       "앱 연동",
       "MCP 서버",
+      "비밀 값",
       "스킬 라이브러리",
     ]);
     await user.clear(input() as HTMLInputElement);

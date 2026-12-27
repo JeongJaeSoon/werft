@@ -12,6 +12,20 @@ export function subjectParticle(name: string): string {
   return consonant === null ? "이(가)" : consonant ? "이" : "가";
 }
 
+// 은 after a final consonant, 는 after a vowel.
+export function topicParticle(name: string): string {
+  const consonant = endsInConsonant(name);
+  return consonant === null ? "은(는)" : consonant ? "은" : "는";
+}
+
+// 으로 after a final consonant but ㄹ, 로 after a vowel or ㄹ.
+export function towardsParticle(name: string): string {
+  const consonant = endsInConsonant(name);
+  if (consonant === null) return "(으)로";
+  const rieul = ((name.codePointAt(name.length - 1) ?? 0) - 0xac00) % 28 === 8;
+  return consonant && !rieul ? "으로" : "로";
+}
+
 // 을 after a final consonant, 를 after a vowel.
 export function objectParticle(name: string): string {
   const consonant = endsInConsonant(name);

@@ -5,11 +5,10 @@ import { createGitHubGate, type GitHubConnections } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresPushRequests } from "../action/push-requests.ts";
+import { createPostgresPushTargets } from "../action/push-targets.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { receipts, sessions } from "../schema.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresGitHubGateStore } from "./github-settings.ts";
 
 const REPOSITORY = { url: "https://github.com/acme/app.git", branch: "main" };
@@ -63,10 +62,10 @@ test.each([
   ).rejects.toMatchObject({ reasonCode: "session_stopped" });
 });
 
-// An approved push and the pull request due after it both ask for this grant
-// as the last thing before they call GitHub.
+// A push and a pull request both ask for this grant as the last thing before
+// they call GitHub.
 test.each(["push", "pull_request"] as const)(
-  "a deletion that lands after the approval stops the %s",
+  "a deletion that lands before the grant stops the %s",
   async (purpose) => {
     const sessionId = randomUUID();
     await db.insert(sessions).values({
@@ -94,12 +93,9 @@ test.each(["push", "pull_request"] as const)(
       gate.grant({ sessionId, purpose, actor: null }),
     ).rejects.toMatchObject({ reasonCode: "session_stopped" });
     expect(asked).toBe(0);
-    // Nor is another push asked for.
+    // Nor does the push policy let one by.
     expect(
-      await createPostgresPushRequests(
-        db,
-        slackSessionThreadNotices,
-      ).findSession("owner-a", sessionId),
+      await createPostgresPushTargets(db).findSession("owner-a", sessionId),
     ).toMatchObject({ stopped: true });
     expect(
       await db

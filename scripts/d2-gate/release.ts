@@ -1,8 +1,8 @@
 /**
  * The gate's agent, run by scripts/d2-gate/run.sh once the api is up: the
- * first owner (bootstrapped from the stack's setup link) releases an agent
+ * first owner (bootstrapped from the stack's setup link) publishes an agent
  * on the gate-messages connection and issues a personal key, since every session
- * runs an agent release and only a workspace key names one. Prints the
+ * runs an agent and only a workspace key names one. Prints the
  * variables the gate reads, as shell assignments.
  *
  *   D2_GATE_API_URL=... E2E_OWNER_SECRET=... [E2E_SETUP_TOKEN=...] bun scripts/d2-gate/release.ts
@@ -18,7 +18,7 @@ const stack = await e2eStack({
   connectionId: "gate-messages",
   repositoryId: "gate-app",
 });
-console.log(`D2_GATE_RELEASE_ID=${stack.releaseId}`);
+console.log(`D2_GATE_AGENT_ID=${stack.agentId}`);
 console.log(`D2_GATE_API_KEY=${stack.apiKey}`);
 // The first owner, signed in, answers requests: no key answers them.
 console.log(`D2_GATE_APPROVE_COOKIE=${stack.approveCookie}`);

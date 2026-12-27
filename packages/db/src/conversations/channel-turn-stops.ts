@@ -7,6 +7,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { conversationTurns } from "./schema.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
@@ -98,10 +99,28 @@ export async function stopWorkspaceConversationTurns(
   return stopConversationTurnsOf(tx, workspaceId, sql``);
 }
 
+/**
+ * The same for every turn of the topics an admin hides, as a turn that was
+ * cut off: no stop is to be read as its reason.
+ */
+export async function stopTopicConversationTurns(
+  tx: Database,
+  workspaceId: string,
+  topicIds: SQL,
+): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    workspaceId,
+    sql`AND ct.topic_id IN (${topicIds})`,
+    "interrupted",
+  );
+}
+
 async function stopConversationTurnsOf(
   tx: Database,
   workspaceId: string,
-  ofAgent: SQL,
+  covered: SQL,
+  reason: ConversationTurnEndReason = EMERGENCY_STOPPED,
 ): Promise<number> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
@@ -110,7 +129,7 @@ async function stopConversationTurnsOf(
     await tx.execute(sql`
       SELECT ct.id::text AS id FROM conversation_turns ct
       WHERE ct.workspace_id = ${workspaceId}::uuid
-        ${ofAgent}
+        ${covered}
         AND (ct.state = 'running' OR EXISTS (
           SELECT 1 FROM conversation_turn_queue q
           WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased')))
@@ -119,7 +138,7 @@ async function stopConversationTurnsOf(
   const { ended, dequeued } =
     open.length === 0
       ? { ended: [], dequeued: [] }
-      : await endOpenTurns(tx, open);
+      : await endOpenTurns(tx, open, reason);
   const endedHere =
     ended.length === 0
       ? sql`false`
@@ -130,7 +149,7 @@ async function stopConversationTurnsOf(
   const waiting = rowsOf<{ id: string }>(
     await tx.execute(sql`
     UPDATE conversation_turn_queue q
-    SET outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
     FROM conversation_turns ct
     WHERE q.turn_id = ct.id AND q.state = 'ended'
@@ -140,7 +159,7 @@ async function stopConversationTurnsOf(
       AND ct.origin = 'm2' AND ct.state = 'no_decision'
       AND ct.requester_kind <> 'operator'
       AND ct.workspace_id = ${workspaceId}::uuid
-      ${ofAgent}
+      ${covered}
     RETURNING q.turn_id::text AS id`),
   );
   return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
@@ -151,6 +170,7 @@ async function stopConversationTurnsOf(
 async function endOpenTurns(
   tx: Database,
   open: readonly string[],
+  reason: ConversationTurnEndReason = EMERGENCY_STOPPED,
 ): Promise<{ ended: { id: string }[]; dequeued: { id: string }[] }> {
   const ids = sql.join(
     open.map((id) => sql`${id}::uuid`),
@@ -162,7 +182,7 @@ async function endOpenTurns(
   const ended = rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE conversation_turns SET state = 'no_decision',
-        ended_at = clock_timestamp(), end_reason = ${EMERGENCY_STOPPED}
+        ended_at = clock_timestamp(), end_reason = ${reason}
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   );
@@ -176,13 +196,61 @@ async function endOpenTurns(
     await tx.execute(sql`
     UPDATE conversation_turn_queue
     SET state = 'ended',
-      outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+      outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
       ended_at = clock_timestamp(), search_pass = NULL,
       turn_nonce = NULL, turn_ciphertext = NULL
     WHERE turn_id IN (${ids}) AND state IN ('queued', 'leased')
     RETURNING turn_id::text AS id`),
   );
   return { ended, dequeued };
+}
+
+/** What an emergency stop stopped: the agent, all of them, or one place. */
+export type StoppedScope = NonNullable<
+  typeof conversationTurns.$inferSelect.givenUpBy
+>;
+
+/**
+ * What a conversation turn decided to say in Slack and no pass has seen
+ * through yet, of the turns `covered` picks (over alias `t`), is never said:
+ * its answer, its proposal's card, or its channel's introduction. Nor is a
+ * task it decided to start or hand its message to, and has not yet: its
+ * thread is told that `by` was stopped. The mark is on the turn, so it holds
+ * for one with no place in Slack yet and for a row written beside this stop.
+ * Run before the stop cancels its unsent posts: a proposal's writer holds its
+ * turn, so its row is there to cancel once this has waited for it. After the
+ * agents, bindings and sessions the stop holds: whoever holds one of these
+ * turns against this has taken what it needs of those before. Answers the
+ * turns it marked.
+ */
+export async function giveUpDecisions(
+  tx: Database,
+  covered: SQL,
+  by: StoppedScope,
+): Promise<string[]> {
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+    UPDATE conversation_turns t SET given_up_at = now(), given_up_by = ${by}
+    WHERE t.state = 'decided' AND t.given_up_at IS NULL AND ${covered}
+      AND t.id IN (
+        -- Each arm as its index of the turns still due finds them.
+        SELECT d.id FROM conversation_turns d
+        WHERE d.origin = 'm2' AND d.slack_status_reset_at IS NULL
+          AND d.slack_installation_id IS NOT NULL
+          AND d.requester_kind <> 'operator'
+          AND (d.decision IN ('reply', 'propose_task', 'propose_routine')
+            OR (d.decision IN ('spawn_task', 'route_to_task')
+              AND d.task_effect IS NULL))
+        UNION ALL
+        SELECT w.id FROM conversation_turns w
+        WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL
+          AND w.slack_installation_id IS NULL AND w.requester_kind = 'user'
+          AND w.decision IN ('reply', 'propose_task', 'propose_routine')
+        UNION ALL
+        SELECT ci.turn_id FROM channel_introductions ci
+        WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)
+    RETURNING t.id::text AS id`),
+  ).map((row) => row.id);
 }
 
 /**

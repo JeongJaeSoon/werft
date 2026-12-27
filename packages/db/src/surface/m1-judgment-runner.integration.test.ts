@@ -153,6 +153,7 @@ integration("the M1 judgment runner on PostgreSQL", () => {
     const most = { all: 0, reply: 0 };
     const calls: { grade: string; channelId: string; atMs: number }[] = [];
     const judge = {
+      namingBots: async () => null,
       judge: async (subject: M1Subject) => {
         const kind = subject.grade === "buffer_m1" ? "batch" : "reply";
         running[kind] += 1;

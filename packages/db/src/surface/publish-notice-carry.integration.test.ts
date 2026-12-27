@@ -130,7 +130,7 @@ export async function carryWorld(db: Database) {
   });
   if (claimed !== "queued") throw new Error(claimed);
   const turns = createPostgresChannelIntroductionTurns(db, {
-    noticeText: "The agent reads this channel.",
+    noticeText: () => "The agent reads this channel.",
     openForMs: async () => 60_000,
     greetingText: (name) => `Hello, ${name}`,
   });
@@ -210,7 +210,7 @@ integration("the publish notice and the introduction that may carry it", () => {
       );
       both = Promise.all([
         w.notices.enqueueAtomic(w.noticeEntry()),
-        w.turns.greetAtomic(await w.intro()),
+        w.turns.greetAtomic(await w.intro(), "en"),
       ]);
       await waitForWaiters(2);
       await holder.query("COMMIT");
@@ -239,7 +239,7 @@ integration("the publish notice and the introduction that may carry it", () => {
       await tx.execute(sql`
         SELECT id FROM slack_apps WHERE id = ${w.appRowId}::uuid
         FOR NO KEY UPDATE`);
-      greet = w.turns.greetAtomic(await w.intro());
+      greet = w.turns.greetAtomic(await w.intro(), "en");
       await waitForWaiters(1);
       await closeSlackApp(tx, {
         workspaceId: w.workspaceId,

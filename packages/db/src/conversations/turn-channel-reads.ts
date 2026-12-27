@@ -1,5 +1,4 @@
 import {
-  type AnswerChannelsRead,
   CHANNEL_HISTORY_DEFAULT_DAYS,
   CHANNEL_HISTORY_DEFAULT_POSTS,
   type ChannelReadMethod,
@@ -9,10 +8,10 @@ import {
   channelHistoryDaysSchema,
   channelHistoryPostsSchema,
 } from "@werft-ai/contracts";
-import {
-  CHANNEL_READ_WITHHELD_REASON,
-  type ChannelReadStore,
-  type ConversationViewer,
+import type {
+  ChannelReadStore,
+  ChannelReadWithheld,
+  ConversationViewer,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf, conversationSeenBy } from "../access-control/index.ts";
@@ -20,12 +19,15 @@ import type { Database } from "../queries.ts";
 import { expireRoutineProposalOf } from "../routines/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "../surface/index.ts";
+import { foundBeforeTurn } from "./answer-channels.ts";
+import { wasRead } from "./input-texts.ts";
 import {
   type ToolTurnRow,
   toolTurnColumns,
   toolTurnOf,
   toolTurnTables,
 } from "./tool-turn.ts";
+import { wokenTurns } from "./turn-asks.ts";
 
 /**
  * A turn's channel reads for a reader of its detail. One of a channel the
@@ -82,46 +84,6 @@ export async function turnChannelReads(
     })),
     hidden: rows.length - seen.length,
   };
-}
-
-/**
- * The other channels each turn's answer was made from, for the line under it.
- * A turn that read none, or none but its own, is not in the map: a read
- * refused, one that found nothing, and one withheld made no part of it.
- */
-export async function answerChannelsRead(
-  db: Database,
-  turnIds: readonly ConversationTurnId[],
-): Promise<Map<ConversationTurnId, AnswerChannelsRead>> {
-  if (turnIds.length === 0) return new Map();
-  const rows = rowsOf<{
-    turn_id: ConversationTurnId;
-    id: string;
-    name: string | null;
-    days: number | null;
-  }>(
-    // The period is told from the read back; a few minutes are no day more.
-    await db.execute(sql`
-      SELECT r.turn_id, r.channel_id AS id, r.channel_name AS name,
-        CASE WHEN r.method = 'history' THEN GREATEST(1, ceil(
-          extract(epoch FROM r.read_at - r.since) / 86400 - 0.01))::int
-        END AS days
-      FROM conversation_turn_channel_reads r
-      JOIN conversation_turns t ON t.id = r.turn_id
-      JOIN conversations c ON c.id = t.conversation_id
-      WHERE r.turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[])
-        AND r.refused IS NULL AND r.posts > 0
-        AND r.channel_id IS DISTINCT FROM c.channel_id
-      ORDER BY r.read_at, r.channel_id`),
-  );
-  const read = new Map<ConversationTurnId, AnswerChannelsRead>();
-  for (const { turn_id: turnId, id, name, days } of rows) {
-    const line = read.get(turnId) ?? { history: [], search: [] };
-    if (days === null) line.search.push({ id, name });
-    else line.history.push({ id, name, days });
-    read.set(turnId, line);
-  }
-  return read;
 }
 
 export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
@@ -292,33 +254,43 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
     async channelsRead(turnId) {
       const rows = rowsOf<{
         channel_id: string;
+        channel_name: string | null;
         method: ChannelReadMethod;
-        refused: string | null;
+        refused: ChannelReadWithheld | null;
+        read_at: Date | string;
+        age_ms: number;
       }>(
         await db.execute(sql`
-          SELECT DISTINCT channel_id, method, refused
+          SELECT channel_id, channel_name, method, refused, read_at,
+            (extract(epoch FROM now() - read_at) * 1000)::float8 AS age_ms
           FROM conversation_turn_channel_reads
           WHERE turn_id = ${turnId}::uuid
-            AND (refused IS NULL OR refused = 'withheld')`),
+            AND ${wasRead(sql`refused`)}`),
       );
-      return rows.some((row) => row.refused !== null)
-        ? "withheld"
-        : rows.map((row) => ({
-            channelId: row.channel_id,
-            method: row.method,
-          }));
+      return (
+        rows.find((row) => row.refused !== null)?.refused ??
+        rows.map((row) => ({
+          channelId: row.channel_id,
+          channelName: row.channel_name,
+          method: row.method,
+          readAt: new Date(row.read_at),
+          ageMs: row.age_ms,
+        }))
+      );
     },
 
-    withhold(turnId, said) {
+    foundBefore: (turnId) => foundBeforeTurn(db, turnId),
+
+    withhold(turnId, why, said) {
       return db.transaction(async (tx) => {
         await tx.execute(sql`
-          UPDATE conversation_turn_channel_reads SET refused = 'withheld'
+          UPDATE conversation_turn_channel_reads SET refused = ${why}
           WHERE turn_id = ${turnId}::uuid AND refused IS NULL`);
         // Decided already, its words stand nowhere else either: not where
         // the console shows its answer, nor behind a [Start].
         await tx.execute(sql`
           UPDATE conversation_turns
-          SET answer_text = ${said}, decision_reason = ${CHANNEL_READ_WITHHELD_REASON}
+          SET answer_text = ${said.text}, decision_reason = ${said.reason}
           WHERE id = ${turnId}::uuid AND answer_text IS NOT NULL`);
         await tx.execute(sql`
           UPDATE task_proposals SET state = 'expired', ended_at = now()
@@ -327,13 +299,23 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
       });
     },
 
+    // A turn that handed work woke tells what was read for the person who
+    // asked first: it is judged by what they may read.
     async turnOf(turnId) {
-      const [row] = rowsOf<ToolTurnRow>(
+      const [row] = rowsOf<ToolTurnRow & { handed_for: string | null }>(
         await db.execute(sql`
-          SELECT ${toolTurnColumns()} FROM ${toolTurnTables}
+          SELECT ${toolTurnColumns()},
+            (SELECT woke.asked_by_id FROM ${wokenTurns} woke
+              WHERE woke.turn_id = t.id AND woke.method = 'handoff_turn')
+              AS handed_for
+          FROM ${toolTurnTables}
           WHERE t.id = ${turnId}::uuid`),
       );
-      return row === undefined ? null : toolTurnOf(turnId, row);
+      if (row === undefined) return null;
+      const turn = toolTurnOf(turnId, row);
+      return row.handed_for === null
+        ? turn
+        : { ...turn, requester: { kind: "user", id: row.handed_for } };
     },
 
     localeOf(turnId) {

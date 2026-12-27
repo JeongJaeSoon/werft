@@ -22,13 +22,20 @@ import {
   type Caller,
   conversationViewerFor,
 } from "./policy.ts";
+import type { ConversationViewer } from "./ports/conversation-access.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 /** One agent's follow-ups, or with null those the caller asked for. */
 type FollowUpScope = {
   agentId: string | null;
-  sessionId?: SessionId | undefined;
+  /** Of the agent, those the caller asked for alone: it need not be theirs to see. */
+  own?: boolean;
+  /**
+   * Those of one session, which the asker was found to read. `viewer` is who
+   * they were to it, so the agent itself need not be theirs to see.
+   */
+  session?: { id: SessionId; viewer: ConversationViewer } | undefined;
 };
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
@@ -50,6 +57,13 @@ export function watchReaderOf(caller: Caller): UserId {
   }
   return person as UserId;
 }
+
+/** What someone may not see answers as what is not there. */
+const asNotFound = (error: unknown): never => {
+  throw error instanceof SessionServiceError && error.code === "FORBIDDEN"
+    ? NOT_FOUND()
+    : error;
+};
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -75,7 +89,8 @@ function itemOf(row: FollowUpListed): FollowUpItem {
       thread_ts: row.thread.ts,
       url: slackMessageUrl(row.thread.channelId, row.thread.ts),
     },
-    note: row.note,
+    // One a restart ended has its note yet, for whoever sets it again.
+    note: row.endedAt === null ? row.note : null,
     // Stays for a console older than this server.
     withheld: false,
   };
@@ -86,7 +101,9 @@ function itemOf(row: FollowUpListed): FollowUpItem {
  * agent, its admins alike, reads and counts those in the conversations
  * conversation.view gives them. Cancelling is for those with
  * `routine.manage` on the agent and for the person who asked; one the list
- * would not show them is 404 to them.
+ * would not show them is 404 to them. Who asked need not see the agent, which
+ * is its managing team's: theirs is theirs while they may see where it is,
+ * which one it would not wake for may not.
  */
 export function createConversationFollowUpService(deps: {
   authorization: AuthorizationPolicy;
@@ -108,12 +125,12 @@ export function createConversationFollowUpService(deps: {
     await requirePermitted(authorization, caller, "agent.read", {
       kind: "agent",
       id: agentId,
-    }).catch((error: unknown) => {
-      if (error instanceof SessionServiceError && error.code === "FORBIDDEN") {
-        throw NOT_FOUND();
-      }
-      throw error;
-    });
+    }).catch(asNotFound);
+    await standingAgent(caller, agentId);
+  }
+
+  /** 404 once the agent is deleted, for whoever asked it for something too. */
+  async function standingAgent(caller: Caller, agentId: string) {
     if ((await agents.get(caller.ownerId, agentId)) === null) {
       throw NOT_FOUND();
     }
@@ -149,18 +166,20 @@ export function createConversationFollowUpService(deps: {
    */
   async function rowsFor(
     caller: Caller,
-    { agentId, sessionId }: FollowUpScope,
+    { agentId, session, own = agentId === null }: FollowUpScope,
     page: Page,
   ) {
-    const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
-    if (agentId !== null) await seenAgent(caller, agentId);
+    const person = watchReaderOf(caller);
+    if (agentId !== null && !session && !own) await seenAgent(caller, agentId);
     const agentIds = agentId === null ? await askedAgents(caller) : [agentId];
     const seen = {
       workspaceId: caller.ownerId,
       agentIds,
-      viewer: await conversationViewerFor(authorization, caller, agentIds),
-      askedBy,
-      sessionId,
+      viewer:
+        session?.viewer ??
+        (await conversationViewerFor(authorization, caller, agentIds)),
+      askedBy: own ? person : undefined,
+      sessionId: session?.id,
     };
     return {
       rows: await store.page({ ...page, ...seen }),
@@ -194,10 +213,11 @@ export function createConversationFollowUpService(deps: {
       caller: Caller,
       rawAgentId: string,
       { state, cursor, limit }: ListFollowUpsQuery,
+      { own = false } = {},
     ): Promise<ListFollowUpsResponse> {
       const { rows, open } = await rowsFor(
         caller,
-        { agentId: rawAgentId.toLowerCase() },
+        { agentId: rawAgentId.toLowerCase(), own },
         { state: state ?? null, cursor, limit: limit + 1 },
       );
       const page = rows.slice(0, limit);
@@ -214,8 +234,14 @@ export function createConversationFollowUpService(deps: {
       followUpId: string,
     ): Promise<CancelFollowUpResponse> {
       const agentId = rawAgentId.toLowerCase();
-      await seenAgent(caller, agentId);
+      const person = watchReaderOf(caller);
       const row = await store.find(caller.ownerId, followUpId);
+      const asker =
+        row !== null &&
+        row.agentId.toLowerCase() === agentId &&
+        row.askedBy.kind === "user" &&
+        row.askedBy.id.toLowerCase() === person.toLowerCase();
+      await (asker ? standingAgent : seenAgent)(caller, agentId);
       if (row === null || row.agentId.toLowerCase() !== agentId) {
         throw NOT_FOUND();
       }
@@ -223,12 +249,7 @@ export function createConversationFollowUpService(deps: {
       await requirePermitted(authorization, caller, "conversation.view", {
         kind: "conversation",
         id: row.conversationId,
-      });
-      const person = personOf(caller);
-      const asker =
-        person !== null &&
-        row.askedBy.kind === "user" &&
-        row.askedBy.id.toLowerCase() === person.toLowerCase();
+      }).catch(asNotFound);
       if (!asker) {
         await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
@@ -239,7 +260,7 @@ export function createConversationFollowUpService(deps: {
         {
           workspaceId: caller.ownerId,
           id: row.id,
-          userId: person as UserId | null,
+          userId: person,
         },
         { principal: caller, receiptId: randomUUID() },
       );

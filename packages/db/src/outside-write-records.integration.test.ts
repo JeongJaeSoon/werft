@@ -237,6 +237,7 @@ integration("a write tool's record and the fence", () => {
           connection_owner: "workspace",
           connection_auth_kind: "bearer",
           tool: "create",
+          place: ["web"],
         },
       })
       .finally(() => {

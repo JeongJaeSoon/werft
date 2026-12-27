@@ -2,14 +2,9 @@ import {
   GITHUB_FAILURE_WORDS,
   type GitHubActionFailure,
   type GitHubFailureWhy,
-  githubFailureWhy,
 } from "@werft-ai/contracts";
 
 type WhyKey = `session.githubFailure.${GitHubFailureWhy}`;
-
-/** The message that says why a push or a pull request ended with `code`. */
-export const githubFailureKey = (code: string | null): WhyKey =>
-  `session.githubFailure.${githubFailureWhy(code)}`;
 type Messages = Record<
   | WhyKey
   | "session.githubFailure.files"
@@ -25,7 +20,10 @@ const keyed = (words: Record<GitHubFailureWhy, string>) =>
     ]),
   ) as Record<WhyKey, string>;
 
-/** Why a push or a pull request the platform makes after a turn failed. */
+/**
+ * Why a push or a pull request an earlier version made after a turn failed,
+ * as the `github_action_failed` events it left say.
+ */
 export const githubFailuresKo: Messages = {
   "session.event.githubFailed.push_failed":
     "push하지 못했습니다: {repository} {branch}",

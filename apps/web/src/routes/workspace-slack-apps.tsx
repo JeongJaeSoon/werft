@@ -1,16 +1,24 @@
-import { useIsFetching, useQuery } from "@tanstack/react-query";
+import {
+  useIsFetching,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type { ListWorkspaceSlackAppsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
+  Button,
   Code,
   cn,
   EmptyState,
   linkVariants,
   RelativeTime,
   RowLines,
+  RowList,
+  RowListItem,
   SettingsSection,
   Skeleton,
   Table,
@@ -22,16 +30,23 @@ import {
   TableRow,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { SlackAppCheck } from "../components/slack-app-check.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { slackFailure } from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
 const SLACK_APPS_ANCHOR = "slack-apps";
+
+/** The workspace's own app is no agent's: it has a section of its own. */
+export const agentSlackApps = (items: readonly MadeApp[]) =>
+  items.filter((item) => item.slack_app.kind === "agent");
 
 /** The apps the console made; only admins may read them. */
 export function useWorkspaceSlackApps() {
@@ -60,6 +75,11 @@ export function SlackApps() {
   const workspaceId = useMe()?.workspace?.id ?? "";
   const canManage = useHasPermission("workspace.manage");
   const apps = useWorkspaceSlackApps();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const items = agentSlackApps(apps.data?.items ?? []);
+  // An older API does not say.
+  const left = apps.data?.left_in_slack ?? [];
+  const none = items.length === 0 && left.length === 0;
   const anchored = useLocation({
     select: (location) => location.hash === SLACK_APPS_ANCHOR,
   });
@@ -85,18 +105,104 @@ export function SlackApps() {
       titleAs="h3"
       title={t("workspace.slackApps")}
       description={t("workspace.slackAppsHint")}
-      box={apps.isPending || apps.isError || apps.data.items.length === 0}
+      box={apps.isPending || apps.isError || none}
     >
+      {left.length > 0 || outcome ? (
+        <OutcomeLine outcome={outcome} live />
+      ) : null}
       {apps.isPending ? (
         <Skeleton width="50%" label={t("status.loading.title")} />
       ) : apps.isError ? (
         <LoadFailure error={apps.error} onRetry={() => void apps.refetch()} />
-      ) : apps.data.items.length === 0 ? (
+      ) : none ? (
         <EmptyState size="sm" title={t("workspace.slackAppsEmpty")} />
       ) : (
-        <AppTable items={apps.data.items} />
+        <>
+          {left.length > 0 ? (
+            <LeftInSlack items={left} onOutcome={setOutcome} />
+          ) : null}
+          {items.length > 0 ? <AppTable items={items} /> : null}
+        </>
       )}
     </SettingsSection>
+  );
+}
+
+/** What Slack lists the app under. */
+const nameInSlack = (item: MadeApp, workspace: string, t: Translate) =>
+  item.slack_app.kind === "link"
+    ? `Werft · ${workspace}`
+    : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
+
+/** Apps deleted here that wait for an admin to take them out of Slack. */
+function LeftInSlack({
+  items,
+  onOutcome,
+}: {
+  readonly items: readonly MadeApp[];
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const workspace = useMe()?.workspace;
+  const workspaceId = workspace?.id ?? "";
+  const nameOf = (item: MadeApp) => nameInSlack(item, workspace?.name ?? "", t);
+  const recheck = useMutation({
+    onMutate: () => onOutcome(null),
+    mutationFn: (item: MadeApp) =>
+      unwrap(
+        client.POST("/v1/workspaces/{id}/slack/apps/{app_id}/cleanup", {
+          params: { path: { id: workspaceId, app_id: item.slack_app.id } },
+        }),
+      ),
+    onSuccess: async ({ slack_cleanup }, item) => {
+      const name = nameOf(item);
+      await cache.invalidateQueries({
+        queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
+      });
+      if (slack_cleanup === null) return;
+      onOutcome(
+        slack_cleanup.outcome === "done"
+          ? { kind: "notice", text: t("slack.appCheck.gone", { name }) }
+          : slack_cleanup.retrying
+            ? { kind: "notice", text: t("slack.appCheck.retrying", { name }) }
+            : { kind: "error", text: t("slack.appCheck.stillLeft", { name }) },
+      );
+    },
+    onError: (error) =>
+      onOutcome({ kind: "error", text: slackFailure(error, t) }),
+  });
+  return (
+    <RowList variant="joined" aria-label={t("slack.state.uncertain")}>
+      {items.map((item) => (
+        <RowListItem key={item.slack_app.id}>
+          <SlackAppCheck
+            name={nameOf(item)}
+            appId={item.slack_app.app_id}
+            action={
+              <Button
+                type="button"
+                disabled={recheck.isPending}
+                onClick={() => recheck.mutate(item)}
+              >
+                {t(
+                  recheck.isPending && recheck.variables === item
+                    ? "slack.working"
+                    : "slack.appCheck.recheck",
+                )}
+              </Button>
+            }
+          >
+            {t(
+              item.slack_app.secrets.slack_bot_token.configured
+                ? "slack.appCheck.tokenLeft"
+                : "slack.appCheck.left",
+            )}
+          </SlackAppCheck>
+        </RowListItem>
+      ))}
+    </RowList>
   );
 }
 
@@ -131,12 +237,9 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
         </TableHeader>
         <TableBody>
           {items.map((item) => {
-            const name =
-              item.slack_app.kind === "link"
-                ? t("workspace.slackAppsLinkApp")
-                : t("workspace.slackAppsAgentApp", {
-                    name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
-                  });
+            const name = t("workspace.slackAppsAgentApp", {
+              name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
+            });
             const updated = (
               <RelativeTime
                 value={item.slack_app.updated_at}
@@ -213,28 +316,24 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
 
 function AppState({ item }: { readonly item: MadeApp }) {
   const { t } = useI18n();
-  const { state, kind, secrets } = item.slack_app;
-  const link = kind === "link";
-  // Sign in with Slack needs the client secret; an agent app needs its bot installed.
-  const connected =
-    state === "created" &&
-    (link ? secrets.slack_client_secret.configured : !!item.agent?.installed);
+  const { state } = item.slack_app;
+  const connected = state === "created" && !!item.agent?.installed;
   return (
     <RowLines>
-      {state === "creating" ? (
+      {item.slack_app.uncertain ? (
+        <Badge variant="amber">{t("slack.state.uncertain")}</Badge>
+      ) : state === "creating" ? (
         <Badge>{t("workspace.slackAppsCreating")}</Badge>
       ) : state === "deleting" ? (
         <Badge variant="red">{t("workspace.slackAppsDeleting")}</Badge>
       ) : connected ? (
         <Badge variant="green">{t("workspace.slackAppsConnected")}</Badge>
-      ) : link ? (
-        <Badge>{t("workspace.slackAppsNoSecret")}</Badge>
       ) : (
         <Badge>{t("workspace.slackAppsNotInstalled")}</Badge>
       )}
       {connected ? (
         <Text as="span" variant="meta" truncate className="max-w-full">
-          {link ? t("workspace.slackAppsSignIn") : `@${item.agent?.slug}`}
+          @{item.agent?.slug}
         </Text>
       ) : null}
     </RowLines>

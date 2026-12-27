@@ -6,17 +6,15 @@ import {
   actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
   RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
-  CREDENTIAL_BINDING_TARGET_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
+import { SURFACE_OUTBOX_KIND_VALUES } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { QueryBuilder } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import {
   admissionState,
-  CREDENTIAL_BINDING_TARGETS,
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
@@ -47,9 +45,6 @@ afterEach(async () => {
 describe("database schema", () => {
   test("uses the contract session status values", () => {
     expect(sessionStatus.enumValues).toEqual([...SESSION_STATUS_VALUES]);
-    expect(CREDENTIAL_BINDING_TARGETS).toEqual(
-      CREDENTIAL_BINDING_TARGET_VALUES,
-    );
     expect(CREDENTIAL_REF_PATTERN).toBe(CONTRACT_CREDENTIAL_REF_PATTERN);
   });
 
@@ -58,12 +53,34 @@ describe("database schema", () => {
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
   });
 
-  // The column is dropped by a later release, whose migration runs beside this
-  // one: a statement that still names it would fail there.
-  test("a whole-row read of a session does not name env_start, which is to be dropped", () => {
-    const read = new QueryBuilder().select().from(sessions).toSQL().sql;
-    expect(read).toContain('"workspace_mcp_start"');
-    expect(read).not.toContain("env_start");
+  test("the Slack outbox takes a row of every kind and of no other", async () => {
+    const { client } = await migratedDatabase();
+    // The rows a post names are not what is under test.
+    await client.exec("SET session_replication_role = replica");
+    const post = (kind: string) =>
+      client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           slack_user_id, input_id, progress_key, conversation_turn_id)
+         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+           gen_random_uuid(), gen_random_uuid(), $1::text, 'C0ROOM',
+           CASE WHEN $1 = 'channel_introduction' THEN '' ELSE '1.1' END,
+           '{"text":"x"}', $1,
+           CASE WHEN $1 = 'notice' THEN 'U0PERSON' END,
+           CASE WHEN $1 = 'input_mirror' THEN gen_random_uuid() END,
+           CASE WHEN $1 IN ('progress', 'handoff_line') THEN 'line' END,
+           CASE WHEN $1 IN ('conversation_reply', 'task_proposal',
+             'routine_proposal') THEN gen_random_uuid() END)`,
+        [kind],
+      );
+    for (const kind of SURFACE_OUTBOX_KIND_VALUES) await post(kind);
+    const { rows } = await client.query<{ kind: string }>(
+      "SELECT kind FROM slack_outbox",
+    );
+    expect(rows.map(({ kind }) => kind).sort()).toEqual(
+      [...SURFACE_OUTBOX_KIND_VALUES].sort(),
+    );
+    await expect(post("other")).rejects.toThrow("slack_outbox_kind_check");
   });
 
   test("grants hold only actions the contract defines", () => {
@@ -112,10 +129,13 @@ describe("database schema", () => {
       "agent_budget_alerts",
       "agent_caller_limits",
       "agent_github_settings",
+      "agent_handoffs",
       "agent_identities",
       "agent_pull_request_settings",
       "agent_pushed_branches",
       "agent_releases",
+      "agent_team_changes",
+      "agent_team_periods",
       "agent_usage",
       "agent_usage_targets",
       "agent_versions",
@@ -138,6 +158,7 @@ describe("database schema", () => {
       "audit_export_bundles",
       "audit_export_marks",
       "audit_export_start",
+      "audit_export_status",
       "auth_attempt_windows",
       "authz_decision_repeats",
       "authz_decisions",
@@ -161,10 +182,12 @@ describe("database schema", () => {
       "checkpoint_outputs",
       "checkpoint_restore_check",
       "checkpoints",
+      "code_channels",
       "control_intents",
       "conversation_calls",
       "conversation_engagements",
       "conversation_follow_ups",
+      "conversation_hide_requests",
       "conversation_inputs",
       "conversation_judgments",
       "conversation_repository_read_tallies",
@@ -192,9 +215,6 @@ describe("database schema", () => {
       "egress_cas",
       "egress_denials",
       "egress_requests",
-      // To be dropped soon (schema-drift.integration.test.ts); not in schema.ts.
-      "env_variable_grants",
-      "env_variables",
       "events",
       "execution_queue_samples",
       "execution_seats",
@@ -213,11 +233,17 @@ describe("database schema", () => {
       "github_workflow_dispatches",
       "github_workspace_settings",
       "grants",
+      "handoff_lines",
+      "handoff_messages",
+      "handoff_wakes",
+      "hidden_conversations",
+      "hidden_sessions",
       "idempotency_keys",
       "inbound_events",
       "installation_component_addresses",
       "installation_config",
       "invites",
+      "isolation_checks",
       "judgment_batches",
       "judgment_buffer_overflows",
       "judgment_channel_tallies",
@@ -227,6 +253,7 @@ describe("database schema", () => {
       "login_providers",
       "login_settings",
       "look_around_channels",
+      "look_around_marks",
       "lost_checkpoint_notices",
       "mcp_account_asks",
       "member_team_members",
@@ -285,19 +312,26 @@ describe("database schema", () => {
       "session_cleanup_sweep",
       "session_cleanups",
       "session_commit_attributions",
+      "session_ending_notices",
+      "session_endings",
       "session_event_archives",
       "session_forks",
       "session_links",
       "session_model_usage",
+      "session_opened_files",
       "session_outcomes",
       "session_pre_metering_cost",
+      "session_progress_notes",
+      "session_pushes",
       "session_repository_attachments",
       "session_repository_commands",
       "session_repository_pins",
+      "session_sent_files",
       "session_share_targets",
       "session_shares",
       "session_stops",
       "session_title_requests",
+      "session_unread_files",
       "sessions",
       "settings_generation",
       "setup_links",
@@ -305,19 +339,26 @@ describe("database schema", () => {
       "skill_git_sources",
       "skill_repositories",
       "skill_repository_skills",
+      "slack_app_cleanups",
+      "slack_app_questions",
       "slack_apps",
       "slack_channel_kind_checks",
       "slack_channel_lifecycle",
       "slack_channel_member_cache",
       "slack_config_tokens",
+      "slack_emoji_asks",
+      "slack_finish_tells",
+      "slack_held_files",
       "slack_inbound_events",
       "slack_install_states",
       "slack_installations",
+      "slack_member_notices",
       "slack_outbox",
       "slack_outbox_rate_blocks",
       "slack_people_kinds",
       "slack_people_reads",
       "slack_post_authors",
+      "slack_request_marks",
       "slack_settings",
       "slack_thread_bot_turns",
       "slack_thread_status",
@@ -349,7 +390,6 @@ describe("database schema", () => {
       "worker_launches",
       "worker_startup_totals",
       "workers",
-      "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
       "workspace_permission_policies",

@@ -1,3 +1,4 @@
+import type { SettingsPlanLeave } from "@werft-ai/contracts";
 import {
   type RoleAction,
   roleHolds,
@@ -53,15 +54,15 @@ export function createPostgresSettingsTransferStore(
       entries.set(section.list, await section.read(tx, workspaceId));
     }
     const values = new Map<string, unknown>();
-    const refused = new Set<string>();
+    const refused = new Map<string, SettingsPlanLeave["reason"]>();
     for (const section of valueSections) {
       for (const [id, value] of await section.read(tx, workspaceId)) {
         values.set(id, value);
       }
       const asked = chosen(section, candidates);
       if (asked.size === 0) continue;
-      for (const id of (await section.refused?.(tx, asked)) ?? []) {
-        refused.add(id);
+      for (const [id, reason] of (await section.refused?.(tx, asked)) ?? []) {
+        refused.set(id, reason);
       }
     }
     return { lists: entries, values, refused, holds };

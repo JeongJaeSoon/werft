@@ -12,17 +12,13 @@ import type {
   StoredTaskProposal,
   TaskProposalTallyRow,
 } from "@werft-ai/platform";
-import { and, desc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, ne, not, sql } from "drizzle-orm";
 import { channelKindOf, conversationsSeenBy } from "../access-control/index.ts";
-import { turnProposal } from "../conversations/index.ts";
+import { judgmentHidden, turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  conversationEngagements,
-  conversationInputs,
   conversationJudgments,
-  conversationTopics,
-  conversationTurns,
   judgmentChannelTallies,
   surfaceBindings,
 } from "../schema.ts";
@@ -66,6 +62,7 @@ export function createPostgresJudgmentReviewStore(
       isNotNull(conversationJudgments.outcome),
       ne(conversationJudgments.outcome, "voided"),
       gt(conversationJudgments.judgedAt, input.since),
+      not(judgmentHidden("conversation_judgments")),
     );
 
   return {
@@ -133,6 +130,22 @@ export function createPostgresJudgmentReviewStore(
           decision: conversationJudgments.decision,
           reason: conversationJudgments.reason,
           answer: conversationJudgments.answer,
+          // The turn that answered a later unread reply read this one too.
+          answeredWithLater: sql<boolean>`(${conversationJudgments.outcome} = 'failed'
+            AND ${conversationJudgments.decision} = 'quiet'
+            AND ${conversationJudgments.reason} = 'malformed'
+            AND EXISTS (
+              SELECT 1 FROM conversation_judgments later
+              JOIN conversation_turns answered ON answered.id = later.turn_id
+              WHERE later.agent_id = conversation_judgments.agent_id
+                AND later.slack_team_id = conversation_judgments.slack_team_id
+                AND later.slack_channel_id = conversation_judgments.slack_channel_id
+                AND later.outcome = 'failed' AND later.answer = 'replied'
+                AND answered.sources @> jsonb_build_object('direct',
+                  jsonb_build_array(jsonb_build_object(
+                    'team_id', conversation_judgments.slack_team_id,
+                    'channel_id', conversation_judgments.slack_channel_id,
+                    'ts', conversation_judgments.refs[1])))))`,
           proposal: sql<ProposalColumns | null>`(
             SELECT row_to_json(proposal)
             FROM ${turnProposal(sql`${conversationJudgments.turnId}`)} proposal)`,
@@ -176,6 +189,7 @@ export function createPostgresJudgmentReviewStore(
           decision: row.decision,
           reason: row.reason,
           answer: row.answer,
+          answeredWithLater: row.answeredWithLater,
           proposal: row.proposal && {
             effect: row.proposal.effect,
             state: row.proposal.state,
@@ -210,57 +224,6 @@ export function createPostgresJudgmentReviewStore(
         unanswered: row.unanswered,
         count: Number(row.count),
       }));
-    },
-
-    async shadowSpeech(input) {
-      // A speak that made no turn and had none refused says nothing of why:
-      // that is the shadow rollout's. A mention's thread is its turn's topic,
-      // or, on the path before the layer (as under shadow), its input's. A
-      // shadow speak keeps no topic, so its thread is the one its message
-      // starts.
-      const [row] = rowsOf<{
-        speak: number | string;
-        speak_called: number | string;
-        quiet_called: number | string;
-      }>(
-        await db.execute(sql`
-          SELECT
-            count(*) FILTER (WHERE j.decision = 'speak') AS speak,
-            count(*) FILTER (WHERE j.decision = 'speak' AND c.called)
-              AS speak_called,
-            count(*) FILTER (WHERE j.decision = 'quiet' AND c.called)
-              AS quiet_called
-          FROM ${conversationJudgments} j
-          CROSS JOIN LATERAL (SELECT EXISTS (
-            SELECT 1 FROM ${conversationEngagements} e
-            JOIN ${conversationTopics} tp ON tp.agent_id = e.agent_id
-              AND tp.id = COALESCE(
-                (SELECT t.topic_id FROM ${conversationTurns} t
-                  WHERE t.id = e.conversation_turn_id),
-                (SELECT i.topic_id FROM ${conversationInputs} i
-                  WHERE i.agent_id = e.agent_id AND i.slack_team_id = e.team_id
-                    AND i.slack_channel_id = e.channel_id AND i.slack_ts = e.ts))
-            WHERE e.agent_id = j.agent_id AND e.team_id = j.slack_team_id
-              AND e.channel_id = j.slack_channel_id AND e.kind = 'mention'
-              AND e.created_at > j.judged_at
-              AND e.created_at <= j.judged_at
-                + make_interval(secs => ${input.calledWithinMs / 1000})
-              AND tp.slack_thread_ts = ANY(CASE WHEN j.decision = 'speak'
-                THEN ARRAY[j.target_ts] ELSE j.refs END)) AS called) c
-          WHERE j.workspace_id = ${input.workspaceId}::uuid
-            AND j.agent_id = ${input.agentId}::uuid
-            AND j.conversation_id IN ${conversationsSeenBy(input)}
-            AND j.outcome = 'judged'
-            AND j.judged_at > ${input.since.toISOString()}::timestamptz
-            AND j.judged_at <= ${input.settledBefore.toISOString()}::timestamptz
-            AND (j.decision = 'quiet' OR (j.target_ts IS NOT NULL
-              AND j.turn_id IS NULL AND j.answer IS NULL))`),
-      );
-      return {
-        speak: Number(row?.speak ?? 0),
-        speakCalled: Number(row?.speak_called ?? 0),
-        quietCalled: Number(row?.quiet_called ?? 0),
-      };
     },
   };
 }

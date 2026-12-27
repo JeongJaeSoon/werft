@@ -98,14 +98,28 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
     .update(sessions)
     .set({ title: "Fix the build" })
     .where(eq(sessions.id, world.sessionId));
-  const [open, failing, short, late, gone, paused, done, closed, off, told] =
-    await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(waitOn));
+  const [
+    open,
+    failing,
+    short,
+    late,
+    gone,
+    paused,
+    done,
+    closed,
+    off,
+    told,
+    over,
+    stopped,
+  ] = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(waitOn));
   await hold(failing as WaitId, "same_failure", 40);
   await hold(short as WaitId, "budget", 30);
+  await hold(over as WaitId, "session_limit", 25);
   await end(late as WaitId, "expired", 20);
   await end(gone as WaitId, "asker_gone", 10);
   await end(told as WaitId, "needs_person", 5);
   await hold(paused as WaitId, "work_stopped");
+  await hold(stopped as WaitId, "emergency_stopped");
   await end(done as WaitId, "done");
   await end(closed as WaitId, "place_gone");
   await end(off as WaitId, "cancelled_by_person");
@@ -114,6 +128,7 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
   expect(listed.map(({ id, reason }) => [id, reason])).toEqual([
     [failing, "same_failure"],
     [short, "budget"],
+    [over, "session_limit"],
     [late, "expired"],
     [gone, "asker_gone"],
     [told, "needs_person"],

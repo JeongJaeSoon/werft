@@ -23,7 +23,6 @@ export function usageSender(options: {
     usage: MessagesUsage,
     provider?: Response | "unsent",
     askedAgain = 0,
-    firstHeaderMs?: number,
   ): Promise<void> {
     const fields = {
       ...grant.logFields,
@@ -43,7 +42,7 @@ export function usageSender(options: {
           headers: {
             authorization: `Bearer ${token}`,
             "content-type": "application/json",
-            ...providerStatusHeaders(provider, askedAgain, firstHeaderMs),
+            ...providerStatusHeaders(provider, askedAgain),
           },
           body,
           redirect: "error",

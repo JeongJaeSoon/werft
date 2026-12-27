@@ -9,6 +9,7 @@ import {
 } from "../../catalog/index.ts";
 import {
   droppedToolAllows,
+  type ListedWorkspaceMcpTool,
   toolListIsWhole,
   type WorkspaceMcpServerRecord,
 } from "../ports/workspace-mcp-store.ts";
@@ -48,6 +49,27 @@ const unlistableView = (
     : { tool: value.tool, hint, value: value.value };
 };
 
+function toolView(
+  record: WorkspaceMcpServerRecord,
+  tool: ListedWorkspaceMcpTool,
+): WorkspaceMcpServer["tools"][number] {
+  const choice = Object.hasOwn(record.toolChoices, tool.name)
+    ? record.toolChoices[tool.name]
+    : undefined;
+  const rules = {
+    ...workspaceMcpToolRulesOf(record),
+    readOnly: tool.readOnly ? [tool.name] : [],
+  };
+  return {
+    name: tool.name,
+    description: tool.description,
+    read_only: tool.readOnly,
+    choice:
+      choice === undefined ? null : choice === "allow" ? "allow" : "block",
+    allowed: workspaceMcpToolBlocker(rules, tool.name, []) === null,
+  };
+}
+
 export function workspaceMcpServerViewOf(
   record: WorkspaceMcpServerRecord,
   redirectUri: string | null,
@@ -84,24 +106,18 @@ export function workspaceMcpServerViewOf(
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
     },
     tool_default: toolDefaultView(record.toolDefault),
-    tools: record.tools.map((tool) => {
-      const choice = Object.hasOwn(record.toolChoices, tool.name)
-        ? record.toolChoices[tool.name]
-        : undefined;
-      return {
-        name: tool.name,
-        description: tool.description,
-        read_only: record.toolsReadOnly.includes(tool.name),
-        choice:
-          choice === undefined ? null : choice === "allow" ? "allow" : "block",
-        allowed:
-          workspaceMcpToolBlocker(
-            workspaceMcpToolRulesOf(record),
-            tool.name,
-            [],
-          ) === null,
-      };
-    }),
+    tools: [
+      ...record.tools.map((tool) =>
+        toolView(record, {
+          ...tool,
+          readOnly: record.toolsReadOnly.includes(tool.name),
+        }),
+      ),
+      ...record.agentTools.map((tool) => ({
+        ...toolView(record, tool),
+        agent_account_only: true as const,
+      })),
+    ],
     ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
@@ -136,8 +152,10 @@ function droppedAllowsView(
   record: WorkspaceMcpServerRecord,
 ): Pick<WorkspaceMcpServer, "tool_allows_dropped"> {
   const names = droppedToolAllows({
-    listed: new Set(record.tools.map((tool) => tool.name)),
-    whole: toolListIsWhole(record, record.connection),
+    listed: new Set(
+      [...record.tools, ...record.agentTools].map((tool) => tool.name),
+    ),
+    whole: toolListIsWhole(record, record.connection) && record.agentToolsWhole,
     stored: record.toolChoices,
   });
   return names.length === 0 ? {} : { tool_allows_dropped: names };
@@ -150,9 +168,14 @@ function sessionLeftOutView(
   return why === null ? {} : { session_left_out: why };
 }
 
+/** How many tools the server lists to the connection `record` was read with. */
+export const heldToolCount = ({ connection }: WorkspaceMcpServerRecord) =>
+  connection.toolList?.tools.length ?? null;
+
 /** A server read with a person's own connection, as that person sees it. */
 export function personalMcpConnectionViewOf(
   record: WorkspaceMcpServerRecord,
+  unusable: PersonalMcpConnection["unusable"] | null = null,
 ): PersonalMcpConnection {
   const { connection } = record;
   // A row left by a disconnect still names the kind it had.
@@ -169,6 +192,8 @@ export function personalMcpConnectionViewOf(
       granted_scope: connection.grantedScope,
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
     },
+    tool_count: heldToolCount(record),
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
+    ...(unusable ? { unusable } : {}),
   };
 }

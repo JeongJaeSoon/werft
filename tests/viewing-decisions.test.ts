@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import spec from "../docs/openapi.json" with { type: "json" };
+
+// Read, not imported: tsc would infer a type for the whole document.
+const spec: {
+  components: { schemas: Record<string, unknown> };
+  paths: Record<string, { get?: { responses: unknown } }>;
+} = JSON.parse(
+  readFileSync(join(import.meta.dir, "../docs/openapi.json"), "utf8"),
+);
 
 // Every GET whose answer names a session or a conversation says here which
 // shared decision leaves out what the reader may not see, and where it is
@@ -120,15 +127,24 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/admin/sessions":
     "session.admin_list: who made each session and its state, no title",
+  "/v1/admin/conversation-hiding-preview": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/hidden-conversations": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/hidden-conversations/{id}": [
+    [`${DB}/surface/hiding-places.ts`, "sessionVisibleTo("],
+  ],
   "/v1/audit/events":
     "audit_log.read: the record of who opened what, a turn by its number, no content",
   "/v1/admin/frozen-sessions":
     "member.manage: a frozen private session waits for an admin, no title",
   "/v1/agents/{id}/memory/held": [
-    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+    [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],
   ],
   "/v1/agents/{id}/memory/held/{document_id}/{revision}": [
-    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+    [`${DB}/memory/refusal-list.ts`, "sessionShownTo("],
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
@@ -164,7 +180,7 @@ const NAMES = new Set([
   "open_sessions",
 ]);
 
-const schemas = spec.components.schemas as Record<string, unknown>;
+const { schemas } = spec.components;
 
 /** Whether a schema has a property of NAMES, at any depth. */
 function names(schema: unknown, seen: ReadonlySet<string>): boolean {
@@ -184,9 +200,7 @@ function names(schema: unknown, seen: ReadonlySet<string>): boolean {
 }
 
 test("every read that names a session or a conversation calls the shared decision, or says why not", () => {
-  const naming = Object.entries(
-    spec.paths as Record<string, { get?: { responses: unknown } }>,
-  )
+  const naming = Object.entries(spec.paths)
     .filter(
       ([path, { get }]) =>
         !path.startsWith("/v1/sessions/{id}") &&

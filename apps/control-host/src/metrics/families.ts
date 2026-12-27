@@ -405,10 +405,36 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
+      name: "warm_seats",
+      type: "gauge",
+      help: "Workers started ahead that no session was given yet, by state: starting (its Pod is coming up, or waits for a node with room), ready (its worker asks for a session), failed (it did not start or died; another is started ten minutes later).",
+      samples: Object.entries(snapshot.warmSeats).map(([state, value]) => ({
+        labels: { state },
+        value,
+      })),
+    },
+    {
+      name: "sessions_unsaved",
+      type: "gauge",
+      help: "Sessions that hold a worker slot and whose last checkpoint attempt failed, by reason. background_writer ends with the background work; any other that stays above 0 is work that is lost if its worker goes.",
+      samples: snapshot.unsavedSessions.map((row) => ({
+        labels: { reason: row.reason },
+        value: row.count,
+      })),
+    },
+    {
       name: "held_replies_unanswered",
       type: "gauge",
       help: "Slack replies held for their work's judgment that M1 spoke to and nothing answers ten minutes on, by post: no unasked turn, no session turn.",
       samples: [{ labels: {}, value: snapshot.heldRepliesUnanswered }],
+    },
+    {
+      name: "unasked_answers_resumed",
+      type: "gauge",
+      help: "Slack posts the agent chose to answer unasked whose answer did not start or was not confirmed, by what became of it.",
+      samples: Object.entries(snapshot.answersResumed).map(
+        ([result, value]) => ({ labels: { result }, value }),
+      ),
     },
     {
       name: "slack_uninstall_purges_overdue",

@@ -301,6 +301,39 @@ test("a call in a conversation too long for auto mode's check goes to a person, 
   expect(effects).toBe(0);
 }, 120_000);
 
+// Nothing answers to the remote's name: a push that ran would say so in git's
+// words.
+test.each([
+  ["to the default branch", "git push nowhere HEAD:main"],
+  ["that is forced", "git push --force nowhere work"],
+  ["that deletes a branch", "git push nowhere --delete work"],
+])(
+  "a push %s that auto mode blocks never runs: the model gets the reason, and the third block in a row goes to a person",
+  async (_what, command) => {
+    const ids = ["first", "second", "third"];
+    const { asked, results } = await runAuto(
+      ids.map((id) => [
+        { id, name: "Bash", input: { command }, verdict: "flagged" as const },
+      ]),
+      () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
+    );
+
+    expect(asked).toMatchObject([
+      {
+        toolUseId: "toolu_third",
+        input: { command },
+        classifier: { verdict: "blocked" },
+      },
+    ]);
+    expect(results.get("toolu_first")).toMatch(/classifier/);
+    for (const id of ids) {
+      expect(results.get(`toolu_${id}`)).toBeDefined();
+      expect(results.get(`toolu_${id}`)).not.toMatch(/nowhere|fatal/);
+    }
+  },
+  120_000,
+);
+
 test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {
   const { asked, results, errored, told, effects } = await runAuto(
     [

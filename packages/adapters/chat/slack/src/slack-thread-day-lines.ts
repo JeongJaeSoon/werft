@@ -17,7 +17,8 @@ const UNHEARD_MENTION_NOTICE: Partial<
 /**
  * The line a mention or a DM with no work bound to its thread gets for the
  * table's handling. Only where the bot may still speak: an agent stop over a
- * channel archived, left or waiting for approval says nothing there.
+ * channel archived, left or waiting for approval says nothing there. A DM's
+ * line of a stop is only for someone who may use the agent.
  */
 export function unheardMentionNotice(
   dm: boolean,
@@ -29,7 +30,7 @@ export function unheardMentionNotice(
   },
   live: { mode: string; status: string },
 ): SlackNoticeMessage | undefined {
-  if (dm) return live.mode === "off" ? "dmOff" : undefined;
+  if (dm && live.mode === "off") return "dmOff";
   if (handling === "drop_with_off_notice") return "channelOff";
   const stop = lifecycleStopOf(place, live);
   if (handling !== "lifecycle_stopped" || stop === null) return undefined;
@@ -56,11 +57,18 @@ export function dmOffHandling(input: {
   return input.userKind === "external" ? "silent" : "tell";
 }
 
+/** How a line said once a day is said: see `lineOnceADay`. */
+export type DayLineHow = Pick<
+  Parameters<typeof lineOnceADay>[1],
+  "alone" | "inReaderLocale" | "agentStop"
+>;
+
 /**
  * A line once a UTC day per person and line in the channel, whichever
  * thread they write in. `alone`: said to the writer alone, for `reason`;
  * else in the thread for all there, in the writer's language when
- * `inReaderLocale`, the deployment's otherwise.
+ * `inReaderLocale`, the deployment's otherwise. With `agentStop`, the line of
+ * a paused agent is said once more that day for each time it was paused.
  */
 export function lineOnceADay(
   notices: SlackNoticeSink,
@@ -78,11 +86,16 @@ export function lineOnceADay(
     message: SlackNoticeMessage;
     alone?: { reason: string; linkUrl?: string };
     inReaderLocale?: true;
+    agentStop?: string | undefined;
     /** See `SlackNoticeRecord`; only an `alone` line has it. */
     aloneInChannel?: true;
   },
 ): Promise<void> {
   const day = new Date(Number(line.ts) * 1000).toISOString().slice(0, 10);
+  const stop =
+    line.message === "agentInactive" && line.agentStop !== undefined
+      ? `:${line.agentStop}`
+      : "";
   const place = {
     workspaceId: line.workspaceId,
     agentId: line.agentId,
@@ -91,7 +104,7 @@ export function lineOnceADay(
     teamId: line.teamId,
     channelId: line.channelId,
     threadTs: line.threadTs,
-    onceKey: `${line.installationId}:${line.channelId}:${line.slackUserId}:${line.message}:${day}`,
+    onceKey: `${line.installationId}:${line.channelId}:${line.slackUserId}:${line.message}:${day}${stop}`,
   };
   if (line.alone !== undefined) {
     const { reason, linkUrl } = line.alone;

@@ -38,6 +38,10 @@ function routes({
   };
   return {
     patches,
+    /** Another window saves this level. */
+    elsewhere: (saved: SecurityLevel) => {
+      level = saved;
+    },
     api: {
       ...server.routes,
       "GET /v1/auth/me": () => json(200, member ? memberMe() : me()),
@@ -54,10 +58,10 @@ function routes({
         level = body.security_level;
         return json(200, {
           ...detail(),
-          release: {
+          settings_save: {
             status: "unchanged",
             reason: null,
-            release_id: null,
+            settings_id: null,
             version_id: null,
           },
         });
@@ -147,6 +151,28 @@ test("raising saves at once; lowering says what gets weaker and saves only once 
     { security_level: "highest" },
     { security_level: "reduced" },
   ]);
+});
+
+test("a level someone else raised meanwhile is not lowered without asking", async () => {
+  const { api, patches, elsewhere } = routes({ start: "reduced" });
+  renderAt(page, api);
+  const [, standard, highest] = (await group()).getAllByRole("radio") as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  elsewhere("highest");
+  const user = await setupUser();
+  await user.click(standard);
+  const asked = await screen.findByRole("alertdialog");
+  expect(asked.textContent).toContain(
+    "별도 커널을 쓰는 가상 머신을 더는 쓰지 않아",
+  );
+  expect(checked(highest)).toBe("true");
+  expect(patches).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "낮추기" }));
+  await waitFor(() => expect(checked(standard)).toBe("true"));
+  expect(patches).toEqual([{ security_level: "standard" }]);
 });
 
 test("a level the installation refuses cannot be chosen and says why, but the one the agent has stays its choice", async () => {

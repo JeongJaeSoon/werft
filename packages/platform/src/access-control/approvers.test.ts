@@ -13,6 +13,7 @@ import type {
 } from "../surface/ports/channel-member-checkable.ts";
 import {
   anyApprover,
+  approval,
   approverRule,
   approves,
   turnHasApprover,
@@ -209,6 +210,64 @@ describe("who answers a tool permission or question, by where it was asked", () 
     expect(asked).toBe(0);
     expect(await approves(placeAt("console"), person, everyoneIn)).toBe(true);
     expect(asked).toBe(1);
+  });
+});
+
+describe("work moved to a code channel", () => {
+  const CODE = {
+    conversationId: "conv-2",
+    agentId: AGENT,
+    channelId: "C0CODE",
+    openedFromChannelId: "C0PRIV",
+  };
+  const says = (of: Record<string, AnswerMembership>) => ({
+    ...everyoneIn,
+    answerMembership: async (input: { channelId: string }) =>
+      of[input.channelId] ?? "not_member",
+  });
+  const judged = (
+    place: ApprovalPlace,
+    who: Who,
+    of: Record<string, AnswerMembership>,
+  ) =>
+    approval(
+      { ...placeAt(place), channels: [...placeAt(place).channels, CODE] },
+      {
+        userId: PEOPLE[who],
+        role: ROLES[who],
+        isAgentAdmin: async () => who === "agentAdmin",
+      },
+      says(of),
+    );
+
+  test("is answered by whom the table names, in both channels as they press, wherever it was asked", async () => {
+    for (const [place, who] of [
+      ["private_channel", "requester"],
+      ["private_channel", "manager"],
+      ["public_channel", "requester"],
+      ["console", "manager"],
+      ["scheduled", "agentAdmin"],
+    ] as const) {
+      const of = (origin: AnswerMembership, code: AnswerMembership) =>
+        judged(place, who, { C0PRIV: origin, C0CODE: code });
+      expect(await of("member", "member")).toBe("ok");
+      for (const code of ["not_member", "unconfirmed", "unknowable"] as const) {
+        expect(await of("member", code)).toBe("code_channel_only");
+        expect(await of(code, "member")).toBe("role");
+        expect(await of(code, code)).toBe("role");
+      }
+    }
+  });
+
+  test("whoever the table does not name is not sent to the code channel for it", async () => {
+    for (const code of ["member", "not_member"] as const) {
+      expect(
+        await judged("private_channel", "other", {
+          C0PRIV: "member",
+          C0CODE: code,
+        }),
+      ).toBe("role");
+    }
   });
 });
 

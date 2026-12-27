@@ -301,7 +301,7 @@ function inertRows(template: { rows: readonly { text: string }[] }): string {
 }
 
 describe("a template from the repository is made inert", () => {
-  test("a mention, a closing keyword and a reference outside comments are broken", () => {
+  test("a mention and a reference outside comments are broken, so a closing keyword closes nothing", () => {
     const out = inert(
       [
         "Ping @octocat",
@@ -311,15 +311,15 @@ describe("a template from the repository is made inert", () => {
       ].join("\n"),
     );
     expect(out).toContain(`@${ZWSP}octocat`);
-    expect(out).toContain(`F${ZWSP}ixes #${ZWSP}12`);
+    expect(out).toContain(`ixes #${ZWSP}12`);
     expect(out).toContain(`acme/other#${ZWSP}4`);
-    expect(out).toContain(`C${ZWSP}loses\n#${ZWSP}13`);
-    expect(out).toContain(`C${ZWSP}loses #${ZWSP}14 @${ZWSP}someone`);
+    expect(out).toContain(`loses\n#${ZWSP}13`);
+    expect(out).toContain(`loses #${ZWSP}14 @${ZWSP}someone`);
   });
 
-  test("a comment hidden between a keyword and its issue does not hide the keyword", () => {
-    expect(inert("Fixes\n<!--\nx\n-->\n#12")).toContain(`F${ZWSP}ixes`);
-    expect(inert("Fixes\n<!-- x -->\n#12")).toContain(`F${ZWSP}ixes`);
+  test("a comment between a keyword and its issue leaves the reference broken", () => {
+    expect(inert("Fixes\n<!--\nx\n-->\n#12")).toContain(`#${ZWSP}12`);
+    expect(inert("Fixes\n<!-- x -->\n#12")).toContain(`#${ZWSP}12`);
   });
 
   test("text inside a comment keeps its characters and only gains zero-width spaces", () => {

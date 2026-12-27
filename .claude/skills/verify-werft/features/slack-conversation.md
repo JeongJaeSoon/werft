@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+응답 서버가 있는 설치에서는 새 에이전트가 저절로 부르면 답한다(rollout `on`, receipt `by:"answers_when_called"`). 먼저 제안하기만 첫 초대 하루 뒤에 시작한다. owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -89,12 +89,13 @@ ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$OFFC\",\"mode\":
 ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":null,"mode":"on"}' | tail -1     # DM binding
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | head -1
+ap_web PUT "/v1/agents/$AID/slack/proactive" '{"enabled":true}' | head -1
 a0_sql "select result->>'before' b, result->>'after' a, result->>'by' by from receipts where operation='set_conversation_rollout' order by created_at"
 for i in $(seq 1 30); do [ "$(a0_val "select count(*) from slack_outbox where kind in ('welcome','channel_notice') and status='sent'")" = 3 ] && break; sleep 1; done
 a0_sql "select kind, status, channel_id from slack_outbox order by created_at"
 ```
 
-기대: 에이전트 예산 200(예산이 없으면 스스로 하는 일인 엿들은 글 판단이 돌지 않는다), binding 넷 200(새 binding의 `listen` 기본값은 `free`, `report_mode` null). rollout은 `{"rollout":"shadow",…}` 뒤 `{"rollout":"on",…}`. receipt 두 줄 `off→shadow`, `shadow→on`, 둘 다 `by:"web"`. outbox에 `welcome`(MAIN) 하나와 `channel_notice`(MAIN, SPK) 둘이 `sent`.
+기대: 에이전트 예산 200(예산이 없으면 스스로 하는 일인 엿들은 글 판단이 돌지 않는다), binding 넷 200(새 binding의 `listen` 기본값은 `free`, `report_mode` null). rollout은 `{"rollout":"shadow",…}` 뒤 `{"rollout":"on",…}`. 이 두 줄은 새 에이전트의 첫 하루를 비우고, 그 뒤 먼저 제안하기를 켜면 `state:"on"`이다. receipt 세 줄: 저절로 오른 `off→on`(`by:"answers_when_called"`), `on→shadow`와 `shadow→on`(`by:"web"`). outbox에 `welcome`(MAIN) 하나와 `channel_notice`(MAIN, SPK) 둘이 `sent`.
 
 대본: M2 턴에는 도구가 실리므로 fake 모델은 글 안의 `GATE-SPEC`을 읽는다. 결정 도구는 `mcp__conversation__reply`·`spawn_task`·`route_to_task`·`no_reply`이고 입력은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 `conversationDecisionSchema`다. 작업 세션은 요청한 사람의 글 그대로를 받으므로 같은 `GATE-SPEC`을 다시 읽는다. 작업 쪽 엔진에는 결정 도구가 없어 그 단계는 오류로 돌아오고, 대본의 `final`이 작업의 답이 된다.
 
@@ -189,7 +190,7 @@ else
 fi
 ```
 
-기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `stopped`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
+기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `idle`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
 
 ### P-Z1-6 — 결정 없는 턴 세 번
 
@@ -291,7 +292,7 @@ a0_sql "select p.slack_thread_ts, t.state, q.state as queue_state from conversat
 ap_as owner
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
 sleep 15
-a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped, result->>'untold_threads' untold from receipts where operation='set_conversation_rollout' order by created_at desc limit 1"
+a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped, result->>'untold_threads' untold from receipts where operation='set_conversation_rollout' and result->>'after'='shadow' order by created_at desc limit 1"
 a0_sql "select q.state, q.outcome from conversation_turn_queue q join conversation_turns t on t.id=q.turn_id join conversation_topics p on p.id=t.topic_id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"
 z1_turns $((S + 27)) "$MAIN"; z1_turns $((S + 28)) "$MAIN"
 a0_sql "select kind, status, thread_ts, split_part(dedupe_key, ':', 1) key_prefix, split_part(dedupe_key, ':', 2) = conversation_turn_id::text key_is_turn, body::text from slack_outbox where thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))') order by thread_ts"
@@ -350,7 +351,7 @@ T-G에서 `v0.6.13`을 고정한다. `v0.6.14`와 `v0.6.15`는 모두 `reads_fir
 - 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. rollout을 내려 취소한 턴의 안내(P-Z1-10)는 카드 `language`를 따른다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`Continuing in the original thread ↗`), 멈춤(`Stopped the task as you asked. Write in this thread again to carry on.`), 하루 한 번(`This agent is turned off in this channel`), 서명 줄이 영어였고, 다시 하기·실패 문구와 진행 메시지는 한국어였다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
 - 런타임은 최대 20초짜리 long poll로 턴을 묻고, 서버는 그 기다림 중에 턴을 lease한다. 런타임이 내려가(SIGTERM이든 SIGKILL이든) 연결이 끊기면 api는 그 poll을 곧바로 끝내고 더는 lease하지 않는다. 멈춘 뒤의 멘션은 `queued`로 남아 다음 런타임이 받는다. 남는 틈은 둘이다: lease를 쓴 뒤 응답이 런타임에 닿기 전의 몇 ms, 그리고 턴을 쥔 채 SIGKILL된 런타임의 lease(약 2.5분 뒤 `lease_expired`).
 - mock 기록은 앱 표시 없이 쌓인다. 한 run에 Slack 에이전트를 하나만 둔다.
-- 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 실행을 멈추는 `terminate`를 보내고(보통 세션은 `stopped`로 남는다. `recovery_required` 세션은 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션을 끝내는 것은 `close`이고 여기서는 쓰지 않는다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
+- 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 `terminate`를 보내고(세션은 바로 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.
 
 ```sh
 # Actor: owner.

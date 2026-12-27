@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ENDED_ADMISSION_STATES,
   GITHUB_CEILING_DEFAULT,
   type GitHubAppPermissions,
   type GitHubAppRole,
@@ -15,6 +16,7 @@ import {
   SecretDecryptError,
   type SecretKey,
   type SecretSlot,
+  type WerftGitHubApp,
 } from "@werft-ai/platform";
 import {
   and,
@@ -217,7 +219,16 @@ async function recordOf(
   };
 }
 
-const ENDED_SESSION_STATUSES = ["failed", "stopped"] as const;
+/** Every App the workspace registered, removed ones too: their work stays theirs. */
+export function workspaceGitHubApps(
+  db: Database,
+  workspaceId: string,
+): Promise<WerftGitHubApp[]> {
+  return db
+    .select({ appId: githubApps.appId, slug: githubApps.slug })
+    .from(githubApps)
+    .where(eq(githubApps.workspaceId, workspaceId));
+}
 
 async function usageOf(
   db: Database,
@@ -269,7 +280,7 @@ async function usageOf(
       and(
         eq(sessions.ownerId, row.workspaceId),
         inArray(sessions.repositoryId, pinned),
-        notInArray(sessions.status, [...ENDED_SESSION_STATUSES]),
+        notInArray(sessions.admissionState, [...ENDED_ADMISSION_STATES]),
       ),
     );
   return {

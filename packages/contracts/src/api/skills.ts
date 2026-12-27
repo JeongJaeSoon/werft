@@ -7,7 +7,7 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { REQUEST_BODY_MAX_BYTES } from "./session.ts";
+import { REQUEST_BODY_MAX_BYTES } from "../shared/message-text.ts";
 import { registeredSkillNameSchema, skillNameSchema } from "./skill-name.ts";
 
 // Skills a workspace registers, approves and attaches. A skill is one `SKILL.md` directory; each

@@ -330,7 +330,12 @@ function BudgetRow({
   const { t, locale } = useI18n();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const limit = agent.limit.cost_usd;
-  const { spent, billed, converted = 0 } = agent.usage.cost_usd;
+  const { spent, reserved, billed, converted = 0 } = agent.usage.cost_usd;
+  // What the state counts beside what was spent, in no other column.
+  const held =
+    reserved === 0
+      ? null
+      : t("agentBudget.spent.reserved", { amount: usd(reserved) });
   const percent = budgetPercentOf(spent, limit);
   const state = budgetStateOf(agent.limit, agent.usage);
   const team = agent.team?.name ?? "—";
@@ -360,6 +365,7 @@ function BudgetRow({
             `${usd(spent)} / ${usd(limit)}`,
             percent === null ? null : `${percent}%`,
           ],
+          [held],
           split
             ? [
                 `${t("budgetSpend.billed")} ${usd(billed ?? spent - converted)}`,
@@ -389,7 +395,14 @@ function BudgetRow({
       </TableCell>
       <TableCell className="text-muted-foreground">{team}</TableCell>
       <TableCell variant="numeric">{usd(limit)}</TableCell>
-      <TableCell variant="numeric">{usd(spent)}</TableCell>
+      <TableCell variant="numeric">
+        {usd(spent)}
+        {held === null ? null : (
+          <Text as="span" variant="meta" className="block">
+            {held}
+          </Text>
+        )}
+      </TableCell>
       {split ? (
         <>
           <TableCell variant="numeric">

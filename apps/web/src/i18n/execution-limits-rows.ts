@@ -59,6 +59,12 @@ export const ko = {
     "기준보다 많이 쓰는 사람이나 에이전트는, 기준보다 적게 쓰는 다른 쪽이 기다리면 턴이 끝날 때 바로 자리를 내줍니다. 저장하면 10초 안에 적용됩니다. 도는 턴은 끊지 않습니다.",
   "limits.share.refused":
     "새 작업자를 띄우지 않고, 작업자에게 새 턴을 넘기지 않습니다.",
+  "limits.warmSeats.title": "데운 자리",
+  "limits.warmSeats.hint":
+    "새로 온 사람이 바로 시작하도록 작업자를 미리 띄워 둡니다. 데운 자리에서 시작한 세션이 첫 저장 전에 갑자기 멈추면 그때까지의 파일이 없어집니다.",
+  "limits.warmSeats.detail":
+    "실행 자리 수와 따로 세고, 쓰지 않는 동안에도 서버의 CPU와 메모리를 차지합니다. Docker를 쓰는 세션은 전처럼 새 작업자로 시작합니다. Kubernetes 설치에서만 씁니다. 저장하면 10초 안에 적용됩니다. 수를 줄이면 아직 세션을 받지 않은 작업자부터 내립니다.",
+  "limits.warmSeats.refused": "작업자를 미리 띄우지 않습니다.",
   "limits.hold.title": "받은 자리를 이어서 쓰는 시간",
   "limits.hold.hint":
     "자리가 모자랄 때, 일을 마쳐도 이 시간까지는 자리를 지킵니다.",
@@ -85,12 +91,6 @@ export const ko = {
   "limits.conversationTurns.unknown":
     "아직 모릅니다. 응답 서버가 일을 받아 가기 시작하면 보입니다.",
   "limits.conversationTurns.reportedAt": "{at}에 마지막으로 알린 값입니다.",
-  "limits.workspaceReuse.title": "남은 작업 디스크 그대로 쓰기",
-  "limits.workspaceReuse.hint":
-    "다시 일할 때 디스크가 저장본과 같으면 되살리지 않고 이어서 씁니다.",
-  "limits.workspaceReuse.detail":
-    "저장하면 10초 안에 다음 작업자부터 적용됩니다.",
-  "limits.workspaceReuse.refused": "작업 디스크를 그대로 쓰지 않습니다.",
   "limits.stopped.title": "멈춘 세션의 작업 공간 보관",
   "limits.stopped.hint":
     "지나면 삭제하고, 다시 시작하면 저장본에서 되살립니다.",
@@ -153,6 +153,12 @@ export const ko = {
   "limits.archiveMode.option.false": "실제로 옮김",
   "limits.archiveMode.refused":
     "옮기는 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
+  "limits.auditExport.title": "감사 기록의 사본을 파일 저장소에 두기",
+  "limits.auditExport.hint":
+    "이 서버의 모든 워크스페이스의 감사 기록을 복사합니다. 켜기 전의 기록도 갑니다. 비밀 값은 가립니다.",
+  "limits.auditExport.detail":
+    "저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
+  "limits.auditExport.refused": "감사 기록의 사본을 만들지 않습니다.",
   "limits.cleanup.title": "안 쓰는 세션 삭제",
   "limits.cleanup.hint":
     "삭제 7일 전에 알리고, 삭제한 뒤 7일 동안은 되살릴 수 있습니다.",
@@ -161,14 +167,15 @@ export const ko = {
   "limits.cleanup.zero": "정리하지 않음",
   "limits.cleanup.refused": "정리가 아무 세션도 알리거나 삭제하지 않습니다.",
   "limits.closeLinks.title": "끝난 세션의 Slack 스레드 연결 끊기",
-  "limits.closeLinks.hint": "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
+  "limits.closeLinks.hint":
+    "그 스레드에서 다시 부르면 새 세션이 시작됩니다. 끄면 새 스레드에서 불러 달라고 답합니다. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊깁니다.",
   "limits.closeLinks.detail": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.refused": "스레드 연결을 끊지 않습니다.",
   "limits.packageAge.title": "새로 나온 패키지 버전을 기다리는 기간",
   "limits.packageAge.hint":
-    "공개 저장소의 새 버전은 이 기간이 지나야 내려받습니다.",
+    "npm, PyPI, RubyGems, Go의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "npm·RubyGems·Go·PyPI에 적용됩니다. 기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -313,6 +320,12 @@ export const en: Record<keyof typeof ko, string> = {
     "A person or agent using more than this hands a seat over as soon as its turn ends, when another using less waits for one. A save applies within 10 seconds. A running turn is not cut.",
   "limits.share.refused":
     "no worker is started and no new turn is handed to a worker.",
+  "limits.warmSeats.title": "Warm seats",
+  "limits.warmSeats.hint":
+    "Workers started ahead, so that someone new starts at once. If a session that started in one stops suddenly before its first save, its files up to then are lost.",
+  "limits.warmSeats.detail":
+    "They are counted apart from the execution slots, and take the server's CPU and memory even while unused. A session that uses Docker starts in a new worker as before. Only Kubernetes installations use them. A save applies within 10 seconds. Lowering the number stops workers that have no session yet.",
+  "limits.warmSeats.refused": "no worker is started ahead.",
   "limits.hold.title": "Keep a seat for",
   "limits.hold.hint":
     "When seats are short, a session keeps its seat this long after finishing.",
@@ -339,12 +352,6 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "Not known yet. It shows once a response server starts taking work.",
   "limits.conversationTurns.reportedAt": "Last reported {at}.",
-  "limits.workspaceReuse.title": "Reuse the disk left from before",
-  "limits.workspaceReuse.hint":
-    "A disk that still matches its saved copy is used as it is, not restored.",
-  "limits.workspaceReuse.detail":
-    "A save applies within 10 seconds, from the next worker on.",
-  "limits.workspaceReuse.refused": "no work disk is reused.",
   "limits.stopped.title": "Keep a stopped session's workspace",
   "limits.stopped.hint": "Then it is cleared, and a restart restores it.",
   "limits.stopped.detail":
@@ -403,6 +410,12 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.archiveMode.option.true": "Count only",
   "limits.archiveMode.option.false": "Move",
   "limits.archiveMode.refused": "the move job moves nothing and fails.",
+  "limits.auditExport.title": "Keep a copy of the audit log in file storage",
+  "limits.auditExport.hint":
+    "Copies the audit records of every workspace on this server, those from before it was turned on too. Secret values are hidden.",
+  "limits.auditExport.detail":
+    "A save applies within a minute. Turned off, no new copy is made and the copies already made stay. What is recorded meanwhile is copied once it is on again.",
+  "limits.auditExport.refused": "no copy of the audit log is made.",
   "limits.cleanup.title": "Delete unused sessions",
   "limits.cleanup.hint":
     "Announced 7 days before, and restorable for 7 days after.",
@@ -412,14 +425,15 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.cleanup.refused":
     "the cleanup neither announces nor deletes any session.",
   "limits.closeLinks.title": "Unlink Slack threads of closed sessions",
-  "limits.closeLinks.hint": "Calling again in the thread starts a new session.",
+  "limits.closeLinks.hint":
+    "Calling again in the thread starts a new session. When off, the reply asks to call from a new thread. A session a person ended is unlinked whatever this says.",
   "limits.closeLinks.detail": "A save applies within 10 seconds.",
   "limits.closeLinks.refused": "no thread is unlinked.",
   "limits.packageAge.title": "Wait before using a new package version",
   "limits.packageAge.hint":
-    "A new public release can be downloaded only after this long.",
+    "A new npm, PyPI, RubyGems or Go version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "Applies to npm, RubyGems, Go and PyPI. A younger version is left out of listings and refused for download. 0 holds none back. A save applies within 10 seconds.",
+    "A younger version is left out of listings and refused for download. Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub. 0 holds none back. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -565,6 +579,12 @@ export const ja: Record<keyof typeof ko, string> = {
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "limits.share.refused":
     "新しい worker を起動せず、worker に新しいターンを渡しません。",
+  "limits.warmSeats.title": "ウォームシート",
+  "limits.warmSeats.hint":
+    "新しく来た人がすぐに始められるように、worker を先に起動しておきます。ウォームシートで始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+  "limits.warmSeats.detail":
+    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
+  "limits.warmSeats.refused": "worker を先に起動しません。",
   "limits.hold.title": "もらった枠を続けて使う時間",
   "limits.hold.hint":
     "枠が足りないとき、作業を終えてもこの時間までは枠を保ちます。",
@@ -592,12 +612,6 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "まだわかりません。応答サーバーが仕事を受け取り始めると表示されます。",
   "limits.conversationTurns.reportedAt": "{at} に最後に報告された値です。",
-  "limits.workspaceReuse.title": "残っている作業ディスクをそのまま使う",
-  "limits.workspaceReuse.hint":
-    "ディスクが保存データと同じなら、復元せずに続きを行います。",
-  "limits.workspaceReuse.detail":
-    "保存すると 10 秒以内に次の worker から適用されます。",
-  "limits.workspaceReuse.refused": "作業ディスクは再利用しません。",
   "limits.stopped.title": "停止したセッションの作業領域の保持",
   "limits.stopped.hint": "過ぎると削除し、再開時に復元します。",
   "limits.stopped.detail":
@@ -659,6 +673,12 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.archiveMode.option.true": "数えるだけ",
   "limits.archiveMode.option.false": "実際に移す",
   "limits.archiveMode.refused": "移動処理は何も移さず、失敗で終わります。",
+  "limits.auditExport.title": "監査記録のコピーをファイル保存先に置く",
+  "limits.auditExport.hint":
+    "このサーバーのすべてのワークスペースの監査記録をコピーします。オンにする前の記録も対象です。秘密の値は隠します。",
+  "limits.auditExport.detail":
+    "保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
+  "limits.auditExport.refused": "監査記録のコピーを作りません。",
   "limits.cleanup.title": "使っていないセッションの削除",
   "limits.cleanup.hint": "削除の7日前に知らせ、削除後7日間は復元できます。",
   "limits.cleanup.detail":
@@ -668,14 +688,14 @@ export const ja: Record<keyof typeof ko, string> = {
     "整理はどのセッションもお知らせせず、削除もしません。",
   "limits.closeLinks.title": "終了したセッションの Slack スレッドの接続を切る",
   "limits.closeLinks.hint":
-    "そのスレッドで再び呼ぶと新しいセッションになります。",
+    "そのスレッドで再び呼ぶと新しいセッションになります。オフにすると、新しいスレッドで呼ぶよう案内します。人が終了したセッションの接続は、この設定に関係なく切れます。",
   "limits.closeLinks.detail": "保存すると 10 秒以内に適用されます。",
   "limits.closeLinks.refused": "スレッドの接続を切りません。",
   "limits.packageAge.title": "新しいパッケージ版を待つ期間",
   "limits.packageAge.hint":
-    "公開された新しい版は、この期間の後にダウンロードできます。",
+    "npm、PyPI、RubyGems、Go の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "npm・RubyGems・Go・PyPI に適用されます。期間に満たない版は一覧から外れ、取得を拒否されます。0 なら待ちません。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は一覧から外れ、取得を拒否されます。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",

@@ -20,9 +20,11 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresExtensionBundleStore } from "./extensions/bundles/extension-bundles.ts";
-import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "./index.ts";
+import {
+  createPostgresAgentStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   extensionBundles,
@@ -1154,10 +1156,17 @@ integration("extension bundles on PostgreSQL", () => {
         ],
       });
       if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-      expect(await archive(running.id)).toEqual({ outcome: "in_use" });
+      // Whatever an open session reads as, its next message runs the version.
+      for (const status of ["queued", "stopped", "failed"] as const) {
+        await db
+          .update(sessions)
+          .set({ status })
+          .where(eq(sessions.id, accepted.response.session_id));
+        expect(await archive(running.id)).toEqual({ outcome: "in_use" });
+      }
       await db
         .update(sessions)
-        .set({ status: "stopped" })
+        .set({ admissionState: "closed" })
         .where(eq(sessions.id, accepted.response.session_id));
       const done = await archive(running.id);
       expect(done).toMatchObject({ outcome: "archived" });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   slackNoticeText,
 } from "@werft-ai/contracts";
 import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
@@ -80,7 +80,7 @@ export async function enqueueSharedChannelNotices(
         eq(sessionLinks.agentId, channel.agentId),
         eq(sessionLinks.channelId, channel.channelId),
         isNull(sessionLinks.closedAt),
-        notInArray(sessions.status, [...ENDED_SESSION_STATUSES]),
+        notInArray(sessions.admissionState, [...ENDED_ADMISSION_STATES]),
       ),
     );
   if (tasks.length === 0) return;

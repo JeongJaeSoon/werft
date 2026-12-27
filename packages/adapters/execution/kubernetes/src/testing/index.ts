@@ -8,6 +8,8 @@ import { KubernetesClient, kubernetesConnectionFromEnv } from "../client.ts";
 import type { KubernetesBackendConfig } from "../config.ts";
 import { LABELS } from "../specs.ts";
 
+export { FakeKubernetes } from "./fake-client.ts";
+
 export const TEST_ENABLED = Bun.env.K8S_BACKEND_TEST === "1";
 
 /**

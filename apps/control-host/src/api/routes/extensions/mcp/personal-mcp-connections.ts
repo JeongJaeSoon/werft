@@ -67,6 +67,15 @@ export function registerPersonalMcpConnectionRoutes(
     return jsonWithSchema(context, personalMcpConnectionSchema, connected);
   });
 
+  apiRoute(router, "refreshPersonalMcpTools", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const refreshed = await service.refreshPersonalTools(
+      context.get("caller"),
+      params.id,
+    );
+    return jsonWithSchema(context, personalMcpConnectionSchema, refreshed);
+  });
+
   apiRoute(router, "disconnectPersonalMcpConnection", async (context) => {
     const params = requireParams(context, workspaceMcpServerParamsSchema);
     const disconnected = await service.disconnectPersonal(

@@ -355,6 +355,37 @@ describe("who reads an agent's follow-ups", () => {
     expect(read.rows[0]?.row.follow_up).not.toHaveProperty("withheld");
   });
 
+  test("of a session someone reads, they get its rows though they may not see the agent, and only those their view of the session holds", async () => {
+    const { followUps, paged } = service(rows);
+    const its = (presentIn: readonly ConversationId[]) => ({
+      agentId: AGENT,
+      session: {
+        id: SESSION,
+        viewer: { userId: OUTSIDER, agentIds: [], presentIn },
+      },
+    });
+    const ids = async (presentIn: readonly ConversationId[]) =>
+      (await followUps.rows(person(OUTSIDER), its(presentIn), PAGE)).rows.map(
+        ({ row }) => row.follow_up.id,
+      );
+    expect(await ids([SEEN_PRIVATE])).toEqual([seen.id]);
+    expect(await ids([])).toEqual([]);
+    expect(paged.map(({ sessionId }) => sessionId)).toEqual([SESSION, SESSION]);
+    // Without the session the agent is as hidden as before.
+    const read = followUps.rows(person(OUTSIDER), { agentId: AGENT }, PAGE);
+    expect(codeOf(await read.catch((error: unknown) => error))).toBe(
+      "NOT_FOUND",
+    );
+    const keyed = followUps.rows(
+      testCaller(WORKSPACE),
+      its([SEEN_PRIVATE]),
+      PAGE,
+    );
+    expect(codeOf(await keyed.catch((error: unknown) => error))).toBe(
+      "FORBIDDEN",
+    );
+  });
+
   test("a key asked for its own is refused", async () => {
     const { followUps } = service([open]);
     const read = followUps.rows(testCaller(WORKSPACE), { agentId: null }, PAGE);
@@ -421,6 +452,35 @@ describe("who cancels an agent's follow-up", () => {
     const result = await followUps.cancel(person(ASKER), AGENT, row.id);
     expect(result.receipt_id).toBe(RECEIPT);
     expect(cancelled.map((input) => input.userId)).toEqual([ASKER]);
+  });
+
+  test("one who asked and may not see the agent, only where it is, lists and cancels their own, and nobody else's", async () => {
+    const own = { askedBy: { kind: "user" as const, id: OUTSIDER } };
+    const mine = listed(PUBLIC, own);
+    const left = listed(PRIVATE, own);
+    const { followUps, cancelled } = service(
+      [mine, left, listed(PUBLIC)],
+      [`conversation.view ${PUBLIC} ${OUTSIDER}`],
+    );
+    const outsider = person(OUTSIDER);
+    const page = await followUps.list(
+      outsider,
+      AGENT,
+      { limit: 50 },
+      { own: true },
+    );
+    expect(page.items.map((item) => item.id)).toEqual([mine.id]);
+    expect(page.pending_count).toBe(1);
+    expect(
+      codeOf(
+        await followUps
+          .cancel(outsider, AGENT, left.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(cancelled).toEqual([]);
+    await followUps.cancel(outsider, AGENT, mine.id);
+    expect(cancelled.map((input) => input.id)).toEqual([mine.id]);
   });
 
   test("anyone else who sees the agent is 403, and one who does not is 404; neither cancels", async () => {

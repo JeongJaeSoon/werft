@@ -2,10 +2,10 @@ import {
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
-  type RequesterAuth,
   type RequesterKind,
   type SessionId,
   TURN_YIELD_ENABLED_DEFAULT,
+  WOKEN_REQUESTER_METHODS,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -81,13 +81,9 @@ export const SEAT_RULES = {
 export const BOT_STARTED_REQUESTER_KIND = "slack_bot" satisfies RequesterKind;
 
 /**
- * The credential of a turn a wait woke. No person waits on it either, so
- * it stands in line as a bot's turn does.
+ * Whether a turn's requester stands in line as long work however short. No
+ * person waits on what a wait or a follow-up woke either.
  */
-export const WAIT_WOKEN_REQUESTER_METHOD =
-  "wait" satisfies RequesterAuth["method"];
-
-/** Whether a turn's requester stands in line as long work however short. */
 export function startedWithNoOneWaiting(turn: {
   requesterKind: string | null;
   requesterAuth: unknown;
@@ -97,7 +93,9 @@ export function startedWithNoOneWaiting(turn: {
     turn.requesterKind === BOT_STARTED_REQUESTER_KIND ||
     (typeof auth === "object" &&
       auth !== null &&
-      (auth as { method?: unknown }).method === WAIT_WOKEN_REQUESTER_METHOD)
+      (WOKEN_REQUESTER_METHODS as readonly unknown[]).includes(
+        (auth as { method?: unknown }).method,
+      ))
   );
 }
 

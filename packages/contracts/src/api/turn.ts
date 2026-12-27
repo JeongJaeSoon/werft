@@ -4,6 +4,8 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
+import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
   epochSchema,
@@ -16,13 +18,12 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { receiptStatusSchema } from "./receipt.ts";
 import {
-  attemptStateSchema,
   messageInputSchema,
   messageTextSchema,
-  turnStatusSchema,
-} from "./session.ts";
+} from "../shared/message-text.ts";
+import { receiptStatusSchema } from "./receipt.ts";
+import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })
@@ -122,6 +123,42 @@ export const turnTimingSchema = z.object({
   }),
 });
 
+export const turnUnreadFileSchema = z.object({
+  name: z.string().min(1).nullable().meta({
+    description: "As its poster named it; null when Slack does not say.",
+  }),
+  reason: z.enum(TURN_FILE_UNREAD_VALUES).meta({
+    description:
+      "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
+  }),
+});
+export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
+
+export const turnUnsentFileSchema = z.object({
+  path: z.string().min(1).meta({
+    description: "Where the agent made it, from the session's workspace.",
+  }),
+  reason: z.enum(SENT_FILE_KEPT_VALUES).meta({
+    description:
+      "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.",
+  }),
+});
+export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;
+
+const mcpRefusalSchema = z.union([
+  z.object({
+    server: z.string(),
+    reason: z.enum(["reconnect", "forbidden"]),
+    account: z.enum(["own", "agent", "workspace"]).meta({
+      description: "Whose account the call was to go out on.",
+    }),
+  }),
+  z.object({
+    server: z.string(),
+    reason: z.enum(["not_connected", "no_account", "blocked", "unavailable"]),
+  }),
+]);
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -130,6 +167,10 @@ export const turnSummarySchema = z.object({
       "needs_input is derived when read, as for the session: a running turn with a pending request a client can still answer.",
   }),
   message: z.string(),
+  message_withheld: z.literal(true).optional().meta({
+    description:
+      "Present when `message` is empty because it holds what agents wrote in sessions the caller cannot see: what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs` gives such a handoff with `readable` false). The session's events then leave out what its handoff tools were given and returned. Absent otherwise, and from a server before the field.",
+  }),
   person_message: z.string().nullable().optional().meta({
     description:
       "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
@@ -159,6 +200,10 @@ export const turnSummarySchema = z.object({
       id: z.string().min(1),
       auth_method: z.string().min(1).nullable(),
       carried: z.boolean(),
+      by_agent: z.literal(true).optional().meta({
+        description:
+          "Present when another agent wrote the instruction in the requester's name: work it hands this session, its answer, or what came back of work this session handed on (`GET /v1/sessions/{id}/handoffs`). Absent for every other instruction, and from a server before the field.",
+      }),
       name: z.string().min(1).optional().meta({
         description:
           "The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field.",
@@ -194,10 +239,26 @@ export const turnSummarySchema = z.object({
     description:
       "When Slack deleted the message the instruction came from. Set, the turn's `message` is empty, its `result` and `terminal_reason` null, and its events carry `source_deleted_at` with their text left out: the instruction, the agent's replies and what its tools read and returned. Only the turn the message was the instruction of is withheld; a later turn of the session shows as it is. What is stored is kept until an admin deletes it. Null otherwise, and from a server before the field.",
   }),
+  unread_files: z.array(turnUnreadFileSchema).min(1).optional().meta({
+    description:
+      "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+  }),
+  unsent_files: z.array(turnUnsentFileSchema).min(1).optional().meta({
+    description:
+      "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+  }),
+  slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
+    description:
+      "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
+  }),
   terminal_reason: z.string().min(1).nullable(),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:
       "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
+  }),
+  may_have_reached_outside: z.boolean().optional().meta({
+    description:
+      "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
   }),
   checkpoint_revision: revisionSchema.nullable().meta({
     description:
@@ -227,6 +288,23 @@ export const turnSummarySchema = z.object({
       description:
         "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work; `agent_turn`, the same, in a turn the agent carried on by itself. Absent when none was held back so, and from a server before the field.",
     }),
+  own_accounts_unused: z
+    .array(
+      z.object({
+        server: z.string(),
+        reason: z.enum(["sign_in_again", "not_connected"]),
+        used: z.enum(["agent", "workspace", "none"]),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
+    }),
+  mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
+    description:
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -244,6 +322,11 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
+/** One server a turn used another account than the person's own on, or none. */
+export type OwnAccountUnused = NonNullable<
+  TurnSummary["own_accounts_unused"]
+>[number];
 export type TurnContext = z.infer<typeof turnContextSchema>;
 export type TurnTiming = z.infer<typeof turnTimingSchema>;
 export type TurnDetail = z.infer<typeof turnDetailSchema>;

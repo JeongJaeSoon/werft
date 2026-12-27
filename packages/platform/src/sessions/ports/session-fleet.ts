@@ -14,8 +14,10 @@ export type OpenRequestRef = {
 /** What a fleet card adds to an agent from the sessions a viewer sees. */
 export type AgentFleetRead = {
   /**
-   * The FLEET_COST_DAYS window's sessions whose cost the viewer is told, as a
-   * decimal string; null when it has sessions and none of them is.
+   * What the viewer is told of the cost of the FLEET_COST_DAYS window's
+   * sessions, as a decimal string; null when it has sessions and they are told
+   * nothing. Of a team's member, also what a session they do not see spent
+   * while that team managed the agent.
    */
   costUsd: string | null;
   /** The newest session running or needing input; null when none is. */

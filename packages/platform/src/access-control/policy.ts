@@ -44,7 +44,7 @@ import {
 } from "./action-rules.ts";
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves, approvesEach } from "./approvers.ts";
+import { approval, approvesEach } from "./approvers.ts";
 import type { Caller } from "./caller.ts";
 import {
   channelCeilingAdmits,
@@ -463,7 +463,10 @@ export function createAuthorizationPolicy(
     requestId: string,
     lasting: boolean,
   ): Promise<
-    "ok" | "role" | "self_approval" | "not_found" | "member_approval_only"
+    | Awaited<ReturnType<typeof approval>>
+    | "self_approval"
+    | "not_found"
+    | "member_approval_only"
   > {
     const { principal } = reading;
     if (principal.kind !== "user") {
@@ -507,8 +510,14 @@ export function createAuthorizationPolicy(
         return "role";
       }
     }
-    const allowed = await approves(
-      at,
+    // A member answers for work a public channel moved to a code channel from
+    // anywhere; one who is none, or not known to be one, from inside both.
+    const moved =
+      guest !== undefined || externalUserId !== undefined || outsider.untold
+        ? ((await sessions.codeChannels?.(workspaceId, sessionId)) ?? [])
+        : [];
+    return approval(
+      { ...at, channels: [...at.channels, ...moved] },
       {
         userId: principal.id,
         role: principal.role,
@@ -519,7 +528,6 @@ export function createAuthorizationPolicy(
       },
       deps.channelMembers,
     );
-    return allowed ? "ok" : "role";
   }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
@@ -882,13 +890,18 @@ export function createAuthorizationPolicy(
       // Pull requests are closed this way for a frozen session alone, and any
       // other answers as one that is not there.
       if (closes && !frozen) return [hidden, []];
+      // An admin hides one from every action but the audit read, which a
+      // reason opens whatever the cleanup did to it.
+      const byAdmin = await sessions.hiddenByAdmin(id);
+      if (byAdmin && action !== "session.audit_read") {
+        return [visible ? "conversation_hidden" : hidden, []];
+      }
       // The cleanup of unused sessions hides one from every action, a
       // manager's outside its share too: an admin brings it back from the
       // cleanup's own list. Only one who could have seen it hears when.
-      const cleanedUpAt = await sessions.cleanedUp(
-        resource.owner_scope,
-        resource.id,
-      );
+      const cleanedUpAt = byAdmin
+        ? null
+        : await sessions.cleanedUp(owner_scope, id);
       if (cleanedUpAt !== null) {
         return visible
           ? ["cleaned_up", [], undefined, cleanedUpAt]
@@ -1031,7 +1044,7 @@ export function createAuthorizationPolicy(
       // Someone the table does not name learns nothing of a session they
       // cannot see.
       if (answer !== "ok") {
-        const told = answer === "role" || answer === "member_approval_only";
+        const told = answer !== "self_approval" && answer !== "not_found";
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (
@@ -1252,7 +1265,9 @@ export function createAuthorizationPolicy(
         const outsider = await outsiderOf(reading, subject.surface);
         if (outsider.guest?.admitted === false) return none;
         // Whose work each is in decides as well: one at a time.
-        if (outsider.guest || outsider.externalUserId) return null;
+        if (outsider.guest || outsider.externalUserId || outsider.untold) {
+          return null;
+        }
         return await approvesEach(
           places,
           {

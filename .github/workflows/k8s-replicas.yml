@@ -2,8 +2,11 @@
 # kind: deploy/kind/replicas.sh calls each api Pod by its own port-forward and
 # checks that the session flow (create, turn, permission wait and answer, SSE
 # resume, a second turn) comes out right whichever replica a call lands on,
-# with no turn run twice. It builds the three images, so it is heavier than
-# the `k8s-smoke` job in ci.yml and stays off that path.
+# with no turn run twice. The same script kills a conversation runtime under a
+# turn, one of two and then the only one. `compose` does so on the
+# single-server installation, where it also reads the lines Slack is sent
+# (tests/test-ops-runtime). Both build the three images, so they are heavier
+# than the `k8s-smoke` job in ci.yml and stay off that path.
 #
 # Runs nightly and on demand. A failure opens or updates an issue.
 name: K8s replicas
@@ -65,12 +68,41 @@ jobs:
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker
 
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - name: tests/test-ops-runtime/run.sh
+        env:
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+          BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          IMAGE_CACHE_ARCH: amd64
+          SCENE_OUT: ${{ runner.temp }}/test-ops-runtime
+        run: IMAGE_MIRROR="${BUN_IMAGE%/*}" tests/test-ops-runtime/run.sh
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-ops-runtime-logs
+          path: ${{ runner.temp }}/test-ops-runtime
+          if-no-files-found: ignore
+          retention-days: 14
+
   # A job of its own, not a last step: a job timeout cancels every step left
   # in that job, so only another job still sees a run that hung. One open
   # issue per signal: repeats append to it.
   report-failure:
-    needs: replicas
-    if: always() && needs.replicas.result != 'success'
+    needs: [replicas, compose]
+    if: always() && (needs.replicas.result != 'success' || needs.compose.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -83,14 +115,15 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.replicas.result }}
+          KIND_RESULT: ${{ needs.replicas.result }}
+          COMPOSE_RESULT: ${{ needs.compose.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
             echo "<!-- ci-k8s-replicas-failure -->"
-            echo "The two-replica session flow on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
+            echo "The replicas on kind ended \`${KIND_RESULT}\` and the conversation runtime on compose \`${COMPOSE_RESULT}\`, on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "Reproduce with \`deploy/kind/replicas.sh\`."
+            echo "Reproduce with \`deploy/kind/replicas.sh\` or \`tests/test-ops-runtime/run.sh\`."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-k8s-replicas-failure \
             "CI: K8s replicas failed (nightly)" body.md

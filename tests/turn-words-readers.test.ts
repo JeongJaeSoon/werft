@@ -35,6 +35,8 @@ type GoesTo =
   | "work";
 
 const READERS: Record<string, GoesTo> = {
+  // A push request's reason, not a turn's, and only compared.
+  "packages/db/src/action/push-request-reads.ts#pushCardOf": "nobody",
   "packages/db/src/conversations/context-fragments.ts#read": "another turn",
   "packages/db/src/conversations/conversation-read-tools.ts#endedTurns":
     "another turn",
@@ -44,9 +46,20 @@ const READERS: Record<string, GoesTo> = {
     "the console",
   "packages/db/src/conversations/conversation-turn-list.ts#turnRows":
     "the console",
+  "packages/db/src/conversations/conversation-turns.ts#handSpawnTo": "nobody",
   "packages/db/src/conversations/direct-message-reads.ts#placedMessages":
     "the console",
+  // Compared with one another, to see the same answer come three times.
+  "packages/db/src/conversations/follow-up-chain.ts#followUpChain": "nobody",
+  // Whether the note is still there.
+  "packages/db/src/conversations/follow-up-restart.ts#followUpBlock": "nobody",
+  // The note moves to the follow-up set again in its place.
+  "packages/db/src/conversations/follow-up-restart.ts#rearmFollowUp":
+    "another turn",
   "packages/db/src/conversations/follow-up-wake.ts#due": "another turn",
+  "packages/db/src/conversations/follow-up-wake.ts#forgetFollowUpNotes":
+    "nobody",
+  "packages/db/src/conversations/follow-up-wake.ts#forgetKeptNotes": "nobody",
   "packages/db/src/conversations/follow-up-wake.ts#wokenAtomic": "nobody",
   // The note of the follow-up a set replaces.
   "packages/db/src/conversations/follow-ups.ts#armAtomic": "another turn",
@@ -76,6 +89,8 @@ const READERS: Record<string, GoesTo> = {
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationAccess": "nobody",
   // A routine's card shows the whole draft it starts from.
+  // Which places the card said it could not read, and none of its words.
+  "packages/db/src/routines/look-around-reads.ts#toldOnCard": "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#openRoutineProposal":
     "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#start": "work",
@@ -94,6 +109,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/look-around-posts.ts#createPostgresLookAroundPosts":
     "its own post",
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
+  // And the line in the thread where one is stopped, by the same rule.
+  "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
 };
 
 /** The columns a turn's words are in, by table; `*` reads them all. */

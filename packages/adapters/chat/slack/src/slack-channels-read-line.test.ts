@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AnswerChannelsRead } from "@werft-ai/contracts";
 import { slackAiLabelSuffix } from "./slack-ai-label.ts";
-import { slackChannelsReadLine } from "./slack-channels-read-line.ts";
+import {
+  slackChannelsReadLine,
+  slackMadeFromSearchLine,
+} from "./slack-channels-read-line.ts";
 import {
   slackOutboxAiLabel,
   slackOutboxPresentation,
@@ -24,6 +27,41 @@ describe("the line of the channels an answer was made from", () => {
     expect(slackChannelsReadLine(both, "ja")).toBe(
       "読んだ場所: <#C1>(過去7日間) · 検索で見つけた場所: <#C2>、<#C3>",
     );
+  });
+
+  test("ends what a search found with the day it did, in the reader's language", () => {
+    const found = { ...both, found_at: "2026-12-03T04:12:00.000Z" };
+    const seconds = Date.parse(found.found_at) / 1_000;
+    for (const [locale, day] of [
+      ["ko", "12월 3일"],
+      ["en", "Dec 3"],
+      ["ja", "12月3日"],
+    ] as const) {
+      expect(slackChannelsReadLine(found, locale)).toBe(
+        `${slackChannelsReadLine(both, locale)} (<!date^${seconds}^{date_short}|${day}>)`,
+      );
+    }
+  });
+
+  test("of an earlier search in the conversation it says that, for an answer and a routine alike", () => {
+    const earlier = {
+      ...both,
+      history: [],
+      found_at: "2026-12-03T04:12:00.000Z",
+      in_conversation: true as const,
+    };
+    for (const [locale, words] of [
+      ["ko", "검색한 대화에서 만듦, 찾은 곳: <#C2>, <#C3> ("],
+      [
+        "en",
+        "Made in a conversation where search found posts in: <#C2>, <#C3> (",
+      ],
+      ["ja", "検索した会話で作成、見つけた場所: <#C2>、<#C3> ("],
+    ] as const) {
+      const line = slackChannelsReadLine(earlier, locale);
+      expect(line).toStartWith(words);
+      expect(slackMadeFromSearchLine(earlier, locale)).toBe(line);
+    }
   });
 
   test("names three of each kind and counts the rest", () => {

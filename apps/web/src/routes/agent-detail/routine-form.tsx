@@ -17,26 +17,30 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  focusBack,
   Input,
   NativeSelect,
   NativeSelectOption,
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
 import {
   MESSAGE_MAX_BYTES,
   SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES,
 } from "../../auth/limits.ts";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { routineRefusal, weekdayName } from "./routines.tsx";
+import { useRoutineSave } from "./routine-save.tsx";
+import { type Routine, routineRefusal, weekdayName } from "./routines.tsx";
 import { useSlackBindings, useSlackChannelNames } from "./slack/queries.ts";
 
 type Schedule = components["schemas"]["CreateRoutineRequest"]["schedule"];
 type Kind = Schedule["kind"];
 type CreateBody = components["schemas"]["CreateRoutineRequest"];
+type Written = Omit<CreateBody, "thread_ts" | "kind" | "sources">;
 
 const KINDS = [
   "once",
@@ -138,7 +142,7 @@ const nameTooLong = (name: string) =>
 const tokenMaxTooBig = (text: string) =>
   WHOLE.test(text) && !Number.isSafeInteger(Number(text));
 
-function problemsOf(values: Values): ReadonlySet<Problem> {
+function problemsOf(values: Values, editing: boolean): ReadonlySet<Problem> {
   const found = new Set<Problem>();
   if (values.name.trim() === "" || nameTooLong(values.name)) found.add("name");
   if (
@@ -160,19 +164,41 @@ function problemsOf(values: Values): ReadonlySet<Problem> {
     found.add("day");
   if (values.kind === "every_hours" && !WHOLE.test(values.hours))
     found.add("hours");
-  if (values.bindingId === "") found.add("channel");
+  if (values.bindingId === "" && !editing) found.add("channel");
   const tokenMax = values.tokenMax.trim();
   if (tokenMax !== "" && (!WHOLE.test(tokenMax) || tokenMaxTooBig(tokenMax)))
     found.add("tokenMax");
   return found;
 }
 
-/**
- * Making a routine in a channel of the agent's: channel mode only, since a
- * thread is chosen where someone asks in Slack. The count line above [Start]
- * is counted again by the server whenever the schedule, zone or channel
- * changes; however high it is, [Start] stays on.
- */
+const blank = (): Values => ({
+  name: "",
+  instructions: "",
+  kind: "weekdays",
+  date: today(),
+  time: "09:00",
+  days: [1],
+  day: "1",
+  hours: "6",
+  zone: browserZone(),
+  bindingId: "",
+  tokenMax: "",
+});
+
+function valuesOf(routine: Routine): Values {
+  const { schedule } = routine;
+  return {
+    ...blank(),
+    ...schedule,
+    ...("day" in schedule ? { day: String(schedule.day) } : {}),
+    ...("hours" in schedule ? { hours: String(schedule.hours) } : {}),
+    name: routine.name,
+    instructions: routine.instructions ?? "",
+    zone: routine.time_zone,
+  } as Values;
+}
+
+/** Making a routine in a channel of the agent's. */
 export function RoutineFormDialog({
   agentId,
   onClose,
@@ -182,27 +208,127 @@ export function RoutineFormDialog({
   readonly onClose: () => void;
   readonly onCreated: () => void | Promise<void>;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
+  // An answer that never came may still have made the routine: the same key
+  // with the same body gets it back instead of making a second.
+  const attempt = useRef<{ key: string; json: string } | null>(null);
+  const create = useMutation<unknown, ApiError, Written>({
+    mutationFn: (written) => {
+      const body: CreateBody = {
+        ...written,
+        thread_ts: null,
+        kind: "task",
+        sources: null,
+      };
+      const json = JSON.stringify(body);
+      if (attempt.current?.json !== json)
+        attempt.current = { key: crypto.randomUUID(), json };
+      return unwrap(
+        client.POST("/v1/agents/{id}/routines", {
+          params: {
+            path: { id: agentId },
+            header: { "Idempotency-Key": attempt.current.key },
+          },
+          body,
+        }),
+      );
+    },
+    onSuccess: () => onCreated(),
+  });
+  return (
+    <RoutineForm
+      agentId={agentId}
+      pending={create.isPending}
+      refusal={
+        create.error ? (
+          <FieldError>{routineRefusal(t, create.error, role)}</FieldError>
+        ) : null
+      }
+      onWritten={create.mutate}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Editing one: its channel, kind and token maximum stay as they were made. */
+export function RoutineEditDialog({
+  routine,
+  onClose,
+  onSaved,
+}: {
+  readonly routine: Routine;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}) {
+  const { client } = useWerft();
+  const { save, refusal } = useRoutineSave(
+    routine,
+    (revision, written: Written) => {
+      const { name, instructions, schedule, time_zone } = written;
+      return unwrap(
+        client.PUT("/v1/routines/{id}", {
+          params: { path: { id: routine.id } },
+          body: {
+            name,
+            instructions,
+            schedule,
+            time_zone,
+            revision: revision ?? 0,
+          },
+        }),
+      );
+    },
+    onSaved,
+  );
+  return (
+    <RoutineForm
+      agentId={routine.agent_id}
+      routine={routine}
+      pending={save.isPending}
+      refusal={refusal}
+      onWritten={save.mutate}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * What a routine says and when it runs and, on a new one, where: channel mode
+ * only, since a thread is chosen where someone asks in Slack. The count line
+ * above [Start] is counted again by the server whenever the schedule, zone or
+ * channel changes; however high it is, [Start] stays on.
+ */
+function RoutineForm({
+  agentId,
+  routine,
+  pending,
+  refusal,
+  onWritten,
+  onClose,
+}: {
+  readonly agentId: string;
+  /** The one edited; none for a new one. */
+  readonly routine?: Routine;
+  readonly pending: boolean;
+  readonly refusal: ReactNode;
+  readonly onWritten: (written: Written) => void;
+  readonly onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
   const id = useId();
-  const [values, setValues] = useState<Values>(() => ({
-    name: "",
-    instructions: "",
-    kind: "weekdays",
-    date: today(),
-    time: "09:00",
-    days: [1],
-    day: "1",
-    hours: "6",
-    zone: browserZone(),
-    bindingId: "",
-    tokenMax: "",
-  }));
+  const editing = routine !== undefined;
+  // The button that opened it, still focused as it first draws.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const [values, setValues] = useState<Values>(() =>
+    routine ? valuesOf(routine) : blank(),
+  );
   const [shown, setShown] = useState<ReadonlySet<Problem>>(new Set());
   const set = <K extends keyof Values>(key: K, value: Values[K]) =>
     setValues((was) => ({ ...was, [key]: value }));
-  const bindings = useSlackBindings(agentId);
+  const bindings = useSlackBindings(agentId, !editing);
   const channels = (bindings.data?.items ?? []).filter(
     (binding) =>
       binding.surface_kind !== "dm" &&
@@ -216,10 +342,8 @@ export function RoutineFormDialog({
       one.external_surface_id === null ? [] : [one.external_surface_id],
     ),
   );
-  const channelName = (channelId: string) => {
-    const found = names.data?.items.find((one) => one.id === channelId);
-    return found?.state === "known" ? `#${found.name}` : channelId;
-  };
+  const channelName = (channelId: string) =>
+    lookedUpText(t, names.data?.items, channelId) ?? channelId;
 
   const schedule = scheduleOf(values);
   const place =
@@ -244,40 +368,18 @@ export function RoutineFormDialog({
     retry: false,
   });
 
-  // An answer that never came may still have made the routine: the same key
-  // with the same body gets it back instead of making a second.
-  const attempt = useRef<{ key: string; json: string } | null>(null);
-  const create = useMutation<unknown, ApiError, CreateBody>({
-    mutationFn: (body) => {
-      const json = JSON.stringify(body);
-      if (attempt.current?.json !== json)
-        attempt.current = { key: crypto.randomUUID(), json };
-      return unwrap(
-        client.POST("/v1/agents/{id}/routines", {
-          params: {
-            path: { id: agentId },
-            header: { "Idempotency-Key": attempt.current.key },
-          },
-          body,
-        }),
-      );
-    },
-    onSuccess: () => onCreated(),
-  });
-
   const submit = () => {
-    const problems = problemsOf(values);
+    const problems = problemsOf(values, editing);
     setShown(problems);
-    if (problems.size > 0 || place === null || create.isPending) return;
+    if (problems.size > 0 || schedule === null || pending) return;
     const tokenMax = values.tokenMax.trim();
-    create.mutate({
-      ...place,
+    onWritten({
+      schedule,
+      time_zone: values.zone,
+      binding_id: values.bindingId,
       name: values.name.trim(),
       instructions: values.instructions,
-      thread_ts: null,
       run_token_max: tokenMax === "" ? null : Number(tokenMax),
-      kind: "task",
-      sources: null,
     });
   };
   const problem = (
@@ -296,10 +398,25 @@ export function RoutineFormDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]"
+        onCloseAutoFocus={focusBack(opener)}
+      >
         <DialogHeader>
-          <DialogTitle>{t("agent.routines.form.title")}</DialogTitle>
-          <DialogDescription>{t("agent.routines.form.hint")}</DialogDescription>
+          <DialogTitle>
+            {t(
+              editing
+                ? "agent.routines.form.editTitle"
+                : "agent.routines.form.title",
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {t(
+              editing
+                ? "agent.routines.form.editHint"
+                : "agent.routines.form.hint",
+            )}
+          </DialogDescription>
         </DialogHeader>
         <form
           id={`${id}-form`}
@@ -466,49 +583,53 @@ export function RoutineFormDialog({
               {t("agent.routines.form.zoneHint")}
             </FieldDescription>
           </Field>
-          <Field>
-            <FieldLabel>{t("agent.routines.form.channel")}</FieldLabel>
-            <NativeSelect
-              value={values.bindingId}
-              aria-invalid={invalid("channel")}
-              onChange={(event) => set("bindingId", event.target.value)}
-            >
-              <NativeSelectOption value="">
-                {t("agent.routines.form.channelPick")}
-              </NativeSelectOption>
-              {channels.map((binding) => (
-                <NativeSelectOption key={binding.id} value={binding.id}>
-                  {channelName(binding.external_surface_id ?? "")}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            {bindings.data && channels.length === 0 ? (
-              <FieldDescription>
-                {t("agent.routines.form.noChannels")}
-              </FieldDescription>
-            ) : null}
-            {problem("channel", "agent.routines.form.needChannel")}
-          </Field>
-          <Field>
-            <FieldLabel>{t("agent.routines.form.tokenMax")}</FieldLabel>
-            <Input
-              type="text"
-              inputMode="numeric"
-              value={values.tokenMax}
-              aria-invalid={invalid("tokenMax")}
-              onChange={(event) => set("tokenMax", event.target.value)}
-            />
-            <FieldDescription>
-              {t("agent.routines.form.tokenMaxHint")}
-            </FieldDescription>
-            {problem(
-              "tokenMax",
-              tokenMaxTooBig(values.tokenMax.trim())
-                ? "agent.routines.form.tokenMaxTooBig"
-                : "agent.routines.form.badTokenMax",
-              { max: Number.MAX_SAFE_INTEGER.toLocaleString(locale) },
-            )}
-          </Field>
+          {editing ? null : (
+            <>
+              <Field>
+                <FieldLabel>{t("agent.routines.form.channel")}</FieldLabel>
+                <NativeSelect
+                  value={values.bindingId}
+                  aria-invalid={invalid("channel")}
+                  onChange={(event) => set("bindingId", event.target.value)}
+                >
+                  <NativeSelectOption value="">
+                    {t("agent.routines.form.channelPick")}
+                  </NativeSelectOption>
+                  {channels.map((binding) => (
+                    <NativeSelectOption key={binding.id} value={binding.id}>
+                      {channelName(binding.external_surface_id ?? "")}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                {bindings.data && channels.length === 0 ? (
+                  <FieldDescription>
+                    {t("agent.routines.form.noChannels")}
+                  </FieldDescription>
+                ) : null}
+                {problem("channel", "agent.routines.form.needChannel")}
+              </Field>
+              <Field>
+                <FieldLabel>{t("agent.routines.form.tokenMax")}</FieldLabel>
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  value={values.tokenMax}
+                  aria-invalid={invalid("tokenMax")}
+                  onChange={(event) => set("tokenMax", event.target.value)}
+                />
+                <FieldDescription>
+                  {t("agent.routines.form.tokenMaxHint")}
+                </FieldDescription>
+                {problem(
+                  "tokenMax",
+                  tokenMaxTooBig(values.tokenMax.trim())
+                    ? "agent.routines.form.tokenMaxTooBig"
+                    : "agent.routines.form.badTokenMax",
+                  { max: Number.MAX_SAFE_INTEGER.toLocaleString(locale) },
+                )}
+              </Field>
+            </>
+          )}
         </form>
         {preview.data && place !== null ? (
           <Text variant="sub" data-slot="routine-preview-counts">
@@ -518,9 +639,7 @@ export function RoutineFormDialog({
             })}
           </Text>
         ) : null}
-        {create.error ? (
-          <FieldError>{routineRefusal(t, create.error, role)}</FieldError>
-        ) : null}
+        {refusal}
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline">
@@ -530,9 +649,13 @@ export function RoutineFormDialog({
           <Button
             type="submit"
             form={`${id}-form`}
-            aria-disabled={create.isPending || undefined}
+            aria-disabled={pending || undefined}
           >
-            {t("agent.routines.form.start")}
+            {t(
+              editing
+                ? "agent.routines.held.save"
+                : "agent.routines.form.start",
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

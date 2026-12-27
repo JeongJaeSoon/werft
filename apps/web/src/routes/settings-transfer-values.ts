@@ -22,6 +22,7 @@ export type PlanLine = PlanAdd | PlanKeep | PlanLeave;
 const SWITCHES = {
   web_search: "workspace.webSearch",
   public_web_read: "publicWebRead.title",
+  new_agent_packages: "newAgentPackages.label",
   web_fetch_preflight: "workspace.webFetchLabel",
   personal_mcp_review_all: "workspace.personalReviewLabel",
   channel_search: "workspace.channelSearchLabel",
@@ -295,6 +296,8 @@ const REASONS = {
   private_address: "settingsTransfer.why.private_address",
   bad_address: "settingsTransfer.why.bad_address",
   bad_name: "settingsTransfer.why.bad_name",
+  object_store_disabled: "settingsTransfer.why.object_store_disabled",
+  unknown_time_zone: "settingsTransfer.why.unknown_time_zone",
   unknown: "settingsTransfer.why.unknown",
 } as const satisfies Record<
   Exclude<PlanLeave["reason"], "different">,

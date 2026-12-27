@@ -2,7 +2,16 @@
 // only the names other domains use, not a barrel over the directory.
 
 // The built-in werft server belongs to this domain (extensions/builtin).
-export { WERFT_MCP_METHODS } from "./builtin/index.ts";
+export {
+  THREAD_POST_REQUEST_TOOL,
+  toolInputSchema,
+  WERFT_MCP_METHODS,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpTool,
+  type WerftMcpToolResult,
+  werftTool,
+} from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
 export type { SecretScanFailure } from "./bundles/secret-scan.ts";
@@ -20,6 +29,7 @@ export {
   chooseMcpAccount,
   type McpAccountPlace,
   type McpChannelGuests,
+  ownAccountMode,
 } from "./mcp/account-choice.ts";
 export {
   decideMcpCall,
@@ -33,6 +43,7 @@ export {
   workspaceMcpServerShapeProblem,
 } from "./mcp/server-shape.ts";
 export {
+  absentMcpServers,
   attachedMcpServers,
   type SessionAttachment,
   sessionAttachments,
@@ -45,4 +56,5 @@ export {
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "./ports/workspace-mcp-store.ts";

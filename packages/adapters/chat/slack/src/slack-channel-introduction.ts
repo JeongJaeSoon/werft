@@ -52,6 +52,7 @@ export function slackChannelIntroductionMessage(input: {
           {
             agentName: input.publish.agent_name,
             agentSummary: input.publish.agent_summary,
+            emoji: input.publish.emoji === true,
             teamName: input.publish.team_name,
             locale: input.locale,
           },

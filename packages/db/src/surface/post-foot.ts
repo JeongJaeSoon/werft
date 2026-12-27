@@ -1,0 +1,246 @@
+import type { SurfacePostFoot } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import {
+  type Expression,
+  expression,
+  firstAnswerableTurn,
+  sessionNeedsInput,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { answererOf, outsideWaitMark, personAt } from "./progress-due.ts";
+import { unreadFileCount } from "./session-files.ts";
+import { nameableThread, readByMembersOnly } from "./session-slack-place.ts";
+
+// What the line under an agent's post says: whom the work waits for, under
+// the newest post alone, and where the progress message and the question are.
+
+/** How the mark of a post that says someone is waited for begins. */
+const WAITS = "foot:wait:";
+
+const QUESTION_CARD = sql.raw("'prompt:'");
+
+// Whether a later post of the agent's stands under row `o` in its thread.
+const passed = sql`EXISTS (
+  SELECT 1 FROM slack_outbox n
+  WHERE n.session_link_id = o.session_link_id AND n.seq > o.seq
+    AND n.kind IN ('reply', 'input_notice') AND n.status IN ('sending', 'sent'))`;
+
+const session = expression(sql`session_links.session_id`);
+const link = expression(sql`session_links.id`);
+
+// The question the work waits on, `<Slack ts of its card>`, asked in the channel
+// of row `o`: work in a code channel is answered in its old thread too.
+const questionTs = (db: Database, of: Expression) => sql`(
+  SELECT c.slack_ts FROM pending_requests qr
+  JOIN turns qt ON qt.id = qr.turn_id
+  JOIN slack_outbox c
+    ON c.dedupe_key = ${QUESTION_CARD} || session_links.id || ':' || qr.request_id
+  WHERE qt.session_id = ${of} AND qt.sequence = (${firstAnswerableTurn(db, of)})
+    AND qr.kind = 'question' AND qr.resolved_at IS NULL AND c.slack_ts IS NOT NULL
+    AND c.channel_id = o.channel_id
+  ORDER BY qr.created_at DESC LIMIT 1)`;
+
+/** The mark a reply `o` should show: its wait, or `foot:none`. */
+const footMark = (
+  db: Database,
+) => sql`CASE WHEN ${passed} THEN 'foot:none' ELSE coalesce(
+  CASE WHEN ${sessionNeedsInput(db)} THEN (
+    SELECT ${WAITS}::text || w.who || '@' || w.ts
+    FROM (SELECT (${answererOf(db, link, session)}) AS who, ${questionTs(db, session)} AS ts) w
+    WHERE w.who LIKE 'question%' AND w.ts IS NOT NULL) END,
+  (SELECT ${WAITS}::text || 'review' || coalesce(substring(m.mark FROM ':pr_review(:.*)$'), '')
+   FROM (SELECT ${outsideWaitMark(link, session)} AS mark) m
+   WHERE m.mark LIKE '%:pr_review%'),
+  'foot:none') END`;
+
+// Reply `o` is the first its turn gave: the one its person was asked beside.
+const firstOfTurn = sql`(o.kind = 'reply' AND NOT EXISTS (
+  SELECT 1 FROM slack_outbox n
+  WHERE n.session_link_id = o.session_link_id AND n.kind = 'reply'
+    AND n.sources_turn = o.sources_turn AND n.seq < o.seq))`;
+
+/**
+ * Whom reply `id`'s turn left a question for about their own accounts, and
+ * whether they declined every one. A question answered as the same one was
+ * before, which offers that one answer alone, was put to nobody.
+ */
+async function askedBeside(
+  db: Database,
+  id: string,
+): Promise<SurfacePostFoot["asked"]> {
+  const [row] = rowsOf<{
+    slackUserId: string;
+    declined: boolean;
+    servers: string[];
+  }>(
+    await db.execute(sql`
+      SELECT a.requester_slack_user_id AS "slackUserId",
+        bool_and(a.chosen IS NOT DISTINCT FROM 'decline') AS declined,
+        array_agg(s.name ORDER BY s.name) AS servers
+      FROM slack_outbox o
+      JOIN mcp_account_asks a ON a.session_id = o.session_id
+        AND a.turn_sequence = o.sources_turn
+        AND (a.state = 'open' OR (a.state = 'chosen'
+          AND NOT (cardinality(a.offered) = 1 AND a.chosen <> 'decline')))
+      JOIN workspace_mcp_servers s ON s.id = a.server_id
+      WHERE o.id = ${id}::uuid AND ${firstOfTurn}
+      GROUP BY a.requester_slack_user_id`),
+  );
+  return row ?? null;
+}
+
+/** Owes a redraw to the reply question `askId` was put beside. */
+export async function askedFootDue(tx: Database, askId: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE slack_outbox SET settle_state = 'due'
+    WHERE id IN (
+      SELECT o.id FROM mcp_account_asks a
+      JOIN slack_outbox o ON o.session_id = a.session_id
+        AND o.sources_turn = a.turn_sequence AND ${firstOfTurn}
+      WHERE a.id = ${askId}::uuid)
+      AND settle_state IS DISTINCT FROM 'abandoned'`);
+}
+
+const ofReply = sql`
+  FROM slack_outbox o
+  JOIN session_links ON session_links.id = o.session_link_id
+  JOIN sessions ON sessions.id = session_links.session_id
+  JOIN slack_installations i ON i.id = session_links.installation_id`;
+
+/**
+ * What the line under outbox row `id` says now; null for a row that has none.
+ * A reply that names who is waited for keeps that as its mark, so a later pass
+ * finds it again (`markFeetDue`). Marked before it is sent: a mark with no
+ * line under it is only drawn once more.
+ */
+export async function postFootOf(
+  db: Database,
+  id: string,
+): Promise<SurfacePostFoot | null> {
+  const [row] = rowsOf<{
+    session_link_id: string;
+    workspace_id: string;
+    team_id: string;
+    installation_id: string;
+    channel_id: string;
+    mark: string;
+    progress_ts: string | null;
+    unread_files: number;
+  }>(
+    await db.execute(sql`
+      SELECT o.session_link_id, o.workspace_id, i.team_id, o.installation_id,
+        o.channel_id,
+        CASE WHEN o.kind = 'reply' THEN ${footMark(db)} ELSE 'foot:none' END AS mark,
+        (SELECT p.slack_ts FROM slack_outbox p
+         WHERE p.installation_id = o.installation_id
+           AND p.progress_key = 'progress:' || o.session_link_id
+           AND p.status = 'sent' AND p.channel_id = o.channel_id
+         ORDER BY p.seq DESC LIMIT 1) AS progress_ts,
+        ${unreadFileCount(sql`session_links.session_id`)} AS unread_files
+      ${ofReply}
+      WHERE o.id = ${id}::uuid
+        AND (o.kind = 'reply'
+          OR (o.kind = 'input_notice' AND o.dedupe_key LIKE 'prompt:%'))`),
+  );
+  if (row === undefined) return null;
+  const asked = await askedBeside(db, id);
+  if (asked !== null) {
+    // This line stays, whoever the work waits for since.
+    return {
+      rendered: asked.declined ? "foot:ask:stopped" : "foot:ask:asked",
+      waits: null,
+      asked,
+      questionTs: null,
+      progressTs: row.progress_ts,
+      unreadFiles: row.unread_files,
+    };
+  }
+  const [, who, slackUserId, askedTs] =
+    /^foot:wait:(question|review)(?::([^@]*))?(?:@(.+))?$/.exec(row.mark) ?? [];
+  if (who !== undefined) {
+    await db.execute(sql`
+      UPDATE slack_outbox SET settle_rendered = ${row.mark}
+      WHERE id = ${id}::uuid AND settle_rendered IS NULL`);
+  }
+  const nameable =
+    slackUserId !== undefined &&
+    (await nameableIn(db, {
+      sessionLinkId: row.session_link_id,
+      installationId: row.installation_id,
+      channelId: row.channel_id,
+    }));
+  const [person] = nameable
+    ? rowsOf<{ name: string | null }>(
+        await db.execute(
+          personAt({
+            workspaceId: row.workspace_id,
+            teamId: row.team_id,
+            slackUserId,
+          }),
+        ),
+      )
+    : [];
+  return {
+    rendered: row.mark as SurfacePostFoot["rendered"],
+    waits:
+      who === undefined
+        ? null
+        : {
+            for: who === "review" ? "review" : "question",
+            personName: person?.name ?? null,
+          },
+    asked: null,
+    questionTs: askedTs ?? null,
+    progressTs: row.progress_ts,
+    unreadFiles: row.unread_files,
+  };
+}
+
+/**
+ * Whether a person's name may be said in this post now: only members read its
+ * thread, or it stands in one person's direct message.
+ */
+export const nameableIn = async (
+  db: Database,
+  post: {
+    sessionLinkId: string | null;
+    installationId: string;
+    channelId: string;
+  },
+): Promise<boolean> =>
+  post.sessionLinkId !== null &&
+  (await nameableThread(db, post.sessionLinkId)) &&
+  (post.channelId.startsWith("D") || (await readByMembersOnly(db, post)));
+
+/** Owes a redraw to every reply whose line no longer names who is waited for. */
+export async function markFeetDue(db: Database): Promise<number> {
+  return rowsOf(
+    await db.execute(sql`
+      UPDATE slack_outbox SET settle_state = 'due'
+      WHERE id IN (
+        SELECT o.id ${ofReply}
+        WHERE o.kind = 'reply' AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+          AND o.settle_rendered LIKE 'foot:wait:%'
+          AND coalesce(o.settle_state, 'settled') = 'settled'
+          AND o.settle_rendered IS DISTINCT FROM ${footMark(db)})
+      RETURNING id`),
+  ).length;
+}
+
+/**
+ * Owes a redraw to the newest reply of link `linkId`, whose thread has a
+ * question waiting again; one still to be sent is drawn again after it.
+ */
+export async function owesNewestFoot(
+  tx: Database,
+  linkId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE slack_outbox SET settle_state = 'due'
+    WHERE id = (
+      SELECT o.id FROM slack_outbox o
+      WHERE o.session_link_id = ${linkId}::uuid AND o.kind IN ('reply', 'input_notice')
+      ORDER BY o.seq DESC LIMIT 1)
+      AND kind = 'reply' AND settle_state IS DISTINCT FROM 'abandoned'`);
+}

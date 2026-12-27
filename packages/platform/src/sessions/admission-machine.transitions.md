@@ -13,7 +13,7 @@
 - "거절"이면 상태, 접수증, 알림이 모두 그대로입니다. 뒤의 낱말이 까닭입니다.
 - "일어나지 않음"은 그 상태에서 그 일이 생길 길이 없다는 뜻입니다.
 - 접수증은 그 일이 새로 쓰거나 끝맺은 control 접수증의 `<일> <상태>`입니다.
-- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `paused`, `ended`, `interrupted` 셋입니다.
+- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `unanswered`, `paused`, `pause_failed`, `pause_blocked`, `ended`, `interrupted` 여섯입니다. 결과가 정해진 때에 나갑니다.
 
 ### 일
 
@@ -39,10 +39,13 @@
 | `unknown_turn` | 결과를 모르고 아무도 결정하지 않은 턴이 있음 |
 | `unknown_covered` | 저장본이 그 턴이나 그 뒤에 만들어짐 |
 | `restore_point` | 복원할 수 있는 저장본이 있음 |
-| `uncovered` | 저장본에 담기지 않은 턴이 돌았음 |
+| `saved_point` | 위와 같고, 그 저장본에서 이어 갈 수 있음. 멈춘 세션이 아니고, 복원이 거듭 실패하지 않았고, `restart_asked`도 아님 |
+| `outside_work` | 끊긴 턴이 바깥에 한 일(push, 무언가를 바꾸는 도구)의 결과를 아무도 확인하지 못함 |
+| `uncovered` | 저장본에 담기지 않은 턴이 돌았고, worker가 끝내 저장하지 못한 채 두고 간 턴도 아님 |
 | `gap` | 위와 같고, `start_fresh`로 포기한 턴도 아님 |
 | `restart_asked` | 사람이 다시 시작을 부탁해, 다음 worker가 쥘 때 지난 context를 포기함 |
 | `work_to_lose` | `start_fresh`가 결과를 모르는 턴 말고도 잃게 할 것이 있음 |
+| `unanswered` | 지금 context에 저장본이 없고, 마지막으로 건넨 요청에 답하지 못함 |
 | `restore_failed` | 저장본 복원이 거듭 실패해 멈춤 |
 | `last_try` | worker가 준비를 마치지 못했고, 그 worker가 마지막 시도였음 |
 | `close_open`, `terminate_open` | 닫기, 종료의 접수증이 아직 끝나지 않음 |
@@ -54,16 +57,16 @@
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
 | `input` | | `active` | `append_message accepted` | |
-| `pause` | `worker_held` | `pausing` | `pause accepted` | `paused` |
+| `pause` | `worker_held` | `pausing` | `pause accepted` | |
 | | `turn_running` | 거절 `checkpoint_unavailable` | | |
 | | `not restore_point` | 거절 `checkpoint_unavailable` | | |
 | | `uncovered` | 거절 `checkpoint_unavailable` | | |
-| | `worker_bound` | `pausing` | `pause accepted` | `paused` |
+| | `worker_bound` | `pausing` | `pause accepted` | |
 | | 그 밖 | `paused` | `pause succeeded` | `paused` |
 | `resume` | | 거절 `rejected` | | |
-| `terminate` | `worker_bound` | `stopping` | `terminate accepted` | `ended` |
-| | 그 밖 | `stopped` | `terminate succeeded` | `ended` |
-| `close` | `worker_held` | `closing` | `close accepted` | `ended` |
+| `terminate` | `worker_bound` | `closed` | `terminate accepted` | `ended` |
+| | 그 밖 | `closed` | `terminate succeeded` | `ended` |
+| `close` | `worker_held` | `closing` | `close accepted` | |
 | | `turn_running` | 거절 `checkpoint_unavailable` | | |
 | | `uncovered` | 거절 `checkpoint_unavailable` | | |
 | | `worker_bound` | `closed` | `close accepted` | `ended` |
@@ -81,8 +84,10 @@
 | | `turn_queued` | `active` | | |
 | | 그 밖 | 거절 `no_input` | | |
 | `turn_unknown` | | `recovery_required` | | |
-| `worker_gone` | `interrupt_asked` | `recovery_required` | | |
-| | `gap`, `not restart_asked` | `recovery_required` | | |
+| `worker_gone` | `saved_point`, `outside_work` | `recovery_required` | | |
+| | `interrupt_asked`, `not saved_point` | `recovery_required` | | |
+| | `gap`, `not restart_asked`, `not saved_point` | `recovery_required` | | |
+| | `last_try`, `turn_queued`, `not restore_point` | `recovery_required` | | `unanswered` |
 | | `last_try` | `recovery_required` | | |
 | | 그 밖 | `active` | | |
 
@@ -93,7 +98,7 @@
 | `input`, `pause`, `close` | | 거절 `rejected` | | |
 | `resume` | `worker_held` | `active` | `pause failed`, `resume succeeded` | |
 | | 그 밖 | 거절 `pause_committing` | | |
-| `terminate` | | `stopping` | `pause failed`, `terminate accepted` | `ended` |
+| `terminate` | | `closed` | `pause failed`, `terminate accepted` | `ended` |
 | `stop`, `restart`, `worker_ready`, `restore_mismatch`, `turn_ended`, `worker_released`, `lease_expired` | | `pausing` | | |
 | `interrupt` | `turn_running` | `pausing` | `interrupt accepted` | `interrupted` |
 | | `turn_queued` | 거절 `not_started` | | |
@@ -105,11 +110,15 @@
 | | 그 밖 | 거절 `no_input` | | |
 | `turn_unknown` | | `recovery_required` | `pause failed` | |
 | `worker_claimed` | | 일어나지 않음 | | |
-| `worker_gone` | `interrupt_asked` | `recovery_required` | `pause failed` | |
-| | `gap`, `not restart_asked` | `recovery_required` | `pause failed` | |
-| | `not restore_point` | `active` | `pause failed` | |
-| | `uncovered` | `active` | `pause failed` | |
-| | 그 밖 | `paused` | `pause succeeded` | |
+| `worker_gone` | `saved_point`, `interrupt_asked`, `not outside_work` | `active` | `pause failed` | |
+| | `interrupt_asked` | `recovery_required` | `pause failed` | |
+| | `saved_point`, `gap`, `outside_work` | `recovery_required` | `pause failed` | `pause_failed` |
+| | `saved_point`, `gap` | `active` | `pause failed` | `pause_failed` |
+| | `gap`, `not restart_asked`, `turn_running` | `recovery_required` | `pause failed` | |
+| | `gap`, `not restart_asked` | `recovery_required` | `pause failed` | `pause_blocked` |
+| | `not restore_point` | `active` | `pause failed` | `pause_failed` |
+| | `uncovered` | `active` | `pause failed` | `pause_failed` |
+| | 그 밖 | `paused` | `pause succeeded` | `paused` |
 
 ### paused
 
@@ -117,7 +126,7 @@
 | --- | --- | --- | --- | --- |
 | `input`, `pause` | | 거절 `rejected` | | |
 | `resume` | | `resuming` | `resume accepted` | |
-| `terminate` | | `stopped` | `terminate succeeded` | `ended` |
+| `terminate` | | `closed` | `terminate succeeded` | `ended` |
 | `close` | | `closed` | `close succeeded` | `ended` |
 | `stop`, `restart` | | `paused` | | |
 | `interrupt` | `turn_queued` | 거절 `not_started` | | |
@@ -132,8 +141,8 @@
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
 | `input`, `pause`, `resume`, `close` | | 거절 `rejected` | | |
-| `terminate` | `worker_bound` | `stopping` | `resume failed`, `terminate accepted` | `ended` |
-| | 그 밖 | `stopped` | `resume failed`, `terminate succeeded` | `ended` |
+| `terminate` | `worker_bound` | `closed` | `resume failed`, `terminate accepted` | `ended` |
+| | 그 밖 | `closed` | `resume failed`, `terminate succeeded` | `ended` |
 | `stop`, `restart`, `worker_released`, `worker_claimed`, `lease_expired` | | `resuming` | | |
 | `interrupt` | `turn_queued` | 거절 `not_started` | | |
 | | 그 밖 | `resuming` | `interrupt succeeded` | |
@@ -154,17 +163,20 @@
 | --- | --- | --- | --- | --- |
 | `input`, `pause`, `close` | | 거절 `rejected` | | |
 | `resume` | | 거절 `recovery_required` | | |
-| `terminate` | | `stopping` | `terminate accepted` | |
+| `terminate` | `terminate_open` | `closed` | `terminate accepted`, `terminate failed` | `ended` |
+| | 그 밖 | `closed` | `terminate accepted` | `ended` |
 | `stop`, `restart`, `lease_expired` | | `stopping` | | |
 | `interrupt` | `turn_running` | `stopping` | `interrupt accepted` | `interrupted` |
 | | 그 밖 | `stopping` | `interrupt succeeded` | |
 | `start_fresh` | | 거절 `not_in_recovery` | | |
 | `abandon`, `confirm_completed` | | 거절 `execution_unconfirmed` | | |
-| `recovery_close` | | `closed` | `recovery_decision succeeded`, `terminate failed` | `ended` |
+| `recovery_close` | `terminate_open` | `closed` | `recovery_decision succeeded`, `terminate failed` | `ended` |
+| | 그 밖 | `closed` | `recovery_decision succeeded` | `ended` |
 | `retry_restore` | | 거절 `not_restore_failed` | | |
 | `worker_ready`, `restore_mismatch`, `input_taken`, `turn_ended`, `turn_unknown`, `worker_released`, `worker_claimed` | | 일어나지 않음 | | |
-| `worker_gone` | `turn_running` | `recovery_required` | `terminate succeeded` | |
-| | 그 밖 | `stopped` | `terminate succeeded` | |
+| `worker_gone` | `terminate_open` | `closed` | `terminate succeeded` | |
+| | `turn_running` | `recovery_required` | `revoke_execution succeeded` | |
+| | 그 밖 | `stopped` | `revoke_execution succeeded` | |
 
 ### stopped
 
@@ -173,7 +185,7 @@
 | `input`, `pause` | | 거절 `rejected` | | |
 | `resume` | `restore_point`, `not gap`, `not unknown_turn` | `active` | `resume succeeded` | |
 | | 그 밖 | 거절 `checkpoint_unavailable` | | |
-| `terminate` | | `stopped` | `terminate succeeded` | |
+| `terminate` | | `closed` | `terminate succeeded` | `ended` |
 | `close` | `restore_point`, `not gap`, `not unknown_turn` | `closed` | `close succeeded` | `ended` |
 | | 그 밖 | 거절 `recovery_required` | | |
 | `stop` | | `stopped` | | |
@@ -193,11 +205,26 @@
 
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
-| `input`, `pause` | | 거절 `rejected` | | |
-| `resume`, `close`, `restart` | | 거절 `recovery_required` | | |
+| `input` | `worker_bound` | 거절 `rejected` | | |
+| | `saved_point`, `unknown_turn` | `active` | `append_message accepted` | |
+| | `saved_point`, `gap` | `active` | `append_message accepted` | |
+| | `saved_point`, `outside_work` | `active` | `append_message accepted` | |
+| | `unknown_turn`, `work_to_lose` | 거절 `rejected` | | |
+| | `unanswered` | `active` | `append_message accepted` | |
+| | 그 밖 | 거절 `rejected` | | |
+| `pause` | | 거절 `rejected` | | |
+| `resume`, `close` | | 거절 `recovery_required` | | |
+| `restart` | `worker_bound` | 거절 `recovery_required` | | |
+| | `saved_point`, `unknown_turn` | `active` | | |
+| | `saved_point`, `gap` | `active` | | |
+| | `saved_point`, `outside_work` | `active` | | |
+| | 그 밖 | 거절 `recovery_required` | | |
 | `terminate` | `worker_bound` | `closed` | `terminate accepted` | `ended` |
 | | 그 밖 | `closed` | `terminate succeeded` | `ended` |
-| `stop`, `worker_ready`, `restore_mismatch`, `worker_released`, `lease_expired`, `worker_gone` | | `recovery_required` | | |
+| `stop`, `worker_ready`, `restore_mismatch`, `worker_released`, `lease_expired` | | `recovery_required` | | |
+| `worker_gone` | `saved_point`, `outside_work` | `recovery_required` | | |
+| | `saved_point`, `unknown_turn` | `active` | | |
+| | 그 밖 | `recovery_required` | | |
 | `interrupt` | `turn_queued` | 거절 `not_started` | | |
 | | 그 밖 | `recovery_required` | `interrupt succeeded` | |
 | `start_fresh` | `worker_bound` | 거절 `execution_unconfirmed` | | |
@@ -221,7 +248,7 @@
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
 | `input`, `pause`, `resume`, `close` | | 거절 `rejected` | | |
-| `terminate` | | `stopping` | `close failed`, `terminate accepted` | |
+| `terminate` | | `closed` | `close failed`, `terminate accepted` | `ended` |
 | `stop`, `restart` | | 거절 `closed` | | |
 | `interrupt` | `turn_running` | `closing` | `interrupt accepted` | `interrupted` |
 | | `turn_queued` | 거절 `not_started` | | |
@@ -232,20 +259,21 @@
 | `worker_ready`, `restore_mismatch`, `turn_ended`, `worker_released`, `lease_expired` | | `closing` | | |
 | `input_taken` | `turn_running` | `closing` | | |
 | | 그 밖 | 거절 `no_input` | | |
-| `turn_unknown` | | `recovery_required` | `close failed` | |
+| `turn_unknown` | | `closing` | | |
 | `worker_claimed` | | 일어나지 않음 | | |
-| `worker_gone` | `turn_running` | `recovery_required` | `close failed` | |
-| | `gap`, `not restart_asked` | `recovery_required` | `close failed` | |
-| | `uncovered` | `active` | `close failed` | |
-| | 그 밖 | `closed` | `close succeeded` | |
+| `worker_gone` | | `closed` | `close succeeded` | `ended` |
 
 ### closed
 
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
-| `input`, `pause`, `resume`, `terminate`, `close`, `start_fresh`, `abandon`, `confirm_completed`, `recovery_close`, `retry_restore` | | 거절 `rejected` | | |
+| `input`, `pause`, `resume`, `close`, `start_fresh`, `abandon`, `confirm_completed`, `recovery_close`, `retry_restore` | | 거절 `rejected` | | |
+| `terminate` | `close_open` | 거절 `replayed` | | |
+| | `terminate_open` | 거절 `replayed` | | |
+| | 그 밖 | 거절 `rejected` | | |
 | `stop`, `restart` | | 거절 `closed` | | |
-| `interrupt` | `turn_running` | `closed` | `interrupt accepted` | `interrupted` |
+| `interrupt` | `turn_running`, `terminate_open` | 거절 `replayed` | | |
+| | `turn_running` | `closed` | `interrupt accepted` | `interrupted` |
 | | 그 밖 | `closed` | `interrupt succeeded` | |
 | `worker_ready`, `restore_mismatch`, `input_taken`, `turn_ended`, `turn_unknown`, `worker_released`, `worker_claimed` | | 일어나지 않음 | | |
 | `lease_expired` | | `closed` | | |
@@ -255,8 +283,14 @@
 
 ## 모든 칸에 걸리는 것
 
+- `terminate`는 세션을 바로 `closed`로 옮기므로 `stopping`에 두지 않습니다. `stopping`에는 실행 권한을 회수한 세션과, 바로 닫지 않던 옛 판의 api가 종료를 받은 세션(`terminate_open`)이 있습니다.
+- `replayed`는 새로 쓰는 것 없이, 아직 끝나지 않은 종료나 닫기의 접수증을 그대로 돌려준다는 뜻입니다.
+- 닫힌 세션에도 실행이 묶여 있을 수 있습니다(`worker_bound`). 종료는 그 자리에서 닫고 worker가 사라진 것은 뒤에 봅니다. 도는 턴의 결과도 그때 정해집니다.
 - `worker_held`가 거짓이면 worker가 부르는 일(`worker_ready`부터 `worker_released`까지)은 상태와 관계없이 `stale_worker`로 거절합니다.
-- 턴이 끝나거나, 결과를 모르던 턴에 결정이 내려지면 Slack 역할을 깨웁니다. `start_fresh`만 깨우지 않습니다. 그 결정은 같은 입력을 새 턴으로 다시 돌립니다.
+- 턴이 끝나거나, 결과를 모르던 턴에 결정이 내려지면 Slack 역할을 깨웁니다.
+- `recovery_required`에서 새 context를 여는 `input`은 사람의 말뿐입니다. 플랫폼이나 API key가 보낸 입력은 지금 상태의 거절을 받습니다. `start_fresh`와 이 `input`은 멈춘 요청을 다시 돌리지 않습니다.
+- 답하지 못한 채 턴이 끝난 뒤에 사람이 이미 다음 말을 했으면, `gap`으로 멈추는 자리에서 그 말로 새 context를 엽니다(`sessions/recovery-control.ts`의 `goOnOrRaiseGap`).
+- `saved_point`에서 이어 가면 저장본 뒤의 일은 두고 갑니다(`sessions/saved-point.ts`의 `goOnFromSave`). 그 뒤로 `gap`과 `unknown_turn`은 두고 간 턴을 세지 않고, 그 턴의 복구 결정도 받지 않습니다. 이어 가게 하는 `input`도 사람의 말뿐입니다.
 - 입력과 `interrupt`의 열린 접수증은 턴과 함께 끝납니다. 도는 턴이 없는데 열린 `interrupt`는 남지 않습니다.
 
 ## 표에 없는 것
@@ -269,9 +303,10 @@
 | --- | --- |
 | 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts` |
 | token을 많이 쓴 세션을 멈춰 둠 | `sessions/token-pause.ts` |
-| 비상 정지와 그 해제 | `sessions/emergency-stop.ts` |
+| 비상 정지와 그 해제, 어드민의 대화 숨기기 | `sessions/emergency-stop.ts` |
 | 실행 권한 회수, 출처 삭제 | `sessions/execution-revocation.ts`, `sessions/source-deletion.ts` |
 | 저장본을 잃었거나 지금 worker가 열 수 없음 | `sessions/lost-checkpoints.ts`, `sessions/restore-failures.ts` |
+| 끊긴 턴이 바깥에 한 일이 모두 확인되어, 기다리던 세션이 저장본에서 이어 감 | `sessions/session-endings.ts` |
 | worker를 띄우기 전에 저장본에 빠진 턴이 있는 것을 앎 | `sessions/context-gap.ts` |
 | 다시 시작하는 세션의 worker를 끝내 띄우지 못함 | `scheduler/launch-quarantine.ts` |
 | 끝난 작업을 닫음 | `sessions/task-close.ts` |

@@ -75,6 +75,20 @@ export async function lockWritePermission(
   );
 }
 
+/**
+ * The same for a session's start, which holds the workspace's row shared
+ * whoever asks: a start by no person (a key, a bot, a routine) has no
+ * permission to read, and still takes that row before its agent's.
+ */
+export async function lockStartPermission(
+  tx: Database,
+  workspaceId: string | null | undefined,
+  userId: string | null,
+) {
+  if (workspaceId) await lockPermissionRevision(tx, workspaceId, "share");
+  return lockWritePermission(tx, workspaceId, userId, "session.submit");
+}
+
 async function latest(
   db: Database,
   workspaceId: string,

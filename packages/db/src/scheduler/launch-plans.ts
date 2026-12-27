@@ -101,6 +101,7 @@ export type OpenPlan = {
   agentId: string | null;
   runtime: WorkerRuntime;
   deviation: IsolationDeviation | null;
+  docker: boolean;
 };
 
 /**
@@ -123,6 +124,7 @@ export async function takeOpenLaunchPlan(
       repositoryConfigs: launchPlans.repositoryConfigs,
       runtime: launchPlans.runtime,
       deviation: launchPlans.deviation,
+      docker: launchPlans.docker,
     })
     .from(launchPlans)
     .innerJoin(sessions, eq(sessions.id, launchPlans.sessionId))
@@ -167,6 +169,7 @@ export async function takeOpenLaunchPlan(
       plan.deviation === null
         ? null
         : isolationDeviationSchema.parse(plan.deviation),
+    docker: plan.docker,
   };
 }
 

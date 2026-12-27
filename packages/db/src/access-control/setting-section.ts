@@ -15,6 +15,7 @@ import { requestAuditOf } from "./request-audit.ts";
 import {
   createPostgresAuditSlackTextSetting,
   createPostgresChannelReadingSetting,
+  createPostgresNewAgentPackagesSetting,
   createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
   createPostgresWebFetchPreflightSetting,
@@ -85,6 +86,16 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
           await createPostgresPublicWebReadSetting(tx).setPublicWebRead({
             ...by,
             enabled: after.public_web_read,
+          }),
+        ),
+      );
+    }
+    if (any("new_agent_packages")) {
+      receipts.push(
+        written(
+          await createPostgresNewAgentPackagesSetting(tx).setNewAgentPackages({
+            ...by,
+            enabled: after.new_agent_packages,
           }),
         ),
       );

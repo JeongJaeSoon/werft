@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_MODEL_CALL_LIMIT,
   type ConversationId,
   conversationCallIdSchema,
   conversationCallKeySchema,
@@ -267,12 +268,7 @@ const callCount = async () =>
     .length;
 
 const costOnly = (agentId: string) =>
-  saveBudgetLimit(
-    db,
-    WORKSPACE,
-    { kind: "agent", agentId },
-    { costUsd: 1, tokens: null },
-  );
+  saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, { costUsd: 1 });
 
 describe("a conversation call and a model of unknown price, by account and month", () => {
   test("an account with only a cost limit: a call for a model nothing prices is refused, with nothing held", async () => {
@@ -871,10 +867,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     });
     if (permit.outcome !== "issued") throw new Error(permit.outcome);
     const held: unknown[] = [];
-    const call = async () => {
+    const call = async (waitsForBudget = false) => {
       const exchangeId = randomUUID();
       const callId = conversationCallIdSchema.parse(randomUUID());
       const granted = await store().authorizeTurnCallAtomic({
+        ...(waitsForBudget ? { waitsForBudget } : {}),
         tokenHash: hashConversationCallToken(token),
         exchangeId,
         callId,
@@ -919,7 +916,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, UNPRICED);
     expect(await turn.call()).toMatchObject({
@@ -951,7 +948,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
@@ -1034,7 +1031,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 0.000001, tokens: null },
+      { costUsd: 0.000001 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     expect(await turn.call()).toMatchObject({
@@ -1058,6 +1055,266 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       unknownPriceToo: false,
       refusedReserveCostUsd: RESERVE_COST,
       refusedBudgetLeftUsd: 0.000001,
+    });
+  });
+
+  describe("while other calls hold what a turn's call needs of the budget", () => {
+    // Room for one PRICED call's reserve, not two.
+    async function heldByAnother() {
+      const { agentId, conversationId } = await agentOf();
+      await saveBudgetLimit(
+        db,
+        WORKSPACE,
+        { kind: "agent", agentId },
+        { costUsd: 0.1 },
+      );
+      const turnOf = () => permitOf(agentId, conversationId, PRICED);
+      const other = await (await turnOf()).call();
+      expect(other.outcome).toBe("ok");
+      const settleOther = () => {
+        const answer = usageOf(PRICED, 900);
+        return store().settleAtomic({
+          ...other.ids,
+          usage: answer,
+          priceFor: (row) =>
+            priceSettledUsage(answer, row.requestModel, row.network),
+        });
+      };
+      return { turn: await turnOf(), turnOf, settleOther };
+    }
+    const permitRow = async (turnId: string) => {
+      const [row] = await db
+        .select({
+          refusal: conversationTurnPermits.refusal,
+          refusedBy: conversationTurnPermits.refusedBy,
+          held: conversationTurnPermits.refusedBudgetHeld,
+          cost: conversationTurnPermits.refusedReserveCostUsd,
+          calls: conversationTurnPermits.calls,
+        })
+        .from(conversationTurnPermits)
+        .where(eq(conversationTurnPermits.turnId, turnId as never));
+      return row;
+    };
+    const AMOUNTS = {
+      reserveUsd: RESERVE_COST,
+      spentUsd: 0,
+      heldUsd: RESERVE_COST,
+      limitUsd: 0.1,
+    };
+
+    test("one that waits is told so with nothing held, and is granted once that call ends, no refusal left on its turn", async () => {
+      const { turn, settleOther } = await heldByAnother();
+      for (let asked = 0; asked < 2; asked++) {
+        expect(await turn.call(true)).toMatchObject({
+          outcome: "budget_held",
+          turnId: turn.turnId,
+        });
+      }
+      expect(await callCount()).toBe(1);
+      expect(await db.select().from(budgetReservations)).toHaveLength(1);
+      // A turn that ends meanwhile ends on this.
+      expect(await permitRow(turn.turnId)).toEqual({
+        refusal: "budget",
+        refusedBy: "budget",
+        held: true,
+        cost: RESERVE_COST,
+        calls: 0,
+      });
+      await settleOther();
+      expect((await turn.call(true)).outcome).toBe("ok");
+      expect(await permitRow(turn.turnId)).toEqual({
+        refusal: null,
+        refusedBy: null,
+        held: null,
+        cost: null,
+        calls: 1,
+      });
+    });
+
+    test("one that does not wait, or waits no longer, is refused with what each amount was, and its turn keeps that it was held", async () => {
+      const { turn } = await heldByAnother();
+      expect(await turn.call()).toMatchObject({
+        outcome: "refused",
+        by: "budget",
+        held: true,
+        amounts: AMOUNTS,
+      });
+      expect(await permitRow(turn.turnId)).toMatchObject({
+        refusal: "budget",
+        held: true,
+        cost: RESERVE_COST,
+      });
+    });
+
+    test("three turns waiting on one budget all get their call in turn, and spent and held never reach it", async () => {
+      const { turn, turnOf, settleOther } = await heldByAnother();
+      const waiting = [turn, await turnOf(), await turnOf()];
+      const reached = async () => {
+        const [account] = await db.select().from(budgetAccounts);
+        return (account?.spentCostUsd ?? 0) + (account?.reservedCostUsd ?? 0);
+      };
+      await settleOther();
+      while (waiting.length > 0) {
+        const asked = await Promise.all(waiting.map((one) => one.call(true)));
+        expect(await reached()).toBeLessThan(0.1);
+        const granted = asked.filter((one) => one.outcome === "ok");
+        expect(granted).toHaveLength(1);
+        expect(
+          asked.filter((one) => one.outcome === "budget_held"),
+        ).toHaveLength(waiting.length - 1);
+        waiting.splice(
+          asked.findIndex((one) => one.outcome === "ok"),
+          1,
+        );
+        const answer = usageOf(PRICED, 900);
+        for (const one of granted) {
+          await store().settleAtomic({
+            ...one.ids,
+            usage: answer,
+            priceFor: (row) =>
+              priceSettledUsage(answer, row.requestModel, row.network),
+          });
+        }
+      }
+      expect(await callCount()).toBe(4);
+    });
+
+    test("one no other call's end would let through is refused at once though it waits", async () => {
+      const { agentId, conversationId } = await agentOf();
+      await saveBudgetLimit(
+        db,
+        WORKSPACE,
+        { kind: "agent", agentId },
+        { costUsd: 0.01 },
+      );
+      const turn = await permitOf(agentId, conversationId, PRICED);
+      const answer = await turn.call(true);
+      expect(answer).toMatchObject({ outcome: "refused", by: "budget" });
+      expect(answer).not.toHaveProperty("held");
+      expect(await permitRow(turn.turnId)).toMatchObject({ held: null });
+    });
+
+    test("one the month's calls of unknown price refuse too is refused at once though it waits: no other call's end would let it through", async () => {
+      const { agentId, conversationId } = await agentOf();
+      const owner = { kind: "agent", agentId } as const;
+      await saveBudgetLimit(db, WORKSPACE, owner, { costUsd: 0.1 });
+      const before = await (
+        await permitOf(agentId, conversationId, PRICED)
+      ).call();
+      const answer = usageOf(UNPRICED, 900);
+      await store().settleAtomic({
+        ...before.ids,
+        usage: answer,
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
+      });
+      await reserveBudgetIn(db, {
+        callId: randomUUID(),
+        workspaceId: WORKSPACE,
+        choice: { rootKind: "key", owner },
+        reserve: { costUsd: 0.09, tokens: 0 },
+        unmetered: false,
+      });
+      const turn = await permitOf(agentId, conversationId, PRICED);
+      expect(await turn.call(true)).toMatchObject({
+        outcome: "refused",
+        held: true,
+      });
+    });
+
+    describe("in a seat of the conversation runtimes", () => {
+      /** A runtime that is there and runs `turnsAtOnce`. */
+      const runtimeOf = (turnsAtOnce: number) =>
+        client.query(
+          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+             enrolled_via, runtime_id, turns_at_once, reported_at)
+           VALUES (gen_random_uuid(), $1, decode(md5($1), 'hex'), 'enrolled',
+             'socket', gen_random_uuid(), $2, now())`,
+          [`runtime-${randomUUID()}`, turnsAtOnce],
+        );
+      /** The turn is leased by a runtime: it holds a seat until its end. */
+      const seat = async <T extends { turnId: string }>(turn: T) => {
+        await client.query(
+          `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+             topic_id, state, take_by, take_ms, lease_id, runtime_id,
+             lease_expires_at)
+           VALUES ($1, gen_random_uuid(), 1, gen_random_uuid(), 'leased', now(),
+             0, gen_random_uuid(), gen_random_uuid(), now() + interval '3 minutes')`,
+          [turn.turnId],
+        );
+        return turn;
+      };
+      const waits = { outcome: "budget_held" };
+      const refusedAtOnce = { outcome: "refused", by: "budget", held: true };
+
+      test("one turn of an agent waits at a time: the next is refused at once as held, and waits once the first has its call", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf, settleOther } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        for (let asked = 0; asked < 2; asked++) {
+          expect(await next.call(true)).toMatchObject(refusedAtOnce);
+          // The one that waits keeps its seat however often it asks.
+          expect(await turn.call(true)).toMatchObject(waits);
+        }
+        expect(await permitRow(next.turnId)).toMatchObject({
+          refusal: "budget",
+          held: true,
+        });
+        await settleOther();
+        expect((await turn.call(true)).outcome).toBe("ok");
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test("one that waits no longer gives its place in the wait to the agent's next turn", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        expect(await turn.call(false)).toMatchObject(refusedAtOnce);
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test("so does one refused for its turn's own number of calls", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        await client.query(
+          "UPDATE conversation_turn_permits SET calls = $1 WHERE turn_id = $2",
+          [CONVERSATION_TURN_MODEL_CALL_LIMIT, turn.turnId],
+        );
+        expect((await turn.call(true)).outcome).toBe("turn_limited");
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test.each([
+        ["8 turns at once: two agents' turns wait", [8], 2],
+        ["two runtimes of 8: four", [8, 8], 4],
+        ["3 turns at once: one", [3], 1],
+        ["no runtime that says how many: one", [], 1],
+      ] as const)(
+        "a quarter of all the seats, and at least one, %s, and one more is refused at once until a waiting turn's lease ends",
+        async (_, runtimes, room) => {
+          for (const turnsAtOnce of runtimes) await runtimeOf(turnsAtOnce);
+          const waiting: string[] = [];
+          for (let i = 0; i < room; i++) {
+            const turn = await seat((await heldByAnother()).turn);
+            expect(await turn.call(true)).toMatchObject(waits);
+            waiting.push(turn.turnId);
+          }
+          const more = await seat((await heldByAnother()).turn);
+          expect(await more.call(true)).toMatchObject(refusedAtOnce);
+          await client.query(
+            "UPDATE conversation_turn_queue SET lease_expires_at = now() - interval '1 second' WHERE turn_id = $1",
+            [waiting[0]],
+          );
+          expect(await more.call(true)).toMatchObject(waits);
+        },
+      );
     });
   });
 
@@ -1119,7 +1376,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     const granted = await turn.call();
@@ -1149,7 +1406,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 5, tokens: null },
+      { costUsd: 5 },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
     for (let n = 0; n < 3; n++) {
@@ -1214,8 +1471,13 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
       expect(result).toMatchObject(expected);
       if (result.outcome === "refused") {
         // Exactly the reasons expected: no `by` or `alsoBy` beside them.
-        const { accountId: _, ...reasons } = result;
+        const { accountId: _, amounts, ...reasons } = result;
         expect<unknown>(reasons).toEqual(expected);
+        expect(amounts).toEqual(
+          limitAdmits
+            ? undefined
+            : { reserveUsd: 2, spentUsd: 0, heldUsd: 0, limitUsd: 1 },
+        );
       }
       expect(asked).toHaveLength(1);
       expect(asked[0]).toEqual(expect.any(String));

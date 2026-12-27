@@ -1,8 +1,9 @@
 import {
   type AuditedConversationTurn,
-  type AuditReadRequest,
+  type ConversationAuditReadRequest,
   type ConversationAuditReadResponse,
   type ConversationInputId,
+  type ConversationTopicId,
   type ConversationTurnBodyState,
   type ConversationTurnChannelReads,
   type ConversationTurnId,
@@ -10,6 +11,7 @@ import {
   INITIATOR_ROOT_KINDS,
   type ListConversationTurnsQuery,
   type ListConversationTurnsResponse,
+  type NamedPerson,
   type ReadConversationTurnResponse,
   slackMessageUrl,
   type TaskProposalView,
@@ -69,7 +71,12 @@ export interface ConversationTurnListStore {
     rootKinds: readonly string[] | null;
     cursor: string | undefined;
     limit: number;
-  }): Promise<{ items: StoredConversationTurn[]; nextCursor: string | null }>;
+  }): Promise<{
+    items: StoredConversationTurn[];
+    nextCursor: string | null;
+    /** Those the items' requesters name, of this workspace. */
+    people: NamedPerson[];
+  }>;
   /** A turn of the agent's list by id, whoever may see it; null for any other. */
   turn(input: {
     workspaceId: string;
@@ -85,12 +92,14 @@ export interface ConversationTurnListStore {
     answer: string | null;
   }>;
   /**
-   * One conversation's turns for an audit read, newest first, each as `turn`
-   * reads it; null for a conversation the workspace does not hold.
+   * The turns of one topic of a conversation, or those in none (null), for an
+   * audit read, newest first, each as `turn` reads it; null for a conversation
+   * the workspace does not hold.
    */
   conversationPage(input: {
     workspaceId: string;
     conversationId: string;
+    topicId: ConversationTopicId | null;
     cursor: string | undefined;
     limit: number;
   }): Promise<{
@@ -152,10 +161,13 @@ export function createConversationTurnListService(deps: {
       query: ListConversationTurnsQuery,
     ): Promise<ListConversationTurnsResponse> {
       await readAgent(caller, agentId);
+      const viewer = await conversationViewerFor(authorization, caller, [
+        agentId,
+      ]);
       const page = await store.page({
         workspaceId: caller.ownerId,
         agentId,
-        viewer: await conversationViewerFor(authorization, caller, [agentId]),
+        viewer,
         rootKinds:
           query.initiator === undefined
             ? null
@@ -163,7 +175,11 @@ export function createConversationTurnListService(deps: {
         cursor: query.cursor,
         limit: query.limit,
       });
-      return { items: page.items.map(shown), next_cursor: page.nextCursor };
+      return {
+        items: page.items.map(shown),
+        next_cursor: page.nextCursor,
+        people: viewer.guest === undefined ? page.people : [],
+      };
     },
 
     async readConversationTurn(
@@ -206,16 +222,16 @@ export function createConversationTurnListService(deps: {
     },
 
     /**
-     * The primary owner's read of one conversation with its text, a page of
-     * turns at a time, whoever's it is. It reads only, and each page is its
-     * own recorded decision.
+     * The primary owner's read of one thread or topic with its text, a page
+     * of turns at a time, whoever's it is, hidden or not. It reads only, and
+     * each page is its own recorded decision.
      */
     async auditReadConversation(
       caller: Caller,
       conversationId: string,
-      request: AuditReadRequest,
+      request: ConversationAuditReadRequest,
     ): Promise<ConversationAuditReadResponse> {
-      const { cursor, limit, ...reason } = request;
+      const { cursor, limit, topic_id: topicId, ...reason } = request;
       await requirePermitted(
         authorization,
         { ...caller, subject: { ...caller.subject, ...reason } },
@@ -225,6 +241,7 @@ export function createConversationTurnListService(deps: {
       const page = await store.conversationPage({
         workspaceId: caller.ownerId,
         conversationId,
+        topicId,
         cursor,
         limit,
       });

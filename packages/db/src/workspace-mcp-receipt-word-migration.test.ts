@@ -20,7 +20,6 @@ import type { Database } from "./queries.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
-// By name: db:restack renumbers the migration and not this file.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_agent_workspace_mcp_receipt_word"),

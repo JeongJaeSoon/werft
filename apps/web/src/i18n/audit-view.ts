@@ -20,7 +20,7 @@ export const auditViewKo = {
   "auditView.other": "다른 사람 찾기",
   "auditView.targets": "대상",
   "auditView.targetsHint":
-    "{name} 님의 개인 대화, 비공개 채널 대화, 공유 범위 밖 세션입니다. 제목과 글은 여기에 나오지 않습니다.",
+    "{name} 님의 개인 대화, 비공개 채널 대화, 공유 범위 밖 세션, 숨긴 대화입니다. 제목과 글은 여기에 나오지 않습니다.",
   "auditView.none": "이 사람에게는 열람할 비공개 대화가 없습니다.",
   "auditView.kind.dm": "개인 대화",
   "auditView.kind.channel": "비공개 채널 대화",
@@ -30,6 +30,8 @@ export const auditViewKo = {
   "auditView.column.last": "마지막 활동",
   "auditView.column.status": "상태",
   "auditView.frozen": "얼림",
+  "auditView.rowHidden": "숨김",
+  "auditView.hideOf": "{kind} 숨기기",
   "auditView.read": "열람",
   "auditView.readOf": "{kind} 열람",
   "auditView.more": "더 보기",
@@ -78,6 +80,11 @@ export const auditViewKo = {
   "auditView.toolResult": "결과",
   "auditView.toolFailed": "결과 (오류)",
   "auditView.toolNotRun": "실행하지 않음",
+  "auditView.toolPersonal": "개인 연결로 받은 결과라 보이지 않습니다.",
+  "auditView.toolMayHold":
+    "개인 연결로 받은 자료가 들어 있을 수 있어 가렸습니다.",
+  "auditView.toolUnrecorded":
+    "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
   "auditView.toolWithheld":
     "Slack에서 지운 지시의 턴이라 도구 이름만 보입니다.",
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
@@ -115,7 +122,7 @@ export const auditViewEn = {
   "auditView.other": "Find someone else",
   "auditView.targets": "Targets",
   "auditView.targetsHint":
-    "{name}'s direct conversations, private-channel conversations and sessions outside their sharing. No titles or text appear here.",
+    "{name}'s direct conversations, private-channel conversations, sessions outside their sharing and hidden conversations. No titles or text appear here.",
   "auditView.none": "This person has no private chats to review.",
   "auditView.kind.dm": "Direct conversation",
   "auditView.kind.channel": "Private-channel conversation",
@@ -125,6 +132,8 @@ export const auditViewEn = {
   "auditView.column.last": "Last activity",
   "auditView.column.status": "Status",
   "auditView.frozen": "Frozen",
+  "auditView.rowHidden": "Hidden",
+  "auditView.hideOf": "Hide {kind}",
   "auditView.read": "Read",
   "auditView.readOf": "Read {kind}",
   "auditView.more": "Show more",
@@ -174,6 +183,12 @@ export const auditViewEn = {
   "auditView.toolResult": "Result",
   "auditView.toolFailed": "Result (error)",
   "auditView.toolNotRun": "Did not run",
+  "auditView.toolPersonal":
+    "Not shown, because it came through a person's own connection.",
+  "auditView.toolMayHold":
+    "Hidden, because it may hold what came through a person's own connection.",
+  "auditView.toolUnrecorded":
+    "Not shown, because there is no record of which connection it came through.",
   "auditView.toolWithheld":
     "The instruction of this turn was deleted in Slack, so only tool names show.",
   "auditView.toolTruncated":
@@ -212,9 +227,9 @@ export const auditViewJa = {
   "auditView.other": "ほかの人を探す",
   "auditView.targets": "対象",
   "auditView.targetsHint":
-    "{name} さんの個人の会話、非公開チャンネルの会話、共有範囲外のセッションです。タイトルと本文はここには表示されません。",
+    "{name} さんの1対1の会話、非公開チャンネルの会話、共有範囲外のセッション、非表示の会話です。タイトルと本文はここには表示されません。",
   "auditView.none": "この人には、閲覧できる非公開の会話がありません。",
-  "auditView.kind.dm": "個人の会話",
+  "auditView.kind.dm": "1対1の会話",
   "auditView.kind.channel": "非公開チャンネルの会話",
   "auditView.kind.session": "セッション",
   "auditView.column.kind": "種類",
@@ -222,6 +237,8 @@ export const auditViewJa = {
   "auditView.column.last": "最後の活動",
   "auditView.column.status": "状態",
   "auditView.frozen": "凍結",
+  "auditView.rowHidden": "非表示",
+  "auditView.hideOf": "{kind} を非表示にする",
   "auditView.read": "閲覧",
   "auditView.readOf": "{kind} を閲覧",
   "auditView.more": "さらに表示",
@@ -272,6 +289,11 @@ export const auditViewJa = {
   "auditView.toolResult": "結果",
   "auditView.toolFailed": "結果（エラー）",
   "auditView.toolNotRun": "実行されていません",
+  "auditView.toolPersonal": "個人の接続で受け取った結果のため表示されません。",
+  "auditView.toolMayHold":
+    "個人の接続で受け取った内容が含まれている可能性があるため、隠しています。",
+  "auditView.toolUnrecorded":
+    "どの接続で受け取った結果か記録がないため表示されません。",
   "auditView.toolWithheld":
     "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",

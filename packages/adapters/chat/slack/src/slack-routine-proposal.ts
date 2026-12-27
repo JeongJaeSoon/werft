@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   DEFAULT_USER_LOCALE,
   type LookAroundSourceKind,
   type RoutineSchedule,
@@ -11,6 +12,7 @@ import type {
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
+import { slackMadeFromSearchLine } from "./slack-channels-read-line.ts";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -32,6 +34,13 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
+  /** The channels a search found what it was written from in. */
+  foundBySearch?: AnswerChannelsRead;
+  /**
+   * Members alone read the card: it says which places cannot be read, and why.
+   * Else it says only that there are some.
+   */
+  saysWhy?: boolean;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -48,6 +57,8 @@ export function slackRoutineDraftOf(
     counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
     runTokenMax: card.run_token_max,
     sources: card.sources,
+    ...(card.found_by_search && { foundBySearch: card.found_by_search }),
+    saysWhy: card.says_why === true,
   };
 }
 
@@ -84,7 +95,16 @@ const COPY: Readonly<
       noAskAgain: string;
       counts: string;
       runTokenMax: string;
+      // The lines that speak of runs, where the draft runs once.
+      onlyOnce: {
+        placeChannel: string;
+        placeThread: string;
+        noAskAgain: string;
+        runTokenMax: string;
+        lookAroundPlace: string;
+      };
       started: string;
+      ended: string;
       once: string;
       daily: string;
       weekdays: string;
@@ -100,12 +120,18 @@ const COPY: Readonly<
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
+        // Of the places the agent could not read as the draft was made: under
+        // the whole list, naming none; the rest each under its own.
+        someUnread: string;
+        lacksPermission: string;
+        turnedOff: string;
+        noneReadable: string;
       };
     }
   >
 > = {
   ko: {
-    title: "정해진 시간 실행 초안: {name}",
+    title: "루틴 초안: {name}",
     name: "이름",
     instructions: "할 일",
     schedule: "일정",
@@ -114,10 +140,18 @@ const COPY: Readonly<
     placeChannel: "이 채널에 회차마다 새 스레드",
     placeThread: "이 스레드에 이어 씀",
     noAskAgain: "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
-    counts:
-      "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
+    counts: "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
     runTokenMax: "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+    onlyOnce: {
+      placeChannel: "이 채널에 새 스레드",
+      placeThread: "이 스레드",
+      noAskAgain: "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
+      runTokenMax: "최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+      lookAroundPlace:
+        "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
+    },
     started: "켜짐",
+    ended: "에이전트가 삭제되어 이 루틴은 더 실행되지 않아요",
     once: "{date} {time} 한 번",
     daily: "매일 {time}",
     weekdays: "평일 {time}",
@@ -139,10 +173,18 @@ const COPY: Readonly<
         connector: "워크스페이스 MCP 서버 {name}",
         past_tasks: "이 에이전트의 지난 작업",
       },
+      someUnread:
+        "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+      lacksPermission:
+        "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
+      turnedOff:
+        "지금은 볼 수 없어요. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았어요",
+      noneReadable:
+        "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
     },
   },
   ja: {
-    title: "定期実行の下書き: {name}",
+    title: "ルーティンの下書き: {name}",
     name: "名前",
     instructions: "やること",
     schedule: "スケジュール",
@@ -152,10 +194,20 @@ const COPY: Readonly<
     placeThread: "このスレッドに続けて書く",
     noAskAgain: "開始すると、停止するまで実行のたびに確認しません",
     counts:
-      "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回（これを開始した場合）",
+      "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回（これを開始した場合）",
     runTokenMax:
       "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+    onlyOnce: {
+      placeChannel: "このチャンネルに新しいスレッド",
+      placeThread: "このスレッド",
+      noAskAgain: "開始すると、決めた時刻に確認せず1回だけ実行します",
+      runTokenMax:
+        "最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+      lookAroundPlace:
+        "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
+    },
     started: "開始済み",
+    ended: "エージェントが削除されたため、このルーティンはもう実行されません",
     once: "{date} {time} に1回",
     daily: "毎日 {time}",
     weekdays: "平日 {time}",
@@ -177,10 +229,18 @@ const COPY: Readonly<
         connector: "ワークスペースの MCP サーバー {name}",
         past_tasks: "このエージェントの過去の作業",
       },
+      someUnread:
+        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+      lacksPermission:
+        "いまは確認できません。GitHub App に読み取り権限がありません: {permissions}",
+      turnedOff:
+        "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません",
+      noneReadable:
+        "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
     },
   },
   en: {
-    title: "Scheduled run draft: {name}",
+    title: "Routine draft: {name}",
     name: "Name",
     instructions: "Task",
     schedule: "Schedule",
@@ -190,11 +250,21 @@ const COPY: Readonly<
     placeThread: "This thread, each run",
     noAskAgain:
       "Once started, it runs each time without asking again until it is paused",
-    counts:
-      "This agent would have {on} scheduled runs on, about {runs} runs a day",
+    counts: "This agent would have {on} routines on, about {runs} runs a day",
     runTokenMax:
       "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
+    onlyOnce: {
+      placeChannel: "A new thread in this channel",
+      placeThread: "This thread",
+      noAskAgain:
+        "Once started, it runs one time at the set time, without asking again",
+      runTokenMax:
+        "Up to {tokens} tokens. Past that, it finishes its turn and stops",
+      lookAroundPlace:
+        "A new post in this channel, not this thread, only when it finds work worth doing",
+    },
     started: "Started",
+    ended: "The agent was deleted, so this routine no longer runs",
     once: "Once on {date} at {time}",
     daily: "Every day at {time}",
     weekdays: "Weekdays at {time}",
@@ -216,6 +286,14 @@ const COPY: Readonly<
         connector: "Workspace MCP server {name}",
         past_tasks: "This agent's past tasks",
       },
+      someUnread:
+        "Some places cannot be read now. Once started, its runs in the console show which ones",
+      lacksPermission:
+        "It cannot be read now. The GitHub App lacks read permission: {permissions}",
+      turnedOff:
+        'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it',
+      noneReadable:
+        "None of these places can be read now. If you start it like this, it will find nothing",
     },
   },
 };
@@ -237,34 +315,36 @@ function weekdayNames(days: readonly number[], locale: UserLocale): string {
     .join(COPY[locale].daySeparator);
 }
 
-/** A schedule in a person's words, its times as the routine's zone reads them. */
+/**
+ * A schedule in a person's words, its times as the routine's zone reads them,
+ * `HH:MM` or as `clock` writes that.
+ */
 export function routineScheduleWords(
   schedule: RoutineSchedule,
   locale: UserLocale,
+  clock: (time: string) => string = (time) => time,
 ): string {
   const copy = COPY[locale];
+  const time = clock(schedule.time);
   switch (schedule.kind) {
     case "once":
-      return fill(copy.once, { date: schedule.date, time: schedule.time });
+      return fill(copy.once, { date: schedule.date, time });
     case "daily":
-      return fill(copy.daily, { time: schedule.time });
+      return fill(copy.daily, { time });
     case "weekdays":
-      return fill(copy.weekdays, { time: schedule.time });
+      return fill(copy.weekdays, { time });
     case "weekly":
       return fill(copy.weekly, {
         days: weekdayNames(schedule.days, locale),
-        time: schedule.time,
+        time,
       });
     case "monthly":
-      return fill(copy.monthly, {
-        day: String(schedule.day),
-        time: schedule.time,
-      });
+      return fill(copy.monthly, { day: String(schedule.day), time });
     case "every_hours":
       return fill(copy.everyHours, {
         hours: String(schedule.hours),
         date: schedule.date,
-        time: schedule.time,
+        time,
       });
   }
 }
@@ -292,9 +372,17 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
+const unreadNow = (
+  source: DraftSource,
+): source is DraftSource & {
+  unread: NonNullable<Extract<DraftSource, { name: string }>["unread"]>;
+} => "unread" in source && source.unread !== undefined;
+
 /**
- * What every form of the card says: the agent's words, then the draft. All
- * of it plain text, so nothing the model wrote mentions anyone or links.
+ * What every form of the card says: the agent's words, then the draft, as
+ * plain text, so nothing the model wrote mentions anyone or links. Where a
+ * search found it is the server's own line, its channels linked.
  */
 function draftBlocks(
   locale: UserLocale,
@@ -302,18 +390,20 @@ function draftBlocks(
   draft: SlackRoutineDraft,
 ): unknown[] {
   const copy = COPY[locale];
-  const { lookAround } = copy;
+  const { lookAround, onlyOnce } = copy;
+  const once = draft.schedule.kind === "once";
+  const runs = once ? onlyOnce : copy;
   const tokens = new Intl.NumberFormat(locale);
   const lines = [
     ...(draft.sources === undefined ? [] : [lookAround.readsOnly]),
-    copy.noAskAgain,
+    runs.noAskAgain,
     fill(copy.counts, {
       on: tokens.format(draft.counts.on),
       runs: tokens.format(draft.counts.runsWithinDay),
     }),
     ...(draft.runTokenMax === null
       ? []
-      : [fill(copy.runTokenMax, { tokens: tokens.format(draft.runTokenMax) })]),
+      : [fill(runs.runTokenMax, { tokens: tokens.format(draft.runTokenMax) })]),
   ];
   return [
     { type: "section", text: plain(text) },
@@ -329,9 +419,12 @@ function draftBlocks(
         draft.sources === undefined
           ? field(
               copy.place,
-              draft.threadTs === null ? copy.placeChannel : copy.placeThread,
+              draft.threadTs === null ? runs.placeChannel : runs.placeThread,
             )
-          : field(lookAround.place, lookAround.placeChannel),
+          : field(
+              lookAround.place,
+              once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
+            ),
       ],
     },
     ...(draft.sources === undefined
@@ -342,17 +435,51 @@ function draftBlocks(
             text: plain(
               [
                 lookAround.sources,
-                ...draft.sources.map((source) =>
-                  fill(lookAround.source[source.kind], { ...source }),
-                ),
+                ...draft.sources.flatMap((source) => {
+                  const named = fill(lookAround.source[source.kind], {
+                    name: "name" in source ? source.name : "",
+                  });
+                  if (draft.saysWhy !== true || !unreadNow(source)) {
+                    return [named];
+                  }
+                  return [
+                    named,
+                    `  ↳ ${
+                      source.unread === "turned_off"
+                        ? lookAround.turnedOff
+                        : fill(lookAround.lacksPermission, {
+                            permissions: source.unread.lacks.join(", "),
+                          })
+                    }`,
+                  ];
+                }),
+                ...(draft.saysWhy === true && draft.sources.every(unreadNow)
+                  ? [lookAround.noneReadable]
+                  : []),
               ].join("\n"),
             ),
           },
+          ...(draft.saysWhy !== true && draft.sources.some(unreadNow)
+            ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
+            : []),
         ]),
     {
       type: "section",
       text: plain(`${copy.instructions}\n${draft.instructions}`),
     },
+    ...(draft.foundBySearch === undefined
+      ? []
+      : [
+          {
+            type: "context",
+            elements: [
+              {
+                type: "mrkdwn",
+                text: slackMadeFromSearchLine(draft.foundBySearch, locale),
+              },
+            ],
+          },
+        ]),
     { type: "context", elements: lines.map((line) => plain(line)) },
   ];
 }
@@ -393,23 +520,27 @@ export function slackRoutineProposalMessage(input: {
   };
 }
 
+type OverCard = { locale: UserLocale; text: string; draft: SlackRoutineDraft };
+
+/** The draft, and a last line of how it ended in the place of [Start]. */
+const overMessage = (
+  input: OverCard,
+  how: string,
+): { text: string; blocks: unknown[] } => ({
+  text: fallbackOf(input.locale, input.draft),
+  blocks: [
+    ...draftBlocks(input.locale, input.text, input.draft),
+    { type: "context", elements: [plain(how)] },
+  ],
+});
+
 /** The same card once its time to start passed: the draft, and no [Start]. */
-export function slackExpiredRoutineProposalMessage(input: {
-  locale: UserLocale;
-  text: string;
-  draft: SlackRoutineDraft;
-}): { text: string; blocks: unknown[] } {
-  return {
-    text: fallbackOf(input.locale, input.draft),
-    blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
-      {
-        type: "context",
-        elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
-      },
-    ],
-  };
-}
+export const slackExpiredRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, SLACK_NOTICE_MESSAGES[input.locale].proposalExpired);
+
+/** The same card once the routine ended with its deleted agent. */
+export const slackEndedRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, COPY[input.locale].ended);
 
 /**
  * The same card once someone turned the routine on: the draft, and one line

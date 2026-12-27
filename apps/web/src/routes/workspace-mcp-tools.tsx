@@ -284,6 +284,11 @@ export function WorkspaceMcpTools({
                               {tool.description}
                             </Text>
                           ) : null}
+                          {tool.agent_account_only ? (
+                            <Badge variant="gray">
+                              {t("workspaceMcp.toolRules.agentAccountOnly")}
+                            </Badge>
+                          ) : null}
                         </div>
                       </TableCell>
                       <TableCell

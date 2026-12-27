@@ -179,7 +179,7 @@ describe("judging a repository skill's version", () => {
     expect(scanned).toEqual([]);
   });
 
-  test("a secret blocks, by the scanner's rule and the file, never the value", async () => {
+  test("a secret blocks, by the scanner's rule, the file and the line, never the value", async () => {
     const { judge } = setup({
       findings: [
         { rule: "aws-access-token", path: "skills/pdf/a.md", line: 3 },
@@ -197,7 +197,11 @@ describe("judging a repository skill's version", () => {
       blocks: [
         {
           rule: "secret",
-          paths: ["skills/pdf/a.md", "skills/pdf/SKILL.md"],
+          paths: [
+            "skills/pdf/a.md:3",
+            "skills/pdf/a.md:9",
+            "skills/pdf/SKILL.md:1",
+          ],
           samples: ["aws-access-token", "generic-api-key"],
         },
       ],

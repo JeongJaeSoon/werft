@@ -34,7 +34,7 @@ export const workspaceKo = {
   "workspace.channelSearchHint":
     "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
   "workspace.channelSearchApproval":
-    "이 기능 전에 설치한 Slack 앱은 다시 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
+    "검색 권한이 없는 Slack 앱은 켠 뒤에 앱마다 한 번 더 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
   "workspace.channelSearchSaved": "Slack 채널 검색을 저장했습니다.",
   "workspace.switchOn": "켜짐",
   "workspace.switchOff": "꺼짐",
@@ -81,15 +81,13 @@ export const workspaceKo = {
   "workspace.slackApps": "자동으로 만든 Slack 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsHint":
-    "여기서는 앱의 상태만 봅니다. 에이전트 앱의 설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다.",
-  "workspace.slackAppsNoSecret": "비밀값 없음",
+    "여기서는 상태만 봅니다. 설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다.",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
   "workspace.slackAppsApp": "앱",
   "workspace.slackAppsAgent": "에이전트",
   "workspace.slackAppsState": "상태",
   "workspace.slackAppsUpdated": "갱신",
   "workspace.slackAppsMore": "자세히",
-  "workspace.slackAppsLinkApp": "계정 연결 앱",
   "workspace.slackAppsAgentApp": "{name} 앱",
   "workspace.slackAppsNoId": "앱 ID 없음",
   "workspace.slackAppsNoAgent": "없음",
@@ -97,7 +95,6 @@ export const workspaceKo = {
   "workspace.slackAppsNotInstalled": "설치 전",
   "workspace.slackAppsCreating": "만드는 중",
   "workspace.slackAppsDeleting": "삭제 중",
-  "workspace.slackAppsSignIn": "Sign in with Slack",
   "workspace.tokenSubmit": "등록",
   "workspace.tokenStepPaste":
     "만들어진 두 값 중 Refresh Token(xoxe-1-로 시작)을 복사해 아래에 붙여 넣습니다. Access Token이 아닙니다.",
@@ -267,7 +264,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelSearchHint":
     "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
   "workspace.channelSearchApproval":
-    "A Slack app installed before this feature searches once it is approved again. Everything else works as before until then.",
+    "Once this is on, each Slack app without the search permission must be approved one more time before it searches. Everything else works as before until then.",
   "workspace.channelSearchSaved": "Saved Slack channel search.",
   "workspace.switchOn": "On",
   "workspace.switchOff": "Off",
@@ -316,14 +313,12 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsList": "Apps",
   "workspace.slackAppsHint":
     "This page only shows each app's state. Install, disconnect and delete an agent app in that agent's Slack tab.",
-  "workspace.slackAppsNoSecret": "No secret",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
   "workspace.slackAppsApp": "App",
   "workspace.slackAppsAgent": "Agent",
   "workspace.slackAppsState": "Status",
   "workspace.slackAppsUpdated": "Updated",
   "workspace.slackAppsMore": "Details",
-  "workspace.slackAppsLinkApp": "Account linking app",
   "workspace.slackAppsAgentApp": "{name} app",
   "workspace.slackAppsNoId": "No app ID",
   "workspace.slackAppsNoAgent": "None",
@@ -331,7 +326,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsNotInstalled": "Not installed",
   "workspace.slackAppsCreating": "Creating",
   "workspace.slackAppsDeleting": "Deleting",
-  "workspace.slackAppsSignIn": "Sign in with Slack",
   "workspace.tokenSubmit": "Register",
   "workspace.tokenStepPaste":
     "Of the two values, copy the Refresh Token (starts with xoxe-1-) and paste it below. Not the Access Token.",
@@ -502,7 +496,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelSearchHint":
     "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
   "workspace.channelSearchApproval":
-    "この機能より前にインストールした Slack アプリは、再承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
+    "検索の権限がない Slack アプリは、オンにしたあとにアプリごとにもう一度承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
   "workspace.channelSearchSaved": "Slack チャンネルの検索を保存しました。",
   "workspace.switchOn": "オン",
   "workspace.switchOff": "オフ",
@@ -551,7 +545,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsList": "アプリ一覧",
   "workspace.slackAppsHint":
     "ここではアプリの状態だけを確認します。エージェントのアプリのインストール・連携解除・削除は、そのエージェントの Slack タブで行います。",
-  "workspace.slackAppsNoSecret": "シークレットなし",
   "workspace.slackAppsEmpty":
     "このコンソールが作った Slack アプリはまだありません。",
   "workspace.slackAppsApp": "アプリ",
@@ -559,7 +552,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsState": "状態",
   "workspace.slackAppsUpdated": "更新",
   "workspace.slackAppsMore": "詳細",
-  "workspace.slackAppsLinkApp": "アカウント連携アプリ",
   "workspace.slackAppsAgentApp": "{name} アプリ",
   "workspace.slackAppsNoId": "アプリ ID なし",
   "workspace.slackAppsNoAgent": "なし",
@@ -567,7 +559,6 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsNotInstalled": "未インストール",
   "workspace.slackAppsCreating": "作成中",
   "workspace.slackAppsDeleting": "削除中",
-  "workspace.slackAppsSignIn": "Sign in with Slack",
   "workspace.tokenSubmit": "登録",
   "workspace.tokenStepPaste":
     "表示された 2 つの値のうち Refresh Token(xoxe-1- で始まる)をコピーして下に貼り付けます。Access Token ではありません。",

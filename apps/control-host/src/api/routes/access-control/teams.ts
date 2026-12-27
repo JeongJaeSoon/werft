@@ -8,6 +8,7 @@ import {
   assignOwnerlessAgentAdminResponseSchema,
   createTeamRequestSchema,
   deleteTeamResponseSchema,
+  getManagingTeamReviewResponseSchema,
   getTeamResponseSchema,
   listAdministeredAgentsResponseSchema,
   listMyTeamsQuerySchema,
@@ -15,21 +16,25 @@ import {
   listOwnerlessAgentsResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
-  putTeamBudgetLimitRequestSchema,
-  putTeamBudgetLimitResponseSchema,
+  managingTeamChangePreviewSchema,
+  previewManagingTeamChangeQuerySchema,
+  reviewManagingTeamChangeRequestSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
-  teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
   teamIdParamsSchema,
   teamMemberParamsSchema,
   updateTeamRequestSchema,
 } from "@werft-ai/contracts";
-import type { AgentAdminService, TeamService } from "@werft-ai/platform";
+import type {
+  AgentAdminService,
+  ManagingTeamService,
+  TeamService,
+} from "@werft-ai/platform";
 import type { SlackChannelSearchService } from "../../../wiring/chat-slack.ts";
 import {
   type ApiRouter,
@@ -43,6 +48,7 @@ export function registerTeamRoutes(
   router: ApiRouter,
   teams: TeamService,
   agentAdmins: AgentAdminService,
+  managingTeams: ManagingTeamService,
   slackChannels: Pick<
     SlackChannelSearchService,
     "searchWorkspacePublicChannels"
@@ -157,38 +163,49 @@ export function registerTeamRoutes(
     return jsonWithSchema(context, teamChangeResponseSchema, changed);
   });
 
-  apiRoute(router, "getTeamBudgetLimit", async (context) => {
-    const params = requireParams(context, teamIdParamsSchema);
-    const read = await teams.getTeamBudgetLimit(
-      context.get("caller"),
-      params.team_id,
-    );
-    return jsonWithSchema(context, teamBudgetLimitResponseSchema, read);
-  });
-
-  apiRoute(router, "putTeamBudgetLimit", async (context) => {
-    const params = requireParams(context, teamIdParamsSchema);
-    const body = await parseJsonBody(context, putTeamBudgetLimitRequestSchema);
-    const saved = await teams.putTeamBudgetLimit(
-      context.get("caller"),
-      params.team_id,
-      body,
-    );
-    return jsonWithSchema(context, putTeamBudgetLimitResponseSchema, saved);
-  });
-
   apiRoute(router, "setAgentManagingTeam", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(
       context,
       setAgentManagingTeamRequestSchema,
     );
-    const changed = await agentAdmins.setManagingTeam(
+    const changed = await managingTeams.set(
       context.get("caller"),
       params.id,
-      body.team_id,
+      body,
     );
     return jsonWithSchema(context, setAgentManagingTeamResponseSchema, changed);
+  });
+
+  apiRoute(router, "previewAgentManagingTeamChange", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, previewManagingTeamChangeQuerySchema);
+    const preview = await managingTeams.preview(
+      context.get("caller"),
+      params.id,
+      query.team_id,
+    );
+    return jsonWithSchema(context, managingTeamChangePreviewSchema, preview);
+  });
+
+  apiRoute(router, "getAgentManagingTeamReview", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const review = await managingTeams.review(context.get("caller"), params.id);
+    return jsonWithSchema(context, getManagingTeamReviewResponseSchema, review);
+  });
+
+  apiRoute(router, "reviewAgentManagingTeamChange", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      reviewManagingTeamChangeRequestSchema,
+    );
+    const review = await managingTeams.markReviewed(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, getManagingTeamReviewResponseSchema, review);
   });
 
   apiRoute(router, "listAgentAdmins", async (context) => {

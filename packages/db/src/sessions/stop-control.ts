@@ -1,9 +1,20 @@
+import { randomUUID } from "node:crypto";
+import { TURN_CODE_CHANNEL_ARCHIVED_REASON } from "@werft-ai/contracts";
 import type {
   SessionStops,
   StopQueuedInput,
   StopQueuedResult,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  sql,
+} from "drizzle-orm";
 import { lockSessionWriter } from "../access-control/index.ts";
 import {
   OPEN_TURN_STATUSES,
@@ -11,19 +22,38 @@ import {
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { sessionStops, type sessions, turns } from "../schema.ts";
+import {
+  pendingRequests,
+  sessionStops,
+  type sessions,
+  turns,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { messageGoesOnFromSave } from "./cut-turn-wait.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
+import { interruptTurn } from "./interrupt-control.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
+import { cancelParkedRequests } from "./pending-requests.ts";
+import { insertSystemReceipt } from "./receipt-writes.ts";
 import {
   cancelQueuedInput,
   closeSessionRow,
   resumableFromStopped,
 } from "./recovery-control.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import { goOnFromSave } from "./saved-point.ts";
+import {
+  announceInputWaitEnded,
+  inputWaitBefore,
+  recordEvent,
+  recordStatus,
+  settleStatus,
+} from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
+import { turnInterruptPending } from "./turn-interrupts.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
 export const STOP_BEFORE_START = "stop_before_start";
@@ -33,6 +63,29 @@ export const STOP_BEFORE_START = "stop_before_start";
  * the work: their input taken back, not the session's work stopped.
  */
 export const OWN_INPUT_STOPPED_REASON = "own_input_stopped";
+
+/** How a turn a wait woke ends when the wait is turned off before it ran. */
+export const WAIT_TURNED_OFF_REASON = "wait_turned_off";
+
+/**
+ * Cancels the turns the wait woke in the session that have not started; no
+ * other's. Under the session's lock, which a turn is handed out under: one is
+ * cancelled here or runs, never both.
+ */
+export const cancelTurnsOfWait = (
+  tx: Database,
+  { waitId, ...at }: { sessionId: string; waitId: string; now: Date },
+) =>
+  cancelQueuedInput(tx, {
+    ...at,
+    terminalReason: WAIT_TURNED_OFF_REASON,
+    error: {
+      code: "CONTROL_SUPERSEDED",
+      message: "the wait that woke it was turned off before it ran",
+    },
+    inputOnly: true,
+    wokenBy: waitId,
+  });
 
 /**
  * Of the session's stops whose key is `keyPrefix` and then a Slack ts, the
@@ -67,15 +120,42 @@ export async function stopKeyedAfter(
   return row?.ts ?? null;
 }
 
+/** What hangs on a session's context outside of it. */
+export type ContextRestartParticipation = {
+  /**
+   * Ends what the session waited for, in the transaction of the restart, as
+   * of `now`: what comes in later wakes no turn of the context given up.
+   */
+  contextRestarted(
+    tx: Database,
+    restart: { sessionId: string; now: Date },
+  ): Promise<void>;
+};
+
 /**
  * The requester's stops, with the part of the surface the session works on.
  * Refused without it, before any statement.
  */
 export function createPostgresSessionStops(
   db: Database,
-  participation: Pick<SessionStopParticipation, "queuedInputCancelled">,
+  participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
+    ContinuationSources &
+    ContextRestartParticipation &
+    HandingSessionParticipation & {
+      /** Takes the session's open waits back for a person; how many. */
+      waitsTakenBack(
+        tx: Database,
+        sessionId: string,
+        now: Date,
+      ): Promise<number>;
+    },
 ): SessionStops {
-  if (typeof participation?.queuedInputCancelled !== "function") {
+  if (
+    typeof participation?.queuedInputCancelled !== "function" ||
+    typeof participation.contextRestarted !== "function" ||
+    typeof participation.handingSessionStopped !== "function" ||
+    typeof participation.waitsTakenBack !== "function"
+  ) {
     throw new Error("a stop of a session needs its surface's part");
   }
   return {
@@ -120,6 +200,7 @@ export function createPostgresSessionStops(
           .select({
             kind: sessionStops.kind,
             cancelled: sessionStops.cancelled,
+            waits: sessionStops.waits,
             runningTurnId: sessionStops.runningTurnId,
             ownInputOf: sessionStops.ownInputOf,
             othersWait: sessionStops.othersWait,
@@ -138,6 +219,7 @@ export function createPostgresSessionStops(
           return {
             outcome: "cancelled",
             cancelled: done.cancelled,
+            waits: done.waits,
             runningTurnId: done.runningTurnId,
             ...(done.othersWait ? { othersWait: true as const } : {}),
             closed:
@@ -157,21 +239,39 @@ export function createPostgresSessionStops(
           return { outcome: "closed" };
         }
         // A restart is a person's call on a session that takes work. One an
-        // operator has to decide on is left to that decision (start_fresh).
+        // operator has to decide on is left to that decision (start_fresh); one
+        // that waits at its last save needs only a person.
+        const fromSave = input.restart
+          ? await messageGoesOnFromSave(tx, sessionId)
+          : null;
         if (
           input.restart &&
-          (session.admissionState === "recovery_required" ||
+          ((session.admissionState === "recovery_required" &&
+            fromSave === null) ||
             (session.admissionState === "stopped" &&
               !(await resumableFromStopped(tx, session))))
         ) {
           return { outcome: "recovery_required" };
         }
         const now = await dbNow(tx);
+        if (fromSave !== null) {
+          await goOnFromSave(tx, fromSave.session, fromSave.point, {
+            waited: fromSave.waited,
+            work: fromSave.work,
+            now,
+            startsOver: true,
+          });
+        }
         const ownInputOf = writer.turnOnly();
+        const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
           terminalReason:
-            ownInputOf === null ? "stop_requested" : OWN_INPUT_STOPPED_REASON,
+            input.archived !== undefined
+              ? TURN_CODE_CHANNEL_ARCHIVED_REASON
+              : ownInputOf === null
+                ? "stop_requested"
+                : OWN_INPUT_STOPPED_REASON,
           error: {
             code: "CONTROL_SUPERSEDED",
             message: "input cancelled by a stop before it ran",
@@ -185,7 +285,12 @@ export function createPostgresSessionStops(
         const othersWait =
           ownInputOf !== null && (await anyTurnQueued(tx, sessionId));
         const [running] = await tx
-          .select({ sequence: turns.sequence })
+          .select({
+            id: turns.id,
+            sequence: turns.sequence,
+            status: turns.status,
+            attemptId: turns.attemptId,
+          })
           .from(turns)
           .where(
             and(
@@ -208,22 +313,62 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
-        if (input.restart && !closed) {
-          // A turn carrying on a parked one would carry it into the new
-          // context: it goes as well, though it is no input to count.
-          await cancelQueuedInput(tx, {
-            sessionId,
-            terminalReason: "stop_requested",
-            error: {
-              code: "CONTROL_SUPERSEDED",
-              message: "turn cancelled by a restart of the session's context",
-            },
-            now,
-          });
-          await requestContextRestart(tx, session, now);
+        const handedOnStopped = await participation.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+        });
+        let restarted: Partial<typeof sessionStops.$inferInsert> = {};
+        if (input.restart) {
+          restarted = {
+            throughTurn: await lastTurnOf(tx, sessionId),
+            byUserId: writer.requester?.userId ?? null,
+            requestsCancelled: await tx.$count(
+              pendingRequests,
+              and(
+                eq(pendingRequests.sessionId, sessionId),
+                isNull(pendingRequests.settledAt),
+              ),
+            ),
+            // The time what it ended has too, which is how each finds the other.
+            createdAt: now,
+          };
+          if (!closed) {
+            // A turn carrying on a parked one would carry it into the new
+            // context: it goes as well, though it is no input to count.
+            await cancelQueuedInput(tx, {
+              sessionId,
+              terminalReason: "stop_requested",
+              error: {
+                code: "CONTROL_SUPERSEDED",
+                message: "turn cancelled by a restart of the session's context",
+              },
+              now,
+            });
+            await requestContextRestart(tx, session, now);
+          }
+          await participation.contextRestarted(tx, { sessionId, now });
         }
+        // What it only waited for is work too: a question, answered later,
+        // or a pull request's checks would start it again.
+        const given =
+          ownInputOf === null && !closed
+            ? await cancelParkedRequests(tx, { sessionId }, now)
+            : 0;
+        await settleStatus(tx, { sessionId, now });
+        await announceInputWaitEnded(tx, {
+          sessionId,
+          waitingBefore,
+          turnRowId: null,
+          at: now,
+        });
+        const waits =
+          Number(handedOnStopped) +
+          (ownInputOf === null
+            ? given + (await participation.waitsTakenBack(tx, sessionId, now))
+            : 0);
         const result = {
           cancelled: cancelled.length,
+          waits,
           runningTurnId:
             running === undefined ? null : String(running.sequence),
         };
@@ -232,9 +377,50 @@ export function createPostgresSessionStops(
           idempotencyKey: input.idempotencyKey,
           kind,
           ...result,
+          ...restarted,
           ownInputOf,
           othersWait,
+          askedBy: input.principal.actor?.userId ?? null,
         });
+        if (input.archived !== undefined) {
+          if (
+            running !== undefined &&
+            running.attemptId !== null &&
+            !(await turnInterruptPending(tx, running.id))
+          ) {
+            await interruptTurn(
+              tx,
+              {
+                session,
+                turn: running,
+                principal: {},
+                ownerId: session.ownerId,
+                actor: null,
+                at: now,
+                reason: TURN_CODE_CHANNEL_ARCHIVED_REASON,
+              },
+              participation,
+            );
+          }
+          await insertSystemReceipt(tx, {
+            id: randomUUID(),
+            requestId: null,
+            ownerId: session.ownerId,
+            operation: "stop_archived_code_channel",
+            targetRef: {
+              session_id: sessionId,
+              turn_id: result.runningTurnId,
+              request_id: null,
+            },
+            status: "succeeded",
+            result: {
+              reason: TURN_CODE_CHANNEL_ARCHIVED_REASON,
+              archived_by_slack_user_id: input.archived.bySlackUserId,
+              cancelled: result.cancelled,
+              waits: result.waits,
+            },
+          });
+        }
         return {
           outcome: "cancelled",
           ...result,
@@ -247,6 +433,14 @@ export function createPostgresSessionStops(
 }
 
 type SessionRow = typeof sessions.$inferSelect;
+
+async function lastTurnOf(tx: Database, sessionId: string): Promise<number> {
+  const [last] = await tx
+    .select({ sequence: max(turns.sequence) })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId));
+  return last?.sequence ?? 0;
+}
 
 async function anyTurnQueued(
   tx: Database,
@@ -271,6 +465,26 @@ async function anyTurnStarted(
     .limit(1);
   return started !== undefined;
 }
+
+/**
+ * Whether session `s` is one `closeUnstartedTask` closed, in SQL: a person
+ * may still arm again what its thread waited for when they started it over.
+ */
+export const closedUnstarted = sql`(s.admission_state = 'closed'
+  AND s.task_closed_reason = 'cancelled' AND NOT EXISTS (
+    SELECT 1 FROM turns ran
+    WHERE ran.session_id = s.id AND ran.started_at IS NOT NULL))`;
+
+/** The same of one session. */
+export const sessionClosedUnstarted = async (
+  db: Database,
+  sessionId: string,
+): Promise<boolean> =>
+  rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM sessions s
+      WHERE s.id = ${sessionId}::uuid AND ${closedUnstarted}`),
+  ).length > 0;
 
 /**
  * A task stopped before its first turn started: nothing ran, so nothing is

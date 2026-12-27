@@ -105,7 +105,7 @@ export async function recordJudgmentExchange(
 export async function recordExchange(
   exchanges: ProviderExchanges,
   body: SessionExchangeRequest,
-  title: boolean,
+  asked: { title: boolean; waitsForBudget: boolean },
 ): Promise<Response> {
   if (body.op === "renew") {
     return Response.json({ state: await exchanges.renew(body.exchange_id) });
@@ -122,7 +122,7 @@ export async function recordExchange(
   if (body.op === "cut") {
     return Response.json({ state: await exchanges.cut(call) });
   }
-  const opened = await exchanges.open(call, title);
+  const opened = await exchanges.open(call, asked.title, asked.waitsForBudget);
   return opened === "created"
     ? Response.json({ state: "open" }, { status: 201 })
     : Response.json({ state: opened });

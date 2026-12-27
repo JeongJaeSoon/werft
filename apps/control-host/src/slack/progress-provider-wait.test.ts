@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { enqueueSlackProgress } from "@werft-ai/chat-slack";
-import {
-  DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
-} from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE, slackWerftWord } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { createPostgresSlackOutboxStore } from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -15,7 +12,8 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 
 const CONNECTION = "anthropic-main";
 const MODEL = "claude-sonnet-5-5";
-const messages = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+const word = (name: Parameters<typeof slackWerftWord>[1]) =>
+  slackWerftWord(DEFAULT_USER_LOCALE, name);
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -87,7 +85,7 @@ async function pass() {
 
 async function shown() {
   const { rows } = await client.query<{ key: string; text: string }>(
-    "SELECT dedupe_key AS key, body ->> 'text' AS text FROM slack_outbox ORDER BY seq",
+    "SELECT dedupe_key AS key, split_part(body -> 'foot' ->> 'text', ' · ', 1) AS text FROM slack_outbox ORDER BY seq",
   );
   return rows.map(({ key, text }) => ({
     state: key.replace(/^progress:[^:]+:\d+:/, ""),
@@ -106,7 +104,7 @@ test("a running turn's message tells of the provider's wait in the server's own 
   await throttle(MODEL);
   expect(await pass()).toBe(1);
   expect(await shown()).toEqual([
-    { state: "provider_wait:1", text: messages.progressProviderWait },
+    { state: "provider_wait:1", text: word("providerWait") },
   ]);
   expect(await count("turns")).toBe(1);
   for (const table of [
@@ -126,8 +124,8 @@ test("once the wait runs out, the message goes back to running", async () => {
   );
   expect(await pass()).toBe(1);
   expect(await shown()).toEqual([
-    { state: "provider_wait:1", text: messages.progressProviderWait },
-    { state: "running:1", text: messages.progressRunning },
+    { state: "provider_wait:1", text: word("providerWait") },
+    { state: "running:1", text: word("running") },
   ]);
 });
 
@@ -135,13 +133,11 @@ test("a wait on another model, or a turn not yet running, leaves the message as 
   await throttle("claude-haiku-5-5");
   await pass();
   expect(await shown()).toEqual([
-    { state: "running:1", text: messages.progressRunning },
+    { state: "running:1", text: word("running") },
   ]);
   await client.exec("DELETE FROM slack_outbox");
   await client.exec("UPDATE turns SET status = 'queued'");
   await throttle(MODEL);
   await pass();
-  expect(await shown()).toEqual([
-    { state: "queued:1", text: messages.progressQueued },
-  ]);
+  expect(await shown()).toEqual([{ state: "queued:1", text: word("queued") }]);
 });

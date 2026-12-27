@@ -40,6 +40,16 @@ const renderLink: RenderLink = ({
     >
       {children}
     </Link>
+  ) : to === "account" ? (
+    <Link
+      to="/account"
+      hash={id}
+      className={cn("text-link", className)}
+      title={title}
+      aria-label={label}
+    >
+      {children}
+    </Link>
   ) : (
     <Link
       to="/sessions/$id"

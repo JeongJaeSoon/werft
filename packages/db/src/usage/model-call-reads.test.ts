@@ -254,10 +254,14 @@ test("a call in a session or a conversation the reader may not see is in no figu
       (row) => row.exchangeId,
     );
   for (const exchangeId of seen) {
+    const exchangeIdStart = exchangeId.slice(0, 8);
     expect(await found({ exchangeId })).toEqual([exchangeId]);
+    expect(await found({ exchangeIdStart })).toEqual([exchangeId]);
   }
   for (const exchangeId of unseen) {
+    const exchangeIdStart = exchangeId.slice(0, 8);
     expect(await found({ exchangeId })).toEqual([]);
+    expect(await found({ exchangeIdStart })).toEqual([]);
   }
   expect(await found({ attemptId })).toEqual([seen[0] ?? ""]);
   expect(new Set(await found({ sessionId: it.open }))).toEqual(

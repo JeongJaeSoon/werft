@@ -11,6 +11,7 @@ import type {
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 
+import { type BoundRequest, rememberRuleOnWire } from "./pending-requests.ts";
 import type { SecretScrubber } from "./secret-scrubber.ts";
 
 // An id or name that either masking would change held a secret, or looks like
@@ -22,7 +23,7 @@ function unmasked(scrubber: SecretScrubber, text: string): boolean {
 export type ToolAuditCollectorOptions = {
   scrubber: () => SecretScrubber;
   turnId: () => string | null;
-  requestIdOf: (localId: string) => string | undefined;
+  requestOf: (localId: string) => BoundRequest | undefined;
   enqueue: (report: ToolDecisionReport, turnId: string) => void;
 };
 
@@ -53,10 +54,10 @@ export class ToolAuditCollector implements ToolDecisionObserver {
       ? decision.tool
       : INVALID_TOOL_NAME;
     const digest = this.digest(scrubber, decision.input);
-    const requestId =
-      decision.approval === undefined
-        ? undefined
-        : this.options.requestIdOf(decision.approval.localId);
+    const { requestId, rules } =
+      (decision.approval &&
+        this.options.requestOf(decision.approval.localId)) ??
+      {};
     return {
       call_key:
         toolUseId === undefined ? this.nextKey(turnId) : `t:${toolUseId}`,
@@ -74,6 +75,9 @@ export class ToolAuditCollector implements ToolDecisionObserver {
       ...(decision.approval === undefined
         ? {}
         : { approval_input_hash: decision.approval.inputHash }),
+      ...(rules === undefined
+        ? {}
+        : { approval_rules: rules.map(rememberRuleOnWire) }),
     };
   }
 

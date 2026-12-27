@@ -87,6 +87,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "emergency_stopped",
   // Its agent was deleted: what ran or waited in the session ended.
   "agent_deleted",
+  // An admin hid its conversation: the same, and a later message goes on.
+  "conversation_hidden",
   "recovery_decision",
   "transcript_limit_reached",
   "workspace_limit_mode",
@@ -119,6 +121,13 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_stash_not_restored",
   // A checkpoint merged onto a branch that moved on (replacedBaseOf).
   "workspace_base_missing",
+  // The last workspace went with its worker and no checkpoint of it could be
+  // brought back: the session started on a new one.
+  "workspace_started_over",
+  // An idle worker went without what it could not save (unsavedWorkOf).
+  "unsaved_work_dropped",
+  // A session went on from its last save (continuedFromSaveOf).
+  "continued_from_save",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's
@@ -278,14 +287,18 @@ export const githubActionFailedEventDataSchema = z
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last
 // requests expire, `held` when they expire while the platform's park keeps
-// the session paused on them, still taking an answer, `lost` when the worker
-// that held them went away first. It reports a stage of the wait; each
-// request's own outcome is still the question and status events'.
+// the session paused on them, still taking an answer, `ended` when they
+// expire with no save point to pause on and the turn ends there, `lost` when
+// the worker that held them went away first, `team_changed` when the agent's
+// managing team changed and cancelled them. It reports a stage of the wait;
+// each request's own outcome is still the question and status events'.
 export const INPUT_WAIT_STAGE_VALUES = [
   "parked",
   "expired",
   "held",
+  "ended",
   "lost",
+  "team_changed",
 ] as const;
 export const inputWaitEventDataSchema = z
   .object({
@@ -349,6 +362,8 @@ const assistantMessagePayloadSchema = z.object({
   type: z.literal("assistant"),
   message: opaque(requiredUnknownSchema.optional()),
   parent_tool_use_id: z.string().min(1).nullable().optional(),
+  // The number the provider gave the answer this is a part of.
+  provider_message_id: z.string().min(1).optional(),
   text: z.string().optional(),
   thinking: z.string().optional(),
   tool_call: toolCallSchema.optional(),

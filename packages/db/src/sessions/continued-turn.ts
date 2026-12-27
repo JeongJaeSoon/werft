@@ -1,4 +1,7 @@
-import { CUT_OFF_TURN_REASONS } from "@werft-ai/contracts";
+import {
+  CUT_OFF_TURN_REASONS,
+  postSessionMessageResponseSchema,
+} from "@werft-ai/contracts";
 import { and, eq, gt, inArray, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
@@ -57,4 +60,24 @@ export async function continuedTurn(
     return { outcome: "writer_unnamed" };
   }
   return { message: lost.message };
+}
+
+/** The turn a continuation queued was cancelled before it ran. */
+export async function continuationCancelled(
+  tx: Database,
+  sessionId: string,
+  result: unknown,
+): Promise<boolean> {
+  const parsed = postSessionMessageResponseSchema.safeParse(result);
+  if (!parsed.success) return false;
+  const [turn] = await tx
+    .select({ status: turns.status })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.sequence, Number(parsed.data.turn_id)),
+      ),
+    );
+  return turn?.status === "cancelled";
 }

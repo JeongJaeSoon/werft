@@ -3,8 +3,8 @@ import { GitHubCallError } from "../github/ports/github-gate.ts";
 import type { MakeForgeSubject } from "./forge-contract-subject.ts";
 
 /**
- * What every `PullRequestMergeable` promises: a squash merge of the head the
- * caller names answers the merge commit; a pull request found already merged
+ * What every `PullRequestMergeable` promises: a merge of the head the caller
+ * names answers the merge commit; a pull request found already merged
  * answers `already: true`, as not this call's merge; one that cannot be merged
  * now (a 400 or 405) throws `GitHubCallError` with that status.
  */
@@ -16,6 +16,7 @@ export function describePullRequestMergeableContract(make: MakeForgeSubject) {
       const result = await subject.api.mergePullRequest({
         number,
         sha: subject.pullRequestHeadSha(number),
+        method: "squash",
       });
       expect(result).toEqual({
         merged: true,
@@ -35,6 +36,7 @@ export function describePullRequestMergeableContract(make: MakeForgeSubject) {
         await subject.api.mergePullRequest({
           number,
           sha: subject.pullRequestHeadSha(number),
+          method: "squash",
         }),
       ).toEqual({
         merged: true,
@@ -48,7 +50,11 @@ export function describePullRequestMergeableContract(make: MakeForgeSubject) {
       const number = await subject.openPullRequest(await subject.newBranch());
       subject.settleOnForge(number, "closed");
       const refused = await subject.api
-        .mergePullRequest({ number, sha: subject.pullRequestHeadSha(number) })
+        .mergePullRequest({
+          number,
+          sha: subject.pullRequestHeadSha(number),
+          method: "squash",
+        })
         .catch((error: unknown) => error);
       expect(refused).toBeInstanceOf(GitHubCallError);
       expect([400, 405]).toContain((refused as GitHubCallError).status ?? 0);

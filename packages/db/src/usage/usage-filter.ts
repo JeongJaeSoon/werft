@@ -5,9 +5,11 @@ import {
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { periodAt } from "../access-control/index.ts";
 import {
   agentReleases,
   agents,
+  agentTeamPeriods,
   conversationCalls,
   sessions,
 } from "../schema.ts";
@@ -22,17 +24,11 @@ export function periodBounds(period: { since: Date; until?: Date }) {
   return { since, until };
 }
 
-// The owner's agents the narrowing names, as a condition on `agents`.
-function agentNamed(narrow: UsageNarrow): SQL {
-  return and(
-    eq(agents.workspaceId, narrow.ownerId),
-    narrow.agentId === undefined ? undefined : eq(agents.id, narrow.agentId),
-    narrow.teamId === undefined
-      ? undefined
-      : eq(agents.managingTeamId, narrow.teamId),
-  ) as SQL;
-}
+/** Joins as `tp` the period of the team that managed the agent at `at`. */
+export const teamThen = (agentId: SQL, at: SQL): SQL =>
+  sql`LEFT JOIN ${agentTeamPeriods} tp ON ${periodAt(agentId, at)}`;
 
+// A team is not asked for here: `usageParts` reads what was spent in its time.
 function sessionNarrowed(narrow: UsageNarrow | undefined): SQL | undefined {
   if (narrow === undefined) return undefined;
   return and(
@@ -40,19 +36,34 @@ function sessionNarrowed(narrow: UsageNarrow | undefined): SQL | undefined {
     sql`EXISTS (SELECT 1 FROM ${agentReleases}
       JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
       WHERE ${agentReleases.id} = ${sessions.agentReleaseId}
-        AND ${agentNamed(narrow)})`,
+        AND ${and(
+          eq(agents.workspaceId, narrow.ownerId),
+          narrow.agentId === undefined
+            ? undefined
+            : eq(agents.id, narrow.agentId),
+        )})`,
   );
 }
 
 /**
  * The conversation calls of the owner, kept to the agents the narrowing
- * names; without an agent or a team, every call of the owner.
+ * names; without an agent or a team, every call of the owner. A team's are
+ * those of the agents it managed when they were made.
  */
 export function callNarrowed(narrow: UsageNarrow): SQL {
   const owned = sql`${conversationCalls.workspaceId} = ${narrow.ownerId}`;
   if (narrow.agentId === undefined && narrow.teamId === undefined) return owned;
   return sql`(${owned} AND EXISTS (SELECT 1 FROM ${agents}
-    WHERE ${agents.id} = ${conversationCalls.agentId} AND ${agentNamed(narrow)}))`;
+    WHERE ${agents.id} = ${conversationCalls.agentId}
+      AND ${and(
+        eq(agents.workspaceId, narrow.ownerId),
+        narrow.agentId === undefined
+          ? undefined
+          : eq(agents.id, narrow.agentId),
+        narrow.teamId === undefined
+          ? undefined
+          : sql`EXISTS (SELECT 1 FROM ${agentTeamPeriods} tp WHERE ${periodAt(sql`${agents.id}`, sql`${conversationCalls}.created_at`)} AND tp.team_id = ${narrow.teamId})`,
+      )}))`;
 }
 
 /**
@@ -67,7 +78,10 @@ export function agentKey(filter: UsageTotalsFilter, agentId: SQL): SQL {
   return sql`CASE WHEN ${agentId} IN (${ids}) THEN ${sql.raw(`'${HIDDEN_AGENT_ID}'`)}::uuid ELSE ${agentId} END`;
 }
 
-/** The sessions a usage read counts; undefined is every session. */
+/**
+ * The sessions a usage read counts, whichever team it asks about (that is for
+ * `usageParts`); undefined is every session.
+ */
 export function startedBy(filter: UsageTotalsFilter): SQL | undefined {
   const narrowed = sessionNarrowed(filter.narrow);
   switch (filter.kind) {

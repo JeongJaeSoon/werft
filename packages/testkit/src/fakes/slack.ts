@@ -10,6 +10,8 @@ export type FakeSlackApp = {
   clientSecret: string;
   signingSecret: string;
   manifest: unknown;
+  /** The media type of the picture apps.icon.set gave it. */
+  icon?: string;
   /** Bot tokens issued by oauth.v2.access for this app. */
   botTokens: string[];
 };
@@ -89,6 +91,8 @@ export type FakeSlackWebApi = {
   channels: Map<string, FakeSlackChannel>;
   /** Every thread status agents.sessions.setStatus accepted, in order. */
   statuses: { channelId: string; threadTs: string; status: string }[];
+  /** Every code channel agents.conversations.create opened, in order. */
+  codeChannels: FakeSlackCodeChannel[];
   /** Every message chat.postMessage and chat.postEphemeral accepted. */
   messages: FakeSlackMessage[];
   /**
@@ -100,8 +104,10 @@ export type FakeSlackWebApi = {
   updates: { channelId: string; ts: string; text: string; blocks: unknown }[];
   /** Every chat.delete accepted, in order. */
   deletions: { channelId: string; ts: string }[];
-  /** Every reactions.add accepted, in order, with the app that added it. */
+  /** The reactions on messages now, in the order apps added them. */
   reactions: { appId: string; channelId: string; ts: string; name: string }[];
+  /** What was posted to a press's `response_url`, in order. */
+  pressAnswers: { path: string; body: unknown }[];
   /** Every views.open accepted, in order. */
   views: { triggerId: string; view: unknown }[];
   /** Every views.update accepted, in order. */
@@ -134,9 +140,24 @@ export type FakeSlackThreadPost = {
   text: string;
 };
 
+/** A code channel as the app that opened it left it. */
+export type FakeSlackCodeChannel = {
+  appId: string;
+  channelId: string;
+  sessionId: string;
+  originChannelId: string;
+  originMessageTs: string;
+  /** The tabs shown, by view key, and the pull request's state. */
+  views: Record<string, string>;
+  pullRequestStatus: string | null;
+};
+
 /** A chat.postMessage or chat.postEphemeral the fake accepted. */
 export type FakeSlackMessage = {
-  method: "chat.postMessage" | "chat.postEphemeral";
+  method:
+    | "chat.postMessage"
+    | "chat.postEphemeral"
+    | "files.completeUploadExternal";
   channelId: string;
   threadTs: string | null;
   /** The ephemeral's reader. */
@@ -188,12 +209,35 @@ export type SendSlackEventInput = {
 type Context = {
   token: string | null;
   params: Record<string, string>;
+  origin: string;
 };
 
 class SlackError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** What the answer carries beside the code. */
+    readonly body: object = {},
+  ) {
     super(code);
   }
+}
+
+/** The manifest a call carries; Slack takes no menu items without interactivity. */
+function manifestParam(json: string | undefined): object {
+  const manifest = JSON.parse(json ?? "null");
+  if (manifest === null || typeof manifest !== "object") {
+    throw new SlackError("invalid_manifest");
+  }
+  const { features, settings } = manifest;
+  if (features?.shortcuts?.length && !settings?.interactivity?.is_enabled) {
+    throw new SlackError("invalid_manifest", {
+      errors: [
+        "Shortcuts requires interactivity",
+        "Shortcuts requires Socket Mode enabled",
+      ].map((message) => ({ message, pointer: "/features/shortcuts" })),
+    });
+  }
+  return manifest;
 }
 
 // Slack's limits on a message's blocks: 50 in all, a collapsible container
@@ -289,6 +333,7 @@ export function createFakeSlackWebApi(
   const updates: FakeSlackWebApi["updates"] = [];
   const deletions: FakeSlackWebApi["deletions"] = [];
   const reactions: FakeSlackWebApi["reactions"] = [];
+  const pressAnswers: FakeSlackWebApi["pressAnswers"] = [];
   const views: FakeSlackWebApi["views"] = [];
   const viewUpdates: FakeSlackWebApi["viewUpdates"] = [];
   const homes: FakeSlackWebApi["homes"] = [];
@@ -296,11 +341,15 @@ export function createFakeSlackWebApi(
   const scopesOf = new Map<string, string>();
   /** The scopes each issued bot token holds, as Slack's header lists them. */
   const tokenScopes = new Map<string, string>();
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  /** The files whose bytes an app said it would send. */
+  const uploads = new Set<string>();
   const installAnswer: Record<string, unknown> = {};
   const manifestUpdateAnswer: Record<string, unknown> = {};
   const users = new Map<string, FakeSlackUser>();
   const channels = new Map<string, FakeSlackChannel>();
   const statuses: FakeSlackWebApi["statuses"] = [];
+  const codeChannels: FakeSlackCodeChannel[] = [];
   const messages: FakeSlackMessage[] = [];
   const threads = new Map<string, FakeSlackThreadPost[]>();
   const missingTs = new Set<string>();
@@ -328,6 +377,13 @@ export function createFakeSlackWebApi(
       options,
     });
     return ts;
+  };
+  const checkFilesWrite = (context: Context) => {
+    installedBot(context);
+    const held = tokenScopes.get(context.token ?? "");
+    if (held !== undefined && !held.split(",").includes("files:write")) {
+      throw new SlackError("missing_scope");
+    }
   };
   const failures = new Map<string, string>();
   const holds: FakeSlackWebApi["holds"] = new Map();
@@ -401,6 +457,36 @@ export function createFakeSlackWebApi(
     };
   };
 
+  const mayManageCodeChannels = (context: Context) => {
+    const app = installedBot(context);
+    const held = tokenScopes.get(context.token ?? "");
+    if (
+      held !== undefined &&
+      !held.split(",").includes("code_channels:manage")
+    ) {
+      throw new SlackError("missing_scope");
+    }
+    return app;
+  };
+
+  const codeChannelOf = (context: Context) => {
+    const app = mayManageCodeChannels(context);
+    const channel = codeChannels.find(
+      (one) =>
+        one.appId === app.appId && one.channelId === context.params.channel_id,
+    );
+    if (!channel) throw new SlackError("channel_not_found");
+    return channel;
+  };
+
+  const openView = (context: Context) => {
+    installedBot(context);
+    const { trigger_id, view } = context.params;
+    if (!trigger_id || !view) throw new SlackError("invalid_arguments");
+    views.push({ triggerId: trigger_id, view: JSON.parse(view) });
+    return { view: { id: `V${views.length}` } };
+  };
+
   const methods: Record<string, (context: Context) => object> = {
     "auth.revoke"(context) {
       const app = installedBot(context);
@@ -416,6 +502,7 @@ export function createFakeSlackWebApi(
       }
       const app = installedBot(context);
       return {
+        team: "mock",
         team_id: teamId,
         user_id: `U${app.appId}BOT`,
         bot_id: `B${app.appId}`,
@@ -622,6 +709,22 @@ export function createFakeSlackWebApi(
       const { channel, ts } = context.params;
       if (!channel) throw new SlackError("channel_not_found");
       if (!ts) throw new SlackError("thread_not_found");
+      // A reply's own ts gives that reply alone, naming its thread.
+      for (const [at, posts] of threads) {
+        const reply = posts.slice(1).find((post) => post.ts === ts);
+        if (!at.startsWith(`${channel}/`) || reply === undefined) continue;
+        const { botId, ...rest } = reply;
+        return {
+          messages: [
+            {
+              ...rest,
+              ...(botId === undefined ? {} : { bot_id: botId }),
+              thread_ts: at.slice(channel.length + 1),
+            },
+          ],
+          has_more: false,
+        };
+      }
       const posted = messages
         .filter(
           (message) =>
@@ -856,13 +959,77 @@ export function createFakeSlackWebApi(
       return {};
     },
 
-    "views.open"(context) {
-      installedBot(context);
-      const { trigger_id, view } = context.params;
-      if (!trigger_id || !view) throw new SlackError("invalid_arguments");
-      views.push({ triggerId: trigger_id, view: JSON.parse(view) });
-      return { view: { id: `V${views.length}` } };
+    // Takes off the asking app's own alone, as Slack does.
+    "reactions.remove"(context) {
+      const app = installedBot(context);
+      const { channel, timestamp, name } = context.params;
+      const at = reactions.findIndex(
+        (r) =>
+          r.appId === app.appId &&
+          r.channelId === channel &&
+          r.ts === timestamp &&
+          r.name === name,
+      );
+      if (at === -1) throw new SlackError("no_reaction");
+      reactions.splice(at, 1);
+      return {};
     },
+
+    "files.info"(context) {
+      installedBot(context);
+      const held = tokenScopes.get(context.token ?? "");
+      if (held !== undefined && !held.split(",").includes("files:read")) {
+        throw new SlackError("missing_scope");
+      }
+      const id = context.params.file ?? "";
+      const file = files.get(id);
+      if (!file) throw new SlackError("file_not_found");
+      return {
+        file: {
+          id,
+          size: file.byteLength,
+          url_private: `${context.origin}/files/${id}`,
+        },
+      };
+    },
+
+    // The address takes the bytes of one file, which nobody sees until a
+    // post names it.
+    "files.getUploadURLExternal"(context) {
+      checkFilesWrite(context);
+      const { filename, length } = context.params;
+      if (!filename || !length) throw new SlackError("invalid_arguments");
+      const id = `F0${hex(5).toUpperCase()}`;
+      uploads.add(id);
+      return { file_id: id, upload_url: `${context.origin}/files/${id}` };
+    },
+
+    // Its post is kept with the messages, the files' titles its text.
+    "files.completeUploadExternal"(context) {
+      checkFilesWrite(context);
+      const { channel_id, thread_ts, files: named } = context.params;
+      const posted = JSON.parse(named ?? "[]") as {
+        id: string;
+        title?: string;
+      }[];
+      if (posted.length === 0) throw new SlackError("invalid_arguments");
+      if (posted.some(({ id }) => !files.has(id))) {
+        throw new SlackError("file_not_found");
+      }
+      const params = {
+        ...(channel_id !== undefined && { channel: channel_id }),
+        ...(thread_ts !== undefined && { thread_ts }),
+        text: posted.map(({ id, title }) => title ?? id).join(", "),
+        files: JSON.stringify(posted),
+      };
+      post("files.completeUploadExternal", { ...context, params }, null);
+      return { files: posted };
+    },
+
+    "views.open": openView,
+
+    // Over the window the press was made in: it is a window of its own.
+    "views.push": openView,
 
     "views.publish"(context) {
       const app = installedBot(context);
@@ -904,6 +1071,107 @@ export function createFakeSlackWebApi(
       return {};
     },
 
+    // A code channel's one session alone, whose title is the channel's name.
+    "agents.sessions.rename"(context) {
+      const { channelId } = codeChannelOf(context);
+      const listed = conversations.find((one) => one.id === channelId);
+      if (!listed) throw new SlackError("channel_not_found");
+      if (!context.params.title) throw new SlackError("invalid_arguments");
+      listed.name = context.params.title;
+      return {};
+    },
+
+    // One channel per session, private when asked or when the origin's is, with
+    // the origin message's author in it: a seeded post's, else the fake's user.
+    "agents.conversations.create"(context) {
+      const app = mayManageCodeChannels(context);
+      const {
+        name,
+        session_id,
+        origin_channel_id,
+        origin_message_ts,
+        is_private,
+      } = context.params;
+      if (!name || !session_id || !origin_channel_id || !origin_message_ts) {
+        throw new SlackError("invalid_arguments");
+      }
+      const opened = codeChannels.find(
+        (one) => one.appId === app.appId && one.sessionId === session_id,
+      );
+      if (opened) return { channel_id: opened.channelId };
+      const author = threads
+        .get(`${origin_channel_id}/${origin_message_ts}`)
+        ?.find((posted) => posted.ts === origin_message_ts)?.user;
+      const [channel] = seedChannels([
+        {
+          name,
+          isPrivate:
+            is_private === "true" ||
+            (channels.get(origin_channel_id)?.isPrivate ?? false),
+          members: [app.appId],
+          people: [author ?? userId],
+        },
+      ]);
+      if (!channel) throw new SlackError("internal_error");
+      codeChannels.push({
+        appId: app.appId,
+        channelId: channel.id,
+        sessionId: session_id,
+        originChannelId: origin_channel_id,
+        originMessageTs: origin_message_ts,
+        views: {},
+        pullRequestStatus: null,
+      });
+      return { channel_id: channel.id };
+    },
+
+    "agents.conversations.archive"(context) {
+      const { channelId } = codeChannelOf(context);
+      const listed = conversations.find((one) => one.id === channelId);
+      if (!listed) throw new SlackError("channel_not_found");
+      if (listed.isArchived) throw new SlackError("already_archived");
+      listed.isArchived = true;
+      return {};
+    },
+
+    "agents.conversations.setView"(context) {
+      const channel = codeChannelOf(context);
+      const { type, view_key, pr_url } = context.params;
+      if (type !== "pull_request" || !view_key || !pr_url) {
+        throw new SlackError("invalid_arguments");
+      }
+      channel.views[view_key] = pr_url;
+      return {};
+    },
+
+    "agents.conversations.setProperties"(context) {
+      const channel = codeChannelOf(context);
+      const { pr_status } = JSON.parse(context.params.code_channel ?? "{}");
+      if (!["open", "merged", "closed"].includes(pr_status)) {
+        throw new SlackError("invalid_arguments");
+      }
+      channel.pullRequestStatus = pr_status;
+      return {};
+    },
+
+    "conversations.invite"(context) {
+      const app = installedBot(context);
+      const listed = conversations.find(
+        (one) => one.id === context.params.channel,
+      );
+      const user = context.params.users;
+      if (!listed) throw new SlackError("channel_not_found");
+      if (!listed.members.includes(app.appId)) {
+        throw new SlackError("not_in_channel");
+      }
+      if (!user) throw new SlackError("no_user");
+      if (listed.people.includes(user)) {
+        throw new SlackError("already_in_channel");
+      }
+      listed.people.push(user);
+      return { channel: { id: listed.id } };
+    },
+
     "tooling.tokens.rotate"(context) {
       const refresh = context.params.refresh_token ?? "";
       if (!refreshTokens.delete(refresh)) {
@@ -924,10 +1192,7 @@ export function createFakeSlackWebApi(
 
     "apps.manifest.create"(context) {
       configToken(context);
-      const manifest = JSON.parse(context.params.manifest ?? "null");
-      if (manifest === null || typeof manifest !== "object") {
-        throw new SlackError("invalid_manifest");
-      }
+      const manifest = manifestParam(context.params.manifest);
       appCounter += 1;
       const app: FakeSlackApp = {
         appId: `A0FAKE${hex(4).toUpperCase()}${appCounter}`,
@@ -953,12 +1218,22 @@ export function createFakeSlackWebApi(
     "apps.manifest.update"(context) {
       configToken(context);
       const app = appOf(context.params.app_id);
-      app.manifest = JSON.parse(context.params.manifest ?? "null");
+      app.manifest = manifestParam(context.params.manifest);
       return {
         app_id: app.appId,
         permissions_updated: false,
         ...manifestUpdateAnswer,
       };
+    },
+
+    "apps.icon.set"(context) {
+      configToken(context);
+      const app = appOf(context.params.app_id);
+      if (!context.params.file?.startsWith("image/")) {
+        throw new SlackError("no_file_data");
+      }
+      app.icon = context.params.file;
+      return { app_id: app.appId };
     },
 
     "apps.manifest.export"(context) {
@@ -1084,6 +1359,16 @@ export function createFakeSlackWebApi(
     const params: Record<string, string> = Object.fromEntries(url.searchParams);
     if (request.method !== "POST") return params;
     const type = request.headers.get("content-type") ?? "";
+    if (type.startsWith("multipart/form-data")) {
+      const parts = (await request.formData()).entries() as Iterable<
+        [string, string | Blob]
+      >;
+      for (const [name, value] of parts) {
+        // A file is kept as its media type; no method here reads more.
+        params[name] = typeof value === "string" ? value : value.type;
+      }
+      return params;
+    }
     const text = await request.text();
     if (type.startsWith("application/json")) {
       const body = JSON.parse(text || "{}") as Record<string, unknown>;
@@ -1103,6 +1388,7 @@ export function createFakeSlackWebApi(
     updates,
     deletions,
     reactions,
+    pressAnswers,
     viewUpdates,
     homes,
     views,
@@ -1118,6 +1404,7 @@ export function createFakeSlackWebApi(
     users,
     channels,
     statuses,
+    codeChannels,
     messages,
     threads,
     missingTs,
@@ -1374,6 +1661,16 @@ export function createFakeSlackWebApi(
         ];
         return Response.json({ ok: true, people: listed.people });
       }
+      // Each with who is in it now, and whether it is archived.
+      if (url.pathname === "/fake/code-channels" && request.method === "GET") {
+        return Response.json({
+          ok: true,
+          code_channels: codeChannels.map((channel) => ({
+            ...channel,
+            ...conversations.find((one) => one.id === channel.channelId),
+          })),
+        });
+      }
       if (url.pathname === "/fake/statuses" && request.method === "GET") {
         return Response.json({ ok: true, statuses });
       }
@@ -1388,11 +1685,51 @@ export function createFakeSlackWebApi(
         }
         return Response.json({ ok: true, messages: messages.slice(after) });
       }
+      // A file someone uploaded, by its id: the body is its bytes.
+      if (url.pathname.startsWith("/fake/files/")) {
+        const id = url.pathname.slice("/fake/files/".length);
+        if (request.method === "PUT") files.set(id, await request.bytes());
+        else if (request.method === "DELETE") files.delete(id);
+        else return null;
+        return Response.json({ ok: true });
+      }
+      if (url.pathname.startsWith("/files/") && request.method === "POST") {
+        const id = url.pathname.slice("/files/".length);
+        if (!uploads.delete(id)) return new Response(null, { status: 404 });
+        files.set(id, await request.bytes());
+        return new Response("OK");
+      }
+      // Stands in for files.slack.com, which takes a bot token alone.
+      if (url.pathname.startsWith("/files/") && request.method === "GET") {
+        const token = request.headers.get("authorization")?.slice(7) ?? "";
+        const file = files.get(url.pathname.slice("/files/".length));
+        if (![...apps.values()].some((app) => app.botTokens.includes(token))) {
+          return new Response(null, { status: 302 });
+        }
+        return new Response(file ?? null, { status: file ? 200 : 404 });
+      }
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
-        return Response.json({ ok: true, reactions });
+        return Response.json({ ok: true, reactions, pressAnswers });
+      }
+      // Stands in for hooks.slack.com: where a press's `response_url` points.
+      if (
+        url.pathname.startsWith("/press-answers/") &&
+        request.method === "POST"
+      ) {
+        pressAnswers.push({ path: url.pathname, body: await request.json() });
+        return new Response("ok");
       }
       if (url.pathname === "/fake/homes" && request.method === "GET") {
         return Response.json({ ok: true, homes });
+      }
+      if (url.pathname === "/fake/manifests" && request.method === "GET") {
+        return Response.json({
+          ok: true,
+          manifests: [...apps.values()].map(({ appId, manifest }) => ({
+            appId,
+            manifest,
+          })),
+        });
       }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
         return Response.json({
@@ -1701,6 +2038,7 @@ export function createFakeSlackWebApi(
           ? authorization.slice("Bearer ".length)
           : null,
         params: await paramsOf(request, url),
+        origin: url.origin,
       };
       try {
         const failure = failures.get(method);
@@ -1722,7 +2060,7 @@ export function createFakeSlackWebApi(
         if (!(error instanceof SlackError)) throw error;
         calls.push({ method, ok: false, error: error.code });
         // Slack answers HTTP 200 with ok:false.
-        return Response.json({ ok: false, error: error.code });
+        return Response.json({ ok: false, error: error.code, ...error.body });
       }
     },
   };

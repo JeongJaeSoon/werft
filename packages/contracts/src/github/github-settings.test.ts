@@ -139,7 +139,11 @@ describe("the workspace ceiling's merge key", () => {
 });
 
 test("a session's own token only reads, and reads CI while workflows is on", () => {
-  const read = { contents: "read", pull_requests: "read" } as const;
+  const read = {
+    contents: "read",
+    pull_requests: "read",
+    issues: "read",
+  } as const;
   expect(
     githubPermissionsFor("session", { workflows: false }).permissions,
   ).toEqual(read);

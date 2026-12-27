@@ -7,7 +7,7 @@ export const preferencesKo = {
   "preferences.themeHint": "시스템 설정을 고르면 기기 설정을 따릅니다.",
   "preferences.time": "시간 표시",
   "preferences.timeHint":
-    "목록과 표의 시각입니다. 시간대는 언제나 이 브라우저를 따릅니다. 만료일처럼 정확한 때가 필요한 곳은 늘 날짜와 시각으로 보입니다.",
+    "내 세션, 대화, 마지막 사용처럼 얼마나 지났는지를 보는 곳의 시각입니다. 시간대는 언제나 이 브라우저를 따릅니다. 세션 관리, 감사 기록, 만료일처럼 정확한 때가 필요한 곳은 늘 날짜와 시각으로 보입니다.",
   "preferences.time.relative": "12분 전",
   "preferences.time.absolute": "12월 16일 14:20",
   "preferences.account": "계정",
@@ -36,7 +36,7 @@ export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
   "preferences.themeHint": "System follows your device setting.",
   "preferences.time": "Time display",
   "preferences.timeHint":
-    "Times in lists and tables. The time zone always follows this browser. Where the exact time matters, such as an expiry, you always see the date and time.",
+    "Times that tell how long ago something was, such as in My sessions, conversations and last use. The time zone always follows this browser. Where the exact time matters, such as under Sessions, in the audit log and for expiries, you always see the date and time.",
   "preferences.time.relative": "12 min ago",
   "preferences.time.absolute": "Dec 16, 14:20",
   "preferences.account": "Account",
@@ -65,7 +65,7 @@ export const preferencesJa: Record<keyof typeof preferencesKo, string> = {
   "preferences.themeHint": "「システム設定」は端末の設定に従います。",
   "preferences.time": "時刻の表示",
   "preferences.timeHint":
-    "一覧と表の時刻です。タイムゾーンは常にこのブラウザーに従います。期限のように正確な日時が必要な所は、いつも日付と時刻で表示します。",
+    "自分のセッション、会話、最後の使用のように、どれくらい前かを見る所の時刻です。タイムゾーンは常にこのブラウザーに従います。セッション管理、監査ログ、期限のように正確な日時が必要な所は、いつも日付と時刻で表示します。",
   "preferences.time.relative": "12 分前",
   "preferences.time.absolute": "12月16日 14:20",
   "preferences.account": "アカウント",

@@ -28,6 +28,15 @@ export function isRuntimeAlive(
   );
 }
 
+/**
+ * How many turns may hold a seat of the runtimes at once while they wait for
+ * an agent's budget: a quarter of the turns run at once (liveRuntimes), and
+ * at least one. The seats are every agent's, so the rest stay for the agents
+ * whose budget has room.
+ */
+export const budgetWaitSeats = (turnsAtOnce: number | null): number =>
+  Math.max(1, Math.floor((turnsAtOnce ?? 0) / 4));
+
 /** What the runtimes that are there say, all together. */
 export async function liveRuntimes(deps: {
   rows: { list(): Promise<readonly RuntimeRow[]> };

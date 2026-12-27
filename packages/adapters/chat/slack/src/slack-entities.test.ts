@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { unescapeSlackText } from "./slack-entities.ts";
+import {
+  heldSlackText,
+  typedSlackText,
+  unescapeSlackText,
+} from "./slack-entities.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { escapeSlackControls } from "./slack-presentation.ts";
 
@@ -112,6 +116,47 @@ describe("unescapeSlackText", () => {
       }),
       { examples: [[["&gt;", " ", "`", "&gt;", "&lt;", "&amp;", "`"]]] },
     );
+  });
+
+  test("a held text keeps a typed mention apart from Slack's own, and reads as typed", () => {
+    expect(heldSlackText("<@U1> &lt;@U2&gt; &lt;!here&gt; a &lt; b")).toBe(
+      "<@U1> <\u2060@U2> <\u2060!here> a < b",
+    );
+    // Typed as an entity's own text, no mention either way.
+    expect(heldSlackText("&amp;lt;@U2&amp;gt;")).toBe("&lt;@U2&gt;");
+    assertProperty(
+      fc.property(text, (value) => {
+        const raw = slackEscape(value);
+        expect(typedSlackText(heldSlackText(raw))).toBe(unescapeSlackText(raw));
+      }),
+      { examples: [["<@U1> & <!here>"]] },
+    );
+  });
+
+  test.each([
+    "<@U2>",
+    "<@W0AB|kim>",
+    "<!here>",
+    "<!channel|channel>",
+    "<!everyone>",
+    "<!subteam^S1>",
+    "<!subteam^S1|@ops>",
+  ])("a held text marks the typed mention %s", (typed) => {
+    expect(heldSlackText(slackEscape(typed))).toBe(
+      typed.replace("<", "<\u2060"),
+    );
+  });
+
+  test.each([
+    "<!DOCTYPE html>",
+    "<!-- a note -->",
+    "<![CDATA[x]]>",
+    "<!hereby>",
+    "<@media print>",
+    "<@>",
+    "a <b> && c",
+  ])("a held text leaves the pasted %s as it is", (pasted) => {
+    expect(heldSlackText(slackEscape(pasted))).toBe(pasted);
   });
 
   test("an escaped mention is not the bot's mention", () => {

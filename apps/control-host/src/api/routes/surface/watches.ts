@@ -1,17 +1,37 @@
 import {
+  endingNoticeParamsSchema,
+  type SessionId,
+  sessionIdParamsSchema,
+} from "@werft-ai/contracts";
+import {
   cancelWaitResponseSchema,
+  listSessionRestartsResponseSchema,
   listWatchesQuerySchema,
   listWatchesResponseSchema,
+  rearmSessionWaitRequestSchema,
+  rearmSessionWaitResponseSchema,
   waitParamsSchema,
 } from "@werft-ai/contracts/watches-api";
-import type { StoppedWaitService, WatchService } from "@werft-ai/platform";
-import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
+import type {
+  EndingNoticeService,
+  SessionRestartService,
+  StoppedWaitService,
+  WatchService,
+} from "@werft-ai/platform";
+import {
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+  parseJsonBody,
+} from "../../app.ts";
 import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerWatchRoutes(
   router: ApiRouter,
   service: WatchService,
   stoppedWaits: Pick<StoppedWaitService, "markSeen">,
+  restarts: SessionRestartService,
+  endingNotices: Pick<EndingNoticeService, "markSeen">,
 ) {
   apiRoute(router, "listWatches", async (context) => {
     const query = requireQuery(context, listWatchesQuerySchema);
@@ -31,6 +51,32 @@ export function registerWatchRoutes(
   apiRoute(router, "markWaitSeen", async (context) => {
     const params = requireParams(context, waitParamsSchema);
     await stoppedWaits.markSeen(context.get("caller"), params.wait_id);
+    return context.body(null, 204);
+  });
+
+  apiRoute(router, "listSessionRestarts", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const listed = await restarts.list(
+      context.get("caller"),
+      params.id as SessionId,
+    );
+    return jsonWithSchema(context, listSessionRestartsResponseSchema, listed);
+  });
+
+  apiRoute(router, "rearmSessionWait", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const item = await parseJsonBody(context, rearmSessionWaitRequestSchema);
+    const armed = await restarts.rearm(
+      context.get("caller"),
+      params.id as SessionId,
+      item,
+    );
+    return jsonWithSchema(context, rearmSessionWaitResponseSchema, armed);
+  });
+
+  apiRoute(router, "markSessionEndingSeen", async (context) => {
+    const params = requireParams(context, endingNoticeParamsSchema);
+    await endingNotices.markSeen(context.get("caller"), params.id);
     return context.body(null, 204);
   });
 }

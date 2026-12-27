@@ -2,11 +2,13 @@ import {
   PAUSE_REASON_VALUES,
   type SessionStatus,
   type SessionSummary,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
 } from "@werft-ai/contracts";
 import {
   AWAITABLE_STATUSES,
   IN_FLIGHT_STATUSES,
   publicStatus,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
 } from "@werft-ai/platform";
 import {
   and,
@@ -17,11 +19,13 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   notExists,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import type { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -72,12 +76,17 @@ export function actionable(at: Date | typeof DB_NOW) {
  * holds its session paused on it: its group was not carried on, so an
  * answer still counts and carries the turn on. Shown apart from what is
  * open (`actionable`); a session waiting on such a request reads paused,
- * not needs_input. The statement joins the request's session.
+ * not needs_input. One a change of the agent's managing team cancelled takes
+ * no answer. The statement joins the request's session.
  */
 export function heldAfterExpiry(at: Date | typeof DB_NOW) {
   return and(
     isNotNull(pendingRequests.parkedAt),
     isNull(pendingRequests.answeredAt),
+    or(
+      isNull(pendingRequests.settledReason),
+      ne(pendingRequests.settledReason, REQUEST_CANCELLED_BY_TEAM_CHANGE),
+    ),
     or(
       eq(pendingRequests.settledOutcome, "expired"),
       and(
@@ -91,6 +100,90 @@ export function heldAfterExpiry(at: Date | typeof DB_NOW) {
       sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.parked_turn_id = ${pendingRequests.turnId})`,
     ),
   );
+}
+
+/**
+ * A request held live that ran out of its time by `at` with no answer: that
+ * ends its turn (endExpiredWait), and the wait of every request beside it.
+ * One closed for another reason before then ends nothing.
+ */
+export function ranOutLive(
+  request: Record<
+    "answeredAt" | "parkedAt" | "expiresAt" | "settledOutcome",
+    AnyPgColumn
+  >,
+  at: Date | SQL,
+) {
+  return and(
+    isNull(request.answeredAt),
+    isNull(request.parkedAt),
+    lte(request.expiresAt, at),
+    or(isNull(request.settledOutcome), eq(request.settledOutcome, "expired")),
+  );
+}
+
+/**
+ * A request beside one of `turnId` asked at `askedAt` that ran out by `at`.
+ * One that had run out before then did not end the turn: a worker that asks
+ * on after an expiry has taken it for a refusal.
+ */
+export function ranOutBeside(
+  db: Database,
+  request: { turnId: SQL | number; askedAt: SQL | Date },
+  at: Date | SQL,
+) {
+  const beside = alias(pendingRequests, "beside");
+  return db
+    .select({ one: sql`1` })
+    .from(beside)
+    .where(
+      and(
+        eq(beside.turnId, request.turnId),
+        gt(beside.expiresAt, request.askedAt),
+        ranOutLive(beside, at),
+      ),
+    );
+}
+
+/**
+ * Whether the outer query's request closed because one beside it ran out of
+ * its time. An answer dropped unused (`cancelled`) did when its turn ended
+ * on that, whatever its own time; the turn's end is written a moment after
+ * the answer's, and until then the requests beside it say so. One with no
+ * answer did when it closed, or is now, within its own time.
+ */
+export function closedWithWait(db: Database) {
+  const asked = {
+    turnId: sql`${pendingRequests.turnId}`,
+    askedAt: sql`${pendingRequests.createdAt}`,
+  };
+  const closedAt = sql`coalesce(${pendingRequests.resolvedAt}, ${STATEMENT_NOW})`;
+  const ofTurn = eq(turns.id, pendingRequests.turnId);
+  const turnIs = (condition: SQL) =>
+    exists(
+      db.select({ one: sql`1` }).from(turns).where(and(ofTurn, condition)),
+    );
+  return sql<boolean>`coalesce(${and(
+    isNull(pendingRequests.parkedAt),
+    or(
+      and(
+        isNull(pendingRequests.answeredAt),
+        gt(pendingRequests.expiresAt, closedAt),
+        exists(ranOutBeside(db, asked, closedAt)),
+      ),
+      and(
+        isNotNull(pendingRequests.answeredAt),
+        eq(pendingRequests.settledOutcome, "cancelled"),
+        or(
+          turnIs(eq(turns.terminalReason, TURN_INPUT_WAIT_EXPIRED_REASON)),
+          and(
+            turnIs(inArray(turns.status, IN_FLIGHT_STATUSES)),
+            exists(ranOutBeside(db, asked, sql`${pendingRequests.settledAt}`)),
+          ),
+        ),
+      ),
+    ),
+  )}, false)`;
 }
 
 /** What a person can answer now: open, or held after its expiry. */

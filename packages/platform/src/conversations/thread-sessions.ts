@@ -1,10 +1,12 @@
 import type {
+  AnswerChannelsRead,
   ConversationId,
   ConversationTopicId,
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -53,12 +55,16 @@ export type ThreadOpening = {
   closedToGuests?: Parameters<
     SessionService["createSession"]
   >[1]["closedToGuests"];
+  /** As `AcceptSessionInput.foundBySearch`. */
+  foundBySearch?: AnswerChannelsRead;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
   origin?: SessionOrigin;
   /** What other turns read to write the message, which `origin` does not carry. */
   readBefore?: ReadBefore;
+  /** As `AcceptSessionInput.wokenBy`. */
+  wokenBy?: WokenBy;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -88,6 +94,29 @@ export function joinedSession(
   ts: string,
 ): string | null {
   return link.openedByTs === ts ? null : link.sessionId;
+}
+
+/**
+ * Reads a thread's open link and its session: the one `createSession` made
+ * under the link's id when the link never learned it.
+ */
+export function threadRoutes(
+  links: Pick<SessionLinkStore, "find" | "openedSession">,
+) {
+  return async (
+    installationId: string,
+    surfaceRef: string,
+  ): Promise<ThreadRoute> => {
+    const link = await links.find(installationId, surfaceRef);
+    if (link !== null && link.revokedAt !== null) return "revoked";
+    return {
+      link,
+      sessionId:
+        link === null
+          ? null
+          : (link.sessionId ?? (await links.openedSession(link))),
+    };
+  };
 }
 
 /**
@@ -159,24 +188,7 @@ export function createThreadSessionRouter(deps: {
       return topic.id;
     },
 
-    /**
-     * The thread's open link and its session: the one `createSession` made
-     * under the link's id when the link never learned it.
-     */
-    async route(
-      installationId: string,
-      surfaceRef: string,
-    ): Promise<ThreadRoute> {
-      const link = await deps.links.find(installationId, surfaceRef);
-      if (link !== null && link.revokedAt !== null) return "revoked";
-      return {
-        link,
-        sessionId:
-          link === null
-            ? null
-            : (link.sessionId ?? (await deps.links.openedSession(link))),
-      };
-    },
+    route: threadRoutes(deps.links),
 
     /** Takes the thread's open link, this message's or another's. */
     async reserveLink(
@@ -188,6 +200,17 @@ export function createThreadSessionRouter(deps: {
     /** Fills the link's session once; the answer is the row as it stands. */
     attach(linkId: string, sessionId: string): Promise<SessionLinkRecord> {
       return deps.links.attachSession(linkId, sessionId);
+    },
+
+    /**
+     * The session already made under the link's id, the link filled with it;
+     * null when none was.
+     */
+    async made(link: SessionLinkRecord): Promise<string | null> {
+      const made = await deps.links.openedSession(link);
+      return made === null
+        ? null
+        : (await deps.links.attachSession(link.id, made)).sessionId;
     },
 
     /** Who may still be opening the link's session; see the store. */
@@ -251,6 +274,9 @@ export function createThreadSessionRouter(deps: {
         ...(opening.closedToGuests && {
           closedToGuests: opening.closedToGuests,
         }),
+        ...(opening.foundBySearch && {
+          foundBySearch: opening.foundBySearch,
+        }),
         ...(opening.parent === null
           ? {}
           : {
@@ -261,6 +287,7 @@ export function createThreadSessionRouter(deps: {
             }),
         ...(opening.origin === undefined ? {} : { origin: opening.origin }),
         ...(opening.readBefore && { readBefore: opening.readBefore }),
+        ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}

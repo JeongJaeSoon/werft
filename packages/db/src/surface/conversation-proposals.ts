@@ -17,13 +17,13 @@ import {
 import { sql } from "drizzle-orm";
 import {
   createPostgresTaskProposalStore,
-  followUpSourceOfTurn,
   proposalEffectWriter,
+  wokenTurnSource,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heardListen } from "./dm-rows.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { cardLocale, noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** One turn's proposal row: the same turn twice enqueues once. */
@@ -59,6 +59,18 @@ export function createPostgresConversationProposals(
     propose: async (turnId) => {
       const openForMs = await options.openForMs();
       return db.transaction(async (tx) => {
+        // The channel's bindings before the turn, as an emergency stop of the
+        // channel takes the two.
+        await tx.execute(sql`
+          SELECT 1 FROM surface_bindings b
+          JOIN conversation_turns t ON t.id = ${turnId}::uuid
+            AND t.agent_id = b.agent_id
+            AND t.slack_installation_id = b.installation_id
+          JOIN conversation_topics tp ON tp.id = t.topic_id
+            AND tp.slack_channel_id = b.external_surface_id
+          WHERE b.surface = 'slack' AND b.revoked_at IS NULL
+          ORDER BY b.id
+          FOR SHARE OF b`);
         const [turn] = rowsOf<{
           workspace_id: string;
           agent_id: string;
@@ -89,10 +101,10 @@ export function createPostgresConversationProposals(
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
               -- The post the turn was made of, as its judgment named it; of
-              -- a turn a follow-up woke, the post the follow-up rests on.
+              -- a woken turn, the mention it goes on from.
               COALESCE((SELECT j.target_ts FROM conversation_judgments j
                 WHERE j.turn_id = t.id),
-                ${followUpSourceOfTurn(sql`t.id`)}) AS source_ts,
+                ${wokenTurnSource(sql`t.id`)}) AS source_ts,
               (SELECT a.conversation_rollout FROM agents a
                 WHERE a.id = t.agent_id) AS rollout,
               ${noticeLocale(
@@ -104,7 +116,7 @@ export function createPostgresConversationProposals(
             JOIN conversation_topics tp ON tp.id = t.topic_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_task'
-              AND t.task_effect IS NULL
+              AND t.task_effect IS NULL AND t.given_up_at IS NULL
             FOR UPDATE OF t
             FOR SHARE OF tp`),
         );
@@ -173,6 +185,7 @@ export function createPostgresConversationProposals(
           case "opened":
             break;
         }
+        const locale = cardLocale(turn.locale, turn.answer_text);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,
@@ -188,7 +201,7 @@ export function createPostgresConversationProposals(
             text: turn.answer_text,
             proposal_id: proposalId,
             starts: startsOf(turn.task_draft, false),
-            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            ...(locale === null ? {} : { locale }),
           },
           dedupeKey: taskProposalDedupeKey(turnId),
           sources: turn.sources,

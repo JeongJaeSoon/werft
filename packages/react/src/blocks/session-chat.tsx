@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  EGRESS_TURN_STOPPED_REASON,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -13,17 +14,27 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
+  type UnconfirmedWork,
   unrestoredPathsOf,
+  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
+import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import {
   Alert,
   Badge,
@@ -57,19 +68,73 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { groupTools, withRestarts } from "./session-chat-lines.ts";
+import {
+  CutTurnGoOn,
+  savesGoneOnFrom,
+  WentOnLine,
+} from "./session-from-save.tsx";
+import {
+  isByAgent,
+  type SessionHandoffs,
+  withHandoffs,
+} from "./session-handoff-lines.ts";
+import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
+import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { BriefText, instructionOf, isProposed } from "./turn-words.tsx";
+import {
+  BriefText,
+  instructionOf,
+  isProposed,
+  UnreadFiles,
+  UnsentFiles,
+} from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
+  [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
 };
+
+/** An interrupted turn that goes on by itself, or that an event line tells of. */
+const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_WORKER_DRAINED_REASON,
+]);
+
+/**
+ * What an interrupted turn ends for when a person stopped it: the engine's own
+ * words for being cut, or its calls refused for the stop. The platform's own
+ * interrupts leave their reason instead, so any other is no person's.
+ */
+const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
+  "error_during_execution",
+  "aborted_streaming",
+  "aborted_tools",
+  EGRESS_TURN_STOPPED_REASON,
+]);
+
+/** The words of a turn that ended without a result and did not fail. */
+function stoppedTurnKey(turn: TurnSummary): TurnEventMessageKey | undefined {
+  const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+  if (taken) return taken;
+  if (turn.status === "cancelled") return "session.event.turnCancelled";
+  if (
+    turn.status === "interrupted" &&
+    !TOLD_ELSEWHERE.has(turn.terminal_reason)
+  )
+    return "session.event.turnStopped";
+}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -117,6 +182,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** It may have done something outside before it was cut off. */
+      readonly reachedOutside?: true;
       /** The notice's words when the reason has its own (`cutOffReasonWords`). */
       readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
@@ -159,6 +226,11 @@ export type ChatItem =
        * turn does. Its result is not a failure.
        */
       readonly notRun?: true;
+      /**
+       * A person stopped the turn while the call ran, which cut it: not a
+       * failure, and no word on how far it got.
+       */
+      readonly stopped?: true;
     }
   | {
       /**
@@ -172,6 +244,24 @@ export type ChatItem =
       readonly at: string;
       readonly text: string;
       readonly noApprover?: true;
+      /** Its reader does what it asks on their own accounts' page. */
+      readonly signIn?: true;
+    }
+  | {
+      /**
+       * Under an answer given after its turn that was not posted to Slack,
+       * a day having passed since (`slack_late_answers`).
+       */
+      readonly kind: "lateForSlack";
+      readonly id: string;
+      readonly at: string;
+    }
+  | {
+      /** Under an answer whose files are not all in Slack (`unsent_files`). */
+      readonly kind: "unsentFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["unsent_files"]>;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
@@ -240,11 +330,28 @@ export function chatItems(
               message: "",
               person_message: undefined,
               brief: undefined,
+              unread_files: undefined,
               source_deleted_at: deletedAt,
             },
     };
   });
+  const lateForSlack = new Set(
+    (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
+  // Taken by the first result of its turn, the answer they go under.
+  const unsentFiles = new Map(
+    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
+  );
   const heldReplies = new Set<string>();
+  const personStopped = new Set(
+    (turns ?? []).flatMap((turn) =>
+      turn.status === "interrupted" && PERSON_STOPPED.has(turn.terminal_reason)
+        ? [turn.turn_id]
+        : [],
+    ),
+  );
+  // The turns whose stop had reached the worker by the frame being read.
+  const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
@@ -283,18 +390,30 @@ export function chatItems(
       if (result === null || index === undefined) continue;
       const call = items[index];
       if (call?.kind !== "tool") continue;
+      // The engine writes a refusal, and a call it cut, as an error result; a
+      // call that never ran did not fail, nor did one a person's stop cut.
+      const error = result.is_error === true && result.not_run !== true;
+      const stopped =
+        error &&
+        frame.turnId !== null &&
+        stopping.has(frame.turnId) &&
+        personStopped.has(frame.turnId);
       items[index] = {
         ...call,
         result: {
           text: withheld ? "" : result.text,
-          // The engine writes a refusal as an error result; a call that
-          // never ran did not fail.
-          error: result.is_error === true && result.not_run !== true,
+          error: error && !stopped,
         },
         ...(result.not_run === true ? { notRun: true as const } : {}),
+        ...(stopped ? { stopped: true as const } : {}),
       };
       continue;
     }
+    if (
+      payload.event === "status" &&
+      (payload.data as { phase?: unknown }).phase === "interrupting"
+    )
+      stopping.add(frame.turnId);
     if (payload.event === "error" && withheld) {
       items.push({
         kind: "reply",
@@ -381,10 +500,11 @@ export function chatItems(
       } else if (
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null
+        replacedBaseOf(payload.data) !== null ||
+        unsavedWorkOf(payload.data) !== null
       ) {
-        // What a restore left out is gone from disk; the person may be
-        // counting on it, so it is said in the conversation.
+        // What a restore left out or a save missed is gone from disk; the
+        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,
@@ -429,9 +549,12 @@ export function chatItems(
           presented.some(
             (part) =>
               "key" in part &&
-              (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel" ||
+              (part.key === "session.event.agentSettingsChanged" ||
+                part.key === "session.event.agentSettingsChangedModel" ||
+                part.key === "session.event.mcpToolsChanged" ||
                 part.key === "session.event.drainHeld" ||
+                part.key === "session.event.workspaceStartedOver" ||
+                part.key === "session.event.workspaceStartedOver.damaged" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
                 part.key === "session.event.commandResult.refused" ||
@@ -478,6 +601,18 @@ export function chatItems(
     }
     if (
       payload.event === "status" &&
+      payload.data.stopped_before_answer === true
+    ) {
+      items.push({
+        kind: "notice",
+        id: frame.id,
+        at: frame.occurredAt,
+        text: formatMessage({ key: "session.event.startedOver" }),
+      });
+      continue;
+    }
+    if (
+      payload.event === "status" &&
       payload.data.pause_reason === "heavy_token_use"
     ) {
       items.push({
@@ -486,6 +621,23 @@ export function chatItems(
         at: frame.occurredAt,
         text: formatMessage({ key: "session.event.heavyTokenUsePaused" }),
       });
+      continue;
+    }
+    if (payload.event === "result" && lateForSlack.has(frame.id) && !withheld) {
+      items.push({
+        kind: "lateForSlack",
+        id: `late:${frame.id}`,
+        at: frame.occurredAt,
+      });
+      continue;
+    }
+    if (payload.event === "result" && frame.turnId !== null && !withheld) {
+      const files = unsentFiles.get(frame.turnId);
+      unsentFiles.delete(frame.turnId);
+      if (files !== undefined) {
+        const id = `unsent:${frame.id}`;
+        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
+      }
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -542,13 +694,13 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
-    const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
-    if (taken) {
+    const stopped = stoppedTurnKey(turn);
+    if (stopped) {
       items.push({
         kind: "notice",
         id: `ended:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
-        text: formatMessage({ key: taken }),
+        text: formatMessage({ key: stopped }),
       });
       continue;
     }
@@ -574,6 +726,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        ...(turn.may_have_reached_outside ? { reachedOutside: true } : {}),
         cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
@@ -605,29 +758,15 @@ export function destinationOf(denial: {
     : `${denial.host}:${denial.port}`;
 }
 
-type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
-
-/** The chat's lines with each run of tool calls drawn as one fold. */
-export function groupTools(
-  items: readonly ChatItem[],
-): (
-  | Exclude<ChatItem, ToolCallItem>
-  | { kind: "tools"; id: string; calls: ToolCallItem[] }
-)[] {
-  const out: ReturnType<typeof groupTools> = [];
-  for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind !== "tool") out.push(item);
-    else if (last?.kind === "tools") last.calls.push(item);
-    else out.push({ kind: "tools", id: `tools:${item.id}`, calls: [item] });
-  }
-  return out;
-}
-
 export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
+  /** Where the session was started over, each drawn by `restartLine`. */
+  readonly restarts?: readonly SessionRestartItem[] | undefined;
+  readonly restartLine?: (restart: SessionRestartItem) => ReactNode;
+  /** The work the session was handed and handed on; undefined until read. */
+  readonly handoffs?: SessionHandoffs | undefined;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -646,8 +785,12 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
-  /** When a finished session ended: its last line says so. */
+  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  readonly cutTold?: string | undefined;
+  /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
+  /** Under that line: what it was doing outside, its result not known. */
+  readonly unconfirmed?: readonly UnconfirmedWork[] | undefined;
   /** Under that line: why it ended, and what is left of it. */
   readonly finishedNote?: ReactNode;
   /** What the session watches: its reminders, and what its turns went on from. */
@@ -847,7 +990,8 @@ export function askerOf(
   opensForRoutine = false,
 ): Asker {
   const kind = turn.requester?.kind;
-  if (turn.requester?.carried || kind === "agent") return "platform";
+  if (turn.requester?.carried || kind === "agent" || isByAgent(turn))
+    return "platform";
   if (turn.routine || kind === "routine") return "routine";
   if (turn.created_by || kind === "user") return "person";
   // A server from before a turn's own routine: the session's opened it.
@@ -907,35 +1051,40 @@ function Instruction({
       (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
     const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
     return (
-      <details
-        data-slot="session-inserted"
-        className="group/inserted min-w-0 text-caption text-muted-foreground"
-      >
-        <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-          {proposed
-            ? turn.created_by
-              ? t("session.chat.proposalStarted", {
-                  person: turn.created_by.display_name,
-                })
-              : t("session.chat.proposalStartedUnnamed")
-            : asker === "platform"
-              ? (continued ?? t("session.chat.platformSent"))
-              : deleted
-                ? t(said.deleted)
-                : name
-                  ? t(said.named, { name })
-                  : t(said.withheld)}{" "}
-          · {time}
-          <ChevronRight
-            className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-          {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+      <>
+        <details
+          data-slot="session-inserted"
+          className="group/inserted min-w-0 text-caption text-muted-foreground"
+        >
+          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+            {proposed
+              ? turn.created_by
+                ? t("session.chat.proposalStarted", {
+                    person: turn.created_by.display_name,
+                  })
+                : t("session.chat.proposalStartedUnnamed")
+              : asker === "platform"
+                ? (continued ?? t("session.chat.platformSent"))
+                : deleted
+                  ? t(said.deleted)
+                  : name
+                    ? t(said.named, { name })
+                    : t(said.withheld)}{" "}
+            · {time}
+            <ChevronRight
+              className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
+            {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+          </div>
+        </details>
+        <div className="mx-auto w-fit max-w-full">
+          <UnreadFiles files={turn.unread_files} />
         </div>
-      </details>
+      </>
     );
   }
   const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
@@ -969,6 +1118,7 @@ function Instruction({
           </span>
         ) : null
       }
+      footer={<UnreadFiles files={turn.unread_files} />}
     >
       {words}
     </ChatMessage>
@@ -980,6 +1130,9 @@ export function SessionChat({
   events,
   state,
   turns,
+  restarts = [],
+  restartLine,
+  handoffs,
   agentName,
   working = false,
   after,
@@ -990,12 +1143,14 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   finishedAt,
+  unconfirmed = [],
   finishedNote,
   watching,
   routine,
   ended = false,
   onTurnOff,
   budgetZeroSaid = false,
+  cutTold,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1041,7 +1196,20 @@ export function SessionChat({
     item.kind === "reminded" &&
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
-  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const saves = useMemo(() => savesGoneOnFrom(events), [events]);
+  // That a turn was cut off is said once: by the line where the session went
+  // on without it, or the note over the composer.
+  const leftBehind = (item: ChatItem) =>
+    item.kind === "reply" &&
+    item.ownershipLost !== undefined &&
+    (item.ownershipLost === cutTold ||
+      saves.some(({ after }) => String(after) === item.ownershipLost));
+  const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
+  const drawn = withRestarts(
+    groupTools(withHandoffs(lines, handoffs)),
+    restarts,
+    saves,
+  );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
     .reverse()
@@ -1113,8 +1281,27 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {groupTools(lines).map((item) =>
-          item.kind === "tools" ? (
+        {drawn.map((item) =>
+          item.kind === "restart" ? (
+            <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "wentOn" ? (
+            <li key={item.id}>
+              <WentOnLine savedAt={item.savedAt} />
+            </li>
+          ) : item.kind === "handed" ? (
+            <li key={item.id}>
+              <HandedOn handoffs={item.handoffs} />
+            </li>
+          ) : item.kind === "exchanged" ? (
+            <li key={item.id}>
+              {handoffs?.received ? (
+                <HandoffMessage
+                  handoff={handoffs.received}
+                  message={item.message}
+                />
+              ) : null}
+            </li>
+          ) : item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
                 summary={t("session.chat.tools", {
@@ -1127,6 +1314,8 @@ export function SessionChat({
                     <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                       {t("session.chat.running")}
                     </span>
+                  ) : item.calls.some((call) => call.stopped) ? (
+                    <Badge variant="gray">{t("sessions.status.stopped")}</Badge>
                   ) : null
                 }
               >
@@ -1143,6 +1332,10 @@ export function SessionChat({
                         </span>
                       ) : call.notRun ? (
                         <Badge variant="gray">{t("session.chat.notRun")}</Badge>
+                      ) : call.stopped ? (
+                        <Badge variant="gray">
+                          {t("sessions.status.stopped")}
+                        </Badge>
                       ) : call.result === null && working ? (
                         <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
                           {t("session.chat.running")}
@@ -1179,6 +1372,12 @@ export function SessionChat({
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
                 </Text>
+              ) : item.kind === "lateForSlack" ? (
+                <Text variant="meta" className="text-center">
+                  {t("session.record.lateForSlack")}
+                </Text>
+              ) : item.kind === "unsentFiles" ? (
+                <UnsentFiles files={item.files} />
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />
               ) : item.kind === "reminder" ? (
@@ -1242,12 +1441,11 @@ export function SessionChat({
                                 "session.event.workerOwnershipLost"),
                         )}
                       </span>
-                      {lostTurnAction?.(item.ownershipLost)}
-                      {item.workerGone ? (
-                        <span className="text-muted-foreground">
-                          {t("session.event.workerGoneNote")}
-                        </span>
-                      ) : null}
+                      <CutTurnGoOn
+                        workerGone={item.workerGone}
+                        outside={item.reachedOutside}
+                        action={lostTurnAction?.(item.ownershipLost)}
+                      />
                     </div>
                   ) : (
                     <Markdown
@@ -1270,11 +1468,17 @@ export function SessionChat({
             <Text
               variant="meta"
               data-slot="session-finished"
-              className="text-center"
+              className="flex items-center gap-3 text-center before:flex-1 before:border-t after:flex-1 after:border-t"
             >
-              {t("session.chat.finished")} · {when(finishedAt)}
+              {/* One flex item, so the gap stays off its own spaces. */}
+              <span>
+                {t("session.chat.finished")} · {when(finishedAt)}
+              </span>
             </Text>
             {finishedNote}
+            {unconfirmed.map((work) => (
+              <UnconfirmedWorkLine key={JSON.stringify(work)} work={work} />
+            ))}
           </li>
         ) : null}
         {later.map((item) =>

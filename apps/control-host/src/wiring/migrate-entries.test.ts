@@ -8,6 +8,7 @@ const ROOT = new URL("../../../../", import.meta.url).pathname;
 test.each([
   "packages/db/src/migrate.ts",
   "packages/db/src/app-role.ts",
+  "packages/db/src/sessions/audit-export-key.ts",
   "apps/control-host/src/wiring/installation-config-carry.ts",
   "apps/control-host/src/cli/settings.ts",
 ])(

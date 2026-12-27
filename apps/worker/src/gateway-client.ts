@@ -3,9 +3,12 @@ import {
   type AllowCheckResponse,
   type AppendEventsRequest,
   type AppendEventsResponse,
+  type AttachedEnvironmentRequest,
+  type AttachedEnvironmentResponse,
   allowCheckResponseSchema,
   apiErrorResponseSchema,
   appendEventsResponseSchema,
+  attachedEnvironmentResponseSchema,
   type BootstrapClaimRequest,
   type BootstrapClaimResponse,
   bootstrapClaimResponseSchema,
@@ -59,8 +62,14 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type SentFilesRequest,
+  type SentFilesResponse,
+  type SessionFileAnswer,
+  type SessionFileRequest,
   type StartupReportRequest,
   type StartupReportResponse,
+  sentFilesResponseSchema,
+  sessionFileAnswerSchema,
   startupReportResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
@@ -87,16 +96,19 @@ const REFUSABLE_CAPABILITIES = [
   "user_env",
   "permission_rules",
   "response_language",
+  "follow_user_language",
   "web_fetch_preflight",
   "answer_surface",
   "repository_pins",
   "workspace_mcp",
   "workspace_mcp_wide",
   "workspace_mcp_ordered",
+  "workspace_mcp_sign_in_again",
   "qualified_extension_names",
   "renamed_extension_plugins",
   "werft_mcp",
   "session_allow_check",
+  "session_allow_rules",
   "classifier_approval",
   "grant_policy",
   "classifier_park",
@@ -105,12 +117,15 @@ const REFUSABLE_CAPABILITIES = [
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",
+  "workspace_stale",
   "workspace_reuse",
   "remote_base_restore",
   "egress_trust",
   "agents_md",
   "session_environment",
   "session_shell_environment",
+  "file_check",
+  "attached_environment",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -126,7 +141,7 @@ export type HttpWorkerGatewayClientOptions = {
   fetch?: FetchLike;
   requestTimeoutMs: number;
   /**
-   * Binds a claim's `egress_report` token through the egress proxy, for a
+   * Binds a claim's egress trace ID through the egress proxy, for a
    * claim that announced `egress_start_bind` to a server that took it.
    */
   egressBind?: EgressBind;
@@ -322,12 +337,30 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
   }
 
+  attachedEnvironment(
+    request: AttachedEnvironmentRequest,
+  ): Promise<AttachedEnvironmentResponse> {
+    return this.post(
+      "/attached-environment",
+      request,
+      attachedEnvironmentResponseSchema,
+    );
+  }
+
   imagePackages(request: ImagePackagesRequest): Promise<ImagePackagesResponse> {
     return this.post("/image-packages", request, imagePackagesResponseSchema);
   }
 
   memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
     return this.post("/memory-files", request, memoryFilesResponseSchema);
+  }
+
+  sessionFile(request: SessionFileRequest): Promise<SessionFileAnswer> {
+    return this.post("/session-file", request, sessionFileAnswerSchema);
+  }
+
+  sentFiles(request: SentFilesRequest): Promise<SentFilesResponse> {
+    return this.post("/sent-files", request, sentFilesResponseSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {

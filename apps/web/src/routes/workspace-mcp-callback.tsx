@@ -16,6 +16,7 @@ import { Button } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { personalMcpRefusal } from "./linked-mcp.tsx";
 import {
   type McpSignInSubject,
   markMcpSignIn,
@@ -42,6 +43,15 @@ async function completeSignIn(
       }),
     );
     return server.name;
+  }
+  if (subject.kind === "person") {
+    const own = await unwrap(
+      client.POST("/v1/linked-accounts/mcp-servers/{id}/oauth/complete", {
+        params: { path: { id: serverId } },
+        body,
+      }),
+    );
+    return own.name;
   }
   const answer = await unwrap(
     client.POST(
@@ -86,6 +96,13 @@ export function WorkspaceMcpCallback() {
         await navigate({
           to: "/settings/workspace/mcp-servers",
           state: (previous) => ({ ...previous, workspaceMcpConnected: name }),
+          replace: true,
+        });
+      } else if (subject.kind === "person") {
+        await navigate({
+          to: "/account",
+          hash: "linked-accounts",
+          state: (previous) => ({ ...previous, personalMcpConnected: name }),
           replace: true,
         });
       } else {
@@ -134,7 +151,9 @@ export function WorkspaceMcpCallback() {
           ? t("workspaceMcp.callback.working")
           : isApiError(failure, "UNAUTHORIZED")
             ? t("workspaceMcp.callback.signedOut")
-            : workspaceMcpRefusal(t, failure, undefined);
+            : subject?.kind === "person"
+              ? personalMcpRefusal(t, failure)
+              : workspaceMcpRefusal(t, failure, undefined);
   const done = !usable || failure !== null;
   return (
     <AuthPage title={t("workspaceMcp.callback.title")}>
@@ -144,6 +163,10 @@ export function WorkspaceMcpCallback() {
           {subject === null ? (
             <Link to="/settings/workspace/mcp-servers">
               {t("workspaceMcp.callback.back")}
+            </Link>
+          ) : subject.kind === "person" ? (
+            <Link to="/account" hash="linked-accounts">
+              {t("personalMcp.callbackBack")}
             </Link>
           ) : (
             <Link

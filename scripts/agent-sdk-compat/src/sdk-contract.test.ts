@@ -703,7 +703,7 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
   // The in-process server stands in for the adapter's relay, which is an
   // SDK MCP server too.
   describe("a PreToolUse allow on an MCP tool", () => {
-    const PUSH = "mcp__github__request_push";
+    const PUSH = "mcp__github__open_pull_request";
     const allowHook = async () => ({
       hookSpecificOutput: {
         hookEventName: "PreToolUse" as const,
@@ -751,7 +751,7 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
             version: "1.0.0",
             tools: [
               tool(
-                "request_push",
+                "open_pull_request",
                 "Push the checkpoint",
                 { value: z.string() },
                 async ({ value }) => {
@@ -767,7 +767,7 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
       const classifierRequests = server.requests.filter(
         (request) =>
           (request.body.tools ?? []).length === 0 &&
-          JSON.stringify(request.body).includes("request_push"),
+          JSON.stringify(request.body).includes("open_pull_request"),
       ).length;
       return { asked, classifierRequests, ran };
     }

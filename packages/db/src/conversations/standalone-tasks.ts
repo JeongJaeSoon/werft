@@ -94,7 +94,8 @@ export async function syncHandOffClosing(
 }
 /**
  * Whether the conversation turn that hands an input on has ended other than
- * handed: such a turn hands nothing on.
+ * handed, or an emergency stop gave its hand-off up: such a turn hands
+ * nothing on.
  */
 export async function handOffTurnEnded(
   tx: Database,
@@ -103,7 +104,8 @@ export async function handOffTurnEnded(
   return (
     rowsOf<{ ended: boolean }>(
       await tx.execute(sql`
-              SELECT task_effect IS NOT NULL AND task_effect <> 'routed' AS ended
+              SELECT given_up_at IS NOT NULL
+                OR (task_effect IS NOT NULL AND task_effect <> 'routed') AS ended
               FROM conversation_turns
               WHERE id = ${conversationTurnId}::uuid`),
     )[0]?.ended === true

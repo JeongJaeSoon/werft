@@ -7,6 +7,7 @@ import type {
   ListSessionsResponse,
   SessionSummary,
 } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
@@ -27,10 +28,7 @@ import { queryKeysOf, scopedKey } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewConversation, startable } from "../components/new-conversation.tsx";
-import {
-  SessionStateText,
-  sessionEnded,
-} from "../components/session-state.tsx";
+import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn, topicTitle } from "./dm-state.ts";
 
@@ -38,6 +36,9 @@ export type DmPanelTab = "sessions" | "topics";
 
 /** The newest sessions the panel lists; the rest are under My sessions. */
 const SESSION_ROWS = 50;
+
+const sessionEnded = (session: SessionSummary) =>
+  ENDED_ADMISSION_STATES.includes(session.admission_state);
 
 /** Beside a conversation: the sessions the person started with the agent, and the topics. */
 export function DmPanel({

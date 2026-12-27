@@ -7,8 +7,11 @@ import {
   dropUnlistenedBuffer,
 } from "../conversations/index.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { stopConversationHandoffsOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackOutbox, surfaceBindings } from "../schema.ts";
+import { endThreadWaitsOfAgent } from "../waits/index.ts";
+import { dropSlackCardToken } from "./slack-card-token.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { forgetInstallationPeople } from "./slack-people-kinds.ts";
@@ -56,6 +59,7 @@ export async function closeSlackApp(
     outbox: 0,
     buffered: 0,
   };
+  await dropSlackCardToken(tx, app);
   // Locked as revokeInstallation locks it, and in id order, so a reinstall
   // or an uninstall event of the same app waits rather than deadlocks.
   const installs =
@@ -121,14 +125,14 @@ export async function closeSlackApp(
       .returning({ id: surfaceBindings.id });
     closed.bindings += left.length;
   }
-  // Its channels are gone with it: a follow-up set there is closed now, its
-  // note with it, not at its time. Its try takes the queue's lock: before
-  // any outbox or buffer row below.
+  // Its channels are gone with it: a follow-up, a wait or work handed on there
+  // is closed now, its note with it, not at its time. Its try takes the queue's lock:
+  // before any outbox or buffer row below.
   if (app.agentId !== null) {
-    await dropFollowUpsOfAgent(tx, {
-      workspaceId: app.workspaceId,
-      agentId: app.agentId,
-    });
+    const agent = { workspaceId: app.workspaceId, agentId: app.agentId };
+    await dropFollowUpsOfAgent(tx, agent, "channel_unreachable");
+    await endThreadWaitsOfAgent(tx, agent);
+    await stopConversationHandoffsOf(tx, agent);
   }
   // A row already sending is left: Slack may hold it. A claimed row is
   // still pending, and its beginSend finds it closed.

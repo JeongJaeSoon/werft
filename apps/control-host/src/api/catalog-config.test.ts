@@ -14,7 +14,6 @@ import {
   launchableKindsFromEnv,
   loadSecretKey,
   MasterKeyError,
-  masterKeyConfigured,
   restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
   SECRET_KEY_FILE_SETTING,
@@ -167,13 +166,6 @@ describe("the master key from a file", () => {
         ),
       ),
     ).toBe("master_key_missing");
-  });
-
-  test("masterKeyConfigured sees either setting", () => {
-    expect(masterKeyConfigured({})).toBe(false);
-    expect(masterKeyConfigured({ [SECRET_KEY_SETTING]: "" })).toBe(false);
-    expect(masterKeyConfigured({ [SECRET_KEY_SETTING]: HEX })).toBe(true);
-    expect(masterKeyConfigured({ [SECRET_KEY_FILE_SETTING]: "/k" })).toBe(true);
   });
 });
 

@@ -83,7 +83,7 @@ function attempt(outcome: EgressBindOutcome) {
       },
     } satisfies RuntimeEvent);
   };
-  const launches: Array<{ egressReportToken?: string }> = [];
+  const launches: Array<{ egressTraceId?: string }> = [];
   const worker = new WorkerHost({
     checkpoints: { restorePlan: async () => ({ mode: "new" }) } as never,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
@@ -116,7 +116,7 @@ describe("the egress token at the attempt's start, through the worker host", () 
     expect(binds).toEqual([token]);
     // No token, so the proxy asks about no allowed address for this attempt.
     expect(launches).toHaveLength(1);
-    expect(launches[0]?.egressReportToken).toBeUndefined();
+    expect(launches[0]?.egressTraceId).toBeUndefined();
     expect(
       warned.filter(([event]) => event === "worker.egress_bind.failed"),
     ).toEqual([
@@ -143,7 +143,7 @@ describe("the egress token at the attempt's start, through the worker host", () 
 
     expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
     expect(launches).toHaveLength(1);
-    expect(launches[0]?.egressReportToken).toBeUndefined();
+    expect(launches[0]?.egressTraceId).toBeUndefined();
     expect(
       warned
         .filter(([event]) => event === "worker.egress_bind.failed")
@@ -159,7 +159,7 @@ describe("the egress token at the attempt's start, through the worker host", () 
     await worker.runLoop();
 
     expect(binds).toEqual([token]);
-    expect(launches.map((launch) => launch.egressReportToken)).toEqual([token]);
+    expect(launches.map((launch) => launch.egressTraceId)).toEqual([token]);
     expect(
       warned.filter(([event]) => event === "worker.egress_bind.failed"),
     ).toEqual([]);

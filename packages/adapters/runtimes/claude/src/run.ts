@@ -50,7 +50,9 @@ export function endedByAbort(message: NativeSdkMessage): boolean {
 /**
  * How long an approval-wait checkpoint waits for the mirror to hold the waiting
  * calls and the results before them, and for a concurrent call to settle. The
- * mirror was measured at 26-109ms.
+ * engine writes a call to its transcript only when the model's whole answer
+ * has ended (3.1s after it asked, with 3s of answer left), so the mirror's
+ * time starts there; from then on it was measured at 26-156ms.
  */
 export const APPROVAL_BARRIER_MS = 2_000;
 const APPROVAL_BARRIER_POLL_MS = 25;
@@ -88,23 +90,24 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
 
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
-    const prelude = this.prelude;
+    const ahead = [this.prelude, input.note].filter(
+      (text) => text !== undefined,
+    );
     this.prelude = undefined;
     const attachments = input.attachments ?? [];
     const message: SDKUserMessage = {
       type: "user",
       message: {
         role: "user",
-        // With neither a prelude nor attachments the content stays the bare
-        // string, as every input was sent before them: its request bytes do not
-        // change.
+        // With nothing ahead of it and no attachments the content stays the
+        // bare string, as every input was sent before them: its request bytes
+        // do not change. The engine looks for a skill's name in the last block
+        // only, so what goes ahead is never joined to the message.
         content:
-          prelude === undefined && attachments.length === 0
+          ahead.length === 0 && attachments.length === 0
             ? input.message
             : [
-                ...(prelude === undefined
-                  ? []
-                  : [{ type: "text" as const, text: prelude }]),
+                ...ahead.map((text) => ({ type: "text" as const, text })),
                 { type: "text" as const, text: input.message },
                 ...attachments.map(({ title, text }) => ({
                   type: "document" as const,
@@ -205,6 +208,8 @@ export class ClaudeSdkRun implements DriverRun {
   }
 
   private readonly skillCheck: Promise<void> | undefined;
+  /** The model's answer on the main thread is still arriving. */
+  private answering = false;
 
   get approvalCheckpoints(): boolean {
     return this.mirror !== undefined;
@@ -358,15 +363,21 @@ export class ClaudeSdkRun implements DriverRun {
     if (mirror === undefined) {
       return { lease: null, preparation: noMirror };
     }
-    const deadline = performance.now() + APPROVAL_BARRIER_MS;
+    let deadline = performance.now() + APPROVAL_BARRIER_MS;
     for (;;) {
       // A macrotask first: an answer handed over just before has run its
       // callback's settlement into the ledger by then.
       await Bun.sleep(0);
       const verdict = this.ledger.prepareCheckpoint("approval_wait");
+      // Two calls of one answer wait together, and each takes its checkpoint
+      // in turn.
+      const held =
+        verdict.status === "rejected" &&
+        verdict.reason === "checkpoint_lease_held";
       if (
         verdict.status === "rejected" &&
-        verdict.reason !== "tool_in_flight"
+        verdict.reason !== "tool_in_flight" &&
+        !held
       ) {
         return { lease: null, preparation: verdict };
       }
@@ -375,6 +386,9 @@ export class ClaudeSdkRun implements DriverRun {
       // The verdict, the barrier and the lease in one synchronous step.
       if (missing !== undefined && missing.length === 0) {
         return this.ledger.leaseCheckpoint("approval_wait");
+      }
+      if (held || (missing !== undefined && this.answering)) {
+        deadline = performance.now() + APPROVAL_BARRIER_MS;
       }
       const left = deadline - performance.now();
       if (left <= 0) {
@@ -442,6 +456,11 @@ export class ClaudeSdkRun implements DriverRun {
       for await (const message of this.sdkQuery) {
         const native = message as SDKMessage as unknown as NativeSdkMessage;
         if (native.type === "stream_event") {
+          if (native.parent_tool_use_id == null) {
+            const { type } = native.event as { type: string };
+            if (type === "message_start") this.answering = true;
+            if (type === "message_stop") this.answering = false;
+          }
           yield streaming;
           continue;
         }

@@ -67,6 +67,8 @@ function linkedAccountView(record: LinkedAccountRecord): LinkedAccount {
 export function createLinkedAccountService(deps: {
   authorization: AuthorizationPolicy;
   store: LinkedAccountStore;
+  /** Told once a person's accounts changed; it does not throw. */
+  changed?: (workspaceId: string, userId: string) => Promise<void>;
 }) {
   const { authorization, store } = deps;
 
@@ -136,6 +138,7 @@ export function createLinkedAccountService(deps: {
       );
       // An outcome the store does not name is taken as a lost membership.
       if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      await deps.changed?.(caller.ownerId, userId);
       return {
         linked_account: linkedAccountView(result.account),
         receipt_id: result.receiptId,
@@ -175,6 +178,7 @@ export function createLinkedAccountService(deps: {
       );
       // An outcome the store does not name is taken as a lost membership.
       if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      await deps.changed?.(caller.ownerId, userId);
       return {
         linked_account: linkedAccountView(result.account),
         receipt_id: result.receiptId,
@@ -182,18 +186,21 @@ export function createLinkedAccountService(deps: {
     },
 
     /** The caller's links, and whether Slack is installed to link with. */
-    async listLinkedAccounts(caller: Caller): Promise<{
-      items: ListLinkedAccountsResponse["items"];
-      slackInstalled: boolean;
-    }> {
+    async listLinkedAccounts(caller: Caller): Promise<
+      Pick<ListLinkedAccountsResponse, "items" | "notice_team"> & {
+        slackInstalled: boolean;
+      }
+    > {
       const userId = await permittedPerson(caller);
-      const [rows, teams] = await Promise.all([
+      const [rows, teams, noticeTeam] = await Promise.all([
         store.list(caller.ownerId, userId, LINKED_ACCOUNT_LIST_LIMIT),
         store.installedSlackTeams(caller.ownerId),
+        store.noticeSlackTeam(caller.ownerId),
       ]);
       return {
         items: rows.map(linkedAccountView),
         slackInstalled: teams.length > 0,
+        ...(noticeTeam === null ? {} : { notice_team: noticeTeam }),
       };
     },
 
@@ -211,6 +218,7 @@ export function createLinkedAccountService(deps: {
       if (result.outcome === "not_found") {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
       }
+      await deps.changed?.(caller.ownerId, userId);
       return { receipt_id: result.receiptId, receipt_status: "succeeded" };
     },
   };

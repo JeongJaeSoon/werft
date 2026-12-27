@@ -44,7 +44,10 @@ afterAll(async () => {
 function scene(
   name: string,
   body: (
-    open: (view?: { readonly width: number }) => Promise<Page>,
+    open: (view?: {
+      readonly width: number;
+      readonly height?: number;
+    }) => Promise<Page>,
   ) => Promise<void>,
 ) {
   test(
@@ -240,16 +243,41 @@ const LONG_DM = {
   dm_enabled: true,
 };
 
-for (const width of [1440, 390]) {
+/** More of the reader's sessions than the panel beside the conversation holds. */
+const sessionList = (
+  fixtures.responses["/v1/sessions?limit=15"] as {
+    json: { items: { id: string }[] };
+  }
+).json;
+const LONG_SESSIONS = {
+  ...sessionList,
+  items: Array.from({ length: 40 }, (_, at) => ({
+    ...sessionList.items[0],
+    id: `00000000-0000-4000-8000-00d3000000${String(at).padStart(2, "0")}`,
+    title: `Session ${at + 1}`,
+  })),
+};
+
+for (const { width, height } of [
+  { width: 1440, height: 900 },
+  { width: 1440, height: 700 },
+  { width: 1280, height: 800 },
+  { width: 390, height: 900 },
+]) {
   scene(
-    `a long one-to-one conversation scrolls in its own box at ${width}`,
+    `a long one-to-one conversation and its long panel scroll in their own boxes at ${width}×${height}`,
     async (open) => {
-      const page = await open({ width });
+      const page = await open({ width, height });
       await page.route(`**/v1/agents/${reviewer.id}/dm/messages?*`, (route) =>
         fulfil(route, LONG_DM),
       );
+      await page.route("**/v1/sessions?*", (route) =>
+        fulfil(route, LONG_SESSIONS),
+      );
       await page.goto(`${site.url}/dm/${reviewer.id}`);
       await page.getByText("Answer 20", { exact: true }).waitFor();
+      // A phone keeps the panel in a sheet.
+      if (width >= 1024) await page.getByText("Session 40").waitFor();
       const size = await page.evaluate(() => {
         const page = document.documentElement;
         const box = document.querySelector(

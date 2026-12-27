@@ -200,6 +200,7 @@ integration("external sign-in first-entry rules", () => {
       issuer: ISSUER,
       subject: "sub-pat",
       emailAtLink: "pat@example.com",
+      confirmed: false,
     });
     expect(method?.lastLoginAt).not.toBeNull();
     // The password stays: the link adds a way in and takes none away.

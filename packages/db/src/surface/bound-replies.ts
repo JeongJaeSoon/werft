@@ -2,6 +2,7 @@ import {
   type ConversationInputId,
   type ConversationJudgmentId,
   type ConversationTurnId,
+  formatSurfaceRef,
   receiptIdSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -11,14 +12,17 @@ import type {
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { workspaceStopHolds } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
+  codeChannelHidingOf,
   dropBufferedInputs,
   holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   lockSlackSourceMark,
   postEngaged,
   sessionWorkClosed,
+  threadHidingOf,
   threadWorkSession,
   withdrawUntakenTurn,
 } from "../conversations/index.ts";
@@ -26,15 +30,21 @@ import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
   CLOSE,
+  endedByPerson,
   fromSessions,
   hiddenSession,
   lastTurnOf,
+  repliedQuestion,
   sessionAdmission,
+  sessionAlias,
+  sessionHidingOf,
   stopKeyedAfter,
   stoppedWork,
+  TERMINATE,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import { showsProgressMessage } from "./link-posting.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -69,6 +79,7 @@ const taskJudgmentsOf = (post: Post): SQL => sql`${atPost(post, "j")}
 type Ended = {
   outcome: string | null;
   decision: string | null;
+  reason: string | null;
   in_time: boolean | null;
 };
 
@@ -142,11 +153,12 @@ const endUnjudged = (where: SQL) => sql`
   WHERE ${where} AND j.outcome IS NULL`;
 
 /**
- * Only a judgment that kept quiet within the wait keeps the reply from its
- * work: a verdict past it, or any other, is the work's.
+ * Only a judgment that kept quiet within the wait, the model's or for the
+ * other agents it names alone, keeps the reply from its work: a verdict past
+ * it, or any other, is the work's.
  */
 const keptQuiet = (ended: Ended) =>
-  ended.outcome === "judged" &&
+  (ended.outcome === "judged" || ended.reason === "addressed_to_other_agent") &&
   ended.decision === "quiet" &&
   ended.in_time === true;
 
@@ -163,6 +175,39 @@ async function claimHeld(tx: Database, fence: SurfaceInboundFence) {
 }
 
 /**
+ * The thread's last link, as its readers find it: the open one, else the
+ * newest closed one. Null when that is revoked or holds no session.
+ */
+async function lastLinkOf(
+  db: Database,
+  installationId: string,
+  surfaceRef: string,
+) {
+  const [link] = await db
+    .select({
+      id: sessionLinks.id,
+      sessionId: sessionLinks.sessionId,
+      closedAt: sessionLinks.closedAt,
+      revokedAt: sessionLinks.revokedAt,
+    })
+    .from(sessionLinks)
+    .where(
+      and(
+        eq(sessionLinks.installationId, installationId.toLowerCase()),
+        eq(sessionLinks.surfaceRef, surfaceRef),
+      ),
+    )
+    .orderBy(
+      sql`${sessionLinks.closedAt} IS NULL DESC`,
+      desc(sessionLinks.createdAt),
+      desc(sessionLinks.id),
+    )
+    .limit(1);
+  if (!link || link.revokedAt !== null || link.sessionId === null) return null;
+  return { ...link, sessionId: link.sessionId };
+}
+
+/**
  * A bound thread's replies once the rollout is on, over PostgreSQL. A reply of
  * work going on is held in the buffer for its `m1_to_task` judgment; the turn
  * that takes it then takes the held row. The held row keeps a judgment record
@@ -175,6 +220,23 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       return sessionWorkClosed(admission) ? "closed" : "open";
     },
 
+    async progressShown(sessionLinkId) {
+      const [shown] = await db
+        .select({ id: sessionLinks.id })
+        .from(sessionLinks)
+        .where(
+          and(
+            eq(sessionLinks.id, sessionLinkId),
+            showsProgressMessage(sql.raw('"session_links"')),
+          ),
+        );
+      return shown !== undefined;
+    },
+
+    repliedQuestion(sessionId, answerKey) {
+      return repliedQuestion(db, sessionId, answerKey);
+    },
+
     async stoppedWork(sessionId) {
       const stopped = await stoppedWork(db, sessionId);
       if (stopped === null) return null;
@@ -184,33 +246,26 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       };
     },
 
+    async hiddenByAdmin({ installationId, channelId, threadTs }) {
+      if (!UUID.test(installationId)) return null;
+      const at = { installationId, channelId };
+      const moved = await codeChannelHidingOf(db, at);
+      if (moved !== null) return { id: moved, inCodeChannel: true };
+      const link = await lastLinkOf(
+        db,
+        installationId,
+        formatSurfaceRef(channelId, threadTs),
+      );
+      const id =
+        (await threadHidingOf(db, { ...at, threadTs })) ??
+        (link === null ? null : await sessionHidingOf(db, link.sessionId));
+      return id === null ? null : { id, inCodeChannel: false };
+    },
+
     async hiddenWork(installationId, surfaceRef) {
       if (!UUID.test(installationId)) return null;
-      // The thread's last link, as its readers find it: the open one, else
-      // the newest closed one.
-      const [link] = await db
-        .select({
-          id: sessionLinks.id,
-          sessionId: sessionLinks.sessionId,
-          closedAt: sessionLinks.closedAt,
-          revokedAt: sessionLinks.revokedAt,
-        })
-        .from(sessionLinks)
-        .where(
-          and(
-            eq(sessionLinks.installationId, installationId.toLowerCase()),
-            eq(sessionLinks.surfaceRef, surfaceRef),
-          ),
-        )
-        .orderBy(
-          sql`${sessionLinks.closedAt} IS NULL DESC`,
-          desc(sessionLinks.createdAt),
-          desc(sessionLinks.id),
-        )
-        .limit(1);
-      if (!link || link.revokedAt !== null || link.sessionId === null) {
-        return null;
-      }
+      const link = await lastLinkOf(db, installationId, surfaceRef);
+      if (link === null) return null;
       const hidden = await hiddenSession(db, link.sessionId);
       return (
         hidden && {
@@ -287,34 +342,57 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       ).map((row) => row.ts);
     },
 
+    async ownPosts(place, tss) {
+      if (tss.length === 0) return [];
+      // An instruction and a mirrored input are a person's words, and a
+      // reaction's ts is that of the post it is on.
+      return rowsOf<{ ts: string }>(
+        await db.execute(sql`
+          SELECT slack_ts AS ts FROM slack_outbox
+          WHERE channel_id = ${place.channelId}
+            AND slack_ts IN (${sql.join(
+              tss.map((ts) => sql`${ts}`),
+              sql`, `,
+            )})
+            AND workspace_id = ${place.workspaceId}::uuid
+            AND agent_id = ${place.agentId}::uuid
+            AND kind NOT IN ('instruction', 'input_mirror', 'reaction')`),
+      ).map((row) => row.ts);
+    },
+
     async closedWork(sessionId) {
-      // The close receipt a closing's drain waits on, by the owner's index:
-      // closeAtomic writes it under the session owner's partition, whoever
-      // asked (another owner is not_found). Read only while closing, newest
-      // first, so the scan stops at it.
+      // The receipt its end waits on, by the owner's index: a control writes
+      // it under the session owner's partition, whoever asked (another owner
+      // is not_found). Read only while it settles, newest first, so the scan
+      // stops at it.
+      const settling = sql`(s.admission_state = 'closing'
+        OR s.execution_id IS NOT NULL)`;
       const [session] = rowsOf<{
         admission_state: string;
+        settling: boolean;
         receipt_id: string | null;
+        by_person: boolean;
       }>(
         await db.execute(sql`
-          SELECT s.admission_state,
-            CASE WHEN s.admission_state = 'closing' THEN (
+          SELECT s.admission_state, ${settling} AS settling,
+            ${endedByPerson(sessionAlias("s"))} AS by_person,
+            CASE WHEN ${settling} THEN (
               SELECT r.id FROM receipts r
-              WHERE r.owner_id = s.owner_id::text AND r.operation = ${CLOSE}
+              WHERE r.owner_id = s.owner_id::text
+                AND r.operation IN (${CLOSE}, ${TERMINATE})
                 AND r.status = 'accepted'
                 AND r.target_ref->>'session_id' = s.id::text
               ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id
           ${fromSessions("s")} WHERE s.id = ${sessionId}::uuid`),
       );
-      if (!sessionWorkClosed(session?.admission_state)) return null;
-      if (session?.admission_state !== "closing")
-        return { admission: "closed" };
+      if (!session || !sessionWorkClosed(session.admission_state)) return null;
       return {
-        admission: "closing",
-        closeReceiptId:
+        state: session.settling ? "settling" : "done",
+        endReceiptId:
           session.receipt_id === null
             ? null
             : receiptIdSchema.parse(session.receipt_id),
+        endedByPerson: session.by_person,
       };
     },
 
@@ -388,6 +466,9 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
+        // Before the agent's row, as every holder of both: the hold below
+        // reads the workspace's stop under this share.
+        await workspaceStopHolds(tx, reply.workspaceId, "share");
         // The rollout as of now, held against a switch until this ends: one
         // lowered since the event's read takes the current path (the work).
         const [agent] = rowsOf<{ on: boolean }>(
@@ -417,7 +498,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           await tx.execute(sql`
             SELECT i.id, i.buffer_expires_at IS NOT NULL AS held, i.body,
               i.body_edited_at IS NOT NULL AS edited,
-              j.id AS judgment_id, j.grade, j.outcome, j.decision,
+              j.id AS judgment_id, j.grade, j.outcome, j.decision, j.reason,
               j.created_at <= now() - ${secs(reply.waitMs)} AS lapsed,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
               ${btwOf(reply.waitMs)} AS btw
@@ -451,7 +532,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             // Its judge wrote it first.
             [ended] = rowsOf<Ended & { btw: Btw }>(
               await tx.execute(sql`
-                SELECT j.outcome, j.decision,
+                SELECT j.outcome, j.decision, j.reason,
                   j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
                   ${btwOf(reply.waitMs)} AS btw
                 FROM conversation_judgments j
@@ -483,7 +564,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         // buffer's limit took it. Held once, it is not held again.
         const [before] = rowsOf<Ended & { id: ConversationJudgmentId }>(
           await tx.execute(sql`
-            SELECT j.id, j.outcome, j.decision,
+            SELECT j.id, j.outcome, j.decision, j.reason,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time
             FROM conversation_judgments j
             WHERE ${taskJudgmentsOf(reply)}
@@ -501,7 +582,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           if (ended.length === 0 && before.outcome === null) {
             const [now] = rowsOf<Ended>(
               await tx.execute(sql`
-                SELECT outcome, decision,
+                SELECT outcome, decision, reason,
                   judged_at <= created_at + ${secs(reply.waitMs)} AS in_time
                 FROM conversation_judgments WHERE id = ${before.id}::uuid`),
             );
@@ -526,7 +607,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             WHERE id = ${reply.topicId}::uuid
               AND workspace_id = ${reply.workspaceId}::uuid
               AND agent_id = ${reply.agentId}::uuid
-            FOR UPDATE`),
+            FOR NO KEY UPDATE`),
         );
         if (topic.length === 0) {
           throw new Error(

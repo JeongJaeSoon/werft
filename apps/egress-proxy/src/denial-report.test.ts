@@ -5,7 +5,7 @@ import {
   createDenialReporter,
   createMcpServerRefusalReporter,
   type EgressDenial,
-  reportTokenOf,
+  egressTraceIdOf,
 } from "./denial-report.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressResolver } from "./policy.ts";
@@ -54,20 +54,20 @@ async function exchange(port: number, head: string): Promise<string> {
 // its own and refuses as a destination.
 const noSelf = (): string[] => [];
 
-describe("reportTokenOf", () => {
+describe("egressTraceIdOf", () => {
   test("reads the password of Basic credentials", () => {
-    expect(reportTokenOf(basic("werft", TOKEN))).toBe(TOKEN);
-    expect(reportTokenOf(`basic  ${btoa(`werft:${TOKEN}`)}`)).toBe(TOKEN);
+    expect(egressTraceIdOf(basic("werft", TOKEN))).toBe(TOKEN);
+    expect(egressTraceIdOf(`basic  ${btoa(`werft:${TOKEN}`)}`)).toBe(TOKEN);
   });
 
   test("reads a trace id as the user name beside none, and as werft's password", () => {
     const trace = `egress-trace-${crypto.randomUUID()}`;
     for (const field of [basic(trace, "none"), basic("werft", trace)]) {
-      expect(reportTokenOf(field)).toBe(trace);
+      expect(egressTraceIdOf(field)).toBe(trace);
     }
   });
 
-  test("anything else is no token", () => {
+  test("anything else is no trace id", () => {
     const trace = `egress-trace-${crypto.randomUUID()}`;
     for (const field of [
       basic(trace, ""),
@@ -86,7 +86,7 @@ describe("reportTokenOf", () => {
       basic("werft", "x".repeat(513)),
       basic("werft", "%E0%A4%A"),
     ]) {
-      expect(reportTokenOf(field)).toBeUndefined();
+      expect(egressTraceIdOf(field)).toBeUndefined();
     }
   });
 });

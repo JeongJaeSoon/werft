@@ -99,7 +99,7 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
 | | checkout 設置 | バンドル設置 |
 |---|---|---|
 | 必要なもの | git、jq、curl、openssl、bun 1.4.5、デプロイ commit の checkout | docker、jq、curl、openssl、sha256sum、tar(gzip 対応) |
-| `preflight` `deploy` `start` `stop` `status` `key` `reset` `manifest` | 対応 | 対応 |
+| `init-config` `preflight` `deploy` `start` `stop` `status` `setup-link` `reset` `manifest` | 対応 | 対応 |
 | `upgrade` `backup` `reseed` `restore-drill` | 対応 | 拒否。checkout で実行します |
 
 <a id="직접-빌드한-이미지의-runtime" />

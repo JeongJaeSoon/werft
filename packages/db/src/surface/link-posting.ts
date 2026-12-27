@@ -1,21 +1,36 @@
-import { defaultReportMode } from "@werft-ai/contracts";
-import { surfaceToldKey } from "@werft-ai/platform";
+import {
+  defaultReportMode,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
+import {
+  isCodeChannelEnd,
+  isSentFilesKey,
+  surfaceToldKey,
+} from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
+  laterTurnEnded,
+  laterTurnLeft,
+  type PassedTurnAlias,
+  type TurnPlace,
+  turnCompleted,
   turnIsRetry,
   type WaitingTurnAlias,
   waitingTurnColumns,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { originThreadOfTurn } from "./code-channel-audience.ts";
 
 /**
- * How long a closed link still takes the follow-ups of answers stored before
- * it closed (afterTurnReplies). A follow-up waits for its turn's reply, which
- * retries and rate limits hold for minutes, hours at worst; a day covers that,
- * and bounds the closed links each pass reads to a day's.
+ * How long an answer an engine gave after its turn may still go to its thread,
+ * from when it was given, and how long a closed link still takes the
+ * follow-ups of answers stored before it closed (afterTurnReplies). A
+ * follow-up waits for its turn's reply, which retries and rate limits hold for
+ * minutes, hours at worst; a day covers that, and bounds the closed links each
+ * pass reads to a day's.
  */
 export const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
@@ -79,6 +94,20 @@ export const keepsProgressMessage = (link: SQL) => sql`(
   ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
 )`;
 
+/**
+ * Whether the thread of link `link` has a progress message Slack took, which
+ * still takes the work's every change.
+ */
+export const showsProgressMessage = (link: SQL) => sql`(
+  ${keepsProgressMessage(link)} AND NOT ${link}.muted
+  AND ${link}.closed_at IS NULL AND ${link}.revoked_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox sm
+    WHERE sm.installation_id = ${link}.installation_id
+      AND sm.progress_key = 'progress:' || ${link}.id
+      AND sm.status = 'sent')
+)`;
+
 // Whether link `link` has a progress message up (Slack took it, or may be
 // taking it) that it no longer keeps: its mode moved off progress mid-work
 // (a channel's pick, an agent's rollout). The message takes no more
@@ -97,12 +126,35 @@ export const endsProgressMessage = (link: SQL) => sql`(
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
  * `progress`): the reply once nothing is left to run, each failure, a
- * person needed. `per_step` hears of every turn.
+ * person needed, and what background work brings after its turn ended.
+ * `per_step` hears of every turn.
  */
 export const reportsWorkOnly = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)}
   AND ${reportModeOf(link)} IN ('notify_only', 'progress')
 )`;
+
+// Work moved to a code channel is answered in two places: there, and in the
+// thread it left for what was asked there since. One's answer is not the
+// other's.
+const inOriginThread =
+  (link: SQL): TurnPlace =>
+  (askedIn, askedAt) =>
+    sql`(CASE
+    WHEN ${link}.thread_id <> ${SLACK_CHANNEL_THREAD_TS}::text THEN false
+    ELSE ${originThreadOfTurn(sql`${link}.id`, askedIn, askedAt)} IS NOT NULL END)`;
+
+// A completed turn of a link that hears only of its work's ends
+// whose reply waits: a later turn not stopped is still to end, or ended.
+// The reply goes once nothing is left to run and it is the last to end.
+// A later outcome_unknown does not hold it: recovery may yet cancel that
+// turn, and this one would then be the last.
+export const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn, inOriginThread(link))})`;
+// One the work went on past for good: a later turn completed or failed, so
+// it never owes its reply. Those stay ended, so this holds once true.
+export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn, inOriginThread(link))})`;
 
 /** Whether a link's thread is told once that its work started (`notify_only`). */
 export const reportsStartOnly = (link: SQL) => sql`(
@@ -165,6 +217,8 @@ export async function linkTakesNew(
   if (link === undefined || link.closedAt === null) return true;
   // The line in place of a last report its thread is not shown.
   if (dedupeKey === surfaceToldKey(linkId)) return true;
+  // What the thread a code channel's work came from is told of its end.
+  if (isCodeChannelEnd(dedupeKey)) return true;
   // A follow-up of an answer stored before the link closed.
   if (
     link.lately &&
@@ -173,6 +227,8 @@ export async function linkTakesNew(
   ) {
     return true;
   }
+  // The files of such an answer, and the line on those left out.
+  if (link.lately && isSentFilesKey(linkId, dedupeKey)) return true;
   const lost = dedupeKey.startsWith(UNCERTAIN_PREFIX)
     ? dedupeKey.slice(UNCERTAIN_PREFIX.length)
     : null;

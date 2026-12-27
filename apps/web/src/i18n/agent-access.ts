@@ -19,10 +19,12 @@ export const agentAccessKo = {
     "이 에이전트의 세션이 접속하려다 막힌 주소와 그 까닭입니다.",
   "agentEgress.denied.empty": "막힌 기록이 없습니다.",
   "agentEgress.denied.summary":
-    "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+    "턴 {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+  "agentEgress.state.none": "요청 없음",
   "agentEgress.state.open": "요청함",
   "agentEgress.state.allowed": "허용됨",
   "agentEgress.state.returned": "돌려보냄",
+  "agentEgress.state.cancelled": "담당 팀이 바뀌어 취소됨",
   "agentEgress.state.returnedReason": "돌려보낸 이유: {reason}",
   "agentEgress.allow.action": "허용하기",
   "agentEgress.allow.for": "{address} 허용하기",
@@ -68,8 +70,9 @@ export const agentAccessKo = {
     "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
   "agentChannelSearch.unapproved":
     "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다. 아래 Slack 앱에서 다시 승인할 수 있습니다.",
-  "agentChannelSearch.savedOn":
-    "이 에이전트가 다시 모든 공개 채널에서 찾습니다.",
+  "agentChannelSearch.approvalAfter":
+    "Slack 앱에 검색 권한이 없으면, 켠 뒤에 앱을 한 번 더 승인해야 검색합니다.",
+  "agentChannelSearch.savedOn": "이 에이전트의 Slack 채널 검색을 켰습니다.",
   "agentChannelSearch.savedOff":
     "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
 } as const;
@@ -96,9 +99,11 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.empty": "No refusal is recorded.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
+  "agentEgress.state.none": "Not requested",
   "agentEgress.state.open": "Requested",
   "agentEgress.state.allowed": "Allowed",
   "agentEgress.state.returned": "Returned",
+  "agentEgress.state.cancelled": "Cancelled: the responsible team changed",
   "agentEgress.state.returnedReason": "Returned because: {reason}",
   "agentEgress.allow.action": "Allow",
   "agentEgress.allow.for": "Allow {address}",
@@ -144,8 +149,10 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "It is off in the workspace settings, so it can't be turned on for this agent.",
   "agentChannelSearch.unapproved":
     "It doesn't search until its Slack app is approved again, under Slack app below.",
+  "agentChannelSearch.approvalAfter":
+    "If its Slack app lacks the search permission, the app must be approved one more time after you turn this on.",
   "agentChannelSearch.savedOn":
-    "This agent searches every public channel again.",
+    "Turned on Slack channel search for this agent.",
   "agentChannelSearch.savedOff":
     "This agent now reads only the channels it is in.",
 };
@@ -173,9 +180,11 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.empty": "拒否の記録はありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
+  "agentEgress.state.none": "申請なし",
   "agentEgress.state.open": "申請済み",
   "agentEgress.state.allowed": "許可済み",
   "agentEgress.state.returned": "差し戻し",
+  "agentEgress.state.cancelled": "担当チームの変更により取り消し",
   "agentEgress.state.returnedReason": "差し戻しの理由: {reason}",
   "agentEgress.allow.action": "許可する",
   "agentEgress.allow.for": "{address} を許可する",
@@ -222,8 +231,10 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "ワークスペースの設定でオフのため、このエージェントではオンにできません。",
   "agentChannelSearch.unapproved":
     "Slack アプリを再承認するまで検索しません。下の Slack アプリから再承認できます。",
+  "agentChannelSearch.approvalAfter":
+    "Slack アプリに検索の権限がない場合は、オンにしたあとにアプリをもう一度承認すると検索できます。",
   "agentChannelSearch.savedOn":
-    "このエージェントは再びすべての公開チャンネルから探します。",
+    "このエージェントの Slack チャンネル検索をオンにしました。",
   "agentChannelSearch.savedOff":
     "このエージェントは参加しているチャンネルだけを読むようになりました。",
 };

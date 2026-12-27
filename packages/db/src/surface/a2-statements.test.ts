@@ -14,7 +14,7 @@ const GOLDEN = join(
   import.meta.dir,
   "../../../../tests/fixtures/golden/db/a2-statements.json",
 );
-const golden = (await Bun.file(GOLDEN).json()) as Record<string, string[]>;
+const golden = (await Bun.file(GOLDEN).json()) as Record<string, string[][]>;
 
 describe("the statements of the paths between Wache and Kiel (golden)", () => {
   let client: PGlite;
@@ -47,7 +47,9 @@ describe("the statements of the paths between Wache and Kiel (golden)", () => {
 
   for (const [name, statements] of Object.entries(golden)) {
     test(name, () => {
-      expect(recorded[name]).toEqual(statements);
+      expect(recorded[name]).toEqual(
+        statements.map((lines) => lines.join(" ")),
+      );
     });
   }
 });

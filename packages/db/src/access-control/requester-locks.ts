@@ -8,7 +8,16 @@ import {
   type SessionReachAct,
   type UsageReading,
 } from "@werft-ai/platform";
-import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -35,9 +44,12 @@ import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import {
   behindPrivateChannel,
+  giverSession,
   inPublicChannel,
+  shareScope,
   usageReachesPublicly,
 } from "./session-shares.ts";
+import { openedToTeam } from "./session-team.ts";
 
 // A session create, input or answer is decided by the policy before its
 // write opens, so the write judges the requester and their reach again over
@@ -621,17 +633,29 @@ export async function lockSessionReach(
   const manager = requester.role !== null && MANAGERS.includes(requester.role);
 
   // Read under the session row, which a share change now takes first.
-  const [share] = await tx
-    .select({ scope: sessionShares.scope })
-    .from(sessionShares)
-    .where(eq(sessionShares.sessionId, session.id))
-    .limit(1);
-  const scope = share?.scope ?? "workspace";
   const [door] = await tx
-    .select({ behind: behindPrivateChannel, open: inPublicChannel })
+    .select({
+      scope: sql<string>`${shareScope}`,
+      behind: behindPrivateChannel,
+      open: inPublicChannel,
+      handedFrom: sessions.handedFromSessionId,
+    })
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
+  const scope = door?.scope ?? "workspace";
+  // Work another session handed on is seen by whoever sees that one too. It
+  // hands nothing on itself, so this goes one step. Whether they may use the
+  // giver's agent is the policy's call, made just before.
+  if (door?.handedFrom != null) {
+    const giver = await giverSession(tx, door.handedFrom);
+    if (
+      giver === undefined ||
+      (await lockSessionReach(tx, requester, giver, true)) !== "ok"
+    ) {
+      return "not_found";
+    }
+  }
   const targets =
     scope === "people" || scope === "team"
       ? await tx
@@ -653,12 +677,11 @@ export async function lockSessionReach(
       ? targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId]))
       : [];
   // As sessionVisibleTo has it: a workspace-wide session of an agent reaches
-  // only those inside the agent, unless the holding team of migration 0243
-  // still holds it or it came from a public channel.
+  // only those inside the team it was opened to (session-team.ts), unless the
+  // holding team of migration 0243 has it or it came from a public channel.
   let gated =
     scope === "workspace" &&
     !owns &&
-    !manager &&
     !(
       uses &&
       userId !== null &&
@@ -668,22 +691,18 @@ export async function lockSessionReach(
     session.agentReleaseId !== null;
 
   let agentId: string | null = null;
-  let managingTeamId: string | null = null;
+  let openedTo: string | null = null;
+  // Whether that team still manages the agent.
+  let present = false;
   let published = true;
   let directAdmin = false;
   let adminTeams: string[] = [];
   if (gated && session.agentReleaseId !== null) {
     // The share lock queues this behind a change of the managing team.
     const [agent] = await tx
-      .select({
-        id: agents.id,
-        managingTeamId: agents.managingTeamId,
-        activeReleaseId: agents.activeReleaseId,
-        holdsUnassigned: memberTeams.holdsUnassigned,
-      })
+      .select({ id: agents.id, activeReleaseId: agents.activeReleaseId })
       .from(agents)
       .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
-      .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
       .where(
         and(
           eq(agentReleases.id, session.agentReleaseId),
@@ -693,21 +712,16 @@ export async function lockSessionReach(
       .limit(1)
       .for("share", { of: agents });
     agentId = agent?.id ?? null;
-    managingTeamId = agent?.managingTeamId ?? null;
     published = agent?.activeReleaseId != null;
-    // The holding team of migration 0243 does not limit who sees its agents'
-    // workspace sessions, as sessionVisibleTo has it. A null team is no longer
-    // "an agent without a team" (the column is NOT NULL): it only means the
-    // release has no agent row left, and there is no team to gate on.
-    if (
-      managingTeamId === null ||
-      agent?.holdsUnassigned ||
-      same(agentId, requester.keyAgentId)
-    ) {
-      gated = false;
-    }
+    // Read once the agent is held: the change writes the periods under it.
+    const team =
+      agentId === null ? null : await openedToTeam(tx, session.id, agentId);
+    openedTo = team?.id ?? null;
+    present = team?.present === true;
+    // No agent row is left for the release, so no team to gate on.
+    if (agentId === null || team?.holdsUnassigned) gated = false;
   }
-  if (agentId !== null && userId !== null) {
+  if (gated && agentId !== null && userId !== null && present && !manager) {
     ({ direct: directAdmin, adminTeams } = await lockDirectAdmin(
       tx,
       workspaceId,
@@ -716,8 +730,7 @@ export async function lockSessionReach(
     ));
   }
 
-  const leadTeams =
-    !directAdmin && managingTeamId !== null ? [managingTeamId] : [];
+  const leadTeams = gated && openedTo !== null ? [openedTo] : [];
   const teamIds = [
     ...new Set([...shareTeams, ...adminTeams, ...leadTeams]),
   ].sort();
@@ -759,11 +772,17 @@ export async function lockSessionReach(
         );
 
   const inside =
-    (directAdmin ||
+    // A deleted team has no one inside, a workspace admin neither.
+    openedTo !== null &&
+    liveTeams.has(openedTo) &&
+    ((present && same(agentId, requester.keyAgentId)) ||
+      manager ||
+      directAdmin ||
       [...lending].some((id) => memberOf.has(id)) ||
-      (managingTeamId !== null && memberOf.has(managingTeamId))) &&
+      memberOf.has(openedTo)) &&
     // Over the rows held above: an unpublished agent lets in only its admins.
     (published ||
+      !present ||
       agentId === null ||
       userId === null ||
       (await reachesBeforePublishNow(tx, workspaceId, userId, agentId)));

@@ -13,7 +13,10 @@ import {
   createSlackLinkAppService,
   SLACK_LINK_APP_WAIT_MS,
 } from "./slack-link-app-service.ts";
-import { LINK_APP_COPY } from "./slack-manifest.ts";
+import {
+  LINK_APP_COPY,
+  slackSystemInstallRedirectUrl,
+} from "./slack-manifest.ts";
 import {
   createFakeSlackConfigApi,
   createMemoryConfigTokenStore,
@@ -124,9 +127,12 @@ describe("a start with no link app", () => {
     });
     const [made] = [...slack.state.apps.values()];
     expect(made?.manifest).toMatchObject({
-      display_information: { name: `Acme${LINK_APP_COPY.nameSuffix}` },
+      display_information: { name: `${LINK_APP_COPY.namePrefix}Acme` },
       oauth_config: {
-        redirect_urls: [LINK_REDIRECT],
+        redirect_urls: [
+          LINK_REDIRECT,
+          slackSystemInstallRedirectUrl(LINK_REDIRECT),
+        ],
         scopes: { user: ["openid", "profile"] },
       },
     });
@@ -245,9 +251,7 @@ describe("a start with no link app", () => {
 describe("which client a workspace links with", () => {
   test("a created link app is the client for the start and the callback", async () => {
     const { service, creates } = await setup();
-    await service.createLinkAppAsOperator(WORKSPACE, {
-      replace_uncertain: false,
-    });
+    await service.createLinkApp(user("admin"), { replace_uncertain: false });
     const start = await service.clientForStart(user("member"));
     const callback = await service.clientFor(WORKSPACE);
     expect(callback).toEqual(start);
@@ -312,14 +316,12 @@ describe("making the link app on purpose", () => {
     expect(creates()).toBe(0);
   });
 
-  test("the operator's request keeps CONFIG_TOKEN_INVALID for its exit code", async () => {
+  test("an admin with no config token is told it is the token", async () => {
     const { service } = await setup({ register: false });
     expect(
       (
         await refusal(
-          service.createLinkAppAsOperator(WORKSPACE, {
-            replace_uncertain: false,
-          }),
+          service.createLinkApp(user("admin"), { replace_uncertain: false }),
         )
       ).code,
     ).toBe("CONFIG_TOKEN_INVALID");
@@ -330,9 +332,10 @@ describe("making the link app on purpose", () => {
     expect(
       (
         await refusal(
-          service.createLinkAppAsOperator(crypto.randomUUID(), {
-            replace_uncertain: false,
-          }),
+          service.createLinkApp(
+            user("admin", { workspace: crypto.randomUUID() }),
+            { replace_uncertain: false },
+          ),
         )
       ).code,
     ).toBe("NOT_FOUND");
@@ -340,16 +343,18 @@ describe("making the link app on purpose", () => {
 
   test("an uncertain creation is replaced only when asked", async () => {
     const { service, slack, apps, advance, creates } = await setup();
+    const make = (replace_uncertain: boolean) =>
+      service.createLinkApp(user("admin"), { replace_uncertain });
     slack.state.next.create = async () => {
       throw new SlackApiError("apps.manifest.create", "timeout", false);
     };
-    await refusal(
-      service.createLinkAppAsOperator(WORKSPACE, { replace_uncertain: false }),
-    );
+    await refusal(make(false));
     advance(SLACK_APP_CREATE_STALE_MS + 1);
-    const replaced = await service.createLinkAppAsOperator(WORKSPACE, {
-      replace_uncertain: true,
+    expect(await refusal(make(false))).toMatchObject({
+      code: "SLACK_APP_CREATING",
+      details: { uncertain: true },
     });
+    const replaced = await make(true);
     expect(replaced.created).toBe(true);
     expect([...apps.rows.values()].map((row) => row.state).sort()).toEqual([
       "abandoned",

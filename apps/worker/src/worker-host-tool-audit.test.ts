@@ -2,13 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   canonicalJson,
+  type RuntimeConfig,
   type SessionEvent,
   sessionEventSchema,
 } from "@werft-ai/contracts";
-import type {
-  AgentInput,
-  RuntimeEvent,
-  ToolDecisionObserver,
+import {
+  type AgentInput,
+  approvalInputHash,
+  type RuntimeEvent,
+  type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 
 import type { WorkerTimeouts } from "./config.ts";
@@ -34,8 +36,20 @@ const timeouts: WorkerTimeouts = {
 // Built at run time so no secret-shaped literal sits in the source.
 const SECRET = ["synthetic", "host", "secret", "0123456789"].join("-");
 
-function setup() {
-  const gateway = new FakeWorkerGateway();
+function setup(config: Partial<RuntimeConfig> = {}) {
+  const gateway = new FakeWorkerGateway({
+    runtimeConfig: {
+      model: "fake-model",
+      tools: [],
+      permission_mode: "default",
+      provider: {
+        kind: "anthropic",
+        endpoint: "http://127.0.0.1:4000",
+        auth: { kind: "egress_token", token: crypto.randomUUID() },
+      },
+      ...config,
+    },
+  });
   const run = new ScriptedRun();
   const launched: { observer: ToolDecisionObserver | undefined } = {
     observer: undefined,
@@ -123,6 +137,87 @@ describe("tool decisions through the worker host", () => {
     expect(JSON.stringify(gateway.batches)).not.toContain(SECRET);
     expect(JSON.stringify(decisions)).not.toContain("/work");
   });
+
+  // The first call's allow is a parked one the claim carried, kept for the
+  // session; the second call is covered by it.
+  test.each([
+    ["with the rules offered for it", true],
+    ["without them to a server that does not take them", false],
+  ] as const)(
+    "a call an allow kept for the session covers is reported under the first request, %s",
+    async (_, takesRules) => {
+      const { gateway, launched, run, worker } = setup(
+        takesRules ? { session_allow_rules: true } : {},
+      );
+      const RULE = { tool_name: "shell", rule_content: "run:*" };
+      const hashOf = (id: string) =>
+        approvalInputHash("shell", { command: `run ${id}` });
+      gateway.grants = [
+        {
+          request_id: "req_parked",
+          turn_id: "1",
+          tool: "shell",
+          input_hash: hashOf("c1"),
+          remember_offer: [RULE],
+        },
+      ];
+      const ask = (id: string) =>
+        run.push(
+          { type: "tool.called", toolCallId: id, tool: "shell" },
+          {
+            type: "approval.requested",
+            request: {
+              localId: `local-${id}`,
+              toolCallId: id,
+              tool: { name: "shell", input: { command: `run ${id}` } },
+              inputHash: hashOf(id),
+              askedAt: performance.now(),
+              kind: "permission",
+              display: {},
+              rememberOffer: [{ toolName: "shell", ruleContent: "run:*" }],
+            },
+          },
+        );
+      let started: AgentInput | undefined;
+      run.onSend = (sent) => {
+        started = sent;
+        ask("c1");
+      };
+      run.onAnswer = ({ localId, inputHash }) => {
+        const id = localId.replace("local-", "");
+        launched.observer?.observe({
+          toolUseId: id,
+          parentToolUseId: undefined,
+          tool: "shell",
+          input: {},
+          decision: "allow",
+          basis: "approval",
+          approval: { localId, inputHash },
+        });
+        // The host holds the allow once the run has said it took the answer.
+        if (id === "c1") setTimeout(() => ask("c2"), 5);
+        else if (started !== undefined) turnOf(run, started, "done");
+      };
+      gateway.enqueue("go");
+      await worker.runLoop();
+
+      const [first, second] = gateway.batches.flatMap(
+        (batch) => batch.tool_decisions ?? [],
+      );
+      expect(first).toMatchObject({
+        tool_use_id: "c1",
+        pending_request_id: "req_parked",
+        approval_input_hash: hashOf("c1"),
+      });
+      expect(first).not.toHaveProperty("approval_rules");
+      expect(second).toMatchObject({
+        tool_use_id: "c2",
+        pending_request_id: "req_parked",
+        approval_input_hash: hashOf("c2"),
+      });
+      expect(second?.approval_rules).toEqual(takesRules ? [RULE] : undefined);
+    },
+  );
 
   test("a run that reports nothing sends an append with no tool_decisions field", async () => {
     const { gateway, run, worker } = setup();

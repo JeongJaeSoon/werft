@@ -66,12 +66,14 @@ function appWith(
           readOnly: true,
           workspaceAllowed: true,
           agentBlocked: blocked.includes("search_issues"),
+          agentAccountOnly: false,
         },
         {
           name: "close_issue",
           readOnly: false,
           workspaceAllowed: false,
           agentBlocked: blocked.includes("close_issue"),
+          agentAccountOnly: false,
         },
       ],
     },
@@ -526,6 +528,7 @@ describe("the agent's own MCP connection API", () => {
         reauth_reason: null,
         connected_by: { user_id: CONNECTOR, display_name: "Ada" },
         connected_at: "2026-12-01T00:00:00.000Z",
+        tool_count: null,
       },
       undefined,
     ]);
@@ -590,6 +593,7 @@ describe("the agent's own MCP connection API", () => {
       ["PUT", "token", { token: crypto.randomUUID() }],
       ["POST", "oauth/start", undefined],
       ["POST", "oauth/complete", { code: "c", state: "s" }],
+      ["POST", "tools/refresh", undefined],
       ["POST", "disconnect", undefined],
     ] as const;
     for (const [code, status] of codes) {
@@ -600,6 +604,7 @@ describe("the agent's own MCP connection API", () => {
         putAgentBearerToken: fail,
         startAgentOAuth: fail,
         completeAgentOAuth: fail,
+        refreshAgentTools: fail,
         disconnectAgent: fail,
       });
       for (const [method, end, body] of requests) {

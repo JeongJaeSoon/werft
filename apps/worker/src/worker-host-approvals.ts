@@ -1,8 +1,9 @@
-import type {
-  BootstrapClaimResponse,
-  CheckpointRef,
-  PermissionGrant,
-  WorkerScope,
+import {
+  type BootstrapClaimResponse,
+  type CheckpointRef,
+  type PermissionGrant,
+  type WorkerScope,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import {
   type AdmissionHold,
@@ -34,6 +35,7 @@ import {
   type AllowVerdict,
   APPROVAL_CHECKPOINT_MS,
   ASK,
+  cuttable,
   SESSION_ALLOW_UNDECIDED_BACKOFF_MS,
   SESSION_ALLOW_UNDECIDED_HOLD_MS,
   SESSION_ALLOWS_HELD,
@@ -88,6 +90,8 @@ export class TurnApprovals {
    * turn that carries it on.
    */
   private parksRefused = false;
+  /** The server takes the rules a session allow covered a call by. */
+  private reportsRules = false;
   // Grants taken for a call whose /allow-check has not answered: the turn's
   // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
@@ -109,6 +113,7 @@ export class TurnApprovals {
   }: Pick<BootstrapClaimResponse, "grants" | "runtime_config">): void {
     this.grants = [...(grants ?? [])];
     this.parksRefused = config.classifier_park === true;
+    this.reportsRules = config.session_allow_rules === true;
     // Only a server that sent `classifier_approval` parses the digest a
     // registration carries and hands it back on grants.
     this.policyDigest =
@@ -142,7 +147,18 @@ export class TurnApprovals {
     const own =
       request.kind === "permission" &&
       (request.classifier !== undefined || request.held === true);
-    const grant = own ? undefined : this.takeGrant(request);
+    // What is written to another agent is always held for its person. Their
+    // allow of the very call, given while its turn was parked, is their own
+    // answer to it, and the server checks it once more as it is used.
+    const grant =
+      own &&
+      !(
+        request.kind === "permission" &&
+        request.classifier === undefined &&
+        writesToAgent(request.tool.name)
+      )
+        ? undefined
+        : this.takeGrant(request);
     // Asked in place of auto mode, which refused this call in a parked
     // turn: without the allow carried for it, that refusal stands.
     const refusedBefore =
@@ -227,7 +243,15 @@ export class TurnApprovals {
           }
           return;
         }
-        now.bind(request.localId, held.requestId);
+        now.bind(
+          request.localId,
+          held.requestId,
+          held.allow === "session" &&
+            this.reportsRules &&
+            request.kind === "permission"
+            ? request.rememberOffer
+            : undefined,
+        );
         this.deps.turn?.spans.granted(request.localId);
         this.deps.turn?.phases.waitEnded(request.localId);
         if (grant === undefined) {
@@ -343,7 +367,7 @@ export class TurnApprovals {
     const unconfirmed = (error: unknown) => {
       this.deps.logger.warn("worker.allow_check.unconfirmed", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         error: describe(error),
       });
@@ -374,7 +398,7 @@ export class TurnApprovals {
         }
         this.deps.logger.info("worker.allow_check.checked", {
           allow: allow.allow,
-          request_id: allow.requestId,
+          approval_request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           allowed: answer.allowed,
           ...(answer.caller_limited === undefined
@@ -405,7 +429,7 @@ export class TurnApprovals {
       }
       this.deps.logger.info("worker.allow_check.undecided", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         retry_in_ms: wait,
       });
@@ -441,7 +465,6 @@ export class TurnApprovals {
       if (Buffer.byteLength(JSON.stringify(waiting)) > PARKED_STATE_MAX_BYTES) {
         return null;
       }
-      const startedAt = performance.now();
       const { lease, preparation } = await run.leaseCheckpoint("approval_wait");
       if (lease === null) {
         this.deps.logger.info("worker.approval_checkpoint.skipped", {
@@ -456,12 +479,9 @@ export class TurnApprovals {
       // Past it the capture is dropped and nothing carries it, so its
       // uploads stop waiting out a busy store then, not at the attempt's end.
       // A timeout signal holds no timer that a capture done early must clear.
+      const startedAt = performance.now();
       const deadline = AbortSignal.timeout(
-        Math.max(
-          0,
-          (this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
-            (performance.now() - startedAt),
-        ),
+        this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS,
       );
       const late = new Promise<"late">((resolve) => {
         deadline.addEventListener("abort", () => resolve("late"));
@@ -584,13 +604,28 @@ export class TurnApprovals {
       refresh: async () =>
         this.deps.pending?.refresh(this.deps.options.timeouts.requestTimeoutMs),
       declined: (turn) => this.deps.pending?.declineBoundaryStop(turn.turnId),
-      interrupt: (turn) => {
-        turn.interrupting = true;
-        turn.interruptStartedAt = performance.now();
-        this.deps.armInterruptGrace(turn);
-        this.deps.sendInterrupt(run, turn);
-      },
+      interrupt: (turn) => this.interrupt(run, turn),
     });
+  }
+
+  private interrupt(run: AgentRun, turn: Turn): void {
+    turn.interrupting = true;
+    turn.interruptStartedAt = performance.now();
+    this.deps.armInterruptGrace(turn);
+    this.deps.sendInterrupt(run, turn);
+  }
+
+  /**
+   * A request held live expired: the turn ends there, on the interrupt's own
+   * terms, rather than let the model go on without the answer.
+   */
+  endExpiredWait(run: AgentRun | undefined): void {
+    const { turn, pending, logger } = this.deps;
+    if (run === undefined || turn === undefined || !cuttable(turn)) return;
+    turn.waitExpired = true;
+    logger.info("worker.turn.wait_expired", { turn_id: turn.turnId });
+    pending?.cancelAll("interrupt", "Another request expired unanswered");
+    this.interrupt(run, turn);
   }
 
   /** The turn is over: what it waited on can no longer be resumed from. */
@@ -662,7 +697,7 @@ export class TurnApprovals {
     if (result !== "stale") {
       this.deps.logger.info("worker.grant.consumed", {
         turn_id: grant.turn_id,
-        request_id: grant.request_id,
+        approval_request_id: grant.request_id,
       });
       this.deps.pending?.deliver(grant.request_id, "grant_consumed");
       return;

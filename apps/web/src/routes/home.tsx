@@ -52,7 +52,7 @@ const STEP_ACTION = {
  * waits on whoever looks after the workspace, the last 30 days' cost and what
  * changed since the reader last looked. Each checklist step is read from the
  * server: someone was invited once an invite exists or a second member
- * joined, an agent is ready once one has an active release, and a session
+ * joined, an agent is ready once one has active settings, and a session
  * started once the viewer's own session list has one.
  */
 export function HomeScreen() {

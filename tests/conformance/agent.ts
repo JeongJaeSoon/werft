@@ -8,11 +8,11 @@ import {
 import type { EngineFixture } from "./engine.ts";
 
 /**
- * An agent release whose GitHub settings let its sessions push, and two people
- * to run it: whoever starts a session cannot answer its permission prompts, so
- * the owner answers them signed in, since no key answers one.
+ * An agent whose GitHub settings let its sessions push, and two people to run
+ * it: whoever starts a session cannot answer its permission prompts, so the
+ * owner answers them signed in, since no key answers one.
  */
-export type PushAgent = { approver: Api; releaseId: string; starter: Api };
+export type PushAgent = { approver: Api; agentId: string; starter: Api };
 
 type Reply<T> = { body: T; status: number };
 
@@ -74,9 +74,9 @@ export async function pushAgent(
     monthly_budget_usd: E2E_BUDGET_USD,
   });
   deleteAtEnd(env.apiUrl, cookie, agent.body.agent.id);
-  const release = await web<{ release: { id: string } }>(
+  const saved = await web<{ settings: { id: string } }>(
     "POST",
-    `/v1/agents/${agent.body.agent.id}/releases`,
+    `/v1/agents/${agent.body.agent.id}/settings`,
     {
       version_id: agent.body.versions[0]?.id,
       connection_id: engine.connectionId,
@@ -95,7 +95,7 @@ export async function pushAgent(
     },
   );
   await web("POST", `/v1/agents/${agent.body.agent.id}/activate`, {
-    release_id: release.body.release.id,
+    settings_id: saved.body.settings.id,
     expected_revision: -1,
   });
 
@@ -107,7 +107,7 @@ export async function pushAgent(
     return new Api({ ...env, apiKey: key.body.secret, approveCookie: cookie });
   };
   return {
-    releaseId: release.body.release.id,
+    agentId: agent.body.agent.id,
     starter: await person([
       "sessions:read",
       "sessions:write",

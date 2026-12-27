@@ -83,7 +83,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls/summary",
     operationId: "getModelCallSummary",
     summary: "How a period's model calls went, and what each filter keeps",
-    description: `Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in \`buckets\` in order; a part picked with \`from\` and \`to\` is one bucket. ${WHOSE}\n\n${WHEN} ${KEPT}\n\n\`results\` counts by the result a person is shown: \`succeeded\`, four kinds of failure (\`busy\`, \`refused\`, \`model_error\`, \`interrupted\`), \`stopped\` by a person, and \`unknown\` for a call nothing said the end of. The last two are of no success or failure rate. \`first_response\` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for \`30d\`. \`filters\` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty \`results\`. \`period_call_count\` is the period's, whatever the filters. \`recorded_since\` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.`,
+    description: `Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in \`buckets\` in order; a part picked with \`from\` and \`to\` is one bucket. ${WHOSE}\n\n${WHEN} ${KEPT}\n\n\`results\` counts by the result a person is shown: \`succeeded\`, four kinds of failure (\`busy\`, \`refused\`, \`model_error\`, \`interrupted\`), \`stopped\` by a person, and \`unknown\` for a call nothing said the end of. The last two are of no success or failure rate. \`first_response\` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for \`30d\`. \`filters\` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty \`results\`. \`period_call_count\` is the period's, whatever the filters but \`q\`, \`session_id\` and \`conversation_id\`. \`recorded_since\` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.`,
     query: "ModelCallSummaryQuery",
     success: {
       status: 200,
@@ -204,7 +204,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     operationId: "findModelCalls",
     summary: "Find model calls by a number",
     description:
-      "The calls a number names, newest first, whatever their period: the id of a call, a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.",
+      "The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.",
     query: "ModelCallFindQuery",
     success: {
       status: 200,
@@ -250,7 +250,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     operationId: "getModelCall",
     summary: "Get one model call",
     description:
-      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.",
+      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.",
     success: {
       status: 200,
       schema: "ModelCallDetailResponse",
@@ -272,6 +272,14 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
           cache_read_share: 0.94,
         },
         near: { call_count: 31, position: 12, items: [CALL] },
+        tools: [
+          {
+            name: "Bash",
+            occurred_at: "2026-12-24T03:14:07.200Z",
+            duration_ms: 3120,
+            outcome: "ok",
+          },
+        ],
       },
     },
     errors: [401, 403, 404, 503],

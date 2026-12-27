@@ -21,6 +21,7 @@ import type {
   FollowUpRecord,
   FollowUpStore,
   FollowUpsSeen,
+  FollowUpTurnAsker,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { conversationSeenBy, uuidIn } from "../access-control/index.ts";
@@ -39,6 +40,7 @@ import {
   followUpWakes,
   stopUnstartedTry,
 } from "./follow-up-wake.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -90,14 +92,23 @@ function recordOf(row: FollowUpRow): FollowUpRecord {
 
 // Sets and cancels in one thread wait on each other, so a set that finds the
 // pending one replaces it rather than meeting the unique index.
-const lockThread = (topicId: string) =>
+export const lockFollowUpThread = (topicId: string) =>
   sql`SELECT pg_advisory_xact_lock(hashtextextended(${`conversation_follow_ups:${topicId}`}, 0))`;
 
-function cancelTarget(target: FollowUpCancelInput["target"]) {
-  return "id" in target
+/** Whether the follow-up is one the turn's asker asked for. */
+const askedForBy = ({ askedBy, turnId }: FollowUpTurnAsker) => sql`(
+  (asked_by_kind = ${askedBy.kind} AND asked_by_id = ${askedBy.id})
+  OR (asked_by_kind = 'slack_user' AND asked_by_id IN (
+    SELECT heard.slack_subject ->> 'slackUserId' FROM conversation_turns heard
+    WHERE heard.id = ${turnId}::uuid)))`;
+
+const ofThread = (target: { agentId: string; topicId: string }) =>
+  sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
+
+const cancelTarget = (target: FollowUpCancelInput["target"]) =>
+  "id" in target
     ? sql`id = ${target.id}::uuid`
-    : sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
-}
+    : sql`${ofThread(target)} AND ${askedForBy(target.asker)}`;
 
 // A follow-up still open: one per thread, pending or held for a person.
 const OPEN = sql`('pending', 'held')`;
@@ -149,11 +160,52 @@ async function cancelOpen(
 
 const notHeld = new TxSignal<FollowUpArm>("follow_up_not_held");
 
-// The turn still running under the holder's lease and permit, read as a
-// decision reads it: locked, then the clock in a statement of its own.
-async function heldNow(
+/**
+ * Why the turn's thread is no place to leave something for later, or null.
+ * The posts' marks, then the binding, before any row of what is left: the
+ * order a delete and an app's close take them, so either waits for this or
+ * is seen by it.
+ */
+export async function armingPlaceGone(
   tx: Database,
-  { armedTurnId, holder }: FollowUpArmInput,
+  input: { workspaceId: string; sourceTs: string },
+  turn: {
+    agent_id: string;
+    sources: unknown;
+    team_id: string | null;
+    channel_id: string | null;
+  },
+): Promise<"source_deleted" | "unbound" | null> {
+  const deleted = await lockedDeletedSource(tx, {
+    workspaceId: input.workspaceId,
+    sessionId: null,
+    sources: followUpSources(turn.sources, {
+      teamId: turn.team_id,
+      channelId: turn.channel_id,
+      ts: input.sourceTs,
+    }),
+    throughTurn: null,
+  });
+  if (deleted !== null) return "source_deleted";
+  const [bound] = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
+        AND b.external_surface_id = ${turn.channel_id}
+        AND i.team_id = ${turn.team_id} AND b.revoked_at IS NULL
+      FOR SHARE OF b`),
+  );
+  return bound === undefined ? "unbound" : null;
+}
+
+/**
+ * Whether the turn still runs under the holder's lease and permit, read as a
+ * decision reads it: locked, then the clock in a statement of its own.
+ */
+export async function heldNow(
+  tx: Database,
+  { armedTurnId, holder }: Pick<FollowUpArmInput, "armedTurnId" | "holder">,
 ): Promise<boolean> {
   await tx.execute(sql`
     SELECT 1 FROM conversation_turn_permits
@@ -198,6 +250,7 @@ function seenRows(input: FollowUpsSeen): SQL[] {
     sql`f.workspace_id = ${input.workspaceId}::uuid`,
     uuidIn(sql`f.agent_id`, input.agentIds),
     conversationSeenBy(input.viewer, sql`c`),
+    sql`NOT ${topicIdHidden(sql`f.topic_id`)}`,
   ];
   if (input.askedBy !== undefined) {
     where.push(
@@ -210,14 +263,17 @@ function seenRows(input: FollowUpsSeen): SQL[] {
   return where;
 }
 
+// The note as another turn may have it: a list tells it outside its thread.
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
-  SELECT f.*, ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
+  SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note,
+    ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
     extract(epoch FROM f.created_at)::text AS at,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
     tp.slack_thread_ts AS thread_ts
   FROM conversation_follow_ups f
   JOIN conversations c ON c.id = f.conversation_id
   JOIN conversation_topics tp ON tp.id = f.topic_id
+  JOIN conversation_turns ct ON ct.id = f.armed_turn_id
   WHERE ${where}
   ${tail}`;
 
@@ -236,7 +292,8 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
   const [row] = rowsOf<ListedRow>(
     await tx.execute(
       listedRows(
-        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid`,
+        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid
+          AND NOT ${topicHidden("tp")}`,
       ),
     ),
   );
@@ -312,41 +369,32 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           const now = ms(turn.now);
           const dueAt = followUpDueAt(now, input.afterMinutes);
           if (dueAt === null) return { outcome: "bad_time" };
-          // The posts' marks, the binding, then the rows: the order a delete and
-          // an app's close take them, so either waits for this or is seen by it.
-          const deleted = await lockedDeletedSource(tx, {
-            workspaceId: input.workspaceId,
-            sessionId: null,
-            sources: followUpSources(turn.sources, {
-              teamId: turn.team_id,
-              channelId: turn.channel_id,
-              ts: input.sourceTs,
-            }),
-            throughTurn: null,
-          });
-          if (deleted !== null) return { outcome: "source_deleted" };
-          const [bound] = rowsOf(
-            await tx.execute(sql`
-            SELECT 1 FROM surface_bindings b
-            JOIN slack_installations i ON i.id = b.installation_id
-            WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
-              AND b.external_surface_id = ${turn.channel_id}
-              AND i.team_id = ${turn.team_id} AND b.revoked_at IS NULL
-            FOR SHARE OF b`),
-          );
-          if (bound === undefined) return { outcome: "unbound" };
-          await tx.execute(lockThread(turn.topic_id));
+          const gone = await armingPlaceGone(tx, input, turn);
+          if (gone !== null) return { outcome: gone };
+          await tx.execute(lockFollowUpThread(turn.topic_id));
           // A person cancelled the follow-up that woke this turn while it
-          // ran: their cancel ends the chain, so the turn sets no next one.
+          // ran, or started its thread's session over: that ends the chain,
+          // so the turn sets no next one.
           const [shut] = rowsOf(
             await tx.execute(sql`
             SELECT 1 FROM conversation_follow_ups
             WHERE woken_turn_id = ${input.armedTurnId}::uuid
-              AND state = 'cancelled'
-              AND end_reason = 'cancelled_by_person'
+              AND end_reason IN ('cancelled_by_person', 'restarted')
             LIMIT 1`),
           );
           if (shut !== undefined) return { outcome: "cancelled_by_person" };
+          // Nobody moves another person's to another time.
+          const [another] = rowsOf(
+            await tx.execute(sql`
+            SELECT 1 FROM conversation_follow_ups
+            WHERE state IN ${OPEN}
+              AND ${ofThread({ agentId: turn.agent_id, topicId: turn.topic_id })}
+              AND ${askedForBy({
+                askedBy: input.askedBy,
+                turnId: input.armedTurnId,
+              })} IS NOT TRUE`),
+          );
+          if (another !== undefined) return { outcome: "set_by_another" };
           const [replaced] = rowsOf<{
             id: string;
             note: string | null;
@@ -380,13 +428,14 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             INSERT INTO conversation_follow_ups (
               id, workspace_id, agent_id, conversation_id, topic_id,
               armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at,
-              note, state
+              note, state, end_reason, held_at
             )
             SELECT ${input.id}::uuid, workspace_id, agent_id, conversation_id,
               topic_id, id, ${input.askedBy.kind}, ${input.askedBy.id},
               ${input.sourceTs},
               now() + ${dueAt.getTime() - now} * interval '1 millisecond',
-              ${input.note}, 'pending'
+              ${input.note}, ${input.hold === null ? "pending" : "held"},
+              ${input.hold}, ${input.hold === null ? sql`NULL` : sql`now()`}
             FROM conversation_turns WHERE id = ${input.armedTurnId}::uuid
             RETURNING *`),
           );
@@ -409,7 +458,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
     cancelAtomic: (input) =>
       db.transaction(async (tx) => {
         if (!("id" in input.target)) {
-          await tx.execute(lockThread(input.target.topicId));
+          await tx.execute(lockFollowUpThread(input.target.topicId));
         }
         const cancelled = await cancelOpen(tx, input);
         return (
@@ -440,6 +489,14 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         });
         return { followUp, receiptId };
       }),
+    async openIn(thread) {
+      const [open] = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_follow_ups
+          WHERE state IN ${OPEN} AND ${ofThread(thread)}`),
+      );
+      return open !== undefined;
+    },
     find: (workspaceId, id) => findListed(db, workspaceId, id),
     async agentIdsAskedBy(workspaceId, userId) {
       const rows = rowsOf<{ agent_id: string }>(

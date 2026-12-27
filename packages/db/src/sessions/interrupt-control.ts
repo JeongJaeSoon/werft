@@ -30,10 +30,12 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { endingReplay } from "./control-locks.ts";
 import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
@@ -175,12 +177,17 @@ export async function interruptTurn(
  */
 export function createPostgresTurnInterrupts(
   db: Database,
-  sources: ContinuationSources & OutsideStopParticipation,
+  sources: ContinuationSources &
+    OutsideStopParticipation &
+    HandingSessionParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
   if (typeof sources.stoppedOutside !== "function") {
     throw new Error("the interrupts need the part of the surface that tells");
+  }
+  if (typeof sources.handingSessionStopped !== "function") {
+    throw new Error("the interrupts need the part of the work handed on");
   }
   return {
     async interruptAtomic(
@@ -252,6 +259,12 @@ export function createPostgresTurnInterrupts(
         // lifecycle; nothing there polls for control, so the intent would
         // wait forever.
         if (open && turn.attemptId === null) return { outcome: "unsupported" };
+        // The end already stops the turn: its receipt is the answer, and the
+        // thread hears of the one stop.
+        if (open && session.admissionState === "closed") {
+          const ending = await endingReplay(tx, sessionId);
+          if (ending) return ending;
+        }
         // An ended turn's interrupt closes its parked group, which may resume
         // an answered one onto the workspace GC is removing. Checked before
         // anything is written, so the same request goes through afterwards.
@@ -278,7 +291,12 @@ export function createPostgresTurnInterrupts(
                 ),
               )
               .limit(1);
-        const keepParked = writer.turnOnly() !== null;
+        const turnOnly = writer.turnOnly();
+        const keepParked = turnOnly !== null;
+        await sources.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: turnOnly,
+        });
         if (!input.fromThread && (open || (parked && !keepParked))) {
           await sources.stoppedOutside(tx, {
             sessionId,

@@ -13,6 +13,7 @@ import type {
   Notifiable,
   SurfaceAiLabel,
   SurfaceOutboxBegun,
+  SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceOutboxPostedAs,
   SurfaceOutboxSettle,
@@ -28,6 +29,7 @@ import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
   type SlackBotSender,
+  type SlackDirectMessageApi,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
@@ -36,18 +38,24 @@ import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
-  slackAgentSender,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
+  slackOutboxFoot,
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
+import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
 import {
   classifySlackSendResult,
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
+import {
+  missingScope,
+  slackAgentSender,
+  slackNamedPost,
+} from "./slack-sender-name.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -56,6 +64,14 @@ export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
 const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
   "user_not_in_channel",
   "user_not_found",
+]);
+
+/** Errors of Slack's own after which it may have done what was asked. */
+const IN_DOUBT: ReadonlySet<string> = new Set([
+  "fatal_error",
+  "internal_error",
+  "request_timeout",
+  "service_unavailable",
 ]);
 
 export function slackOutboxSettleFor(
@@ -138,10 +154,14 @@ export type RowDeliveryDeps = {
     | "editMessage"
     | "deleteMessage"
     | "addReaction"
-  >;
+    | "postFiles"
+  > &
+    Partial<SlackDirectMessageApi>;
   /** Null when the app has no readable token: the row waits, unsent. */
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   consoleOrigin: string | null;
+  /** The line under a reply or a question, read before each send. */
+  foot?: SlackPostFootReader;
   /** Told of the Slack references a row's text lost to its scope. */
   logger?: Pick<SlackInboxLogger, "warn">;
 };
@@ -170,11 +190,6 @@ function outcomeOf(settle: SurfaceOutboxSettle): DeliveryOutcome {
   }
 }
 
-const missingScope = (response: SlackSendResponse) =>
-  typeof response.body === "object" &&
-  response.body !== null &&
-  (response.body as { error?: unknown }).error === "missing_scope";
-
 // Why Slack took no edit: the post is gone, or still there and frozen.
 const editRefusal = (response: SlackSendResponse) => {
   const error =
@@ -200,6 +215,105 @@ const blocksRefused = (response: SlackSendResponse) => {
 // Nothing but formatting marks left: Slack would show an empty message.
 const isBlank = (text: string) => /^[\s*_~`>#|-]*$/.test(text);
 
+/** Whether Slack would show nothing of a text that says something. */
+export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
+  !isBlank(text) && isBlank(slackOutboxText({ text: guard(text) }, guard));
+
+/**
+ * The row with the one guard its text goes through: on its Markdown here, and
+ * again on the text Slack reads once rendered (the render can join pieces),
+ * every way it goes out after.
+ */
+function guardedRow(
+  row: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
+    conversationScope?: SurfaceOutboxClaim["conversationScope"];
+  },
+) {
+  const { guard: rowGuard, dropped } = slackOutboxGuard({
+    ...row,
+    conversationScope: row.conversationScope ?? null,
+  });
+  // A text the guard emptied still says the answer is done; one that was
+  // only marks to begin with goes as it was.
+  let changed = false;
+  const guard = (text: string) => {
+    const kept = rowGuard(text);
+    if (kept !== text) changed = true;
+    return kept;
+  };
+  const emptied = (text: string) => changed && isBlank(text);
+  const empty =
+    SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
+  const orEmpty = (body: SurfaceOutboxBody, text: string) =>
+    emptied(text) ? asWerftNotice({ ...body, text: empty }) : null;
+  // Cut before the guard: past what a post's blocks can show, nothing more
+  // can be shown, and the guard's time grows with what it reads.
+  const kept =
+    row.body.blocks === undefined
+      ? guard(slackGuardSource(row.body.text, row.body.tail))
+      : null;
+  return {
+    guard,
+    dropped,
+    body:
+      kept === null
+        ? row.body
+        : (orEmpty(row.body, kept) ?? { ...row.body, text: kept }),
+    /** The body as it goes out, its line and the text that carries both. */
+    words(
+      kind: SurfaceOutboxClaim["kind"],
+      body: SurfaceOutboxBody,
+      aiLabel?: SurfaceAiLabel,
+    ) {
+      const foot = slackOutboxFoot(body, guard);
+      const reserve = slackAiLabelSuffix(
+        body.locale,
+        slackOutboxAiLabel({ kind, body }, aiLabel),
+        foot,
+      ).length;
+      const rendered =
+        // A card's text is escaped already, whoever sees it.
+        (kind === "input_notice" || kind === "notice") &&
+        body.blocks !== undefined
+          ? body.text
+          : slackOutboxText(body, guard, reserve);
+      const shown = orEmpty(body, rendered) ?? body;
+      const label = slackOutboxAiLabel({ kind, body: shown }, aiLabel);
+      const suffix = slackAiLabelSuffix(body.locale, label, foot);
+      const answer =
+        shown === body
+          ? rendered
+          : slackOutboxText(shown, guard, suffix.length);
+      return { shown, label, text: answer + suffix };
+    },
+  };
+}
+
+/** A sent reply as it is drawn again, with the line it should carry now. */
+export function slackReplyAgain(
+  row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
+    conversationScope?: SurfaceOutboxClaim["conversationScope"];
+  },
+  foot: SurfaceOutboxBody["foot"] | null,
+  aiLabel: SurfaceAiLabel | undefined,
+): { text: string; blocks: unknown[] } {
+  const guarded = guardedRow({ ...row, kind: "reply" });
+  const { foot: _, link_url, ...said } = guarded.body;
+  const linked =
+    foot?.link || link_url === undefined ? said : { ...said, link_url };
+  const { shown, label, text } = guarded.words(
+    "reply",
+    foot == null ? linked : { ...linked, foot },
+    aiLabel,
+  );
+  const drawn = slackOutboxPresentation(
+    { kind: "reply", body: shown },
+    guarded.guard,
+    label,
+  );
+  return { text, blocks: drawn.kind === "blocks" ? drawn.blocks : [] };
+}
+
 export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   // An instruction goes under its sender's name and profile image. An app
   // installed before chat:write.customize may be refused the name; Slack
@@ -212,6 +326,37 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       : deps.slack
           .userImage(botToken, claim.body.sender.slack_user_id)
           .catch(() => null);
+  // A row for a person goes in the app's own DM with them: under a name, a post
+  // to a user id lands in Slack's DM with them instead. The row keeps the user
+  // id, so each try opens the DM again, which posts nothing. One the app may
+  // not open (no `im:write`), or Slack did not, is posted to the user id.
+  const placeOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
+    const { id, kind, channelId } = claim;
+    if (!/^[UW]/.test(channelId) || deps.slack.openDirectMessage === undefined)
+      return channelId;
+    try {
+      return await deps.slack.openDirectMessage(botToken, channelId);
+    } catch (error) {
+      const code = error instanceof SlackApiError ? error.code : null;
+      if (code !== "missing_scope") {
+        deps.logger?.warn("Slack DM not opened; posted to the user id", {
+          id,
+          kind,
+          error_code: code,
+        });
+      }
+      return channelId;
+    }
+  };
+  // Read before begin as well; a post goes without the line rather than wait.
+  const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
+    if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
+    const { id, channelId, body } = claim;
+    const read = await deps
+      .foot?.({ id, channelId, locale: body.locale }, botToken)
+      .catch(() => null);
+    return read?.foot ?? null;
+  };
   const postMessage = async (
     botToken: string,
     claim: SurfaceOutboxClaim,
@@ -220,32 +365,26 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     guard: SlackTextGuard,
     postedAs: SurfaceOutboxPostedAs | null,
     label: SurfaceAiLabel | undefined,
+    channelId = claim.channelId,
   ) => {
     const target = {
-      channelId: claim.channelId,
+      channelId,
       threadTs: claim.threadTs,
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {
-      // The agent's own row goes under its name, and a task's under its
-      // title too. Slack posted nothing when it refused the name to an app
-      // without chat:write.customize; the row goes once more as the app.
-      let username = slackAgentSender(postedAs);
-      const post = async (
-        input: Parameters<SlackBotSender["postMessage"]>[1],
-      ) => {
-        if (username === null) return deps.slack.postMessage(botToken, input);
-        const named = await deps.slack.postMessage(botToken, {
-          ...input,
-          username,
-        });
-        if (!missingScope(named)) return named;
-        username = null;
-        return deps.slack.postMessage(botToken, input);
-      };
+      // The agent's own row goes under its name, a task's under its title too.
+      const post = slackNamedPost(
+        (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
+          deps.slack.postMessage(botToken, input),
+        slackAgentSender(postedAs),
+      );
       if (presentation.kind === "text") return post(target);
-      const response = await post({ ...target, blocks: presentation.blocks });
+      let response = await post({ ...target, blocks: presentation.blocks });
+      if (presentation.simpler !== undefined && blocksRefused(response)) {
+        response = await post({ ...target, blocks: presentation.simpler });
+      }
       if (!presentation.fallback) return response;
       // Slack posted nothing when it refused the blocks (an app or workspace
       // without table support); the same reply goes once more as plain text.
@@ -307,11 +446,24 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         text,
         ...(blocks === undefined ? {} : { blocks }),
       });
-    // An empty list takes an earlier update's blocks off a labelled post.
-    const textOnly = label === undefined ? undefined : [];
+    // An empty list takes an earlier update's blocks off a labelled post, and
+    // off a line of handed-on work, which may show words no longer to be read.
+    const textOnly =
+      label === undefined &&
+      claim.body.progress === undefined &&
+      claim.kind !== "handoff_line"
+        ? undefined
+        : [];
     let edited = await edit(
       presentation.kind === "blocks" ? presentation.blocks : textOnly,
     );
+    if (
+      presentation.kind === "blocks" &&
+      presentation.simpler !== undefined &&
+      blocksRefused(edited)
+    ) {
+      edited = await edit(presentation.simpler);
+    }
     if (
       presentation.kind === "blocks" &&
       presentation.fallback &&
@@ -321,7 +473,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const refused = editRefusal(edited);
     if (refused === null) return edited;
-    if (refused === "frozen" || progress.reposted) return "stopped";
+    // A line of handed-on work may show words, which go into a post known to
+    // stand alone: one that Slack lost is not put up again.
+    if (
+      refused === "frozen" ||
+      progress.reposted ||
+      claim.kind === "handoff_line"
+    ) {
+      return "stopped";
+    }
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
   };
@@ -350,8 +510,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     userId: string,
     text: string,
     guard: SlackTextGuard,
+    postedAs: SurfaceOutboxPostedAs | null,
     label: SurfaceAiLabel | undefined,
   ) => {
+    const post = slackNamedPost(
+      (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
+        deps.slack.postEphemeral(botToken, input),
+      slackAgentSender(postedAs),
+    );
     const target = {
       channelId: claim.channelId,
       userId,
@@ -360,16 +526,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
-    if (presentation.kind !== "blocks") {
-      return deps.slack.postEphemeral(botToken, target);
-    }
-    const response = await deps.slack.postEphemeral(botToken, {
-      ...target,
-      blocks: presentation.blocks,
-    });
-    return blocksRefused(response)
-      ? deps.slack.postEphemeral(botToken, target)
-      : response;
+    if (presentation.kind !== "blocks") return post(target);
+    const response = await post({ ...target, blocks: presentation.blocks });
+    return blocksRefused(response) ? post(target) : response;
   };
 
   // A reaction is the same however often it is asked for: Slack answers
@@ -417,38 +576,52 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return outcomeOf(slackOutboxSettleFor(attempts, response));
   };
 
+  // Shows files Slack holds unseen, in one post. The call is made once: asked
+  // again it could show them twice, so only a refusal for the rate limit is,
+  // and an answer that leaves doubt is `uncertain`. Slack names no post in its
+  // answer, so the row keeps its thread's, as a reaction's does.
+  const postFiles = async (
+    botToken: string,
+    claim: SurfaceOutboxClaim,
+    attempts: number,
+  ): Promise<DeliveryOutcome> => {
+    if (deps.slack.postFiles === undefined) {
+      return { kind: "failed", code: "unsupported" };
+    }
+    let response: SlackSendResponse;
+    try {
+      response = await deps.slack.postFiles(botToken, {
+        channelId: claim.channelId,
+        threadTs: claim.threadTs,
+        files: claim.body.files ?? [],
+      });
+    } catch (error) {
+      return {
+        kind: "uncertain",
+        code: error instanceof SlackApiError ? error.code : "send_threw",
+      };
+    }
+    const body = response.body as { ok?: unknown; error?: unknown } | null;
+    if (body?.ok === true) return { kind: "sent", ref: claim.threadTs };
+    if (response.httpStatus === 429 || body?.error === "ratelimited") {
+      return outcomeOf(slackOutboxSettleFor(attempts, response));
+    }
+    const code =
+      typeof body?.error === "string"
+        ? body.error
+        : `http_${response.httpStatus}`;
+    const refused =
+      response.httpStatus < 500 &&
+      (body === null
+        ? response.httpStatus >= 400
+        : body.ok === false && !IN_DOUBT.has(code));
+    return { kind: refused ? "failed" : "uncertain", code };
+  };
+
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    // The one guard a row's text goes through: on its Markdown here, and
-    // again on the text Slack reads once rendered (the render can join
-    // pieces), every way it goes out below.
-    const { guard: rowGuard, dropped } = slackOutboxGuard(row);
-    // A text the guard emptied still says the answer is done; one that was
-    // only marks to begin with goes as it was.
-    let changed = false;
-    const guard = (text: string) => {
-      const kept = rowGuard(text);
-      if (kept !== text) changed = true;
-      return kept;
-    };
-    const emptied = (text: string) => changed && isBlank(text);
-    const empty =
-      SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
-    // Cut before the guard: past what a post's blocks can show, nothing more
-    // can be shown, and the guard's time grows with what it reads.
-    const kept =
-      row.body.blocks === undefined
-        ? guard(slackGuardSource(row.body.text, row.body.tail))
-        : "";
-    const claim =
-      row.body.blocks !== undefined
-        ? row
-        : {
-            ...row,
-            body: emptied(kept)
-              ? asWerftNotice({ ...row.body, text: empty })
-              : { ...row.body, text: kept },
-          };
+    const { guard, dropped, body: said, words } = guardedRow(row);
+    let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;
       deps.logger?.warn(
@@ -470,6 +643,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     if (slackOutboxDmThreadRefused(claim)) {
       return { kind: "failed", code: SLACK_DM_THREAD_REQUIRED_CODE };
     }
+    // A post is its own words or nothing: none stand in for them.
+    if (
+      claim.kind === "thread_post" &&
+      slackShowsNothing(row.body.text, guard)
+    ) {
+      return { kind: "failed", code: "empty_text" };
+    }
     let botToken: string | null;
     try {
       botToken = await deps.botToken(claim.workspaceId, claim.appId);
@@ -486,10 +666,18 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
+    const foot = await footOf(botToken, claim);
+    const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
     const postedAs = begun === true ? null : begun;
+    if (postedAs?.text !== undefined) {
+      claim = { ...claim, body: { ...claim.body, text: postedAs.text } };
+    }
     if (claim.kind === "reaction") return react(botToken, claim, attempts);
+    if (claim.kind === "file_post") {
+      return postFiles(botToken, claim, attempts);
+    }
 
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval
@@ -503,6 +691,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
         claim.kind === "agent_admin_dm" ||
+        claim.body.opens_session === true ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
@@ -519,28 +708,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
             deps.consoleOrigin,
           ).toString()
         : modelLink;
-    const body =
-      link === undefined ? claim.body : { ...claim.body, link_url: link };
-    const reserve = slackAiLabelSuffix(
-      body.locale,
-      slackOutboxAiLabel(claim, postedAs?.aiLabel),
-    ).length;
-    const rendered =
-      claim.kind === "input_notice" && claim.body.blocks !== undefined
-        ? claim.body.text
-        : slackOutboxText(body, guard, reserve);
-    const shown = emptied(rendered)
-      ? asWerftNotice({ ...body, text: empty })
-      : body;
-    const label = slackOutboxAiLabel(
-      { kind: claim.kind, body: shown },
-      postedAs?.aiLabel,
-    );
-    const suffix = slackAiLabelSuffix(body.locale, label);
-    const answer =
-      shown === body ? rendered : slackOutboxText(shown, guard, suffix.length);
-    // The notification, and the post when blocks cannot carry it.
-    const text = answer + suffix;
+    const body = {
+      ...claim.body,
+      ...(link === undefined ? {} : { link_url: link }),
+      ...(foot === null ? {} : { foot }),
+    };
+    // The progress message leads on from there.
+    if (claim.kind === "reply" && foot?.link) delete body.link_url;
+    // The text: the notification, and the post when blocks cannot carry it.
+    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
     // The row as it goes out, so its blocks hold what its text does.
     const going = { ...claim, body: shown };
     // Whether the call Slack answered was chat.update: its rate limit is
@@ -558,6 +734,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           claim.surfaceUserId,
           text,
           guard,
+          postedAs,
           label,
         );
         // Refused for good, or its person is one Slack shows no ephemeral
@@ -593,6 +770,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         guard,
         postedAs,
         label,
+        place,
       );
     };
     try {
@@ -604,7 +782,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       const settle = slackOutboxSettleFor(
         attempts,
         response,
-        claim.kind === "progress",
+        claim.progressKey != null,
       );
       return outcomeOf(
         edited &&

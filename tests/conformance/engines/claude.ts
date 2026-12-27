@@ -1,10 +1,5 @@
 import { bash, scripted, write } from "../../e2e/client.ts";
-import {
-  type Capability,
-  type EngineFixture,
-  type ModelCall,
-  PUSH_TOOL,
-} from "../engine.ts";
+import type { Capability, EngineFixture, ModelCall } from "../engine.ts";
 
 const MESSAGES_URL = "E2E_MESSAGES_URL";
 // The release runs auto mode and the fake's safety check allows every call,
@@ -29,27 +24,15 @@ export function claudeEngine(env = process.env): EngineFixture {
     prompt: (script) =>
       scripted(
         script.id,
-        [
-          ...script.commands.map((command) =>
-            command === APPROVAL
-              ? write(".kube/approved.txt", "conformance\n")
-              : bash(command),
-          ),
-          ...(script.pushTool ? [{ tool: PUSH_TOOL, input: {} }] : []),
-        ],
+        script.commands.map((command) =>
+          command === APPROVAL
+            ? write(".kube/approved.txt", "conformance\n")
+            : bash(command),
+        ),
         script.final,
         script.finalDelayMs,
         script.thinking,
       ),
-    // The SDK defers MCP tools behind its tool search once there are many:
-    // the model then sees the push tool when a search result references it.
-    async pushToolShown(id) {
-      return (await this.modelCalls(id)).some(
-        (call) =>
-          call.tools.includes(PUSH_TOOL) ||
-          (call.found ?? []).includes(PUSH_TOOL),
-      );
-    },
     async modelCalls(id) {
       const response = await fetch(
         `${messagesUrl}/requests?spec=${encodeURIComponent(id)}`,

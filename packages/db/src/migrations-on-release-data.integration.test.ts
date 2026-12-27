@@ -10,20 +10,23 @@ import {
 import { Pool } from "pg";
 import { migrateDatabase, runsOutsideTransaction } from "./migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
+import { diffCatalogs, readCatalog } from "./schema-drift.ts";
+import { migrationsWhere } from "./testing/migrations-through.ts";
 import {
   type ReleaseData,
   restoreRows,
   rowCounts,
+  shippedIn,
 } from "./testing/release-data.ts";
 
 /**
  * The migrations since the last release, applied to the rows a database of
  * that release holds (tests/fixtures/golden/db/release-data.json, written by
- * packages/db/scripts/make-release-dump.ts): no table loses a row, a second
- * run applies nothing, and a migration cut off halfway leaves a database the
- * next run still finishes. An empty database shows none of this: a backfill
- * or a new constraint meets the old rows only here.
+ * packages/db/scripts/make-release-dump.ts): no table loses a row, the schema
+ * ends as an empty database's does, a second run applies nothing, and a
+ * migration cut off halfway leaves a database the next run still finishes.
+ * An empty database shows none of this: a backfill or a new constraint meets
+ * the old rows only here.
  */
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -49,21 +52,30 @@ integration(`migrations since ${data.release} on its rows`, () => {
   const databases: TempDatabase[] = [];
   let release = "";
 
-  /** A database migrated through the release, holding its rows. */
-  async function atRelease(): Promise<{ url: string; pool: Pool }> {
+  async function migrated(
+    migrationsFolder: string,
+  ): Promise<{ url: string; pool: Pool }> {
     const database = await createTempDatabase({
       migrate: false,
       prefix: "release_data",
     });
     databases.push(database);
-    await migrateDatabase(database.url, {
-      ...quiet,
-      migrationsFolder: release,
-    });
+    await migrateDatabase(database.url, { ...quiet, migrationsFolder });
     const pool = new Pool({ connectionString: database.url, max: 1 });
-    await restoreRows(pool, data.tables);
     return { url: database.url, pool };
   }
+
+  /** A database migrated by the release, holding its rows. */
+  async function atRelease(): Promise<{ url: string; pool: Pool }> {
+    const database = await migrated(release);
+    await restoreRows(database.pool, data.tables);
+    return database;
+  }
+
+  const catalog = (pool: Pool) =>
+    readCatalog(
+      async (sql) => (await pool.query<Record<string, unknown>>(sql)).rows,
+    );
 
   /** The tables that hold fewer rows than before, unless emptied on purpose. */
   function lost(
@@ -77,7 +89,7 @@ integration(`migrations since ${data.release} on its rows`, () => {
   }
 
   beforeAll(() => {
-    release = migrationsThrough(data.through);
+    release = migrationsWhere(shippedIn(data));
   });
 
   afterAll(async () => {
@@ -87,14 +99,19 @@ integration(`migrations since ${data.release} on its rows`, () => {
 
   test("the fixture is a release's rows, before every migration since", () => {
     const tags = readJournal(MIGRATIONS_FOLDER).map(({ tag }) => tag);
-    expect(tags).toContain(data.through);
+    expect(tags).toEqual(
+      expect.arrayContaining([data.through, ...data.stamped]),
+    );
     expect(Object.keys(data.tables)).toEqual(
       expect.arrayContaining(["sessions", "turns", "events", "agents"]),
     );
   });
 
-  test("keeps every row, and a second run applies nothing", async () => {
-    const { url, pool } = await atRelease();
+  test("keeps every row and ends at an empty database's schema, and a second run applies nothing", async () => {
+    const [{ url, pool }, empty] = await Promise.all([
+      atRelease(),
+      migrated(MIGRATIONS_FOLDER),
+    ]);
     try {
       const before = await rowCounts(pool);
       expect(before.sessions).toBe(data.tables.sessions?.length);
@@ -103,6 +120,9 @@ integration(`migrations since ${data.release} on its rows`, () => {
       const after = await rowCounts(pool);
       expect(first.applied).toBeGreaterThan(0);
       expect(lost(before, after)).toEqual([]);
+      expect(
+        diffCatalogs(await catalog(pool), await catalog(empty.pool)),
+      ).toEqual({ migrationsOnly: [], schemaOnly: [] });
 
       const second = await migrateDatabase(url, quiet);
       expect(second.applied).toBe(0);
@@ -110,14 +130,14 @@ integration(`migrations since ${data.release} on its rows`, () => {
       expect(await rowCounts(pool)).toEqual(after);
     } finally {
       await pool.end();
+      await empty.pool.end();
     }
   }, 300_000);
 
   test("a migration cut off halfway is rolled back, and the next run finishes on the same rows", async () => {
     const journal = readJournal(MIGRATIONS_FOLDER);
-    const since = journal.slice(
-      journal.findIndex(({ tag }) => tag === data.through) + 1,
-    );
+    const shipped = shippedIn(data);
+    const since = journal.filter((entry) => !shipped(entry));
     const statementsOf = (tag: string) =>
       readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8")
         .split("--> statement-breakpoint")
@@ -129,7 +149,9 @@ integration(`migrations since ${data.release} on its rows`, () => {
       .find(({ tag }) => !runsOutsideTransaction(statementsOf(tag)));
     if (!cut) throw new Error("no transactional migration since the release");
     const { url, pool } = await atRelease();
-    const halfway = migrationsThrough(cut.tag, { exclusive: true });
+    const halfway = migrationsWhere(
+      (entry) => shipped(entry) || entry.idx < cut.idx,
+    );
     try {
       const before = await rowCounts(pool);
       await migrateDatabase(url, { ...quiet, migrationsFolder: halfway });

@@ -3,6 +3,7 @@ import {
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
+import { isSystemSlackApp } from "../access-control/index.ts";
 import {
   linkedAccounts,
   memberships,
@@ -18,7 +19,8 @@ const WIDENING: readonly SlackUserKind[] = ["external", "guest", "member"];
  * What the person behind a linked Slack account is to its team now: the
  * latest word any install of the team in the workspace has of them, or what
  * they were when they asked, whichever allows less. With neither they are
- * `unknown`, save an admin, and anyone no install is left to tell of.
+ * `unknown`, save an admin, and anyone no install is left to tell of. The
+ * workspace's own app is no such install: it reads no one.
  */
 export const slackAskerKind: AskerKindParticipation = {
   async askerKind(db, { workspaceId, linkedAccountId, askedAs }) {
@@ -40,7 +42,8 @@ export const slackAskerKind: AskerKindParticipation = {
           OR NOT EXISTS (SELECT 1 FROM ${slackInstallations} i
             WHERE i.workspace_id = la.workspace_id
               AND i.team_id = la.external_tenant
-              AND i.status = 'verified') AS member
+              AND i.status = 'verified'
+              AND NOT ${isSystemSlackApp(sql`i.app_id`)}) AS member
         FROM ${linkedAccounts} la
         WHERE la.id = ${linkedAccountId}::uuid
           AND la.workspace_id = ${workspaceId}::uuid`),

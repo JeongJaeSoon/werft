@@ -1,7 +1,8 @@
-import { ENDED_SESSION_STATUSES } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -22,10 +23,7 @@ export async function liveSessionsPinning(
         CASE WHEN jsonb_typeof(live.extensions) = 'array' THEN live.extensions ELSE '[]'::jsonb END
       ) AS pinned(extension)
       WHERE live.owner_id = ${workspaceId}
-        AND live.status NOT IN (${sql.join(
-          ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-          sql`, `,
-        )})
+        AND live.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
         AND pinned.extension ->> 'bundle_id' IN (${sql.join(
           bundleIds.map((id) => sql`${id}`),
           sql`, `,

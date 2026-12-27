@@ -162,7 +162,7 @@ describe("a database restored from a backup made before a Slack app was removed"
   const byEvent = (db: Database, records: DeletionRecords) =>
     createPostgresSlackInstallStore(db, records).revokeInstallation(KEY);
   const inConsole = (db: Database, records: DeletionRecords) =>
-    createPostgresSlackAppStore(db, SECRET, records).finishDelete({
+    createPostgresSlackAppStore(db, SECRET, records).deleteApp({
       workspaceId: WORKSPACE,
       slackAppId: APP,
       actor: null,

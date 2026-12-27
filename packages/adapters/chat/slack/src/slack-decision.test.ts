@@ -123,6 +123,7 @@ const deps = () => ({
         return { creatorUserId: userId(1), creatorApiKeyId: null };
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     },
     agents: {
       async agentOf(_workspaceId, resource) {
@@ -482,7 +483,7 @@ describe("the channel's stored binding (94S-177)", () => {
     ).toEqual(["public_channel", "dm", "public_channel"]);
   });
 
-  // Keeps [Continue in a new context] and `!mute` from being judged as a message.
+  // Keeps a posted card's press and `!mute` from being judged as a message.
   test("a press that controls the session is judged as control", async () => {
     link("U0B", 1);
     const resource = { kind: "session", id: SESSION } as const;

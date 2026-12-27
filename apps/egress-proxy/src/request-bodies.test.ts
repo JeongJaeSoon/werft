@@ -519,22 +519,6 @@ describe("readWhole", () => {
       BodyTooLargeError,
     );
   });
-
-  test("one read to its end is refused only once all of it came", async () => {
-    let left = 5;
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (left === 0) controller.close();
-        else controller.enqueue(new Uint8Array(10));
-        left -= 1;
-      },
-    });
-
-    await expect(
-      readWhole(body, new AbortController().signal, 15, 1_000, true),
-    ).rejects.toBeInstanceOf(BodyTooLargeError);
-    expect(left).toBe(-1);
-  });
 });
 
 describe("throwIfStalled", () => {

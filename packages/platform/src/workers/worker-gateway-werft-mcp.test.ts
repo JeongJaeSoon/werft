@@ -98,7 +98,10 @@ const docs: SessionWorkspaceMcp = {
   url: "https://docs.example.test/mcp",
   tools: ["mcp__docs__search"],
 };
-const github = { releaseId: "rel-1", tools: ["mcp__github__request_push"] };
+const github = {
+  releaseId: "rel-1",
+  tools: ["mcp__github__open_pull_request"],
+};
 
 describe("the built-in werft server in the claim", () => {
   test("a session gets it as a platform entry", async () => {

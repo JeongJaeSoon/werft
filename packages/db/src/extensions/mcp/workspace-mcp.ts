@@ -31,6 +31,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { serversOnForPerson } from "./person-mcp-servers.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import { importedToolWords, toolRulesSave } from "./tool-rules.ts";
 import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
@@ -56,6 +57,7 @@ import {
   subjectOfReceipt,
   writeReceipt,
 } from "./workspace-mcp-rows.ts";
+import { toolListWrites } from "./workspace-mcp-tool-lists.ts";
 import { stillWriter } from "./workspace-mcp-writer.ts";
 
 // Workspace MCP servers and their connections: the workspace's, an agent's
@@ -129,16 +131,18 @@ async function deleteSecrets(
 
 /**
  * Drops `subject`'s connections, row and secrets, in one workspace or (null)
- * all of them: the agent is deleted, or the person's access ends. Nothing is
+ * all of them: the agent is deleted or changes its managing team, or the
+ * person's access ends. Those to the servers in `except` stay. Nothing is
  * revoked, as on offboarding: there is no outbound call in the transaction.
  */
 export async function dropWorkspaceMcpConnectionsOf(
   tx: Database,
   workspaceId: string | null,
   subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
+  except: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   const ref = workspaceMcpSubjectRef(subject);
-  const held = await tx
+  const connected = await tx
     .select({
       serverId: workspaceMcpConnections.serverId,
       workspaceId: workspaceMcpServers.workspaceId,
@@ -158,6 +162,7 @@ export async function dropWorkspaceMcpConnectionsOf(
     )
     .orderBy(asc(workspaceMcpConnections.serverId))
     .for("update", { of: workspaceMcpConnections });
+  const held = connected.filter((row) => !except.has(row.serverId));
   for (const row of held) {
     await deleteSecrets(tx, row.workspaceId, row.serverId, ALL_PURPOSES, ref);
     await tx
@@ -1226,32 +1231,10 @@ export function createPostgresWorkspaceMcpStore(
       });
     },
 
-    saveTools(input) {
-      const ws = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, ws, input.actorUserId))) {
-          return { outcome: "actor_inactive" as const };
-        }
-        const server = await heldServer(tx, ws, input.serverId);
-        if (server === null) return { outcome: "not_found" as const };
-        const connection = await heldConnection(tx, server.id);
-        // Read with a credential since disconnected or replaced: the list
-        // is not that connection's to set.
-        if (
-          connection.generation !== input.generation ||
-          connection.state !== "active"
-        ) {
-          return { outcome: "stale" as const };
-        }
-        await tx
-          .update(workspaceMcpServers)
-          .set(listedColumns(input))
-          .where(eq(workspaceMcpServers.id, server.id));
-        const record = await readRecord(tx, ws, server.id, SUBJECT);
-        if (record === null) throw new Error("the server is not readable");
-        return { outcome: "saved" as const, record };
-      });
-    },
+    ...toolListWrites(db),
+
+    serversOnForPerson: (workspaceId, userId) =>
+      serversOnForPerson(db, workspaceId.toLowerCase(), userId),
 
     setToolRules(input) {
       const ws = input.workspaceId.toLowerCase();
@@ -1262,7 +1245,7 @@ export function createPostgresWorkspaceMcpStore(
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
         const connection = await heldConnection(tx, server.id);
-        const save = toolRulesSave(server, connection, input);
+        const save = await toolRulesSave(tx, server, connection, input);
         if (save.outcome !== "saved") return save;
         let receiptId: string | null = null;
         if (save.result !== null) {

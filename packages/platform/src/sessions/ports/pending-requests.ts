@@ -13,6 +13,8 @@ import {
   type RegisterPendingRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
+  type TurnFileHeld,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -41,11 +43,22 @@ export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
 /** The same for the deletion of its agent. */
 export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
-/** Every reason a stop of the agent or the workspace cancels a request with. */
+/** The same for an admin hiding its conversation. */
+export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
+/**
+ * The same for a change of its agent's managing team, whose sessions go on:
+ * a live one's worker is told and settles it, a parked one settles `expired`
+ * so its turn can still be carried on, as a denial.
+ */
+export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
+  "managing_team_changed" as const;
+/** Every reason the platform cancels a request with, for good. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
+  REQUEST_CANCELLED_BY_HIDING,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 
@@ -54,6 +67,24 @@ export function isRequestStopReason(
 ): reason is RequestStopReason {
   return (REQUEST_STOP_REASONS as readonly (string | null)[]).includes(reason);
 }
+
+/** How the key of an answer written as a reply in the work's thread begins. */
+export const REPLY_ANSWER_KEY = "slack-reply:";
+
+/** A question a reply in its thread answers. */
+export type RepliedQuestion = { requestId: string; questionIds: string[] };
+
+/** A Slack post an answer was written in, who wrote it, and its files. */
+export type AnswerPost = {
+  place: { teamId: string; channelId: string; ts: string };
+  writer:
+    | { kind: "slack_user"; id: string }
+    | { kind: "bot"; id: string | null; userId?: string | undefined }
+    | { kind: "unknown" };
+  files?:
+    | { id: string; name: string | null; held?: TurnFileHeld | undefined }[]
+    | undefined;
+};
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -69,6 +100,12 @@ export type AnswerRequestInput = {
    * held to the rule of a direct message.
    */
   channelId?: string | undefined;
+  /**
+   * The Slack posts the answer was written in: sources of the turn that asked
+   * from then on, their files the session's to read, and an answer in a
+   * deleted one is refused.
+   */
+  posts?: readonly AnswerPost[] | undefined;
   /**
    * Who answered, kept with an allow: each later call a session allow
    * covers, and the call a parked allow's grant is spent on, judges this
@@ -126,10 +163,35 @@ export type PendingRequestOutcome =
 
 /**
  * What a tool's input points at, read from the platform's own rows: the
- * repository's catalog name and the branch. A GitHub tool's input carries
- * only ids, so a card has nothing readable to show without it.
+ * repository's catalog name, or the agent written to. The input carries an id
+ * at most.
  */
-export type ToolSummaryContext = { repository?: string; branch?: string };
+export type ToolSummaryContext = { repository?: string; agent?: string };
+
+/** A request a person can still settle, as a card asks it. */
+export type AskedRequest =
+  | {
+      kind: "permission";
+      requestId: string;
+      tool: string;
+      input: unknown;
+      context: ToolSummaryContext;
+      /**
+       * The rules the run offered to keep for the session, redacted for
+       * display. Present, the card offers "allow for the session"; the
+       * worker that registered it announced it can take the answer.
+       */
+      rememberOffer?: { toolName: string; ruleContent?: string }[];
+      /** Auto mode refused the call: its allow is good for one more call. */
+      classifier?: PermissionClassifier;
+      expiresAt: string;
+    }
+  | {
+      kind: "question";
+      requestId: string;
+      questions: PendingQuestion[];
+      expiresAt: string;
+    };
 
 /**
  * A request as a card shows it, settled or not. The input is the stored
@@ -160,9 +222,16 @@ export type PendingRequestDisplay = (
   /** The allow was also kept for the session; absent or null, it was not. */
   remember?: "session" | null;
   decidedByUserId: string | null;
-  /** Why a request no one answered closed. */
+  /** When it was answered; absent or null, it was not. */
+  decidedAt?: string | null;
+  /**
+   * Why a request closed with no answer, or with one nothing acted on.
+   * `wait_ended`: another its turn waited on beside it expired, which ended
+   * the turn.
+   */
   closedReason:
     | "expired"
+    | "wait_ended"
     | "session_closed"
     | "stale"
     | RequestStopReason
@@ -290,6 +359,7 @@ export type ApprovalCheckpointCommit = {
   versionsHeld: boolean;
   transcriptBytes?: number;
   runtime?: RuntimeFingerprint;
+  remoteBaseCommit?: string;
   answersThrough: number;
 };
 
@@ -437,6 +507,8 @@ export type PendingControlResult =
       outcome: "ok";
       answers: DeliveredAnswer[];
       control: DeliveredControl | null;
+      /** This attempt's requests cancelled under it and not settled yet. */
+      cancelled?: string[];
     }
   | FenceRejection;
 

@@ -1,9 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
-import type { TurnSummary } from "@werft-ai/contracts";
+import type { HandoffMessageView, TurnSummary } from "@werft-ai/contracts";
+import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
+import { withRestarts } from "./session-chat-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 
 const { render, act } = await setupDom();
@@ -96,13 +98,15 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ? ["reminder", item.state, item.due, item.live ?? false]
             : item.kind === "reminded"
               ? ["reminded", item.text]
-              : [
-                  "tool",
-                  item.name,
-                  item.input,
-                  item.result,
-                  item.withheld ?? false,
-                ],
+              : item.kind === "lateForSlack" || item.kind === "unsentFiles"
+                ? [item.kind]
+                : [
+                    "tool",
+                    item.name,
+                    item.input,
+                    item.result,
+                    item.withheld ?? false,
+                  ],
   );
 
 describe("a refused destination's address", () => {
@@ -159,6 +163,42 @@ describe("chatItems with lines no event carries", () => {
       ["reply", "Second answer", false],
     ]);
   });
+});
+
+test("a session started over is one line between the request left behind and the next", () => {
+  const status = {
+    admission_state: "active",
+    phase: "queued",
+    context_reset_turn_id: "1",
+  };
+  const events = (data: Record<string, unknown>) => [
+    {
+      ...frame("1", "1", "1", {
+        event: "status",
+        data,
+      } as SessionEventFrame["payload"]),
+      turnId: null,
+      occurredAt: "2026-11-23T01:01:30.000Z",
+    },
+  ];
+  const said = (data: Record<string, unknown>) =>
+    shape(
+      chatItems(
+        events(data),
+        [turn("1", "Ask", null), turn("2", "Ask again", null)],
+        ({ key }) => key,
+      ),
+    );
+  const asks = [
+    ["user", "Ask", null],
+    ["user", "Ask again", null],
+  ];
+  expect(said({ ...status, stopped_before_answer: true })).toEqual([
+    asks[0],
+    ["notice", "session.event.startedOver"],
+    asks[1],
+  ] as ReturnType<typeof said>);
+  expect(said(status)).toEqual(asks as ReturnType<typeof said>);
 });
 
 describe("chatItems for a turn whose Slack message was deleted", () => {
@@ -297,8 +337,14 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
 
   test.each([
     ["agent_deleted", "failed", "session.event.agentDeleted"],
+    ["conversation_hidden", "failed", "session.event.conversationHidden"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
     ["source_deleted", "interrupted", "session.event.sourceDeleted"],
+    [
+      "code_channel_archived",
+      "interrupted",
+      "session.event.codeChannelArchived",
+    ],
   ] as const)(
     "a turn ended for %s says so, running or still queued, and offers no way on",
     (terminal_reason, ended, text) => {
@@ -317,6 +363,33 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       );
     },
   );
+
+  // An open session reads as idle after a stop: its turn is what tells of it.
+  test.each([
+    ["interrupted", "error_during_execution", ["session.event.turnStopped"]],
+    ["cancelled", "stop_requested", ["session.event.turnCancelled"]],
+    ["interrupted", "input_wait_parked", []],
+    ["interrupted", "input_wait_expired", []],
+    ["interrupted", "slot_yielded", []],
+    ["interrupted", "ran_long", []],
+    ["interrupted", "worker_drained", []],
+  ] as const)("a turn %s for %s adds the lines %j", (status, reason, lines) => {
+    const items = chatItems(
+      [],
+      [
+        {
+          ...turn("1", "Run the ten steps", null),
+          status,
+          terminal_reason: reason,
+          ended_at: "2026-11-23T01:01:30.000Z",
+        },
+      ],
+      ({ key }) => key,
+    );
+    expect(
+      items.flatMap((item) => (item.kind === "notice" ? [item.text] : [])),
+    ).toEqual([...lines]);
+  });
 
   test("each cut-off reason is marked apart: the lost lease, the gone worker, the emergency stop", () => {
     const marks = (terminal_reason: string) => {
@@ -477,6 +550,58 @@ describe("chatItems for what the engine said after its turn ended", () => {
     ]);
   });
 
+  test("says under the one a day kept from Slack that it was not posted, and under no other", () => {
+    const answered = (id: string, minute: string, text: string) => [
+      frame(id, "1", minute, {
+        event: "assistant",
+        data: { ...afterTurn, text },
+      }),
+      frame(`${id}-end`, "1", minute, {
+        event: "result",
+        data: { type: "result" },
+      }),
+    ];
+    const events = [
+      ...answered("2", "3", "The build passed."),
+      ...answered("4", "5", "The tests passed."),
+    ];
+    const asked = turn("1", "Build it", null);
+    const late = { ...asked, slack_late_answers: ["2-end"] };
+    expect(shape(chatItems(events, [late], format))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "The build passed.", false],
+      ["lateForSlack"],
+      ["reply", "The tests passed.", false],
+    ]);
+    expect(shape(chatItems(events, [asked], format))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "The build passed.", false],
+      ["reply", "The tests passed.", false],
+    ]);
+  });
+
+  test("has the files of its answer that Slack did not get once, under it", () => {
+    const end = (id: string, minute: string) =>
+      frame(id, "1", minute, { event: "result", data: { type: "result" } });
+    const [first, later] = after as [SessionEventFrame, SessionEventFrame];
+    const events = [first, end("1-end", "2"), later, end("2-end", "4")];
+    const files = [{ path: "out/a.csv", reason: "unchecked" as const }];
+    const asked = turn("1", "Build it", null);
+    const kinds = (one: typeof asked) =>
+      chatItems(events, [one], format).map((item) =>
+        item.kind === "unsentFiles" ? item.files : item.kind,
+      );
+    expect(kinds({ ...asked, unsent_files: files })).toEqual([
+      "user",
+      "reply",
+      files,
+      "reply",
+    ]);
+    expect(
+      kinds({ ...turn("1", "", DELETED_AT), unsent_files: files }),
+    ).toEqual(["user", "reply"]);
+  });
+
   test("holds it back with the rest of a turn whose Slack message was deleted", () => {
     expect(
       shape(chatItems(after, [turn("1", "", DELETED_AT)], format)),
@@ -567,21 +692,35 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
-test("a session held after repeated server shutdowns says so as a notice line", () => {
+test.each([
+  [
+    "held after repeated server shutdowns",
+    { subtype: "turn_drain_held" },
+    "session.event.drainHeld",
+  ],
+  [
+    "started on a new workspace, its last one gone,",
+    { subtype: "workspace_started_over" },
+    "session.event.workspaceStartedOver",
+  ],
+  [
+    "started on a new workspace, its checkpoint damaged,",
+    { subtype: "workspace_started_over", checkpoint_damaged: true },
+    "session.event.workspaceStartedOver.damaged",
+  ],
+])("a session %s says so as a notice line", (_, said, text) => {
   expect(
     chatItems(
       [
         frame("5", "1", "1", {
           event: "system",
-          data: { type: "system", subtype: "turn_drain_held" },
+          data: { type: "system", ...said },
         }),
       ],
       [],
       (part) => part.key,
     ),
-  ).toMatchObject([
-    { kind: "notice", id: "5", text: "session.event.drainHeld" },
-  ]);
+  ).toMatchObject([{ kind: "notice", id: "5", text }]);
 });
 
 describe("chatItems for a turn's wait on an answer", () => {
@@ -599,12 +738,18 @@ describe("chatItems for a turn's wait on an answer", () => {
   test("an expiry is a notice line; a park, which the open request says itself, and a lost wait are none", () => {
     expect(
       chatItems(
-        [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
+        [
+          waited("5", "parked"),
+          waited("6", "lost"),
+          waited("7", "expired"),
+          waited("8", "ended"),
+        ],
         [],
         (part) => part.key,
       ),
     ).toMatchObject([
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+      { kind: "notice", id: "8", text: "session.event.inputWaitEnded" },
     ]);
   });
 });
@@ -1045,6 +1190,175 @@ describe("chatItems for a turn that asked for several tools and was stopped befo
   });
 });
 
+describe("a call that a stop cut", async () => {
+  const { WerftProvider } = await import("../provider.tsx");
+  const { SessionChat } = await import("./session-chat.tsx");
+  const PERSON = "error_during_execution";
+  const stopped = (terminal_reason: string | null): TurnSummary => ({
+    ...turn("1", "Long work", null),
+    status: "interrupted",
+    terminal_reason,
+    ended_at: "2026-11-23T01:02:00.000Z",
+  });
+  const call = (id: string, name = "Bash") =>
+    frame(`use-${id}`, "1", "1", {
+      event: "tool_use",
+      data: { type: "assistant", tool_call: { id, name, input: {} } },
+    });
+  const result = (id: string, is_error = true) =>
+    frame(`result-${id}`, "1", "1", {
+      event: "tool_result",
+      data: { tool_result: { tool_call_id: id, is_error, text: `said ${id}` } },
+    });
+  const interrupting = (turnId = "1") =>
+    frame(`stop-${turnId}`, turnId, "1", {
+      event: "status",
+      data: { phase: "interrupting" },
+    });
+  const outcomes = (events: SessionEventFrame[], turns?: TurnSummary[]) =>
+    chatItems(events, turns, () => "").flatMap((item) =>
+      item.kind === "tool"
+        ? [item.stopped ? "stopped" : item.result?.error ? "failed" : "ended"]
+        : [],
+    );
+
+  test.each([PERSON, "aborted_streaming", "aborted_tools", "turn_stopped"])(
+    "is stopped when a person stopped its turn, which ended for %s",
+    (reason) => {
+      expect(
+        outcomes([call("a"), interrupting(), result("a")], [stopped(reason)]),
+      ).toEqual(["stopped"]);
+    },
+  );
+
+  test("is told from one that failed before the stop and one that ended well", () => {
+    expect(
+      outcomes(
+        [
+          call("a"),
+          call("b"),
+          call("c"),
+          result("a"),
+          interrupting(),
+          result("b"),
+          result("c", false),
+        ],
+        [stopped(PERSON)],
+      ),
+    ).toEqual(["failed", "stopped", "ended"]);
+  });
+
+  test.each([
+    ["the platform took it back", stopped("permission_revoked")],
+    ["its message was deleted", stopped("source_deleted")],
+    ["its requester was disabled", stopped("requester_disabled")],
+    ["it goes on in a new turn", stopped("ran_long")],
+    ["its reason is not known", stopped(null)],
+    ["its reason is one not known here", stopped("something_new")],
+    ["it failed", { ...stopped(PERSON), status: "failed" as const }],
+    ["it still runs", { ...stopped(null), status: "running" as const }],
+  ])("stays failed when its turn ended so: %s", (_, ended) => {
+    expect(outcomes([call("a"), interrupting(), result("a")], [ended])).toEqual(
+      ["failed"],
+    );
+  });
+
+  test("stays failed with no word of the stop in its own turn, or no turn read", () => {
+    expect(outcomes([call("a"), result("a")], [stopped(PERSON)])).toEqual([
+      "failed",
+    ]);
+    expect(
+      outcomes([call("a"), interrupting("2"), result("a")], [stopped(PERSON)]),
+    ).toEqual(["failed"]);
+    expect(outcomes([call("a"), interrupting(), result("a")])).toEqual([
+      "failed",
+    ]);
+  });
+
+  const show = (
+    locale: "ko" | "en" | "ja",
+    events: SessionEventFrame[],
+    closed: Partial<Parameters<typeof SessionChat>[0]> = {},
+  ) =>
+    draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale={locale}
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            state="open"
+            turns={[stopped(PERSON)]}
+            events={events}
+            {...closed}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+  const rows = (view: ReturnType<typeof show>) =>
+    [...view.container.querySelectorAll("[data-slot=chat-tool-item]")].map(
+      (row) => ({
+        text: row.querySelector("summary")?.textContent,
+        red: row.hasAttribute("data-failed"),
+      }),
+    );
+  const group = (view: ReturnType<typeof show>) =>
+    view.container.querySelector("[data-slot=chat-tool-group] > summary")
+      ?.textContent;
+
+  test.each([
+    ["ko", "멈춤"],
+    ["en", "Stopped"],
+    ["ja", "停止"],
+  ] as const)(
+    "says so in words in %s, with what it wrote kept",
+    (locale, word) => {
+      const view = show(locale, [call("a"), interrupting(), result("a")]);
+      expect(group(view)).toEndWith(word);
+      expect(rows(view)).toEqual([
+        { text: expect.stringMatching(new RegExp(`${word}$`)), red: false },
+      ]);
+      expect(view.container.textContent).toContain("said a");
+      view.unmount();
+    },
+  );
+
+  test("a group with a failure still says that first", () => {
+    const view = show("ko", [
+      call("a"),
+      call("b"),
+      result("a"),
+      interrupting(),
+      result("b"),
+    ]);
+    expect(group(view)).toEndWith("실패");
+    expect(rows(view).map(({ red }) => red)).toEqual([true, false]);
+    view.unmount();
+  });
+
+  test("one that wrote outside keeps the line that its outcome is not confirmed", () => {
+    const view = show(
+      "ko",
+      [call("a", "mcp__tracker__create_issue"), interrupting(), result("a")],
+      {
+        finishedAt: "2026-11-23T01:05:00.000Z",
+        unconfirmed: [
+          { kind: "tool", server: "이슈 관리", tool: "create_issue" },
+        ],
+      },
+    );
+    expect(rows(view)).toEqual([
+      { text: expect.stringMatching(/멈춤$/), red: false },
+    ]);
+    expect(
+      view.container.querySelector("[data-slot=session-unconfirmed]")
+        ?.textContent,
+    ).toContain("MCP 서버 이슈 관리의 create_issue");
+    view.unmount();
+  });
+});
+
 describe("chatItems for a turn a budget refused", () => {
   const format = ({ key }: { key: string }) => key;
   // What the engine made of the proxy's 403, as the runtime mapper writes it.
@@ -1187,8 +1501,10 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         </WerftProvider>
       </QueryClientProvider>,
     );
-    const items = container.querySelectorAll<HTMLElement>("ol > li, ul > li");
-    const last = items[items.length - 1];
+    // An instruction may hold a list of its own.
+    const last = [...container.querySelectorAll<HTMLElement>("li")]
+      .filter((item) => !item.parentElement?.closest("li"))
+      .at(-1);
     if (!last) throw new Error("no instruction drawn");
     return last;
   };
@@ -1301,6 +1617,35 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     expect(item.textContent).not.toContain(brief.goal);
     // A server from before the field tells no part apart.
     expect(show({ message: packed }).textContent).toContain("## Goal");
+  });
+
+  test("files that could not be read stand under the message with why, folded or not, and go with it", () => {
+    const over = {
+      message: packed,
+      requester: asked("user", {}),
+      created_by: person,
+      unread_files: [
+        { name: "trace.zip", reason: "outsider" as const },
+        { name: null, reason: "too_large" as const },
+        { name: "21.csv", reason: "too_many" as const },
+      ],
+    };
+    const unread = (item: Element) =>
+      [...item.querySelectorAll("[data-slot='session-unread-files'] li")].map(
+        (line) => line.textContent,
+      );
+    const said = [
+      "trace.zip · 다른 조직 사람이 올린 파일은 열지 않습니다",
+      "이름 없는 파일 · 64MB를 넘습니다",
+      "21.csv · 메시지 하나에서 앞의 20개까지만 읽습니다",
+    ];
+    expect(unread(show(over))).toEqual(said);
+    const folded = show({ ...over, person_message: null, brief });
+    expect(folded.querySelector("details")?.open).toBe(false);
+    expect(
+      folded.querySelector("details [data-slot='session-unread-files']"),
+    ).toBeNull();
+    expect(unread(folded)).toEqual(said);
   });
 
   test("work a person only started is a line naming them that opens to its goal, never their words", () => {
@@ -1700,6 +2045,135 @@ describe("the reminder words", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("a restart's line comes after all its earlier turns said, even later than it", () => {
+  const said = (id: string, turnId: string, minute: string, text: string) =>
+    frame(id, turnId, minute, {
+      event: "assistant",
+      data: { type: "assistant", text },
+    });
+  const restart = (at: string, through_turn_id: string | null) => ({
+    at,
+    through_turn_id: through_turn_id as SessionRestartItem["through_turn_id"],
+    by: null,
+    closed: false,
+    stopped_turn: true,
+    requests_cancelled: 0,
+    items: [],
+  });
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          state="open"
+          turns={[turn("1", "처음 일", null), turn("4", "새로 할 일", null)]}
+          events={[
+            said("1", "1", "3", "멈추며 남긴 말"),
+            said("2", "4", "5", "새 답"),
+          ]}
+          restarts={[
+            restart("2026-11-23T01:06:00.000Z", "4"),
+            restart("2026-11-23T01:02:00.000Z", "1"),
+          ]}
+          restartLine={({ at }) => <p>{at}</p>}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const words = [
+    "처음 일",
+    "멈추며 남긴 말",
+    "2026-11-23T01:02:00.000Z",
+    "새로 할 일",
+    "새 답",
+    "2026-11-23T01:06:00.000Z",
+  ];
+  const all = view.container.textContent ?? "";
+  const places = words.map((word) => all.indexOf(word));
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+  view.unmount();
+});
+
+test("where a session went on from its last save is one line, over the first message after it, and the cut it left is not told again", () => {
+  const cut = (turnId: string, message: string): TurnSummary => ({
+    ...turn(turnId, message, null),
+    status: "failed",
+    terminal_reason: "worker_gone",
+  });
+  const wentOn = (id: string, after: string, minute: string) =>
+    frame(id, after, minute, {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "continued_from_save",
+        saved_at: `2026-11-23T01:0${minute}:00.000Z`,
+        after_turn_id: after,
+      },
+    });
+  const shown = (turns: TurnSummary[], events: SessionEventFrame[]) => {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat state="open" turns={turns} events={events} />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const text = view.container.textContent ?? "";
+    const lines = [
+      ...view.container.querySelectorAll("[data-slot=session-went-on]"),
+    ].map((line) => line.textContent);
+    view.unmount();
+    return { text, lines };
+  };
+  const events = [wentOn("1", "2", "2")];
+  const before = [turn("1", "처음 일", null), cut("2", "끊긴 일")];
+  const after = shown([...before, turn("3", "다음 말", null)], events);
+  expect(after.lines).toHaveLength(1);
+  expect(after.lines[0]).toMatch(/에 저장한 때부터 이어 감$/);
+  const at = ["끊긴 일", "에 저장한 때부터 이어 감", "다음 말"].map((word) =>
+    after.text.indexOf(word),
+  );
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+  expect(after.text).not.toContain("끊겼습니다");
+  // Cut off again on the turn that went on: each has its line.
+  expect(
+    shown(
+      [...before, cut("3", "또 끊긴 일"), turn("4", "다음 말", null)],
+      [...events, wentOn("2", "3", "3")],
+    ).lines,
+  ).toHaveLength(2);
+  // With no message after it yet, the note over the composer says it.
+  expect(shown(before, events).lines).toEqual([]);
+  // One that went on from nowhere still says it was cut off.
+  expect(shown(before, []).text).toContain("끊겼습니다");
+});
+
+test("in a session handed work, that line is over the words of the other agent's that came after it", () => {
+  const word = (id: string, kind: "request" | "answer", minute: number) => ({
+    kind: "exchanged" as const,
+    id,
+    at: `2026-11-23T01:0${minute}:00.000Z`,
+    message: { kind } as HandoffMessageView,
+  });
+  const save = { after: 1, savedAt: "2026-11-23T01:01:00.000Z" };
+  expect(
+    withRestarts(
+      [word("asked", "request", 1), word("answered", "answer", 3)],
+      [],
+      [{ ...save, at: "2026-11-23T01:02:00.000Z" }],
+    ).map(({ id }) => id),
+  ).toEqual(["asked", "went_on:1", "answered"]);
 });
 
 describe("SessionChat's reminder lines", () => {

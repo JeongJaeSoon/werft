@@ -120,19 +120,12 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
   }
 }
 
-/** A limit row's two parts; one that is unset limits nothing by itself. */
-export type BudgetLimit = { costUsd: number | null; tokens: number | null };
+/** A monthly budget, in dollars alone. */
+export type BudgetLimit = { costUsd: number };
 
-/**
- * An agent's monthly budget, in dollars alone. With no row, or a row whose
- * cost an older release left empty, it is 0. The tokens such a release may
- * have saved beside it are not read.
- */
-export function agentBudgetOf(stored: Pick<BudgetLimit, "costUsd"> | null): {
-  costUsd: number;
-  tokens: null;
-} {
-  return { costUsd: stored?.costUsd ?? 0, tokens: null };
+/** An agent's monthly budget: 0 with no row. */
+export function agentBudgetOf(stored: BudgetLimit | null): BudgetLimit {
+  return { costUsd: stored?.costUsd ?? 0 };
 }
 
 /** One account period as its row keeps it. */
@@ -188,49 +181,49 @@ export function admitsBudgetReserve(input: {
   reserve: BudgetAmount;
 }): boolean {
   const { limit, held, reserve } = input;
-  if (limit === null || (limit.costUsd === null && limit.tokens === null)) {
-    return input.rootKind !== "none";
-  }
+  if (limit === null) return input.rootKind !== "none";
   // Summed as integers, micro-USD at the columns' scale, so a sum that
   // reaches the limit exactly is never read as just under it.
-  const sum = (pick: (amount: BudgetAmount) => number) =>
-    [held?.spent, held?.reserved, reserve].reduce(
-      (total, amount) => total + (amount ? BigInt(pick(amount)) : 0n),
-      0n,
-    );
+  const used = [held?.spent, held?.reserved, reserve].reduce(
+    (total, amount) => total + (amount ? BigInt(microsOf(amount.costUsd)) : 0n),
+    0n,
+  );
   const percent = BigInt(
     input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100,
   );
-  // sum / limit >= percent / 100, in integers.
-  const reached = (used: bigint, limitOf: bigint) =>
-    used * 100n >= limitOf * percent;
-  const costMicros = sum((amount) => microsOf(amount.costUsd));
-  const tokens = sum((amount) => amount.tokens);
-  if (
-    limit.costUsd !== null &&
-    reached(costMicros, BigInt(microsOf(limit.costUsd)))
-  )
-    return false;
-  if (limit.tokens !== null && reached(tokens, BigInt(limit.tokens)))
-    return false;
-  return true;
+  // used / limit < percent / 100, in integers.
+  return used * 100n < BigInt(microsOf(limit.costUsd)) * percent;
 }
 
 /**
- * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), what
- * the account spent and holds already reaches its line (`spent`), or only
- * this call's reserve on top of it does (`reserve`). The same sums; it judges
- * nothing admitsBudgetReserve does not.
+ * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), only
+ * what running calls hold is in its way (`held`), what the account spent
+ * already reaches its line (`spent`), or money is left but less than this
+ * call's reserve (`reserve`). The same sums; it judges nothing
+ * admitsBudgetReserve does not. `held` alone passes with no one's help: the
+ * calls that hold it end. A reservation of unknown end (`unknownHeld`) has no
+ * call left to give it back, so it stands with what was spent.
  */
-export type BudgetRefusalReason = "zero" | "spent" | "reserve";
+export type BudgetRefusalReason = "zero" | "held" | "spent" | "reserve";
 
 export function budgetRefusalReason(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
+  /** The part of `held.reserved` whose calls' ends are unknown. */
+  unknownHeld: BudgetAmount;
+  reserve: BudgetAmount;
 }): BudgetRefusalReason {
   if (input.limit?.costUsd === 0) return "zero";
-  return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
+  const onceTheyEnd = {
+    ...input,
+    held: input.held && { ...input.held, reserved: input.unknownHeld },
+  };
+  if (admitsBudgetReserve(onceTheyEnd)) return "held";
+  return admitsBudgetReserve({
+    ...onceTheyEnd,
+    reserve: { costUsd: 0, tokens: 0 },
+  })
     ? "reserve"
     : "spent";
 }
@@ -238,17 +231,16 @@ export function budgetRefusalReason(input: {
 /**
  * What is left of the budget under the line a call of `rootKind` is held to,
  * in USD: the amount a reserve admitsBudgetReserve refused did not fit in.
- * Null with no dollar budget.
+ * Null with no budget.
  */
 export function budgetLeftUsd(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
 }): number | null {
-  const costUsd = input.limit?.costUsd ?? null;
-  if (costUsd === null) return null;
+  if (input.limit === null) return null;
   const percent = input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
-  const line = Math.floor((microsOf(costUsd) * percent) / 100);
+  const line = Math.floor((microsOf(input.limit.costUsd) * percent) / 100);
   const used =
     microsOf(input.held?.spent.costUsd ?? 0) +
     microsOf(input.held?.reserved.costUsd ?? 0);
@@ -264,17 +256,13 @@ export const microsOf = (costUsd: number): number =>
  * non-negative number, or tokens that are not a non-negative safe integer.
  * A NaN would pass every comparison and turn a limit off.
  */
-export function assertBudgetAmount(amount: {
-  costUsd: number | null;
-  tokens: number | null;
-}): void {
-  const { costUsd, tokens } = amount;
-  if (costUsd !== null && !(Number.isFinite(costUsd) && costUsd >= 0)) {
+export function assertBudgetAmount({ costUsd, tokens }: BudgetAmount): void {
+  if (!(Number.isFinite(costUsd) && costUsd >= 0)) {
     throw new RangeError(
       `budget cost must be a finite amount >= 0: ${costUsd}`,
     );
   }
-  if (tokens !== null && !(Number.isSafeInteger(tokens) && tokens >= 0)) {
+  if (!(Number.isSafeInteger(tokens) && tokens >= 0)) {
     throw new RangeError(
       `budget tokens must be a safe integer >= 0: ${tokens}`,
     );

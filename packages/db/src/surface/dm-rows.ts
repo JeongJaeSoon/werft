@@ -92,8 +92,8 @@ export async function tellDmTurnedOff(
   if (turnIds.length === 0) return 0;
   // Loaded when used: the outbox it writes through reads the sessions
   // domain as it loads, and this entrance is on that domain's own load path.
-  const { tellCancelledThreads } = await import("./conversation-rollout.ts");
-  return tellCancelledThreads(tx, turnIds, {
+  const { tellTurnThreads } = await import("./conversation-rollout.ts");
+  return tellTurnThreads(tx, turnIds, {
     line: "dmOff",
     keyPrefix: DM_TURNED_OFF_NOTICE_KEY_PREFIX,
   });

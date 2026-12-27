@@ -131,10 +131,15 @@ Allowed domains and **Verified email** still apply to invite sign-up. A provider
 
 ### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
-When the IdP's proven email matches a werft account's email, signing in once links it automatically. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
+When the IdP's proven email matches a werft account's email, signing in once links it automatically. A method linked that way is **not confirmed**. To confirm it, sign in with your original method, unlink it, and link it again with **Connect** on the same screen. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
 
-- Choose **Connect** and sign in at the IdP to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). Over the API, start with `POST /v1/auth/me/login-methods/{provider_id}/link/start`.
+- **Connect** first confirms it is you. If you have a password, you enter it; if not, you sign in again at the provider this session was signed in with. Then sign in at the IdP you are connecting to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). A wrong password, signing in again with another account, or coming back on an earlier sign-in links nothing.
+- Linking still works when your original provider gives no proof that you just signed in (`auth_time`). A method linked this way is marked **not confirmed**: it signs you in, but cannot confirm it is you when you transfer the primary owner role. To confirm it, [make the original provider give the proof](/run-server/self-hosting/reference/sso-providers#reauth), then unlink it and link it again.
+- Every method linked to an existing account before this feature is **not confirmed**. A password, and the method the account was first made with, are confirmed.
+- A session signed in with a method that is **not confirmed** can unlink that method alone. To unlink another, sign in with your original method (`403`, `method_unconfirmed`).
+- Over the API, send `current_password` to `POST /v1/auth/me/login-methods/{provider_id}/link/start` if you have a password. If not, send `POST /v1/auth/me/reauth/start` with `action.kind` set to `link_login_method`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
+- When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
 - Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 

@@ -40,6 +40,7 @@ import {
   type SessionSpend,
   sessionBudgetOf,
 } from "../limits/index.ts";
+import { withheldFromAudit } from "./audit-withheld-results.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import {
   keepsBudgetAmounts,
@@ -53,8 +54,10 @@ import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
+import { withOwnRefusals } from "./own-refusals.ts";
 import type {
   EventPage,
+  ReadBy,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
@@ -275,6 +278,10 @@ export function sessionDetails(
         throw error;
       },
     );
+    // A session paused at its own limits is not resumed until they are raised.
+    const heldPaused =
+      detail.pause_reason === "heavy_token_use" &&
+      (budget === null || budgetExceeded(spend, budget));
     const attached = attachedRepositoriesOf(
       detail.attached_repository_ids,
       catalog.repositories,
@@ -282,6 +289,12 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...(heldPaused &&
+        detail.available_actions && {
+          available_actions: detail.available_actions.filter(
+            (action) => action !== "resume",
+          ),
+        }),
       ...(await sessionRoutine(startingRoutine, (id) =>
         wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
       )),
@@ -373,6 +386,10 @@ export function sessionReads(
   const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
+  const readBy =
+    (actor: Caller): ReadBy =>
+    async () =>
+      (await viewerFor(authorization, actor)).viewer;
   async function shownTurns(
     actor: Caller,
     page: { items: TurnRecord[]; next_cursor: string | null },
@@ -381,7 +398,13 @@ export function sessionReads(
     const items = await Promise.all(
       page.items.map((item) => withRoutine(item, canReadAgent)),
     );
-    return { ...page, items: await shownTurnsOf(actor, items) };
+    return {
+      ...page,
+      items: await shownTurnsOf(
+        actor,
+        items.map((item) => withOwnRefusals(item, actor)),
+      ),
+    };
   }
   /**
    * Those of the ids given, and of the agent `sessionId` runs, that the caller
@@ -496,7 +519,8 @@ export function sessionReads(
     },
 
     // Read through the events the session screen is sent, so an audit read
-    // shows no more of a call than that screen does.
+    // shows no more of a call than that screen does, and less where a result
+    // is a person's own (`withheldFromAudit`).
     async auditReadToolCalls(
       actor: Caller,
       sessionId: string,
@@ -511,6 +535,9 @@ export function sessionReads(
         { ...actor, subject: { ...actor.subject, ...reason } },
         "session.audit_read",
         { kind: "session", id: sessionId, turn_id: sequence },
+      );
+      const withheldResult = withheldFromAudit(
+        await reader.auditMcpAccounts(actor.ownerId, sessionId, turnId),
       );
       const calls = new Map<string, AuditToolCallsResponse["calls"][number]>();
       let chars = 0;
@@ -545,6 +572,15 @@ export function sessionReads(
             const call = result && calls.get(result.tool_call_id);
             if (!result || !call) continue;
             const { tool_call_id: _, ...shown } = result;
+            const why = withheldResult(call.name);
+            if (why !== null) {
+              call.result_withheld = {
+                reason: why,
+                is_error: shown.is_error,
+                at: frame.data.occurred_at,
+              };
+              continue;
+            }
             chars += shown.text.length;
             call.result = shown;
           }
@@ -672,7 +708,12 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const page = await reader.listTurns(actor.ownerId, sessionId, query);
+      const page = await reader.listTurns(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!page) {
         throw NOT_FOUND();
       }
@@ -688,12 +729,20 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
+      const turn = await reader.getTurn(
+        actor.ownerId,
+        sessionId,
+        turnId,
+        readBy(actor),
+      );
       if (!turn) {
         throw NOT_FOUND();
       }
       const [shown] = await shownTurnsOf(actor, [
-        await withRoutine(turn, routineAgentReader(authorization, actor)),
+        withOwnRefusals(
+          await withRoutine(turn, routineAgentReader(authorization, actor)),
+          actor,
+        ),
       ]);
       if (!shown) throw NOT_FOUND();
       return shown;
@@ -706,7 +755,12 @@ export function sessionReads(
       again = false,
     ): Promise<EventPage> {
       await requireSessionRead(authorization, actor, sessionId, again);
-      const read = await reader.readEvents(actor.ownerId, sessionId, query);
+      const read = await reader.readEvents(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!read) {
         throw NOT_FOUND();
       }

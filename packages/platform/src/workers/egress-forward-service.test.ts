@@ -3,7 +3,7 @@ import {
   createEgressForwardService,
   type EgressForwardOutcome,
   type EgressForwardServiceDeps,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   forwardHostOf,
 } from "./egress-forward-service.ts";
@@ -36,16 +36,16 @@ function service(
     port: number;
     credentialRoute?: boolean;
   }> = [];
-  const found: Array<{ host: string; port: number }> = [];
+  const found: Array<{ host: string; port: number; readsOnly?: boolean }> = [];
   const bound: string[] = [];
-  const shown: EgressTokenElsewhere[] = [];
+  const shown: EgressTraceElsewhere[] = [];
   const marks: Array<{ sessionId: string; attemptId: string }> = [];
   const accesses: unknown[] = [];
   const deps: EgressForwardServiceDeps = {
     read: {
-      async find({ host, port }) {
+      async find({ host, port, readsOnly }) {
         calls.push("find");
-        found.push({ host, port });
+        found.push({ host, port, ...(readsOnly ? { readsOnly } : {}) });
         return finding;
       },
       async identity() {
@@ -120,6 +120,7 @@ function service(
     host = "api.example.com",
     port = 443,
     client = address("10.0.3.2"),
+    more: { readsOnly?: boolean } = {},
   ) =>
     forward.answer({
       tokenHash,
@@ -127,6 +128,7 @@ function service(
       port,
       client,
       entryRules: false,
+      ...more,
     });
   const mark = (host = "registry.example.com", client = address("10.0.3.2")) =>
     forward.mark({
@@ -218,6 +220,17 @@ describe("the proxy's question about a destination", () => {
         recheck: true,
       },
     });
+  });
+
+  test("an attempt that only reads is judged by whether the asking proxy holds it to that", async () => {
+    const { answer, found } = service(LISTED("public"));
+    const at = ["api.example.com", 443, address("10.0.3.2")] as const;
+    await answer(...at, { readsOnly: true });
+    await answer(...at);
+    expect(found).toEqual([
+      { host: "api.example.com", port: 443, readsOnly: true },
+      { host: "api.example.com", port: 443 },
+    ]);
   });
 
   test("a destination with no row is refused and recorded once", async () => {
@@ -989,7 +1002,7 @@ describe("the token held to its worker's address", () => {
  */
 function startBoundToken() {
   let binding: "pending" | "revoked" | EgressClientAddress = "pending";
-  const shown: EgressTokenElsewhere[] = [];
+  const shown: EgressTraceElsewhere[] = [];
   const compare = (client: EgressClientAddress): EgressForwardBindFinding =>
     binding === "pending"
       ? { outcome: "unbound" }

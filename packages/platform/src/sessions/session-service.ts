@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type CloseSessionRequest,
   type ControlAcceptedResponse,
   type ConversationTurnId,
@@ -29,7 +30,9 @@ import { payloadHash } from "../payload-hash.ts";
 import type { RecoveryDecisionResult } from "./ports/session-control.ts";
 import type {
   AppendMessageResult,
+  HandedReturn,
   SessionInputOrigin,
+  WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
@@ -58,13 +61,12 @@ export function createSessionService(deps: SessionServiceDeps) {
   const details = sessionDetails(deps);
   const { detailOf } = details;
 
-  // What an input's write came to, as the service answers it; null for a
-  // push follow-up the session already has.
+  // What an input's write came to, as the service answers it.
   function appended(
     result: AppendMessageResult,
     agentPrivate: SessionServiceError | null,
-  ): PostSessionMessageResponse | null {
-    const answer = accepted(result, {
+  ): PostSessionMessageResponse {
+    return accepted(result, {
       agent_private: () => agentPrivate ?? agentPrivateError(),
       source_deleted: (refused) =>
         refused.sessionStopped ? sessionSourceDeleted() : sourceDeleted(),
@@ -73,8 +75,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           "UNSUPPORTED_CAPABILITY",
           "This session has no runtime spec pinned on its own model, so it takes no more input; create a new session",
         ),
-    });
-    return answer.outcome === "already_queued" ? null : answer.response;
+    }).response;
   }
 
   function recoveryDecided(
@@ -108,8 +109,18 @@ export function createSessionService(deps: SessionServiceDeps) {
         traceContext?: string;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
+        wokenBy?: WokenBy;
+        /** As `AppendMessageInput.foundBySearch`. */
+        foundBySearch?: AnswerChannelsRead;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
+        /** What the agent that handed the session its work answers it. */
+        handoffAnswer?: { messageId: string; readBefore: unknown };
+        /** What came back of the work the session handed other agents. */
+        handoffReturns?: {
+          back: readonly HandedReturn[];
+          readBefore: unknown;
+        };
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -126,7 +137,8 @@ export function createSessionService(deps: SessionServiceDeps) {
           throw error;
         },
       );
-      if (agentPrivate === null) {
+      const { handoffAnswer, handoffReturns } = input;
+      if (agentPrivate === null && handoffAnswer === undefined) {
         await observePlace({ sessionId }, input.placeObserved);
       }
       const result = await inputs.appendInputAtomic({
@@ -137,7 +149,18 @@ export function createSessionService(deps: SessionServiceDeps) {
         message: input.body.message,
         limits: await inputLimits(),
         callerSubject: actor.subject,
-        channel: actor.subject.surface.kind,
+        ...(handoffAnswer !== undefined && {
+          handoffMessageId: handoffAnswer.messageId,
+          readBefore: handoffAnswer.readBefore,
+        }),
+        ...(handoffReturns !== undefined && {
+          handoffReturns: handoffReturns.back,
+          readBefore: handoffReturns.readBefore,
+        }),
+        ...(handoffAnswer === undefined &&
+          handoffReturns === undefined && {
+            channel: actor.subject.surface.kind,
+          }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.traceContext === undefined
           ? {}
@@ -145,12 +168,11 @@ export function createSessionService(deps: SessionServiceDeps) {
         ...(input.conversationTurnId === undefined
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
+        ...(input.wokenBy && { wokenBy: input.wokenBy }),
+        ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = appended(result, agentPrivate);
-      if (response === null)
-        throw new Error("Only a push follow-up is queued once");
-      return response;
+      return appended(result, agentPrivate);
     },
 
     /**
@@ -191,86 +213,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         channel: actor.subject.surface.kind,
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = appended(result, agentPrivate);
-      if (response === null)
-        throw new Error("Only a push follow-up is queued once");
-      return response;
-    },
-
-    /**
-     * [Continue in a new context] on the Slack notice of a turn whose outcome
-     * is unknown, on a session with no committed checkpoint: a start_fresh
-     * decision that runs that turn's input again, for anyone who may write
-     * to the session and control it. Pressed twice, by anyone, it decides once.
-     */
-    async startFreshTurn(
-      actor: Caller,
-      sessionId: string,
-      input: { turnId: number },
-    ): Promise<ControlAcceptedResponse> {
-      await requirePermitted(authorization, actor, "session.submit", {
-        kind: "session",
-        id: sessionId,
-        session_act: "control",
-      });
-      const turnId = String(input.turnId);
-      await observePlace({ sessionId });
-      const result = await controls.decideRecoveryAtomic({
-        principal: actor,
-        sessionId,
-        idempotencyKey: `start_fresh:${turnId}`,
-        payloadHash: payloadHash({ start_fresh_turn: turnId }),
-        decision: {
-          decision: "start_fresh",
-          // Not compared: byTurn pins the decision on target_turn_id.
-          expected_revision: 0,
-          target_turn_id: turnId,
-          reason: "Continued in a new context from the Slack notice",
-        },
-        byTurn: true,
-        asWriter: true,
-        now: now(),
-      });
-      return recoveryDecided(result);
-    },
-
-    /**
-     * The turn that follows a push decision, queued as the agent's own work:
-     * nothing about a person is judged or recorded, and the session's own
-     * checks and limits hold as for any input. Not an API route. Null when
-     * the session already has this push request's follow-up.
-     */
-    async queuePushFollowUp(
-      ownerId: string,
-      sessionId: string,
-      input: {
-        idempotencyKey: string;
-        message: string;
-        pushRequestId: string;
-        decision: "approve" | "reject";
-        requestId?: string;
-      },
-    ): Promise<PostSessionMessageResponse | null> {
-      const body = { message: input.message, mode: "enqueue" as const };
-      await observePlace({ sessionId });
-      const result = await inputs.appendInputAtomic({
-        principal: {
-          ownerId,
-          ...(input.requestId === undefined
-            ? {}
-            : { requestId: input.requestId }),
-        },
-        sessionId,
-        idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(body),
-        message: input.message,
-        limits: await inputLimits(),
-        platform: {
-          pushRequestId: input.pushRequestId,
-          decision: input.decision,
-        },
-      });
-      return appended(result, null);
+      return appended(result, agentPrivate);
     },
 
     async terminateSession(
@@ -449,7 +392,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         writerMay ? { ...resource, session_act: "control" } : resource,
         input.justification,
       );
-      // A fresh start queues the turn the session gave up again.
+      // A fresh start puts the input that waited back in line.
       if (input.body.decision === "start_fresh") {
         await observePlace({ sessionId });
       }

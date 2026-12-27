@@ -149,7 +149,7 @@ export class ConversationHost {
       const served = this.serve(turn)
         .catch((error) =>
           logger.error("conversation_turn.serve_failed", {
-            turn_id: turnId,
+            conversation_turn_id: turnId,
             error: messageOf(error),
           }),
         )
@@ -186,7 +186,7 @@ export class ConversationHost {
   private async serve(turn: ConversationRuntimeTurn): Promise<void> {
     // Ids only: neither the input nor the answer is logged.
     const fields = {
-      turn_id: turn.turn_id,
+      conversation_turn_id: turn.turn_id,
       lease_id: turn.lease_id,
       agent_id: turn.scope.agent_id,
       topic_id: turn.scope.topic_id,

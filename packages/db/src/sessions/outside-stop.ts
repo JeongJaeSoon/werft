@@ -6,8 +6,23 @@ export type OutsideStop = {
   /**
    * `stopped`: the platform did it for a person, whose reason is not said.
    * `source_deleted`: the post the work came from is gone, for good.
+   * `pause_failed`: the pause could not keep the session, which is active
+   * again and goes on from the thread's next message. `pause_blocked`: nor
+   * can it go on from there; the session waits for a person on the web.
+   * `unanswered`: no worker got to its first request, and the thread's next
+   * message starts it over.
    */
-  kind: "paused" | "ended" | "interrupted" | "stopped" | "source_deleted";
+  kind:
+    | "unanswered"
+    | "paused"
+    | "pause_failed"
+    | "pause_blocked"
+    | "ended"
+    | "interrupted"
+    | "stopped"
+    | "source_deleted";
+  /** The turn a failed pause cut: its line is this one, not a second. */
+  cutTurn?: number | null;
   actorUserId: string | null;
   /** One line per key. */
   key: string;

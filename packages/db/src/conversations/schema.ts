@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   BUDGET_ROOT_KIND_VALUES,
   type BudgetRootKind,
   CHANNEL_READ_METHOD_VALUES,
@@ -338,6 +339,9 @@ export const conversationTurns = pgTable(
     answerText: text("answer_text"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
+    // A woken turn's: the channels a search found posts in for the turn that
+    // armed it. Never what a post said.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
@@ -389,6 +393,10 @@ export const conversationTurns = pgTable(
     slackStatusClaimedAt: timestamp("slack_status_claimed_at", {
       withTimezone: true,
     }),
+    // When an emergency stop gave up what the turn decided to say or start,
+    // and what it stopped: no pass does it from then on, turned on or not.
+    givenUpAt: timestamp("given_up_at", { withTimezone: true }),
+    givenUpBy: text("given_up_by").$type<"agent" | "workspace" | "channel">(),
     // When the turn-ending pass queued this unqueued web try again, once.
     requeuedAt: timestamp("requeued_at", { withTimezone: true }),
     // A mention's turn: the traceparent its Slack event's row carried, handed
@@ -604,6 +612,13 @@ export const conversationTurnPermits = pgTable(
       scale: 6,
       mode: "number",
     }),
+    // Beside a refusal of the account's limit, whether other calls held what
+    // it needed. Set while its call waits for them too, and cleared when it
+    // goes. Null: no, or an older image wrote it.
+    refusedBudgetHeld: boolean("refused_budget_held"),
+    // Its call waits for that budget now, holding one of the runtime's seats
+    // (budget-waits.ts). Null: no, or an older image wrote it.
+    budgetWaiting: boolean("budget_waiting"),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.
@@ -1440,6 +1455,8 @@ export const channelSummaryLineSources = pgTable(
     teamId: text("team_id").notNull(),
     channelId: text("channel_id").notNull(),
     ts: text().notNull(),
+    // The thread the message is in; null when it was not known.
+    threadTs: text("thread_ts"),
     // As on conversation_inputs: requester_kind and requester_id.
     speakerKind: text("speaker_kind").notNull(),
     speakerId: text("speaker_id").notNull(),

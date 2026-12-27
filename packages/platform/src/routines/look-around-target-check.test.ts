@@ -60,7 +60,12 @@ function readerWith(github: {
         const refused = github.noGrant?.[request.kind as "issue"];
         if (refused instanceof Error) throw refused;
         if (refused === null) return null;
-        return { repo: { owner: "o", name: "r" }, permissions: {}, api };
+        return {
+          repo: { owner: "o", name: "r" },
+          permissions: {},
+          api,
+          unit: async () => "unit-1",
+        };
       },
     },
     taskSeen: async (workspaceId, agentId, taskId) =>

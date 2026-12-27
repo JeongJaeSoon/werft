@@ -85,6 +85,7 @@ describe("POST /v1/conversations/{conversation_id}/audit-read", () => {
     justification_category: "security_incident",
     justification: "Checking a leaked token",
     justification_reference: "SEC-12",
+    topic_id: "019a0000-0000-7000-8000-0000000000d3",
   };
   const read = (audit: Audit, body: unknown = reason) =>
     app(unusedList, unused, audit).request(
@@ -116,9 +117,11 @@ describe("POST /v1/conversations/{conversation_id}/audit-read", () => {
     expect(asked).toEqual([[CONVERSATION, { ...reason, limit: 50 }]]);
   });
 
-  test("a body that could write or search is refused before the service, and its refusals are kept", async () => {
-    const bad = await read(unaudited, { ...reason, query: "token" });
-    expect(bad.status).toBe(400);
+  test("a body that could write or search, or names no thread to read, is refused before the service, and its refusals are kept", async () => {
+    const { topic_id: _, ...unnamed } = reason;
+    for (const body of [{ ...reason, query: "token" }, unnamed]) {
+      expect((await read(unaudited, body)).status).toBe(400);
+    }
     const huge = await read(unaudited, {
       ...reason,
       justification: "a".repeat(1024 * 1024),

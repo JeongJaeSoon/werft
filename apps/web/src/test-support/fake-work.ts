@@ -46,7 +46,7 @@ export function workAgent(
     emergency_stop: stopped
       ? { stopped_at: AT, stopped_by: null, reason: "점검" }
       : null,
-    active_release_id: live ? crypto.randomUUID() : null,
+    active_settings_id: live ? crypto.randomUUID() : null,
     activation_revision: 1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -68,8 +68,8 @@ export function workAgent(
         mcp_servers: [],
       },
       connection_id: null,
-      release_label: null,
-      release_model: null,
+      settings_label: null,
+      settings_model: null,
       admins: ["Owner"],
       needs_input_count: waiting,
       running_count: running,
@@ -93,7 +93,7 @@ export function workSession(
   return sessionSummarySchema.parse({
     id: crypto.randomUUID(),
     title,
-    agent: { id: crypto.randomUUID(), name: agent, release_version_no: 1 },
+    agent: { id: crypto.randomUUID(), name: agent, settings_version_no: 1 },
     created_by: { user_id: startedBy, display_name: "Owner" },
     revision: 1,
     admission_state: "active",

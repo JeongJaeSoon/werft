@@ -218,6 +218,7 @@ describe("a DM person's standalone sessions", () => {
         threadTs,
         messageTs,
       },
+      wokenBy: null,
       requesterUserId: options.requester ?? person,
       subject: null,
       sources: null,
@@ -226,6 +227,7 @@ describe("a DM person's standalone sessions", () => {
           ? null
           : { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
+      stopped: false,
     };
   };
 
@@ -261,7 +263,7 @@ describe("a DM person's standalone sessions", () => {
     const ended = await session();
     await db
       .update(sessions)
-      .set({ status: "stopped" })
+      .set({ admissionState: "closed" })
       .where(eq(sessions.id, ended));
     // A session ever linked is not standalone, parent or not: a revoked
     // link, or a closed one.
@@ -351,6 +353,7 @@ describe("a DM person's standalone sessions", () => {
     ]);
     expect(await routes().openTask(r)).toEqual({
       kind: "linked",
+      linkId: expect.any(String),
       channelId: "D0DM3",
       threadTs: r.thread.threadTs,
       openedByTs: r.thread.messageTs,
@@ -430,6 +433,7 @@ describe("a DM person's standalone sessions", () => {
     // Read with other timestamps in the same DM: the bind's own thread.
     expect(await routes().openTask(route(used))).toEqual({
       kind: "linked",
+      linkId: expect.any(String),
       channelId: "D0DM3",
       threadTs: u.thread.threadTs,
       openedByTs: u.thread.messageTs,
@@ -449,6 +453,7 @@ describe("a DM person's standalone sessions", () => {
     expect(await liveLinks(ran)).toBe(1);
     expect(await routes().openTask(route(ran))).toEqual({
       kind: "linked",
+      linkId: expect.any(String),
       channelId: "D0DM3",
       threadTs: n.thread.threadTs,
       openedByTs: n.thread.messageTs,
@@ -581,6 +586,7 @@ describe("a DM person's standalone sessions", () => {
     // Read with other timestamps in the same DM: the link's own thread.
     expect(await routes().openTask(route(mine))).toEqual({
       kind: "linked",
+      linkId: expect.any(String),
       channelId: "D0DM3",
       threadTs: r.thread.threadTs,
       openedByTs: r.thread.messageTs,

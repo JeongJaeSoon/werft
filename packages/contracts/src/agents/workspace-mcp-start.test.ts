@@ -77,6 +77,14 @@ describe("more workspace servers than a reader before the size guard takes", () 
     expect(leftOut.parse(undefined)).toBeUndefined();
   });
 
+  test("a snapshot whose servers to sign in to cannot be read keeps its servers", () => {
+    const start = { ...snapshot(1), sign_in_again: [{ name: "s1" }] };
+    expect(workspaceMcpStartSchema.parse(start)).toEqual({
+      ...snapshot(1),
+      sign_in_again: undefined,
+    });
+  });
+
   test("an agent saves servers without a count", () => {
     const ids = (count: number) =>
       Array.from({ length: count }, (_, i) => id(i));

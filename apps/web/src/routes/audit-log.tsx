@@ -31,6 +31,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import {
+  AuditExportLine,
+  installationConfigQuery,
+} from "./audit-export-status.tsx";
 import { AuditTable } from "./audit-log-table.tsx";
 import { AuditRetention } from "./audit-retention.tsx";
 import { AuditTabs, CATEGORY } from "./audit-view.tsx";
@@ -244,6 +248,12 @@ export function AuditLogScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const reads = useHasPermission("audit_log.read");
   const manages = useHasPermission("workspace.manage");
+  const { client } = useWerft();
+  // Failed or not answered yet, the page only says nothing of the copy.
+  const exporting = useQuery({
+    ...installationConfigQuery(client),
+    enabled: useHasPermission("installation.settings.manage"),
+  }).data?.audit_export;
   if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
     <Page
@@ -252,7 +262,18 @@ export function AuditLogScreen() {
     >
       <AuditTabs view={false} />
       <div className="flex flex-col gap-3">
-        <AuditRetention onOutcome={setOutcome} />
+        <AuditRetention
+          copied={
+            exporting?.state === "running" &&
+            exporting.last_uploaded_at !== null &&
+            !exporting.reading_earlier_rows
+          }
+          onOutcome={setOutcome}
+        />
+        {/* Off or not to be had, it is the settings page's to say. */}
+        {exporting && exporting.state !== "unavailable" ? (
+          <AuditExportLine status={exporting} />
+        ) : null}
         <OutcomeLine outcome={outcome} />
         {/* Another link opens the list afresh with its own filters. */}
         {reads ? (

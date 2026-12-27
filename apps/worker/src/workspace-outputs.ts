@@ -126,9 +126,12 @@ export async function indexOutputs(input: {
         }
         if (filled !== info.size) return;
         left -= filled;
-        outputs.push(
-          await input.store({ bytes: buffer.subarray(0, filled), path }),
-        );
+        const bytes = buffer.subarray(0, filled);
+        const lines = textLines(bytes);
+        outputs.push({
+          ...(await input.store({ bytes, path })),
+          ...(lines === undefined ? {} : { lines }),
+        });
       } finally {
         await file.close().catch(() => undefined);
       }
@@ -187,6 +190,25 @@ export async function indexOutputs(input: {
     await root.close().catch(() => undefined);
   }
   return { outputs, dropped };
+}
+
+const LINE_FEED = 0x0a;
+
+/**
+ * How many lines `bytes` holds, a last one without a line feed included;
+ * undefined for a binary file, one with a NUL byte.
+ */
+export function textLines(bytes: Uint8Array): number | undefined {
+  if (bytes.includes(0)) return undefined;
+  let lines = 0;
+  for (
+    let at = bytes.indexOf(LINE_FEED);
+    at !== -1;
+    at = bytes.indexOf(LINE_FEED, at + 1)
+  ) {
+    lines += 1;
+  }
+  return bytes.length > 0 && bytes.at(-1) !== LINE_FEED ? lines + 1 : lines;
 }
 
 const CONFINEMENT_ERRORS = new Set([

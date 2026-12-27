@@ -740,7 +740,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
             operation: "call_mcp",
             status: "failed" as const,
             error: { code: "CREDENTIAL_UNBOUND", message: record.message },
-            result: record.result,
+            // With no account named, all there is to tell is that it failed.
+            result: {
+              ...record.result,
+              told: { server: "tracker", reason: "unavailable" },
+            },
           }))
           .sort(byStatus),
       );
@@ -891,6 +895,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           connection_owner: "workspace" as const,
           connection_auth_kind: "bearer" as const,
           tool: "search",
+          place: ["web"],
         },
       });
       const sent = record(2);
@@ -949,6 +954,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           connection_owner: "workspace" as const,
           connection_auth_kind: "bearer" as const,
           tool: "search",
+          place: ["web"],
         },
       };
       expect(await store().recordCall(sent)).toBe("fenced");
@@ -1109,6 +1115,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
               connection_owner: "workspace",
               connection_auth_kind: "bearer",
               tool: "search",
+              place: read.answersIn,
               ...read.routine,
             },
           }),

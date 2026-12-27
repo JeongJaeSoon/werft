@@ -10,6 +10,7 @@ import {
   modelCallFindResponseSchema,
   modelCallListResponseSchema,
   modelCallSummaryResponseSchema,
+  usageToolCallsResponseSchema,
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -23,7 +24,9 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresModelCallStore,
+  createPostgresUsageReader,
   deletedSources,
+  events,
   executions,
   memberships,
   modelCallAddedDays,
@@ -33,6 +36,7 @@ import {
   modelCalls,
   sessionShares,
   sessions,
+  toolCalls,
   turns,
   users,
   workspaces,
@@ -42,6 +46,7 @@ import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   createAuthorizationPolicy,
   createModelCallService,
+  createUsageService,
   type IdentityStore,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -51,6 +56,7 @@ import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { keyBearerFor } from "../../test-support/bearer.ts";
 import { registerModelCallRoutes } from "./model-calls.ts";
+import { registerUsageRoutes } from "./usage.ts";
 
 const createApiApp = recordRouteErrors("routes/usage/model-calls.test.ts");
 
@@ -136,7 +142,23 @@ beforeAll(async () => {
       },
       renewWebSession: async () => null,
     } as unknown as IdentityStore,
-    registerRoutes: (router) =>
+    registerRoutes: (router) => {
+      registerUsageRoutes(
+        router,
+        createUsageService({
+          authorization,
+          reader: createPostgresUsageReader(db),
+          modelCalls: createPostgresModelCallStore(db),
+          limits: {
+            executionSeats: { seats: 1, basis: "configured" },
+            storageLimitBytes: 1,
+            maxTurnSeconds: 60,
+            sessionCostLimitUsd: 1,
+            sessionTokenLimit: null,
+            providerMaxRetries: 0,
+          },
+        }),
+      );
       registerModelCallRoutes(
         router,
         createModelCallService({
@@ -149,7 +171,8 @@ beforeAll(async () => {
           },
           now: () => NOW,
         }),
-      ),
+      );
+    },
   });
 });
 
@@ -161,6 +184,8 @@ beforeEach(async () => {
   signedOut.clear();
   for (const table of [
     modelCalls,
+    toolCalls,
+    events,
     sessions,
     sessionShares,
     turns,
@@ -458,8 +483,9 @@ async function keptBy(
   return answers;
 }
 
-test("[보안] an agent the sessions list does not name to one has no name or id here, and is found as one there is none of; its calls count", async () => {
-  const [gone, none] = [randomUUID(), randomUUID()];
+/** Calls in the lead's session, most of agents the sessions list does not name to them. */
+async function callsOfHiddenAgents() {
+  const gone = randomUUID();
   const sessionId = await session("lead", "Fix the login");
   const sent: string[] = [];
   for (const agentId of [AGENTS.a, AGENTS.b, AGENTS.b, AGENTS.c, gone]) {
@@ -469,6 +495,14 @@ test("[보안] an agent the sessions list does not name to one has no name or id
     }
   }
   const [, , ofHidden = ""] = sent;
+  return { gone, sessionId, sent, ofHidden };
+}
+const findText = async (who: Person, number: string) =>
+  (await get(who, `/find?number=${number}`)).text();
+
+// Four tests: together their requests pass one test's time limit on a slow runner.
+test("[보안] an agent the sessions list does not name to one has no name or id here; its calls count", async () => {
+  const { gone, sessionId, sent, ofHidden } = await callsOfHiddenAgents();
   const told = async (who: Person) => {
     const month = "scope=all&period=30d";
     const summary = await read(
@@ -520,19 +554,29 @@ test("[보안] an agent the sessions list does not name to one has no name or id
     hidden: 0,
     gone: 2,
   });
-  const found = async (who: Person, number: string) =>
-    (await get(who, `/find?number=${number}`)).text();
+});
+
+test("[보안] the id of an agent the sessions list does not name to one finds what an id there is none of does", async () => {
+  await callsOfHiddenAgents();
+  const none = randomUUID();
+  const kept = await keptBy("lead", `agent_id=${none}`);
+  const found = await findText("lead", none);
   for (const id of [AGENTS.b, AGENTS.b.toUpperCase()]) {
-    expect(await keptBy("lead", `agent_id=${id}`)).toEqual(
-      await keptBy("lead", `agent_id=${none}`),
-    );
-    expect(await found("lead", id)).toBe(await found("lead", none));
+    expect(await keptBy("lead", `agent_id=${id}`)).toEqual(kept);
+    expect(await findText("lead", id)).toBe(found);
   }
+});
+
+test("[보안] the name of an agent the sessions list does not name to one finds what a name there is none of does", async () => {
+  await callsOfHiddenAgents();
   expect(await keptBy("lead", "q=agent-b")).toEqual(
     await keptBy("lead", "q=agent-z"),
   );
-  // For one told of it, each of them finds its calls.
-  expect(await found("admin", AGENTS.b)).toContain(ofHidden);
+});
+
+test("an agent's id and its name find its calls for one told of it", async () => {
+  const { ofHidden } = await callsOfHiddenAgents();
+  expect(await findText("admin", AGENTS.b)).toContain(ofHidden);
   for (const query of [`agent_id=${AGENTS.b}`, "q=agent-b"]) {
     expect((await keptBy("admin", query)).join()).toContain(ofHidden);
   }
@@ -672,6 +716,93 @@ test("another agent's number finds an agent's admin nothing, and an execution's 
     execution_id: null,
     trace_id: null,
   });
+});
+
+test("a call names the tools it asked for and each use of a tool its call, but none of a session or a call one may not see", async () => {
+  const [ownA, openA] = [
+    await session("member", "Fix the login"),
+    await session("other", "Sweep the logs"),
+  ];
+  const used = async (sessionId: string, messageId: string, name: string) => {
+    const [event] = await db
+      .insert(events)
+      .values({
+        sessionId,
+        type: "tool_use",
+        attemptId: "att-1",
+        payload: {},
+        neutral: { provider_message_id: messageId },
+      })
+      .returning({ id: events.id });
+    if (event === undefined) throw new Error("no event");
+    await db.insert(toolCalls).values({
+      useEventId: event.id,
+      ord: 1,
+      sessionId,
+      attemptKey: "att-1",
+      toolUseId: `use-${event.id}`,
+      name,
+      at: ago(HOUR - event.id),
+      createdAt: ago(HOUR),
+      outcome: "ok",
+      ms: 40,
+    });
+  };
+  const of = (sessionId: string, providerMessageId: string | null) =>
+    call({ sessionId, attemptId: "att-1", providerMessageId });
+  const first = await of(ownA, "msg_1");
+  const second = await of(ownA, "msg_2");
+  const unnumbered = await of(ownA, null);
+  const others = await of(openA, "msg_3");
+  await used(ownA, "msg_1", "Bash");
+  await used(ownA, "msg_1", "Read");
+  await used(ownA, "msg_1", "Bash");
+  await used(ownA, "msg_2", "Bash");
+  await used(ownA, "msg_unknown", "Bash");
+  await used(openA, "msg_3", "Bash");
+
+  const toolsOf = async (who: Person, id: string) =>
+    (await read(who, `/${id}`, modelCallDetailResponseSchema)).tools?.map(
+      ({ name, duration_ms, outcome }) => [name, duration_ms, outcome],
+    );
+  expect(await toolsOf("member", first)).toEqual([
+    ["Bash", 40, "ok"],
+    ["Read", 40, "ok"],
+    ["Bash", 40, "ok"],
+  ]);
+  expect(await toolsOf("member", second)).toEqual([["Bash", 40, "ok"]]);
+  expect(await toolsOf("member", unnumbered)).toEqual([]);
+
+  const callsOf = async (who: Person, scope: string) => {
+    const since = ago(2 * HOUR).toISOString();
+    const response = await app.request(
+      `/v1/usage/tools/Bash/calls?scope=${scope}&since=${since}`,
+      { headers: { Cookie: `${WEB_SESSION_COOKIE_NAME}=${COOKIES[who]}` } },
+    );
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    return usageToolCallsResponseSchema
+      .parse(body)
+      .calls.map(({ session_id, model_call_id }) => [
+        session_id,
+        model_call_id,
+      ]);
+  };
+  const own = [
+    [ownA, undefined],
+    [ownA, second],
+    [ownA, first],
+    [ownA, first],
+  ];
+  expect(await callsOf("member", "me")).toEqual(own);
+  expect(await callsOf("admin", "installation")).toEqual([
+    [openA, others],
+    ...own,
+  ]);
+  await narrow(ownA);
+  expect(await callsOf("admin", "installation")).toEqual([[openA, others]]);
+  expect((await get("admin", `/${first}`)).status).toBe(404);
+  expect(await callsOf("member", "me")).toEqual(own);
 });
 
 test("a session narrowed to its starter is gone from the next answer, from its days added up too", async () => {

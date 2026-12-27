@@ -59,9 +59,10 @@ export const isAccountPath = (pathname: string): boolean =>
 
 /**
  * A session's own address, with its id, also with the trailing slash the
- * router allows. The cleanups list beside the sessions is not one.
+ * router allows. The lists beside the sessions are not one.
  */
-export const SESSION_PATH = /^\/sessions\/(?!cleanups\/?$)([^/]+)\/?$/;
+export const SESSION_PATH =
+  /^\/sessions\/(?!(?:cleanups|hidden)\/?$)([^/]+)\/?$/;
 const AGENT_PATH = /^\/dm\/([^/]+)/;
 
 // What waits on a person, then what runs, then the rest in the list's order.
@@ -250,8 +251,8 @@ export function useInboxCount() {
   const canRead = useCan("sessions:read");
   const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
-    select: ({ items, stopped_waits = [], more }) => ({
-      count: items.length + stopped_waits.length,
+    select: ({ items, stopped_waits = [], session_endings = [], more }) => ({
+      count: items.length + stopped_waits.length + session_endings.length,
       more,
     }),
     enabled: canRead,

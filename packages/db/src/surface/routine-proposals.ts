@@ -10,15 +10,20 @@ import {
   type ConversationRoutineDraft,
   type ConversationRoutineProposalStore,
   routineProposalCard,
+  routineResultsIn,
   type StoredSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { proposalEffectWriter } from "../conversations/index.ts";
+import {
+  foundBySearchOf,
+  proposalEffectWriter,
+  turnAskedTs,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { openRoutineProposal } from "../routines/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnNoticeLocale } from "./notice-locale.ts";
+import { cardLocale, turnNoticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { TASK_PROPOSAL_NOT_POSTED } from "./task-proposal-messages.ts";
 
@@ -32,10 +37,10 @@ export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
  * became of the decision, or that alone. Everything is the server's: the
  * words and draft the decision recorded, read again here, the topic's channel
  * and thread, the message the person asked in, and the turn's sources
- * (checked for deletes at send). Asked inside a thread, the routine's runs go
- * on in that thread; asked at the top of the channel, or a look-around's,
- * each run goes under a new notice. `openForMs`: how long a proposal opened
- * now stays open, as the installation says of a task proposal.
+ * (checked for deletes at send). The routine's runs go on in that thread, or
+ * each under a new notice in the channel (`routineResultsIn`). `openForMs`: how
+ * long a proposal opened now stays open, as the installation says of a task
+ * proposal.
  */
 export function createPostgresConversationRoutineProposals(
   db: Database,
@@ -60,7 +65,8 @@ export function createPostgresConversationRoutineProposals(
           thread_ts: string | null;
           asked_ts: string | null;
           requester_name: string | null;
-          locale: UserLocale | null;
+          fixed_locale: UserLocale | null;
+          person_locale: UserLocale | null;
           muted: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
@@ -75,11 +81,10 @@ export function createPostgresConversationRoutineProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              (SELECT min(e.ts) FROM conversation_engagements e
-                WHERE e.conversation_turn_id = t.id
-                  AND e.kind = 'mention') AS asked_ts,
+              ${turnAskedTs(sql`t`)} AS asked_ts,
               u.display_name AS requester_name,
-              ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
+              ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
+              u.locale AS person_locale,
               tp.muted_at IS NOT NULL AS muted
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -87,7 +92,7 @@ export function createPostgresConversationRoutineProposals(
               ON t.requester_kind = 'user' AND u.id::text = t.requester_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_routine'
-              AND t.task_effect IS NULL
+              AND t.task_effect IS NULL AND t.given_up_at IS NULL
             FOR UPDATE OF t
             FOR SHARE OF tp`),
         );
@@ -131,11 +136,13 @@ export function createPostgresConversationRoutineProposals(
         });
         if (card === null) return settle("no_run_left");
         // The topic's thread is the mention's own when it was asked at the
-        // top of the channel. A look-around proposes in the channel wherever
-        // it was asked: it is never made for a thread.
+        // top of the channel.
         const { sources } = turn.routine_draft;
         const runThreadTs =
-          sources !== undefined || turn.asked_ts === turn.thread_ts
+          routineResultsIn(
+            turn.routine_draft,
+            turn.asked_ts === turn.thread_ts,
+          ) === "channel"
             ? null
             : turn.thread_ts;
         // The zone by the name it is known by here.
@@ -143,7 +150,13 @@ export function createPostgresConversationRoutineProposals(
           ...turn.routine_draft,
           timeZone: card.timeZone,
         };
+        const locale = cardLocale(
+          turn.fixed_locale,
+          turn.answer_text,
+          turn.person_locale,
+        );
         const name = turn.requester_name?.replace(/\s+/g, " ").trim();
+        const found = await foundBySearchOf(tx, turnId);
         const proposalId = await openRoutineProposal(tx, {
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,
@@ -154,6 +167,7 @@ export function createPostgresConversationRoutineProposals(
           channelId: turn.channel_id,
           threadTs: runThreadTs,
           draft,
+          foundBySearch: found,
           nowMs,
           openForMs,
         });
@@ -184,10 +198,15 @@ export function createPostgresConversationRoutineProposals(
               sources: sources?.map((source) =>
                 source.kind === "past_tasks"
                   ? source
-                  : { kind: source.kind, name: source.name },
+                  : {
+                      kind: source.kind,
+                      name: source.name,
+                      ...("unread" in source && { unread: source.unread }),
+                    },
               ),
+              ...(found !== null && { found_by_search: found }),
             },
-            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            ...(locale === null ? {} : { locale }),
             ...(name ? { requested_by: name } : {}),
           },
           dedupeKey: routineProposalDedupeKey(turnId),

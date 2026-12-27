@@ -52,6 +52,13 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
+ * The terminal reason of a turn, running or still queued, that ended as an
+ * admin hid its conversation. Brought back, nothing starts by itself: the
+ * session goes on from its last checkpoint with the next message.
+ */
+export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";
+
+/**
  * The terminal reason of a turn, running or still queued, that whoever asked
  * for it could not ask for now: their permission, key or link was taken back.
  */
@@ -63,9 +70,24 @@ export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
  */
 export const TURN_SOURCE_DELETED_REASON = "source_deleted";
 
+/**
+ * The terminal reason of a turn, running or still queued, of a person who was
+ * disabled.
+ */
+export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
+
+/**
+ * The terminal reason of a turn, running or still queued, whose code channel
+ * was archived in Slack by someone who may not stop the work, or by no one
+ * known. The session stays, and its thread's next message goes on with it.
+ */
+export const TURN_CODE_CHANNEL_ARCHIVED_REASON = "code_channel_archived";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
+  | typeof TURN_CODE_CHANNEL_ARCHIVED_REASON
   | typeof TURN_PERMISSION_REVOKED_REASON
+  | typeof TURN_REQUESTER_DISABLED_REASON
   | typeof TURN_SOURCE_DELETED_REASON;
 
 /**
@@ -104,6 +126,7 @@ export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
 ] as const;
 
 export function isCutOffTurnReason(reason: string | null | undefined) {
@@ -130,6 +153,14 @@ export const BEFORE_INPUT_TURN_REASONS = [
  * answer resumes from, so it is only ever an `interrupted` turn with one.
  */
 export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
+
+/**
+ * The terminal reason of a turn its worker interrupted because a request it
+ * held live, having no checkpoint to park on, expired unanswered: the model
+ * is not left to go on without the answer. Nothing of it stays open; a
+ * person's next message carries the session on.
+ */
+export const TURN_INPUT_WAIT_EXPIRED_REASON = "input_wait_expired";
 
 /**
  * Why the platform asks a running turn to stop between two model requests:

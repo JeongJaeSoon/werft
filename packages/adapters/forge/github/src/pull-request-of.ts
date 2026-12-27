@@ -1,4 +1,28 @@
+import {
+  PULL_REQUEST_MERGE_METHOD_VALUES,
+  type PullRequestMergeMethod,
+} from "@werft-ai/contracts";
 import type { ForgePullRequest } from "@werft-ai/platform";
+
+/** The merge methods a repository's settings allow, when its answer has them. */
+export function mergeMethodsOf(repository: {
+  allow_squash_merge?: boolean;
+  allow_merge_commit?: boolean;
+  allow_rebase_merge?: boolean;
+}): { mergeMethods?: PullRequestMergeMethod[] } {
+  const allowed = {
+    squash: repository.allow_squash_merge,
+    merge: repository.allow_merge_commit,
+    rebase: repository.allow_rebase_merge,
+  };
+  // GitHub leaves them out for a token that may not write the contents.
+  if (Object.values(allowed).every((set) => set === undefined)) return {};
+  return {
+    mergeMethods: PULL_REQUEST_MERGE_METHOD_VALUES.filter(
+      (method) => allowed[method] !== false,
+    ),
+  };
+}
 
 export function pullRequestOf(data: {
   number: number;

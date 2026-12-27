@@ -116,6 +116,43 @@ describe("로그인 수단 접근성", () => {
     }
   });
 
+  test("연결 대화상자의 이름, 설명, 입력 칸과 버튼이 ko·en·ja 그 언어로 붙고 Esc는 연 버튼으로 초점을 돌려준다", async () => {
+    const user = await setupUser();
+    for (const locale of ["ko", "en", "ja"] as const) {
+      renderAt(PAGE, methods(), locale);
+      const name = say(locale, "loginMethods.linkNamed", { name: "Google" });
+      const button = await screen.findByRole("button", { name });
+      button.focus();
+      await user.keyboard("{Enter}");
+      const dialog = await screen.findByRole("dialog", { name });
+      const description = (dialog.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ");
+      expect(description).toContain(
+        say(locale, "loginMethods.confirm.password", { name: "Google" }),
+      );
+      expect(
+        within(dialog).getByLabelText(
+          say(locale, "workspace.transfer.password"),
+        ),
+      ).toBeDefined();
+      for (const key of [
+        "loginMethods.confirm.passwordAction",
+        "common.cancel",
+      ] as const)
+        expect(
+          within(dialog).getByRole("button", { name: say(locale, key) }),
+        ).toBeDefined();
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      await focused(button);
+      cleanup();
+    }
+  });
+
   test("Esc로 닫으면 연 버튼으로 초점이 돌아온다", async () => {
     const user = await setupUser();
     renderAt(PAGE, methods());

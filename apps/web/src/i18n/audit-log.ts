@@ -3,7 +3,7 @@ export const auditLogKo = {
   "auditLog.nav": "감사 기록",
   "auditLog.title": "감사 기록",
   "auditLog.description":
-    "누가 무엇을 하려 했고 어떻게 됐는지의 기록입니다. 감사 보기와 이 화면을 열고 내보낸 일도 남습니다.",
+    "누가 무엇을 하려 했고 어떻게 됐는지의 기록입니다. 볼 수 없는 에이전트를 열거나 바꾸려 한 일은 '에이전트 보기' 거절로 남습니다. 감사 보기와 이 화면을 열고 내보낸 일도 남습니다.",
   "auditLog.denied": "기록을 볼 권한이 없어 보존 기간만 보입니다.",
   "auditLog.retention":
     "최근 {days}일의 기록이 보입니다. 기록은 지워지지 않습니다.",
@@ -90,6 +90,8 @@ export const auditLogKo = {
   "auditLog.refusal.justification_required": "사유를 적지 않음",
   "auditLog.refusal.self_approval": "세션을 시작한 키로 승인하려 함",
   "auditLog.refusal.member_approval_only": "구성원만 할 수 있는 승인",
+  "auditLog.refusal.code_channel_only":
+    "코드 채널에 있는 사람만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
   "auditLog.refusal.cleaned_up": "정리된 세션",
@@ -110,6 +112,7 @@ export const auditLogKo = {
     "개인 계정 연결을 쓸 수 없음",
   "auditLog.refusal.delivery_audience_outside": "볼 수 없는 사람에게 보내려 함",
   "auditLog.refusal.conversation_archived": "보관된 채널",
+  "auditLog.refusal.conversation_hidden": "숨긴 대화",
   "auditLog.refusal.listening_off": "듣기를 끈 채널",
   "auditLog.refusal.not_private_channel": "비공개 채널이 아님",
   "auditLog.refusal.not_channel_member": "채널에 없는 사람",
@@ -148,7 +151,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "Audit log",
   "auditLog.title": "Audit log",
   "auditLog.description":
-    "Who tried to do what, and how it ended. Audit views, opening this page and exports are recorded too.",
+    "Who tried to do what, and how it ended. An attempt to open or change an agent the person cannot see is recorded as a refused 'View agents'. Audit views, opening this page and exports are recorded too.",
   "auditLog.denied":
     "You do not have permission to see the records, so only their retention setting is shown.",
   "auditLog.retention":
@@ -243,6 +246,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
     "Approval with the key that started the session",
   "auditLog.refusal.member_approval_only":
     "Only a member can give this approval",
+  "auditLog.refusal.code_channel_only":
+    "Only someone in the code channel can give this approval",
   "auditLog.refusal.private_channel_key":
     "A key cannot see a private channel's session",
   "auditLog.refusal.cleaned_up": "The session was cleaned up",
@@ -266,6 +271,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.delivery_audience_outside":
     "It would reach someone who may not see it",
   "auditLog.refusal.conversation_archived": "The channel is archived",
+  "auditLog.refusal.conversation_hidden": "The conversation is hidden",
   "auditLog.refusal.listening_off": "Listening is off in the channel",
   "auditLog.refusal.not_private_channel": "Not a private channel",
   "auditLog.refusal.not_channel_member": "Not in the channel",
@@ -306,7 +312,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "監査ログ",
   "auditLog.title": "監査ログ",
   "auditLog.description":
-    "誰が何をしようとし、どうなったかの記録です。監査閲覧、この画面の表示とエクスポートも記録されます。",
+    "誰が何をしようとし、どうなったかの記録です。見られないエージェントを開こうとしたり変更しようとしたりした場合は、「エージェントの表示」の拒否として残ります。監査閲覧、この画面の表示とエクスポートも記録されます。",
   "auditLog.denied":
     "記録を見る権限がないため、保存期間の設定だけを表示しています。",
   "auditLog.retention":
@@ -397,6 +403,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.justification_required": "理由が未記入",
   "auditLog.refusal.self_approval": "セッションを開始したキーによる承認",
   "auditLog.refusal.member_approval_only": "メンバーだけができる承認",
+  "auditLog.refusal.code_channel_only":
+    "コードチャンネルの参加者だけができる承認",
   "auditLog.refusal.private_channel_key":
     "非公開チャンネルのセッションはキーでは表示不可",
   "auditLog.refusal.cleaned_up": "整理済みのセッション",
@@ -417,6 +425,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
     "個人アカウントの連携を使えない",
   "auditLog.refusal.delivery_audience_outside": "閲覧できない人への送信",
   "auditLog.refusal.conversation_archived": "アーカイブ済みのチャンネル",
+  "auditLog.refusal.conversation_hidden": "非表示の会話",
   "auditLog.refusal.listening_off": "聞き取りがオフのチャンネル",
   "auditLog.refusal.not_private_channel": "非公開チャンネルではない",
   "auditLog.refusal.not_channel_member": "チャンネルにいない人",

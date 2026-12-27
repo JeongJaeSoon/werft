@@ -199,7 +199,7 @@ describe("a routine's draft card", () => {
       contextOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })),
     ).toEqual([
       "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
-      "이 에이전트에 켜진 정해진 시간 실행 1,200개, 하루 예상 30,000번 (이것을 켜면)",
+      "이 에이전트에 켜진 루틴 1,200개, 하루 예상 30,000번 (이것을 켜면)",
     ]);
     expect(
       blocksOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })).at(-1)
@@ -216,6 +216,55 @@ describe("a routine's draft card", () => {
       "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
     );
   });
+
+  test.each([
+    [
+      "ko",
+      "이 채널에 새 스레드",
+      "이 스레드",
+      "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
+      "최대 토큰 5,000. 넘기면 하던 턴을 마치고 멈춰요",
+      "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
+    ],
+    [
+      "ja",
+      "このチャンネルに新しいスレッド",
+      "このスレッド",
+      "開始すると、決めた時刻に確認せず1回だけ実行します",
+      "最大トークン 5,000。超えると実行中のターンを終えて停止します",
+      "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
+    ],
+    [
+      "en",
+      "A new thread in this channel",
+      "This thread",
+      "Once started, it runs one time at the set time, without asking again",
+      "Up to 5,000 tokens. Past that, it finishes its turn and stops",
+      "A new post in this channel, not this thread, only when it finds work worth doing",
+    ],
+  ] as const)(
+    "one that runs once speaks of one run, and says where that one answers (%s)",
+    (locale, channel, thread, asksNoMore, tokens, lookAround) => {
+      const once: Partial<SlackRoutineDraft> = {
+        schedule: {
+          kind: "once",
+          date: date("2026-12-24"),
+          time: time("10:00"),
+        },
+        runTokenMax: 5000,
+      };
+      const placeOf = (over: Partial<SlackRoutineDraft>) =>
+        fieldsOf(card({ ...once, ...over }, locale))[3]?.split("\n")[1];
+      expect(placeOf({})).toBe(channel);
+      expect(placeOf({ threadTs: "1765000000.000100" })).toBe(thread);
+      expect(placeOf({ sources: [{ kind: "ci", name: "acme/app" }] })).toBe(
+        lookAround,
+      );
+      const lines = contextOf(card(once, locale));
+      expect(lines[0]).toBe(asksNoMore);
+      expect(lines[2]).toBe(tokens);
+    },
+  );
 
   test("a look-around's says which places it reads, that it only proposes in the channel, and never as a task", () => {
     const sources: SlackRoutineDraft["sources"] = [
@@ -268,6 +317,100 @@ describe("a routine's draft card", () => {
     ).toEqual(blocksOf(message).slice(0, -1));
   });
 
+  test.each([
+    ["ko", "검색으로 찾은 글에서 만듦: <#C0PRODUCT>, <#C0SALES> ("],
+    ["en", "Made from posts found by search: <#C0PRODUCT>, <#C0SALES> ("],
+    ["ja", "検索で見つけた投稿から作成: <#C0PRODUCT>、<#C0SALES>"],
+  ] as const)(
+    "one written from posts a search found says which channels, and when, under the task (%s)",
+    (locale, words) => {
+      const foundBySearch = {
+        history: [],
+        search: [
+          { id: "C0PRODUCT", name: "product" },
+          { id: "C0SALES", name: null },
+        ],
+        found_at: "2026-12-03T04:12:00.000Z",
+      };
+      const [line, ...more] = contextOf(card({ foundBySearch }, locale));
+      expect(line).toStartWith(words);
+      expect(line).toContain("<!date^1796271120^");
+      expect(more).toEqual([]);
+      expect(JSON.stringify(card({}, locale))).not.toContain(
+        words.split(":")[0] as string,
+      );
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "  ↳ 지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: Issues, Pull requests",
+      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+      "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+    ],
+    [
+      "en",
+      "  ↳ It cannot be read now. The GitHub App lacks read permission: Issues, Pull requests",
+      "None of these places can be read now. If you start it like this, it will find nothing",
+      "Some places cannot be read now. Once started, its runs in the console show which ones",
+    ],
+    [
+      "ja",
+      "  ↳ いまは確認できません。GitHub App に読み取り権限がありません: Issues, Pull requests",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+      "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+    ],
+  ] as const)(
+    "a look-around's says to members under each place why it cannot be read now, and that none can, to others one line under the whole list, and keeps its [Start]: %s",
+    (locale, why, none, someUnread) => {
+      const issues = {
+        kind: "issues" as const,
+        name: "acme/app",
+        unread: { lacks: ["Issues", "Pull requests"] },
+      };
+      const placesOf = (
+        sources: SlackRoutineDraft["sources"],
+        saysWhy = true,
+      ) => {
+        const message = card({ sources, saysWhy }, locale);
+        expect(blocksOf(message).at(-1)?.type).toBe("actions");
+        const { text } = blocksOf(message)[2]?.text as { text: string };
+        return text.split("\n").slice(1);
+      };
+      const mixed = placesOf([issues, { kind: "code", name: "acme/app" }]);
+      expect(mixed).toHaveLength(3);
+      expect(mixed[1]).toBe(why);
+      const alone = placesOf([
+        issues,
+        { kind: "ci", name: "acme/app", unread: "turned_off" },
+      ]);
+      expect(alone).toHaveLength(5);
+      expect(alone[4]).toBe(none);
+      // To anyone else the list is as if every place could be read, and one
+      // line apart from it says the same of one place, some and all of them.
+      const ci = { kind: "ci" as const, name: "acme/app" };
+      const { unread: _, ...readable } = issues;
+      const plain = blocksOf(
+        card({ sources: [readable, ci], saysWhy: false }, locale),
+      );
+      for (const sources of [
+        [issues, ci],
+        [readable, { ...ci, unread: "turned_off" as const }],
+        [issues, { ...ci, unread: "turned_off" as const }],
+      ]) {
+        const said = blocksOf(card({ sources, saysWhy: false }, locale));
+        expect(said[3]).toEqual({
+          type: "context",
+          elements: [{ type: "plain_text", text: someUnread, emoji: false }],
+        } as never);
+        expect(said.filter((_, at) => at !== 3).slice(0, -1)).toEqual(
+          plain.slice(0, -1),
+        );
+      }
+    },
+  );
+
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
     const loud = "<!channel> ping <@U0ALL>";
     const message = slackRoutineProposalMessage({
@@ -288,7 +431,7 @@ describe("a routine's draft card", () => {
     expect(texts.length).toBeGreaterThan(0);
     for (const text of texts) expect(text.type).toBe("plain_text");
     expect(message.text).toBe(
-      "Scheduled run draft: &lt;!channel&gt; ping &lt;@U0ALL&gt;",
+      "Routine draft: &lt;!channel&gt; ping &lt;@U0ALL&gt;",
     );
   });
 

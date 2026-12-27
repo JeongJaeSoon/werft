@@ -1,4 +1,8 @@
-import type { SlackNotice, UserLocale } from "@werft-ai/contracts";
+import type {
+  SlackNotice,
+  SlackRestartedItem,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 
 /**
@@ -42,7 +46,7 @@ export type SlackNoticeRecord = {
 /** A line everyone in the thread sees, once per `onceKey`. */
 export type SlackThreadNoticeRecord = Omit<
   SlackNoticeRecord,
-  "slackUserId" | "reason" | "more" | "aloneInChannel" | "unlessThreadLine"
+  "slackUserId" | "reason" | "aloneInChannel" | "unlessThreadLine"
 > & {
   /** The thread's session when the agent has one there; null for none. */
   sessionId: string | null;
@@ -50,7 +54,7 @@ export type SlackThreadNoticeRecord = Omit<
   sessionLinkId: string | null;
   /**
    * The Slack user the line answers, whose linked user's language it is
-   * written in; absent, or no one linked, the deployment's.
+   * written in, else the agent card's; absent, the deployment's.
    */
   readerSlackUserId?: string;
   /**
@@ -62,6 +66,8 @@ export type SlackThreadNoticeRecord = Omit<
   held?: { fromTs: string; turns: number; hidden?: true; bots?: true };
   /** Posted as a connect card: the words over a button to `link_url`. */
   connectCard?: true;
+  /** On a restart's line: what it ended, listed below with [Wait again]. */
+  restarted?: { sessionId: string; items: SlackRestartedItem[] };
 };
 
 export interface SlackNoticeSink {

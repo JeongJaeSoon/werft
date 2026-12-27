@@ -20,9 +20,18 @@
 | 기능 | 하는 일 | 권한 | 승인하기 전의 동작 |
 | --- | --- | --- | --- |
 | `base` | Slack에서 글을 읽고 답한다 | `assistant:write`, `app_mentions:read`, `chat:write`, `chat:write.customize`, `im:history`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `users:read`, `channels:join`, `groups:write` | 빠진 권한이 드는 일만 하지 못한다 |
-| `reactions` | 답할 글에 👀를 단다 | `reactions:write` | 👀 없이 답한다 |
-| `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남긴다 | `im:write` | 이미 열린 DM에만 남긴다 |
+| `reactions` | 부탁한 글에 일의 상태를 이모지로 단다 | `reactions:write` | 이모지 없이 답한다 |
+| `direct_messages` | 웹에서 먼저 쓴 글을 Slack DM에 남기고, 한 사람에게 보내는 알림을 앱의 DM으로 보낸다 | `im:write` | 알림은 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남는다 |
+| `files` | 글에 붙인 파일을 읽는다 | `files:read` | 읽지 못한 파일의 이름과 까닭을 답에 적는다 |
+| `send_files` | 에이전트가 고른 파일을 답 바로 아래에 올린다 | `files:write` | 파일을 올리지 않고, 올릴 수 있다고 말하지 않는다 |
+| `quick_asks` | 다른 사람의 글에 붙인 이모지와 메시지의 ⋯ 메뉴로 부탁을 받는다 | `reactions:read`, `commands` | 멘션과 스레드의 글로만 부탁을 받는다 |
+| `code_channels` | 사람이 부탁하면 하던 일을 코드 채널로 옮긴다 | `code_channels:manage` | 스레드에서 그대로 일하고, 부탁한 사람에게 까닭을 말한다 |
+| `channel_search` | 에이전트가 들어가지 않은 공개 채널의 글도 찾는다 | `search:read.public` | 들어가 있는 채널만 읽는다 |
 <!-- features:end -->
+
+지금 `held`인 기능은 없습니다. `channel_search`의 `setting`은 워크스페이스와 에이전트의 "Slack 채널 검색"이 모두 켜져 있을 때 켜집니다. 꺼 둔 에이전트의 앱에는 이 권한을 묻지 않고, 나중에 켜면 그 앱을 한 번 더 승인합니다.
+
+`code_channels:manage`를 묻는 앱의 설정에는 `features.code_channels.enabled`도 들어갑니다.
 
 ## 앱마다 필요한 권한
 
@@ -34,7 +43,7 @@
 
 콘솔의 승인 목록, 현황, 수신함, 에이전트의 Slack 탭은 모두 `missingSlackFeatures`의 답을 씁니다.
 
-코드 채널 시험(`slack-code-channel-trial.ts`)의 에이전트 하나에는 시험에 쓰는 권한도 함께 묻습니다. 기능 목록에 없는 권한이라, 빠져 있어도 승인이 필요한 앱으로 세지 않습니다.
+워크스페이스의 Werft 앱(`slack_apps.kind = 'link'`)은 에이전트의 앱이 아니어서 이 목록과 승인 목록에 들지 않습니다. 보안 알림을 쓰는 봇 권한 `chat:write`와 `chat:write.customize`만 묻고, 이 둘은 `packages/contracts/src/surface/slack/slack-system-app.ts`의 `SLACK_SYSTEM_BOT_SCOPES`에 적습니다. 워크스페이스 어드민이 설정에서 설치하거나 다시 설치할 때 승인합니다.
 
 ## 상태
 
@@ -48,7 +57,7 @@
 
 ## 승인하는 길
 
-1. API가 시작할 때 보내는 앱 설정에는 새 권한이 들지 않습니다. 이미 허락된 기능의 이벤트만 더합니다.
+1. API가 시작할 때 보내는 앱 설정에는 새 권한이 들지 않습니다. 이미 허락된 기능의 이벤트를 더하고, `features` 아래에서 Werft가 만드는 값이 Slack에 있는 것과 다르면 맞춥니다.
 2. 사람이 "Slack에서 승인"을 누르면 `POST /v1/agents/{id}/slack/app/approval/start`가 새 권한까지 든 앱 설정을 Slack에 보냅니다. Slack이 받았을 때만 승인 화면의 주소를 돌려줍니다.
 3. Slack에서 허락하면 새 봇 토큰과 허락된 권한을 저장하고, 시작한 화면으로 돌아갑니다. 돌아갈 화면은 `approvals`와 `agent` 가운데 하나이고, 주소는 받지 않습니다.
 4. 끝내지 않으면 앱은 옛 토큰으로 계속 일합니다. 언제든 다시 시작할 수 있습니다.

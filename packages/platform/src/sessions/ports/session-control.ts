@@ -65,9 +65,6 @@ export type RecoveryDecisionInput = {
   payloadHash: string;
   decision: RecoveryDecisionRequest;
   now: Date;
-  // A start_fresh keyed by the unknown turn it runs again (the Slack
-  // button): its target_turn_id pins it, not expected_revision.
-  byTurn?: true;
   // Decided as one who may write to the session, not as its operator.
   asWriter?: boolean;
   // An operator's, with a reason, which the session's share does not limit.

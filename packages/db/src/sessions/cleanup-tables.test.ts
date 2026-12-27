@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { AUDIT_TABLES } from "../app-role.ts";
+import { RECORDS, type RecordRule } from "../records.ts";
 import * as schema from "../schema.ts";
+import { AUDIT_EXPORT_TABLES } from "./audit-exports.ts";
 import { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
 
 /** Columns that name a session in a shape neither a foreign key nor *session_id. */
@@ -36,10 +39,65 @@ const DELETE_TRIGGERS_OF_PURGED: Record<string, string[]> = {
   checkpoints: ["checkpoints_forget_bundle_verdicts"],
 };
 
+/**
+ * The tables that name a turn, an attempt, a model call or a conversation and
+ * no session, and are no record of what happened: what waits, what is
+ * reserved, what a conversation works with, and the sums. One that names a
+ * session is classed in cleanup-tables.ts instead. A new table goes here or
+ * into records.ts.
+ */
+const NO_RECORDS = [
+  "achievement_judgment_exchanges",
+  "budget_adjustments",
+  "budget_reservations",
+  "channel_introductions",
+  "conversation_follow_ups",
+  "conversation_topics",
+  "conversation_turn_channel_reads",
+  "conversation_turn_permits",
+  "conversation_turn_queue",
+  "conversation_turn_repository_reads",
+  "handoff_wakes",
+  "judgment_batches",
+  "look_around_channels",
+  "provider_call_line",
+  "routine_proposals",
+] as const;
+
+/** A column that names a session, a turn, an attempt, a model call or a conversation. */
+const NAMES_WORK =
+  /(^|_)(session|turn|attempt|exchange|call|conversation|topic)_(ids?|sequence)$/;
+
 const tables = Object.values(schema)
   .filter((value) => is(value, PgTable))
   .map((value) => getTableConfig(value as PgTable))
   .filter((config) => config.name !== "sessions");
+
+const records: [string, RecordRule][] = Object.entries(RECORDS);
+
+const recordTables = (holds: (rule: RecordRule) => boolean) =>
+  records
+    .filter(([, rule]) => holds(rule))
+    .map(([table]) => table)
+    .sort();
+
+/** What the columns of a table that name a turn hold, by their type and key. */
+function turnMeanings(config: (typeof tables)[number]): string[] {
+  if (config.name === "turns") return ["row", "sequence"];
+  if (config.name === "conversation_turns") return ["conversation"];
+  const toTurns = config.foreignKeys
+    .filter(
+      (key) => getTableConfig(key.reference().foreignTable).name === "turns",
+    )
+    .flatMap((key) => key.reference().columns.map(({ name }) => name));
+  const found = config.columns
+    .filter(({ name }) => /(^|_)turn_(id|sequence)$/.test(name))
+    .map((column) => {
+      if (toTurns.includes(column.name)) return "row";
+      return column.getSQLType() === "uuid" ? "conversation" : "sequence";
+    });
+  return [...new Set(found)].sort();
+}
 
 /** Every foreign key between two tables other than sessions, as "from -> to". */
 function foreignKeyEdges(): { from: string; to: string }[] {
@@ -92,6 +150,70 @@ function tablesTheClassesMustName(): string[] {
   }
   return [...names].sort();
 }
+
+describe("the records and what the tables and the audit lists say", () => {
+  test("every table that names a session, a turn, an attempt, a model call or a conversation is a record, classed by the purge, or listed as neither", () => {
+    const named = tables
+      .filter((config) =>
+        config.columns.some(({ name }) => NAMES_WORK.test(name)),
+      )
+      .map(({ name }) => name);
+    const placed = [
+      ...Object.keys(RECORDS),
+      ...Object.keys(SESSION_TABLES_ON_PURGE),
+      ...NO_RECORDS,
+    ];
+    expect(named.filter((name) => !placed.includes(name))).toEqual([]);
+    expect(NO_RECORDS.filter((name) => !named.includes(name))).toEqual([]);
+    expect(NO_RECORDS.filter((name) => name in RECORDS)).toEqual([]);
+  });
+
+  test.each(records)(
+    "the columns of %s are as its record says",
+    (name, rule) => {
+      const config = tables.find((table) => table.name === name);
+      if (config === undefined) throw new Error(`no table ${name}`);
+      expect(config.columns.map((column) => column.name)).toContain(rule.id);
+      expect(rule.turn.map(String).sort()).toEqual(turnMeanings(config));
+    },
+  );
+
+  test("the tables the app's role may delete no row of are the records that say so", () => {
+    expect(AUDIT_TABLES.map(({ table }) => table).sort()).toEqual(
+      recordTables(({ deletable }) => !deletable),
+    );
+  });
+
+  test("the tables the audit export takes are the records that say so", () => {
+    expect(AUDIT_EXPORT_TABLES.map(String).sort()).toEqual(
+      recordTables(({ exported }) => exported),
+    );
+  });
+
+  test("the document on records has a line for each and for no other", async () => {
+    const document = await Bun.file(
+      new URL("../../../../docs/architecture/records.md", import.meta.url),
+    ).text();
+    // Five columns: the tables of the document with fewer list other things.
+    const listed = [
+      ...document.matchAll(
+        /^\| `(\w+)` \| [^|]+ \| [^|]+ \| ([^|]+) \| [^|]+ \|$/gm,
+      ),
+    ].map(([, table = "", purge = ""]) => [
+      table,
+      purge === "지움"
+        ? "purge"
+        : purge === "해당 없음"
+          ? "no session"
+          : "keep",
+    ]);
+    expect(Object.fromEntries(listed)).toEqual(
+      Object.fromEntries(
+        records.map(([table, rule]) => [table, rule.onSessionPurge]),
+      ),
+    );
+  });
+});
 
 describe("the tables the purge of a session reads", () => {
   test("every table that names a session or points at a purged table is classed purge or keep, and the classes name no other table", () => {

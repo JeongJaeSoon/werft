@@ -19,7 +19,7 @@ export const generateEgressToken = (purpose: EgressPurpose) =>
 // refusal with, and no route authorizes it.
 // Issued only to a worker that binds it to its own address before its engine
 // starts; any other runs without the allowed addresses.
-export function issueEgressReportToken(
+export function issueEgressTraceId(
   capabilities: WorkerCapabilities | undefined,
 ) {
   return capabilities?.egress_start_bind === true

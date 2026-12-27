@@ -6,7 +6,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  type McpAskChoice,
   type PendingQuestion,
   type RoutineLocalTime,
   routineNoticeText,
@@ -27,7 +26,7 @@ import type {
 } from "@werft-ai/platform";
 import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
-import { slackMcpAskCard } from "./slack-account-ask.ts";
+import { type McpAskCardKind, slackMcpAskCard } from "./slack-account-ask.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import { slackChannelIntroductionMessage } from "./slack-channel-introduction.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
@@ -318,12 +317,11 @@ describe("Slack payload fixtures: cards", () => {
   const pushCard = (
     state: string,
     locale: UserLocale = "en",
-    extra: Record<string, unknown> = {},
+    endedUnsent = false,
   ): SurfacePromptCard =>
     ({
       ...base,
       locale,
-      ...extra,
       display: {
         kind: "push",
         repositoryId: "repo-1",
@@ -331,8 +329,8 @@ describe("Slack payload fixtures: cards", () => {
         targetBranch: "agent/fix-login",
         gitCommit: COMMIT,
         state,
+        endedUnsent,
         decidedByUserId: "user-1",
-        createdAt: "2026-11-02T00:00:00Z",
       },
     }) as SurfacePromptCard;
 
@@ -377,6 +375,9 @@ describe("Slack payload fixtures: cards", () => {
       ),
       "push-approved": slackSettledCard(pushCard("approved", "ko")),
       "push-rejected": slackSettledCard(pushCard("rejected")),
+      "push-ended-by-update": slackSettledCard(
+        pushCard("rejected", "ko", true),
+      ),
       "open-is-null": slackSettledCard(pushCard("requested")),
     });
   });
@@ -473,7 +474,10 @@ describe("Slack payload fixtures: cards", () => {
         ),
       ),
       greeting: Object.fromEntries(
-        LOCALES.map((locale) => [locale, slackGreetingText("Deploy", locale)]),
+        LOCALES.map((locale) => [
+          locale,
+          slackGreetingText("Deploy", locale, false),
+        ]),
       ),
     });
   });
@@ -511,7 +515,7 @@ describe("Slack payload fixtures: cards", () => {
             `${locale}-greeting`,
             slackChannelIntroductionMessage({
               locale,
-              text: slackGreetingText("Deploy", locale),
+              text: slackGreetingText("Deploy", locale, false),
               items: [],
               publish,
             }),
@@ -531,6 +535,7 @@ describe("Slack payload fixtures: cards", () => {
             agentId: SESSION,
             agentName: "Deploy",
             agentSummary: "Watches deploys and picks up the work around them.",
+            emoji: false,
             teamName: "Platform",
             appId: SESSION,
             installationId: SESSION,
@@ -543,39 +548,34 @@ describe("Slack payload fixtures: cards", () => {
   });
 
   test("the MCP account question its requester alone sees, in every language", () => {
-    const card = (
-      locale: UserLocale,
-      reason: "failed" | "write",
-      offered: McpAskChoice[],
-    ) =>
-      slackMcpAskCard({
-        locale,
-        askId: SESSION,
-        channelId: "C0ROOM",
-        publicChannel: true,
-        requesterSlackUserId: "U0ASKER",
-        serverName: "Linear",
-        reason,
-        offered,
-        connectUrl: "https://app.example/linked-accounts",
-      });
-    expectFixture("mcp-ask-card", {
-      failed: Object.fromEntries(
-        LOCALES.map((locale) => [
-          locale,
-          card(locale, "failed", ["agent", "personal", "decline"]),
+    const kinds: McpAskCardKind[] = [
+      "open",
+      "guest",
+      "unknown",
+      "admin",
+      "connect",
+    ];
+    expectFixture(
+      "mcp-ask-card",
+      Object.fromEntries(
+        kinds.map((kind) => [
+          kind,
+          Object.fromEntries(
+            LOCALES.map((locale) => [
+              locale,
+              slackMcpAskCard({
+                locale,
+                askId: SESSION,
+                requesterSlackUserId: "U0ASKER",
+                serverName: "linear",
+                kind,
+                connectUrl: "https://app.example/linked-accounts",
+              }),
+            ]),
+          ),
         ]),
       ),
-      write: Object.fromEntries(
-        LOCALES.map((locale) => [locale, card(locale, "write", ["decline"])]),
-      ),
-      channel: Object.fromEntries(
-        LOCALES.map((locale) => [
-          locale,
-          card(locale, "failed", ["allow", "review", "decline"]),
-        ]),
-      ),
-    });
+    );
   });
 
   test("a routine's draft card, expired and started, in every language and both places", () => {
@@ -923,6 +923,7 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         installationId: "installation-1",
         homeBindingId: "BINDING-1",
         channelId: "C0OPS",
+        emoji: false,
       }),
     });
   });
@@ -970,12 +971,14 @@ describe("Slack payload fixtures: what the drain sends", () => {
       },
       readerLocale: async () => null,
       advanceAnswered: async () => 0,
+      closeFinishedLinks: async () => 0,
       unpostedInstructions: async () => [],
       unmirroredInputs: async () => [],
       unansweredTurns: async () => [],
       afterTurnReplies: async () => [],
       promptCard: async () => null,
       unpromptedRequests: async () => [],
+      unpromptedOwnerRequests: async () => [],
       expireSending: async () => [],
       closeUnaddressed: async () => [],
       closeOverdueHeld: async () => 0,
@@ -1169,6 +1172,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             installationId: "installation-1",
             homeBindingId: "binding-1",
             channelId: "C0OPS",
+            emoji: false,
           }).body,
         }),
         [],
@@ -1289,6 +1293,8 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "run_interrupted", name },
             { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
+            { kind: "code_channel_held", name, again: true },
+            { kind: "code_channel_held", name, again: false },
           ] as const
         ).map((notice) =>
           sent(
@@ -1315,27 +1321,24 @@ describe("Slack payload fixtures: thread status", () => {
       over: Partial<SlackSessionStatusMaterial>,
     ): SlackSessionStatusMaterial => ({
       lifecycle: "open",
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
-      actionStages: [],
+      status: "idle",
       ...over,
     });
     expectFixture("thread-status", {
       idle: slackSessionStatus(material({})),
-      running: slackSessionStatus(material({ runningTurn: true })),
-      queued: slackSessionStatus(material({ queuedTurn: true })),
+      running: slackSessionStatus(material({ status: "running" })),
+      queued: slackSessionStatus(material({ status: "queued" })),
       "waiting-on-request": slackSessionStatus(
-        material({ answerableRequest: true }),
+        material({ status: "needs_input" }),
       ),
       recovery: slackSessionStatus(
-        material({ lifecycle: "recovery", answerableRequest: true }),
+        material({ lifecycle: "recovery", status: "needs_input" }),
       ),
       paused: slackSessionStatus(
-        material({ lifecycle: "paused", runningTurn: true }),
+        material({ lifecycle: "paused", status: "running" }),
       ),
       closed: slackSessionStatus(
-        material({ lifecycle: "closed", answerableRequest: true }),
+        material({ lifecycle: "closed", status: "needs_input" }),
       ),
     });
   });
@@ -1510,18 +1513,15 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       over: Partial<SurfaceThreadStatusFacts>,
     ): SurfaceThreadStatusFacts => ({
       admissionState: "active",
+      status: "idle",
       executionRevoked: false,
       unknownTurn: false,
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
-      actionStages: [],
       ...over,
     });
     expectFixture("status-writes", {
-      running: await statusWritten(facts({ runningTurn: true })),
+      running: await statusWritten(facts({ status: "running" })),
       "waiting-on-request": await statusWritten(
-        facts({ answerableRequest: true }),
+        facts({ status: "needs_input" }),
       ),
       closed: await statusWritten(facts({ admissionState: "closed" })),
       "unchanged-is-skipped": await statusWritten(facts({}), "active"),

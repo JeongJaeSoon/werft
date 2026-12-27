@@ -194,6 +194,9 @@ export function AgentConnection({
       : t("agentMcpConnection.connectedBy", {
           name: connection.connected_by.display_name,
         }),
+    connection.tool_count == null
+      ? null
+      : t("workspaceMcp.tools", { count: String(connection.tool_count) }),
   ].filter((line) => line !== null);
 
   return (
@@ -218,18 +221,6 @@ export function AgentConnection({
             : "agentMcpConnection.notTaken",
         )}
       </Text>
-      {/* A disconnected server keeps the tools it was read with. */}
-      {connection.allowed &&
-      server.state === "none" &&
-      server.tool_count === 0 ? (
-        <Text as="span" variant="meta">
-          {t(
-            connection.workspace_allowed === false
-              ? "agentMcpConnection.noToolsWorkspaceOff"
-              : "agentMcpConnection.noToolsYet",
-          )}
-        </Text>
-      ) : null}
       {connection.reauth_reason === null ? null : (
         <Text as="span" variant="meta">
           {t(`workspaceMcp.reauth.${connection.reauth_reason}`)}

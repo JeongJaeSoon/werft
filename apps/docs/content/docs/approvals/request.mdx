@@ -1,48 +1,38 @@
 ---
-title: "push 요청과 영수증 추적"
-description: "세션의 커밋을 GitHub 브랜치로 push 요청하고 영수증(receipt)으로 비동기 명령 결과를 추적합니다."
+title: "push 기록과 영수증 추적"
+description: "세션이 GitHub로 push한 기록을 읽고 영수증(receipt)으로 비동기 명령 결과를 추적합니다."
 ---
 
-HTTP API 개발자가 세션의 저장 지점 커밋을 저장소 브랜치(`agent/<session-id>`)로 push 요청하고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
+HTTP API 개발자가 세션이 어느 브랜치에 무엇을 push했는지 읽고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
 
-세션은 저장소에 직접 push하지 않는다. 작업 결과는 저장 지점 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 [push 정책](/integrations/github)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
+push는 에이전트가 세션 안에서 `git push`로 한다. API에는 push를 시키는 경로가 없으며, 필요하면 [메시지](/messages/send)로 에이전트에게 부탁한다. 서버가 무엇을 검사하고 언제 거절하는지는 [GitHub 연동](/integrations/github#git-push)에 있다.
 
-| push 상태 | 뜻 |
-| --- | --- |
-| `approved` → `pushing` | 정책 승인 완료, 플랫폼이 push 실행 중 |
-| `pushed` | 저장소 브랜치 생성·갱신 완료 |
-| `rejected` | push 없이 종료 (사유는 영수증 참조) |
-| `failed` | push 실패 (사유는 영수증 참조) |
+## 1. push 기록 읽기
 
-## 1. push 요청 만들기
-
-플랫폼이 요청 시점의 최신 저장 지점 커밋과 `agent/<session-id>` 브랜치를 자동으로 고정한다. 기본 대상은 세션을 시작한 저장소이며, 저장소 없이 시작한 세션에서 attach한 저장소를 push하려면 HTTP API 본문에 `repository_id`를 넣는다. 요청 하나는 저장소 하나만 처리한다.
-
-아래 예제는 커밋이 포함된 저장 지점이 있는 세션(`SID`)과 [API로 첫 세션까지](/getting-started/quickstart)의 `API`·`KEY` 변수를 기준으로 한다.
+아래 예제는 에이전트가 push한 적이 있는 세션(`SID`)과 [API로 첫 세션까지](/getting-started/quickstart)의 `API`·`KEY` 변수를 기준으로 한다.
 
 ```bash
-push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{}')
-echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
-PUSH_ID=$(echo "$push" | jq -r .id)
+curl -sS "$API/v1/sessions/$SID/pushes" -H "Authorization: Bearer $KEY" \
+  | jq -c '.items[] | {repository_id, ref, previous_commit, commit, state, reason, sent_at}'
 ```
 
-레퍼런스: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
+레퍼런스: [`GET /v1/sessions/{id}/pushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes)
 
-응답은 `201`이다. 세션의 요청 목록은 `GET /v1/sessions/{id}/push-requests`, 단건 조회는 `GET /v1/sessions/{id}/push-requests/{push_request_id}`를 쓴다.
+브랜치나 태그 하나가 한 줄이고, 최근 것이 먼저 나온다. 서버는 GitHub로 보내기 전에 이 줄을 쓴다. GitHub로 보내기 전에 검사에서 거절된 push는 여기에 없고 영수증에만 남는다.
 
-| 오류 응답 | 뜻 |
+| `state` | 뜻 |
 | --- | --- |
-| `403 FORBIDDEN` | 에이전트 push 정책이 해당 저장소 차단 (`details.refusal`: `repository_not_allowed`) |
-| `409 PUSH_SOURCE_MISSING` | 세션에 저장소나 저장 지점이 아직 없음 |
-| `409 PUSH_REQUEST_OPEN` | 같은 저장소·대상 브랜치에 열린 요청 존재 |
+| `sent` | GitHub로 보냈고, 결과를 아직 모르거나 확인하지 못했다 |
+| `pushed` | GitHub가 받았다 |
+| `refused` | GitHub가 받지 않았다. 까닭은 `reason`에 있다 |
+
+- `commit`이 `null`이면 브랜치나 태그를 지운 것이고, `previous_commit`이 `null`이면 새로 만든 것이다.
+- 세션의 PR 목록은 `GET /v1/sessions/{id}/pull-requests`로 읽는다.
+- 두 목록 모두 그 세션을 볼 수 있는 사람과 key만 읽는다.
 
 ## 2. 영수증(receipt)으로 결과 추적하기 [#receipts]
 
-메시지, 세션 제어(`interrupt`·`pause`·`resume`·`close`·`terminate`·복구 결정), push 요청·판정, 계정·key 관리 같은 명령은 모두 영수증(`receipt`)을 남긴다. 영수증에는 행위자(`actor`), 작업(`operation`, `target_ref`), 결과(`status`, `result`, `error`)가 담기며 `sessions:read` 스코프로 조회한다.
+메시지, 세션 제어(`interrupt`·`pause`·`resume`·`close`·`terminate`·복구 결정), push와 PR, 계정·key 관리 같은 명령은 모두 영수증(`receipt`)을 남긴다. 영수증에는 행위자(`actor`), 작업(`operation`, `target_ref`), 결과(`status`, `result`, `error`)가 담기며 `sessions:read` 스코프로 조회한다.
 
 | `status` | 뜻 |
 | --- | --- |
@@ -51,15 +41,9 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 | `failed` | 거절 또는 실패 (이유는 `error`·`result.refusal`) |
 | `unknown` | 결과를 확인할 수 없음 |
 
-메시지(`create_session`·`append_message`) 영수증은 turn이 사람 응답을 기다리며 멈춰도 `succeeded`가 되므로 작업 완료 여부는 turn 상태에서 읽는다. 정책으로 자동 승인된 push는 `resolve_push` 영수증(`actor: null`)을 남기며, 거절된 요청도 오류 본문의 `error.details.receipt_id`로 거절 영수증을 조회할 수 있다. 영수증에는 비밀 값이 들어가지 않으며 권한 범위 밖 영수증은 `404`다.
+메시지(`create_session`·`append_message`) 영수증은 turn이 사람 응답을 기다리며 멈춰도 `succeeded`가 되므로 작업 완료 여부는 turn 상태에서 읽는다. 거절된 요청도 오류 본문의 `error.details.receipt_id`로 거절 영수증을 조회할 수 있다. 영수증에는 비밀 값이 들어가지 않으며 권한 범위 밖 영수증은 `404`다.
 
 ```bash
-pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
-for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
-  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
-    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
-done
-
 # Poll an asynchronous control receipt ($RID) until settled:
 until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
   | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do

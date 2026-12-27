@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discover } from "../.github/scripts/test-files.ts";
 import {
+  DOCS_SLICES,
   docsFiles,
+  docsSliceOf,
   matrix,
   PARTS,
   partOf,
@@ -405,12 +407,77 @@ describe("docs-checks", () => {
     ).toThrow("docs tests missing from the suite");
   });
 
-  test("the workflow runs the list as one job", () => {
+  test("the slices cover the list exactly once", async () => {
+    const whole = await part(["docs"]);
+    const slices = await Promise.all(
+      DOCS_SLICES.map((slice) => part(["docs", "--slice", slice])),
+    );
+    for (const outcome of slices) {
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.lines.length).toBeGreaterThan(0);
+    }
+    expect(slices.flatMap((outcome) => outcome.lines).sort()).toEqual(
+      whole.lines,
+    );
+    for (const args of [["--slice"], ["--slice", "x"], ["--slice", ""]]) {
+      expect((await part(["docs", ...args])).exitCode).toBe(2);
+    }
+  });
+
+  test("the workflow runs every slice of a docs-only change, one pages job otherwise", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
     );
     const job = workflow.jobs["docs-checks"];
-    expect(job.strategy).toBeUndefined();
-    expect(job.name).toBeUndefined();
+    expect(job.strategy["fail-fast"]).toBe(false);
+    expect(job.strategy.matrix.slice).toBe(
+      `\${{ fromJSON(needs.changes.outputs.docs_only == 'true' && '${JSON.stringify(DOCS_SLICES)}' || '["rest"]') }}`,
+    );
+    const command = job.steps.find(
+      (step: { env?: { SLICE?: string } }) => step.env?.SLICE,
+    ).run;
+    const dir = mkdtempSync(join(tmpdir(), "docs-step-"));
+    try {
+      // The step with `bun test` printing its files instead of running them.
+      const real = process.execPath;
+      writeFileSync(
+        join(dir, "bun"),
+        `#!/bin/sh\n[ "$1" = test ] || exec "${real}" "$@"\nshift 2\nprintf '%s\\n' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const ran = (DOCS_ONLY: string, SLICE: string) => {
+        const result = Bun.spawnSync(
+          // The runner's bash has mapfile; macOS ships 3.2 without it.
+          [
+            "bash",
+            "-e",
+            "-c",
+            `type mapfile >/dev/null 2>&1 || mapfile() { files=(); while IFS= read -r line; do files+=("$line"); done; }\n${command}`,
+          ],
+          {
+            cwd: repo,
+            env: {
+              ...Bun.env,
+              PATH: `${dir}:${Bun.env.PATH}`,
+              DOCS_ONLY,
+              SLICE,
+            },
+          },
+        );
+        expect(result.exitCode).toBe(0);
+        return result.stdout.toString().split("\n").filter(Boolean);
+      };
+      const suite = discover(repo, ["tests", "packages", "apps"]);
+      for (const slice of DOCS_SLICES) {
+        expect(ran("true", slice)).toEqual(
+          docsFiles(suite)
+            .filter((path) => docsSliceOf(path) === slice)
+            .map((path) => `./${path}`),
+        );
+      }
+      expect(ran("false", "rest")).toEqual(pageTests);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

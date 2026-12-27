@@ -10,6 +10,7 @@ import {
   readRoutineSchedule,
   routineCounts,
 } from "../routines/index.ts";
+import type { RoutineDraftUnread } from "../surface/ports/routine-proposal-card.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 
 /**
@@ -22,13 +23,42 @@ export type ConversationRoutineDraft = {
   schedule: RoutineScheduleInput;
   timeZone: string;
   runTokenMax: number | null;
+  /** Where its results go, when that was said. */
+  resultsIn?: RoutineResultsIn | undefined;
   /** The places a look-around watches; absent, the routine is a task. */
   sources?: RoutineDraftSource[] | undefined;
 };
 
+/** The thread the draft is in, or a new thread in its channel each run. */
+export type RoutineResultsIn = "thread" | "channel";
+
+/**
+ * Where a routine's results go: a look-around proposes in the channel
+ * wherever it was asked. Any other goes where it was said to; with nothing
+ * said, one that repeats and was asked at the top of the channel gets a thread
+ * each run there, and the rest answer in the thread.
+ */
+export function routineResultsIn(
+  draft: Pick<ConversationRoutineDraft, "resultsIn"> & {
+    schedule: Pick<RoutineScheduleInput, "kind">;
+    sources?: readonly unknown[] | undefined;
+  },
+  askedAtTop: boolean,
+): RoutineResultsIn {
+  if (draft.sources !== undefined) return "channel";
+  if (draft.resultsIn !== undefined) return draft.resultsIn;
+  return askedAtTop && draft.schedule.kind !== "once" ? "channel" : "thread";
+}
+
 /** A place a look-around draft watches, with the name its card shows. */
 export type RoutineDraftSource =
-  | { kind: "code" | "issues" | "ci"; repositoryId: string; name: string }
+  | {
+      kind: "code" | "issues" | "ci";
+      repositoryId: string;
+      name: string;
+      /** Why the agent cannot read it as the draft is made; absent if it can. */
+      unread?: RoutineDraftUnread | undefined;
+    }
   | { kind: "connector"; serverId: string; name: string }
   | { kind: "past_tasks" };
 
@@ -39,20 +69,22 @@ type NamedPlaces = NonNullable<
 /**
  * The places the model named, as the agent's own repositories and workspace
  * MCP servers; a place named twice is watched once. A name that is none of
- * them, or more than one, refuses the draft.
+ * them, or more than one, refuses the draft. A place with no repository named
+ * is of the agent's only one, and refuses it when there is none or several.
+ * Past tasks cannot be read by a run yet, so they are left out: only a worker
+ * from before that was said names them, and a draft of nothing else is refused.
  */
 export function routineDraftSources(
   named: NamedPlaces,
   usable: {
-    repositories: Awaited<ReturnType<AgentRepositoriesOf>>;
+    repositories: NonNullable<Awaited<ReturnType<AgentRepositoriesOf>>>;
     servers: readonly { serverId: string; name: string }[];
   },
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
   const places = new Map<string, RoutineDraftSource>();
   for (const place of named) {
-    if (place.kind === "past_tasks") {
-      places.set(place.kind, place);
-    } else if (place.kind === "connector") {
+    if (place.kind === "past_tasks") continue;
+    if (place.kind === "connector") {
       const server = serverOf(place.server, usable.servers);
       if (server === undefined) return "unknown_server";
       const { serverId, name } = server;
@@ -62,7 +94,14 @@ export function routineDraftSources(
         name,
       });
     } else {
-      const id = repositoryIdOf(place.repository, usable.repositories);
+      const { repository } = place;
+      const [only, ...others] = usable.repositories;
+      const id =
+        repository === undefined
+          ? others.length === 0
+            ? only?.id
+            : undefined
+          : repositoryIdOf(repository, usable.repositories);
       const found = usable.repositories.find((one) => one.id === id);
       if (found === undefined) return "unknown_repository";
       places.set(`${place.kind} ${found.id}`, {
@@ -72,7 +111,7 @@ export function routineDraftSources(
       });
     }
   }
-  return [...places.values()];
+  return places.size === 0 ? "unknown_server" : [...places.values()];
 }
 
 // Two servers' names may differ by case alone, so the name as written wins.

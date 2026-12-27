@@ -81,7 +81,7 @@ function wiring(
     agents: {
       get: async () =>
         ({
-          active_release:
+          active_settings:
             options.release === undefined ? release() : options.release,
         }) as never,
     },

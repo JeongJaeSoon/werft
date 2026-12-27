@@ -6,9 +6,8 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   GITHUB_POLICY_CLOSED,
-  type ReceiptActor,
 } from "@werft-ai/contracts";
-import type { PushPolicyApproval, PushRequestStore } from "@werft-ai/platform";
+import type { PushTargets } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -29,7 +28,7 @@ import {
   createPostgresGitHubMcpStore,
   sessionGitHubMcpOf,
 } from "./github/mcp-egress.ts";
-import { createPostgresPushRequests } from "./index.ts";
+import { createPostgresPushTargets } from "./index.ts";
 import * as schema from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {
@@ -41,12 +40,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const ACTOR: ReceiptActor = {
-  principal: { kind: "api_key", id: "key-writer" },
-  actor_user_id: null,
-  agent_id: null,
-};
-const COMMIT = "b".repeat(40);
 // These read the session's settings; no turn of the attempt runs.
 const NO_TURN_ATTEMPT = "attempt-no-turn-runs";
 const PIN_OFF = {
@@ -78,13 +71,13 @@ integration("the readers of an agent's GitHub settings", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let pushes: PushRequestStore;
+  let targets: PushTargets;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "agent_github_it" });
     pool = new Pool({ connectionString: database.url, max: 4 });
     db = drizzle(pool, { schema });
-    pushes = createPostgresPushRequests(db);
+    targets = createPostgresPushTargets(db);
   }, 60_000);
 
   afterAll(async () => {
@@ -208,52 +201,6 @@ integration("the readers of an agent's GitHub settings", () => {
       ],
     );
   }
-
-  const request = (input: {
-    workspaceId: string;
-    sessionId: string;
-    policyApproval: PushPolicyApproval | null | undefined;
-    policyFields?: object;
-    /** Default: the session's own repository. */
-    repositoryId?: string;
-  }) => {
-    if (!input.policyApproval) throw new Error("no policy approval");
-    return pushes.create({
-      ownerId: input.workspaceId,
-      sessionId: input.sessionId,
-      actor: ACTOR,
-      requestId: null,
-      idempotencyKey: `k-${randomUUID()}`,
-      payloadHash: "h",
-      repositoryId: input.repositoryId ?? "sample-app",
-      repositoryBinding: "sha256:binding",
-      checkpointRevision: 1,
-      gitCommit: COMMIT,
-      policyApproval: input.policyApproval,
-      policyFields: input.policyFields ?? {},
-    });
-  };
-
-  async function claimed(): Promise<string[]> {
-    const sessionIds: string[] = [];
-    for (;;) {
-      const job = await pushes.claimNextApproved(60_000);
-      if (job === null) return sessionIds;
-      sessionIds.push(job.sessionId);
-    }
-  }
-
-  const stateOf = async (id: string) => {
-    const { rows } = await pool.query<{
-      state: string;
-      approval_basis: string | null;
-      approval_settings_revision: number | null;
-    }>(
-      "SELECT state, approval_basis, approval_settings_revision FROM push_requests WHERE id = $1",
-      [id],
-    );
-    return rows[0];
-  };
 
   test("the gate reads a row on an `agent` session, and the pin on a `release` one", async () => {
     const { workspaceId, agentId, sessionId } = await fixture({
@@ -393,7 +340,7 @@ integration("the readers of an agent's GitHub settings", () => {
     ).toEqual(GITHUB_CEILING_NONE);
   });
 
-  test("a push the agent's row approved closes unpushed when the row turns the retired approval on before the claim", async () => {
+  test("the row allows the push with its revision, and turning the retired approval on refuses the next one", async () => {
     const { workspaceId, agentId, sessionId } = await fixture({
       source: "agent",
     });
@@ -401,44 +348,16 @@ integration("the readers of an agent's GitHub settings", () => {
       pushApproval: false,
       revision: 2,
     });
-    const found = await pushes.findSession(workspaceId, sessionId);
-    expect(found?.policyApproval).toMatchObject({
-      source: "agent",
-      settingsRevision: 2,
+    expect(await targets.findSession(workspaceId, sessionId)).toMatchObject({
+      push: "allow",
+      policyApproval: { source: "agent", settingsRevision: 2 },
     });
-    const created = await request({
-      workspaceId,
-      sessionId,
-      policyApproval: found?.policyApproval ?? null,
-      policyFields: found?.policyFields ?? {},
-    });
-    if (created.outcome !== "written") throw new Error("not written");
-    expect(await stateOf(created.request.id)).toEqual({
-      state: "approved",
-      approval_basis: "policy",
-      approval_settings_revision: 2,
-    });
-
     await settingsRow(workspaceId, agentId, {
       pushApproval: true,
       revision: 3,
     });
-    expect(await claimed()).not.toContain(sessionId);
-    expect(await stateOf(created.request.id)).toEqual({
-      state: "rejected",
-      approval_basis: "policy",
-      approval_settings_revision: 2,
-    });
-    const { rows } = await pool.query<{ result: Record<string, unknown> }>(
-      `SELECT result FROM receipts
-        WHERE owner_id = $1 AND operation = 'resolve_push'
-        ORDER BY created_at DESC LIMIT 1`,
-      [workspaceId],
-    );
-    expect(rows[0]?.result).toMatchObject({
-      refusal: "repository_not_allowed",
-      policy_source: "agent",
-      agent_settings_revision: 2,
+    expect(await targets.findSession(workspaceId, sessionId)).toMatchObject({
+      push: "deny",
     });
   });
 
@@ -464,7 +383,7 @@ integration("the readers of an agent's GitHub settings", () => {
       expect(await agentGitHubSettingsOf(db, agentId)).toMatchObject({
         pushAttached: null,
       });
-      const found = await pushes.findSession(workspaceId, sessionId);
+      const found = await targets.findSession(workspaceId, sessionId);
       expect(found).toMatchObject({ push: "allow" });
       // Reading it does not write the column.
       expect(await columnOf(agentId)).toBeNull();
@@ -481,30 +400,12 @@ integration("the readers of an agent's GitHub settings", () => {
       ).rejects.toThrow();
     });
 
-    test("approval off with push_attached allow is a policy approval for any repository; narrowing either setting closes it unpushed at the claim", async () => {
-      // The two cases the old split rule let through: the own repository with
-      // push_attached narrowed, an attached one with push_approval turned on.
-      const NARROWED = [
-        { repositoryId: "docs", pushApproval: false, pushAttached: "ask" },
-        { repositoryId: "docs", pushApproval: false, pushAttached: "deny" },
-        { repositoryId: "docs", pushApproval: true, pushAttached: "allow" },
-        {
-          repositoryId: "sample-app",
-          pushApproval: false,
-          pushAttached: "ask",
-        },
-        {
-          repositoryId: "sample-app",
-          pushApproval: false,
-          pushAttached: "deny",
-        },
-        {
-          repositoryId: "sample-app",
-          pushApproval: true,
-          pushAttached: "allow",
-        },
-      ];
-      for (const narrowed of NARROWED) {
+    test("narrowing either setting while the session runs refuses its next push", async () => {
+      for (const narrowed of [
+        { pushApproval: false, pushAttached: "ask" },
+        { pushApproval: false, pushAttached: "deny" },
+        { pushApproval: true, pushAttached: "allow" },
+      ]) {
         const { workspaceId, agentId, sessionId } = await fixture({
           source: "agent",
           start: START_ATTACHED_ALLOW,
@@ -515,36 +416,15 @@ integration("the readers of an agent's GitHub settings", () => {
           revision: 2,
           updatedBy: randomUUID(),
         });
-        const found = await pushes.findSession(workspaceId, sessionId);
-        expect(found?.push).toBe("allow");
-        expect(found?.policyApproval).toMatchObject({
-          source: "agent",
-          settingsRevision: 2,
-        });
-        const created = await request({
-          workspaceId,
-          sessionId,
-          repositoryId: narrowed.repositoryId,
-          policyApproval: found?.policyApproval ?? null,
-          policyFields: found?.policyFields ?? {},
-        });
-        if (created.outcome !== "written") throw new Error("not written");
-        expect(await stateOf(created.request.id)).toMatchObject({
-          state: "approved",
-          approval_basis: "policy",
-        });
-
+        const push = async () =>
+          (await targets.findSession(workspaceId, sessionId))?.push;
+        expect(await push()).toBe("allow");
         await settingsRow(workspaceId, agentId, {
-          pushApproval: narrowed.pushApproval,
-          pushAttached: narrowed.pushAttached,
+          ...narrowed,
           revision: 3,
           updatedBy: randomUUID(),
         });
-        expect(await claimed()).not.toContain(sessionId);
-        expect(await stateOf(created.request.id)).toMatchObject({
-          state: "rejected",
-          approval_basis: "policy",
-        });
+        expect(await push()).toBe("deny");
       }
     });
 
@@ -569,7 +449,7 @@ integration("the readers of an agent's GitHub settings", () => {
           revision: 2,
           updatedBy: randomUUID(),
         });
-        expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+        expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
           decision,
         );
       }
@@ -592,7 +472,7 @@ integration("the readers of an agent's GitHub settings", () => {
           revision: 2,
           updatedBy: randomUUID(),
         });
-        expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+        expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
           decision,
         );
       }
@@ -605,7 +485,7 @@ integration("the readers of an agent's GitHub settings", () => {
         const { workspaceId, sessionId } = await fixture({
           pins: { github: { ...PIN_OFF, push_approval: pushApproval } },
         });
-        expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+        expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
           decision,
         );
       }
@@ -625,7 +505,7 @@ integration("the readers of an agent's GitHub settings", () => {
           revision: 2,
           updatedBy: randomUUID(),
         });
-        expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+        expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
           decision,
         );
       }
@@ -641,7 +521,7 @@ integration("the readers of an agent's GitHub settings", () => {
           revision: 2,
           updatedBy: randomUUID(),
         });
-        expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+        expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
           "deny",
         );
       }
@@ -745,7 +625,7 @@ integration("the readers of an agent's GitHub settings", () => {
           updatedBy: randomUUID(),
         });
         const push = async () =>
-          (await pushes.findSession(workspaceId, sessionId))?.push;
+          (await targets.findSession(workspaceId, sessionId))?.push;
         expect(await push()).toBe("deny");
         expect(
           await save(workspaceId, agentId, {
@@ -766,100 +646,24 @@ integration("the readers of an agent's GitHub settings", () => {
         pushAttached: "allow",
         updatedBy: randomUUID(),
       });
-      expect(await pushes.findSession(workspaceId, sessionId)).toMatchObject({
+      expect(await targets.findSession(workspaceId, sessionId)).toMatchObject({
         push: "deny",
       });
     });
-
-    test("while the row still says allow, the approved attached push is claimed", async () => {
-      const { workspaceId, agentId, sessionId } = await fixture({
-        source: "agent",
-        start: START_ATTACHED_ALLOW,
-      });
-      await settingsRow(workspaceId, agentId, {
-        pushApproval: false,
-        pushAttached: "allow",
-        updatedBy: randomUUID(),
-      });
-      const found = await pushes.findSession(workspaceId, sessionId);
-      await request({
-        workspaceId,
-        sessionId,
-        repositoryId: "docs",
-        policyApproval: found?.policyApproval ?? null,
-      });
-      expect(await claimed()).toContain(sessionId);
-    });
   });
 
-  test("an approval is judged again at the claim, whoever gave it: the row off, a policy's and a person's are both claimed", async () => {
-    const off = await fixture({
-      source: "agent",
-      start: START_ATTACHED_ALLOW,
-    });
-    await settingsRow(off.workspaceId, off.agentId, {
-      pushApproval: false,
-      pushAttached: "allow",
-    });
-    const found = await pushes.findSession(off.workspaceId, off.sessionId);
-    await request({
-      workspaceId: off.workspaceId,
-      sessionId: off.sessionId,
-      policyApproval: found?.policyApproval ?? null,
-    });
-
-    // A person approved it under approval on, before approval was retired.
-    const person = await fixture({ source: "agent" });
-    await settingsRow(person.workspaceId, person.agentId, {
-      pushApproval: true,
-    });
-    const asked = await request({
-      workspaceId: person.workspaceId,
-      sessionId: person.sessionId,
-      policyApproval: (
-        await pushes.findSession(person.workspaceId, person.sessionId)
-      )?.policyApproval,
-    });
-    if (asked.outcome !== "written") throw new Error("not written");
-    await pool.query(
-      "UPDATE push_requests SET decided_by = $2, approval_basis = 'human' WHERE id = $1",
-      [asked.request.id, JSON.stringify(ACTOR)],
-    );
-    await settingsRow(person.workspaceId, person.agentId, {
-      pushApproval: false,
-      revision: 2,
-    });
-
-    const sessionIds = await claimed();
-    expect(sessionIds).toContain(off.sessionId);
-    expect(sessionIds).toContain(person.sessionId);
-  });
-
-  test("a `release` session whose pin turned approval on refuses, so a policy approval it was handed closes unpushed at the claim", async () => {
+  test("a `release` session whose pin turned approval on refuses the push", async () => {
     // A pin with approval off and no row: nobody chose to be asked.
     const open = await fixture();
     expect(
-      (await pushes.findSession(open.workspaceId, open.sessionId))?.push,
+      (await targets.findSession(open.workspaceId, open.sessionId))?.push,
     ).toBe("allow");
     const { workspaceId, sessionId } = await fixture({
       pins: { github: { ...PIN_OFF, push_approval: true } },
     });
-    const found = await pushes.findSession(workspaceId, sessionId);
-    expect(found?.push).toBe("deny");
-    expect(found?.policyApproval).toMatchObject({
-      source: "release",
-      settingsRevision: null,
-    });
-    const created = await request({
-      workspaceId,
-      sessionId,
-      policyApproval: found?.policyApproval ?? null,
-    });
-    if (created.outcome !== "written") throw new Error("not written");
-    expect(await claimed()).not.toContain(sessionId);
-    expect(await stateOf(created.request.id)).toMatchObject({
-      state: "rejected",
-      approval_basis: "policy",
+    expect(await targets.findSession(workspaceId, sessionId)).toMatchObject({
+      push: "deny",
+      policyApproval: { source: "release", settingsRevision: null },
     });
   });
 
@@ -867,7 +671,7 @@ integration("the readers of an agent's GitHub settings", () => {
     const { workspaceId, sessionId } = await fixture({
       pins: { github: { push_approval: false, from: "later" } },
     });
-    expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+    expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
       "deny",
     );
   });
@@ -899,7 +703,7 @@ integration("the readers of an agent's GitHub settings", () => {
           )
         )?.github,
       push: async () =>
-        (await pushes.findSession(workspaceId, sessionId))?.github,
+        (await targets.findSession(workspaceId, sessionId))?.github,
     });
 
     test("the gate, the built-in server and push all read the meet", async () => {
@@ -937,7 +741,7 @@ integration("the readers of an agent's GitHub settings", () => {
         revision: 4,
         updatedBy: PERSON,
       });
-      expect((await pushes.findSession(workspaceId, sessionId))?.push).toBe(
+      expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
         "deny",
       );
     });
@@ -975,7 +779,8 @@ integration("the readers of an agent's GitHub settings", () => {
             NO_TURN_ATTEMPT,
           )
         )?.enabled,
-        push: (await pushes.findSession(workspaceId, sessionId))?.githubEnabled,
+        push: (await targets.findSession(workspaceId, sessionId))
+          ?.githubEnabled,
       });
       // The agent's switch is on again; the session started with it off.
       expect(await enabledOf(off.sessionId, off.workspaceId)).toEqual({
@@ -1183,7 +988,7 @@ integration("the readers of an agent's GitHub settings", () => {
       const read = async () => ({
         gate: (await gate.context(sessionId))?.policy.settings,
         mcp: (await mcp.sessionState(sessionId, NO_TURN_ATTEMPT))?.github,
-        push: (await pushes.findSession(workspaceId, sessionId))?.github,
+        push: (await targets.findSession(workspaceId, sessionId))?.github,
       });
 
       await settingsRow(workspaceId, agentId, { ...row, repositories: [] });
@@ -1222,7 +1027,7 @@ integration("the readers of an agent's GitHub settings", () => {
     test("no row at all changes nothing", async () => {
       const { workspaceId, sessionId } = await fixture();
       expect(
-        (await pushes.findSession(workspaceId, sessionId))?.github,
+        (await targets.findSession(workspaceId, sessionId))?.github,
       ).toEqual(PIN_READ);
     });
 
@@ -1264,9 +1069,9 @@ integration("the readers of an agent's GitHub settings", () => {
           (await createPostgresGitHubGateStore(db).context(sessionId))?.policy
             .settings,
         ).toBe("invalid");
-        expect((await pushes.findSession(workspaceId, sessionId))?.github).toBe(
-          "invalid",
-        );
+        expect(
+          (await targets.findSession(workspaceId, sessionId))?.github,
+        ).toBe("invalid");
         expect(
           (
             await createPostgresGitHubMcpStore(db).sessionState(
@@ -1278,37 +1083,18 @@ integration("the readers of an agent's GitHub settings", () => {
       }
     });
 
-    test("a push the pin approved closes unpushed once a person's row turns the retired approval on", async () => {
+    test("a pin that allows the push refuses it once a person's row turns the retired approval on", async () => {
       const { workspaceId, agentId, sessionId } = await fixture();
-      const found = await pushes.findSession(workspaceId, sessionId);
-      const created = await request({
-        workspaceId,
-        sessionId,
-        policyApproval: found?.policyApproval ?? null,
-        policyFields: found?.policyFields ?? {},
-      });
-      if (created.outcome !== "written") throw new Error("not written");
+      const push = async () =>
+        (await targets.findSession(workspaceId, sessionId))?.push;
+      expect(await push()).toBe("allow");
       await settingsRow(workspaceId, agentId, {
         ...row,
         pushApproval: true,
         updatedBy: PERSON,
         revision: 2,
       });
-      expect(await claimed()).not.toContain(sessionId);
-      expect(await stateOf(created.request.id)).toMatchObject({
-        state: "rejected",
-        approval_basis: "policy",
-      });
-      const { rows } = await pool.query<{ result: Record<string, unknown> }>(
-        `SELECT result FROM receipts
-          WHERE owner_id = $1 AND operation = 'resolve_push'
-          ORDER BY created_at DESC LIMIT 1`,
-        [workspaceId],
-      );
-      expect(rows[0]?.result).toMatchObject({
-        refusal: "repository_not_allowed",
-        policy_source: "release",
-      });
+      expect(await push()).toBe("deny");
     });
   });
 
@@ -1433,8 +1219,8 @@ integration("the readers of an agent's GitHub settings", () => {
         githubPolicySource: "release",
       });
       expect(mcp?.releaseId).toBe(release.releaseId);
-      expect(mcp?.pinTools).toBeDefined();
-      expect(mcp?.pinTools).not.toEqual(mcp?.tools);
+      expect(mcp?.earlierTools).toBeDefined();
+      expect(mcp?.earlierTools).not.toEqual(mcp?.tools);
     });
   });
 

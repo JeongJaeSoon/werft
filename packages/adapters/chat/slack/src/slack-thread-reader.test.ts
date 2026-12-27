@@ -795,8 +795,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
           writers.push(...written.map(({ writer }) => writer));
           return true;
         },
+        readTooMuch: async () => false,
         markInternalRead: unused,
-        deletedAmong: async () => [],
+        withheldAmong: async () => [],
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
@@ -809,6 +810,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         closeRepositoryReads: unused,
         repositoryReadsClosed: unused,
         tallyRepositoryRead: unused,
+        askedAtTop: unused,
       },
       threads: createSlackThreadReader({
         slack: api,

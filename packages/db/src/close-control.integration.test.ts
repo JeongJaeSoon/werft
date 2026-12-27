@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  type ReceiptActor,
-  type SseEvent,
-  TASK_CLOSING_DEFAULT,
-} from "@werft-ai/contracts";
+import { type SseEvent, TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
 import {
   type WorkerGateway,
   WorkerGatewayError,
@@ -19,7 +15,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresPendingRequests,
-  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -43,9 +38,12 @@ import {
   testWorkerGateway,
   type TestWorker as Worker,
 } from "./testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  stopSession,
+} from "./testing/launches.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
-import { testPolicyApproval } from "./testing/push-approval.ts";
 import {
   claimLaunch,
   newPartitionedSession,
@@ -449,9 +447,7 @@ integration("close on PostgreSQL", () => {
       status: "failed",
       error: { code: "CONTROL_SUPERSEDED" },
     });
-    expect((await sessionRow(session.sessionId)).admissionState).toBe(
-      "stopping",
-    );
+    expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
   });
 
   test("an open question holds the close, CLOSE_BLOCKED names it past the deadline, and the close completes once it is answered", async () => {
@@ -512,7 +508,7 @@ integration("close on PostgreSQL", () => {
     expect(await detail()).toBeNull();
   });
 
-  test("a drain that cannot commit fails the close back to active with queued input intact; an unknown turn hands it to recovery", async () => {
+  test("a drain that cannot commit, or a turn nobody knows the end of, still closes once the worker is gone", async () => {
     const session = await newSession("uncovered");
     const worker = await claim(session);
     await finalize(worker, await deliver(worker), null);
@@ -526,28 +522,14 @@ integration("close on PostgreSQL", () => {
       reason: "SIGTERM",
     });
     await confirmExecutionGone(db, worker.executionId);
-    const back = await sessionRow(session.sessionId);
-    expect(back.admissionState).not.toBe("closed");
-    expect(back.admissionState).not.toBe("closing");
-    expect(await receiptRow(response.receipt_id)).toMatchObject({
-      status: "failed",
-      error: {
-        code: expect.stringMatching(/CHECKPOINT_UNAVAILABLE|RECOVERY_REQUIRED/),
-      },
+    expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
+    expect((await receiptRow(response.receipt_id)).status).toBe("succeeded");
+    expect((await turnRows(session.sessionId)).at(-1)?.status).toBe(
+      "cancelled",
+    );
+    expect(admissionSteps(await streamed(session)).at(-1)).toMatchObject({
+      admission_state: "closed",
     });
-    expect((await turnRows(session.sessionId)).at(-1)?.status).toBe("queued");
-    // The close fails back to active; the uncovered turn then holds the
-    // session for an operator, as after any lost worker.
-    expect(admissionSteps(await streamed(session)).slice(-2)).toEqual([
-      expect.objectContaining({
-        admission_state: "active",
-        close_failed: "checkpoint_unavailable",
-      }),
-      expect.objectContaining({
-        admission_state: "recovery_required",
-        reason: "context_gap",
-      }),
-    ]);
 
     const unknown = await newSession("unknown");
     const w2 = await claim(unknown);
@@ -555,15 +537,18 @@ integration("close on PostgreSQL", () => {
     const r2 = await accepted(unknown);
     await finalize(w2, turn, null, "outcome_unknown");
     expect((await sessionRow(unknown.sessionId)).admissionState).toBe(
-      "recovery_required",
+      "closing",
     );
-    expect(await receiptRow(r2.receipt_id)).toMatchObject({
-      status: "failed",
-      error: { code: "RECOVERY_REQUIRED" },
-    });
+    expect((await receiptRow(r2.receipt_id)).status).toBe("accepted");
+    await confirmExecutionGone(db, w2.executionId);
+    expect((await sessionRow(unknown.sessionId)).admissionState).toBe("closed");
+    expect((await receiptRow(r2.receipt_id)).status).toBe("succeeded");
+    expect((await turnRows(unknown.sessionId)).at(-1)?.status).toBe(
+      "outcome_unknown",
+    );
   });
 
-  test("a task close that drains names its reason only once the session is closed; one lost to recovery leaves none", async () => {
+  test("a task close that drains names its reason only once the session is closed, its last turn known or not", async () => {
     const taskClose = async (session: Session) => {
       const result = await closeAtomic(db, {
         principal: { ownerId: session.ownerId },
@@ -583,7 +568,6 @@ integration("close on PostgreSQL", () => {
     const worker = await claim(drained);
     const turn = await deliver(worker);
     const response = await taskClose(drained);
-    // closing may still fail back to open work, which keeps no reason.
     expect(await sessionRow(drained.sessionId)).toMatchObject({
       admissionState: "closing",
       taskClosedReason: null,
@@ -607,8 +591,13 @@ integration("close on PostgreSQL", () => {
     await taskClose(lost);
     await finalize(w2, t2, null, "outcome_unknown");
     expect(await sessionRow(lost.sessionId)).toMatchObject({
-      admissionState: "recovery_required",
+      admissionState: "closing",
       taskClosedReason: null,
+    });
+    await confirmExecutionGone(db, w2.executionId);
+    expect(await sessionRow(lost.sessionId)).toMatchObject({
+      admissionState: "closed",
+      taskClosedReason: "cancelled",
     });
   });
 
@@ -740,7 +729,7 @@ integration("close on PostgreSQL", () => {
       );
   }
 
-  test("a transcript past the limits refuses the close as checkpoint_unavailable, with its worker bound or gone, and leaves the session active", async () => {
+  test("a transcript past the limits refuses the close as checkpoint_unavailable, with its worker bound or released, and closes on the save once the worker is seen gone", async () => {
     for (const reason of [
       "transcript_too_large",
       "transcript_part_too_large",
@@ -755,15 +744,8 @@ integration("close on PostgreSQL", () => {
       expect(after.admissionState).toBe("active");
       expect(after.revision).toBe(before.revision);
       expect(await closeReceipts(live.session)).toEqual([]);
-      // The way out the guide names: terminate, then recovery close.
+      // The way out the guide names: terminate.
       expect((await terminate(live.session)).outcome).toBe("accepted");
-      await confirmExecutionGone(db, live.worker.executionId);
-      const stopped = await sessionRow(live.session.sessionId);
-      expect(stopped.admissionState).toBe("stopped");
-      expect(await close(live.session, stopped.revision)).toEqual({
-        outcome: "recovery_required",
-      });
-      expect((await recoveryClose(live.session)).outcome).toBe("accepted");
       expect((await sessionRow(live.session.sessionId)).admissionState).toBe(
         "closed",
       );
@@ -781,18 +763,21 @@ integration("close on PostgreSQL", () => {
         outcome: "checkpoint_unavailable",
       });
       expect(await closeReceipts(gone.session)).toEqual([]);
-      // Once it is, the uncovered turn hands the session to recovery.
+      // Once it is, the session goes on from the save, which the close can
+      // end it on.
       await confirmExecutionGone(db, gone.worker.executionId);
-      const idle = await sessionRow(gone.session.sessionId);
-      expect(idle.admissionState).toBe("recovery_required");
-      expect(await close(gone.session, idle.revision)).toEqual({
-        outcome: "recovery_required",
+      expect(await sessionRow(gone.session.sessionId)).toMatchObject({
+        admissionState: "active",
+        unsavedTurnSequence: 2,
       });
-      expect(await closeReceipts(gone.session)).toEqual([]);
+      expect((await accepted(gone.session)).receipt_status).toBe("succeeded");
+      expect((await sessionRow(gone.session.sessionId)).admissionState).toBe(
+        "closed",
+      );
     }
   });
 
-  test("a turn that runs past the transcript limits after the close was accepted fails the close to recovery once its execution is gone", async () => {
+  test("a turn that runs past the transcript limits after the close was accepted still closes once its execution is gone", async () => {
     const session = await newSession("exhausts-closing");
     const worker = await claim(session);
     await finalize(worker, await deliver(worker), 0);
@@ -817,13 +802,8 @@ integration("close on PostgreSQL", () => {
       reason: "SIGTERM",
     });
     await confirmExecutionGone(db, worker.executionId);
-    expect((await sessionRow(session.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
-    expect(await receiptRow(response.receipt_id)).toMatchObject({
-      status: "failed",
-      error: { code: "RECOVERY_REQUIRED" },
-    });
+    expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
+    expect((await receiptRow(response.receipt_id)).status).toBe("succeeded");
   });
 
   test("paused, a resumable stopped and an idle active close at once; recovery states and a session with nothing to show are refused", async () => {
@@ -847,7 +827,7 @@ integration("close on PostgreSQL", () => {
     await expectClosedToEverything(paused);
 
     const stopped = await idleCovered("stopped");
-    expect((await terminate(stopped)).outcome).toBe("accepted");
+    await stopSession(db, stopped.sessionId);
     expect((await sessionRow(stopped.sessionId)).admissionState).toBe(
       "stopped",
     );
@@ -897,7 +877,7 @@ integration("close on PostgreSQL", () => {
 
     // Stopped with no restore point: the recovery close is the way out.
     const stuck = await newSession("stuck");
-    expect((await terminate(stuck)).outcome).toBe("accepted");
+    await stopSession(db, stuck.sessionId);
     expect((await sessionRow(stuck.sessionId)).admissionState).toBe("stopped");
     expect(await close(stuck, await revision(stuck))).toEqual({
       outcome: "recovery_required",
@@ -983,59 +963,6 @@ integration("close on PostgreSQL", () => {
     expect((await receiptRow(response.receipt_id)).status).toBe("succeeded");
   });
 
-  test("close leaves push requests alone: one on the final checkpoint and one from inside the last turn stay approved at the revision they pinned", async () => {
-    const pushes = createPostgresPushRequests(db);
-    const requester: ReceiptActor = {
-      principal: { kind: "api_key", id: "key-writer" },
-      actor_user_id: null,
-      agent_id: null,
-    };
-    const request = (session: Session, revision: number) =>
-      pushes.create({
-        ownerId: session.ownerId,
-        sessionId: session.sessionId,
-        actor: requester,
-        requestId: null,
-        idempotencyKey: crypto.randomUUID(),
-        payloadHash: "h-create",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: revision,
-        gitCommit: "b".repeat(40),
-        policyApproval: testPolicyApproval,
-        policyFields: {},
-      });
-    const stateOf = (session: Session, pushRequestId: string) =>
-      pushes.get(session.ownerId, session.sessionId, pushRequestId);
-
-    const done = await idleCovered("push-after");
-    const pinned = await request(done, 0);
-    if (pinned.outcome !== "written") throw new Error(pinned.outcome);
-    expect((await accepted(done)).receipt_status).toBe("succeeded");
-    expect(await stateOf(done, pinned.request.id)).toMatchObject({
-      state: "approved",
-    });
-
-    const inside = await newSession("push-inside");
-    const worker = await claim(inside);
-    await finalize(worker, await deliver(worker), 0);
-    await append(inside, "last turn");
-    const last = await deliver(worker);
-    const early = await request(inside, 0);
-    if (early.outcome !== "written") throw new Error(early.outcome);
-    const response = await accepted(inside);
-    await finalize(worker, last, 1);
-    await releaseForDrain(worker, response.receipt_id);
-    await confirmExecutionGone(db, worker.executionId);
-    expect((await receiptRow(response.receipt_id)).result).toMatchObject({
-      checkpoint_revision: 1,
-    });
-    expect(await stateOf(inside, early.request.id)).toMatchObject({
-      state: "approved",
-      checkpoint_revision: 0,
-    });
-  });
-
   test("recovery close and terminate stay distinct from close on the stream and the receipt", async () => {
     const recovering = await newSession("recovery-close");
     const w = await claim(recovering);
@@ -1048,12 +975,14 @@ integration("close on PostgreSQL", () => {
     );
     expect(closedRecords(await streamed(recovering))).toEqual([]);
 
-    const stopped = await idleCovered("terminate");
-    const killed = await terminate(stopped);
+    const ended = await idleCovered("terminate");
+    const killed = await terminate(ended);
     if (killed.outcome !== "accepted") throw new Error(killed.outcome);
     expect((await receiptRow(killed.response.receipt_id)).operation).toBe(
       "terminate",
     );
-    expect(closedRecords(await streamed(stopped))).toEqual([]);
+    expect(closedRecords(await streamed(ended))).toMatchObject([
+      { closed_by: "terminate" },
+    ]);
   });
 });

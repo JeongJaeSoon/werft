@@ -101,6 +101,18 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
       async decisionTool() {
         return { outcome: "turn_not_held" };
       },
+      async followUpTool() {
+        return { outcome: "turn_not_held" };
+      },
+      async waitTool() {
+        return { outcome: "none_set" };
+      },
+      async scheduledWorkTool() {
+        return { outcome: "turn_not_held" };
+      },
+      async handoffTool() {
+        return { outcome: "turn_not_held" };
+      },
       async beat(leases) {
         beats += 1;
         const { lost } = await queue.beat({

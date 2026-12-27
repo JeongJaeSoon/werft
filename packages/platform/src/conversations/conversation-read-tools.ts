@@ -15,18 +15,19 @@ import {
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
-  ENDED_SESSION_STATUSES,
   SEARCH_COPIED_REASON,
   type SseEvent,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
 import { repositoryIdOf } from "../catalog/index.ts";
+import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
-import { withoutBudgetAmounts } from "../sessions/index.ts";
+import { sessionUrlOf, withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -35,9 +36,9 @@ import {
   personInPlace,
 } from "../surface/ports/person-in-place.ts";
 import { maskSecrets } from "../text-checks.ts";
-import {
-  CHANNEL_READ_WITHHELD_REASON,
-  type ChannelReadGate,
+import type {
+  ChannelReadAudience,
+  ChannelReadGate,
 } from "./channel-read-gate.ts";
 import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
@@ -47,19 +48,24 @@ import type {
 } from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
+  ConversationListedTask,
+  ConversationOpenTask,
   ConversationReadToolStore,
   ConversationThreadMessage,
   ConversationThreadReader,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
+import { withDraftUnread } from "./routine-draft-reads.ts";
 import {
   type RoutineDraftSource,
   routineDraftSources,
+  routineResultsIn,
 } from "./routine-proposal-rules.ts";
 import {
   placeSource,
   type SourceKey,
   type SourcePlace,
+  TURN_READ_TOO_MUCH,
 } from "./source-sets.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
@@ -103,6 +109,10 @@ export const READ_TOOL_DATA_NOTE =
 const utf8 = new TextEncoder();
 const bytesOf = (text: string) => utf8.encode(text).length;
 
+/** What is left of the cap once `TURN_READ_TOO_MUCH` may follow. */
+const FITTED_MAX_BYTES =
+  CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(`\n${TURN_READ_TOO_MUCH}`);
+
 /**
  * The result as JSON, with as many of `items` as fit the cap; `drop` picks
  * which one goes next, and how many went is said.
@@ -122,7 +132,7 @@ export function fittedReadResult<T>(
       [key]: kept,
       ...(omitted === 0 ? {} : { omitted }),
     });
-    if (bytesOf(text) <= CONVERSATION_READ_TOOL_RESULT_MAX_BYTES) return text;
+    if (bytesOf(text) <= FITTED_MAX_BYTES) return text;
     if (kept.length === 0) {
       throw new Error("A read tool result does not fit even with nothing read");
     }
@@ -252,11 +262,22 @@ export function createConversationReadTools(deps: {
     workspaceId: string,
     agentId: string,
   ) => Promise<readonly { serverId: string; name: string }[]>;
+  /** Whether GitHub lets the agent read a place a routine's draft names. */
+  gate?: Pick<GitHubConversationReadGate, "conversationRead">;
+  /**
+   * The time zone of the turn's requester, as their own profile says it, for
+   * a routine whose thread names none; null when it is not known.
+   */
+  timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
   sharingOf: ReturnType<typeof turnChannelSharingNow>;
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
     Pick<ChannelReads, "call" | "searchCopied">;
+  /** As `ChannelReadAudience` has it; without it that is never known. */
+  outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
+  /** Where the web console is; absent, a task with no thread has no link. */
+  consoleOrigin?: string | null;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -272,6 +293,16 @@ export function createConversationReadTools(deps: {
     if (!(await deps.store.addDirectSources(turn.turnId, keys, written))) {
       throw new ReadAfterTurnEnded();
     }
+  }
+
+  async function withTooMuchSaid(
+    turn: ConversationToolTurn,
+    answered: ConversationReadToolOutcome,
+  ): Promise<ConversationReadToolOutcome> {
+    return answered.outcome === "read" &&
+      (await deps.store.readTooMuch(turn.turnId))
+      ? { ...answered, text: `${answered.text}\n${TURN_READ_TOO_MUCH}` }
+      : answered;
   }
 
   async function internalRead(turn: ConversationToolTurn): Promise<void> {
@@ -317,16 +348,20 @@ export function createConversationReadTools(deps: {
         return { outcome: "refused", reason: "unavailable" };
     }
     const { thread } = turn;
-    const deleted = new Set(
+    const withheld = new Set(
       (
-        await deps.store.deletedAmong(
+        await deps.store.withheldAmong(
           turn.workspaceId,
-          read.messages.map((message) => ({ ...thread, ts: message.ts })),
+          read.messages.map((message) => ({
+            ...thread,
+            ts: message.ts,
+            threadTs: thread.ts,
+          })),
         )
       ).map((place) => place.ts),
     );
     const shown = read.messages
-      .filter((message) => !deleted.has(message.ts))
+      .filter((message) => !withheld.has(message.ts))
       .map((message: ConversationThreadMessage) => ({
         ts: message.ts,
         author:
@@ -450,24 +485,55 @@ export function createConversationReadTools(deps: {
   }
 
   // The tasks list_open_tasks lists, and the only ones route_to_task names:
-  // outside an internal channel, the turn's own thread's alone.
+  // outside an internal channel, the turn's own thread's alone. In one, a task
+  // a guest does not see is left out unless nobody there is one, or everybody
+  // there is in its thread already.
   async function openTasks(
     turn: ConversationToolTurn,
     member: "member" | null,
     internal: boolean,
-  ) {
+  ): Promise<(ConversationOpenTask | ConversationListedTask)[]> {
     if (!internal) {
       const task = await threadTask(turn, member);
-      return task === null ||
-        (ENDED_SESSION_STATUSES as readonly string[]).includes(task.status)
-        ? []
-        : [task];
+      return task === null || task.ended ? [] : [task];
     }
-    return deps.store.openTasks({
+    const tasks = await deps.store.openTasks({
       turn,
       viewer: viewerOf(turn, member),
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
+    const { place, thread, installationId } = turn;
+    if (place.kind === "dm") return tasks;
+    const forAll = tasks.filter(
+      (task) =>
+        !task.closedToGuests ||
+        (task.threadTs !== null && task.threadTs === thread?.ts),
+    );
+    if (forAll.length === tasks.length || installationId === null) {
+      return forAll;
+    }
+    const outsiders = await deps.outsidersIn?.({
+      workspaceId: turn.workspaceId,
+      agentId: turn.agentId,
+      installationId,
+      teamId: place.teamId,
+      channelId: place.channelId,
+    });
+    return outsiders === "absent" ? tasks : forAll;
+  }
+
+  // Where a person opens the task: its thread, or its page in the console.
+  function linkOf(
+    turn: ConversationToolTurn,
+    { sessionId, threadTs }: ConversationListedTask,
+  ): string | null {
+    const channelId =
+      turn.place.kind === "channel"
+        ? turn.place.channelId
+        : turn.thread?.channelId;
+    return threadTs === null || channelId === undefined
+      ? sessionUrlOf(deps.consoleOrigin ?? null, sessionId)
+      : slackMessageUrl(channelId, threadTs);
   }
 
   const threadTask = (turn: ConversationToolTurn, member: "member" | null) =>
@@ -584,6 +650,10 @@ export function createConversationReadTools(deps: {
         name: task.title,
         status: task.status,
         created_at: task.createdAt.toISOString(),
+        ...("pullRequest" in task && {
+          link: linkOf(turn, task),
+          pull_request: task.pullRequest ?? "none",
+        }),
       })),
       dropLast,
     );
@@ -667,6 +737,8 @@ export function createConversationReadTools(deps: {
                 turn.requester.kind,
                 turn.place.kind,
                 CONVERSATION_TURN_DECISION_VALUES,
+                undefined,
+                turn.woken,
               );
       if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };
@@ -686,8 +758,8 @@ export function createConversationReadTools(deps: {
           turn.workspaceId,
           turn.agentId,
         );
-        const id = repositoryIdOf(decision.repository, usable);
-        if (id === null && usable.length > 0) {
+        const id = repositoryIdOf(decision.repository, usable ?? []);
+        if (id === null && usable !== null) {
           return { outcome: "refused", reason: "unknown_repository" };
         }
         decision = { ...decision, repository: id ?? decision.repository };
@@ -722,7 +794,13 @@ export function createConversationReadTools(deps: {
       // A draft that could never run, or whose zone is not known here, goes
       // back to the model to ask the person again rather than onto a card.
       if (decision.tool === "propose_routine") {
-        const read = readRoutineSchedule(decision.schedule, decision.time_zone);
+        const timeZone =
+          decision.time_zone ?? (await deps.timeZoneOf?.(turn)) ?? null;
+        if (timeZone === null) {
+          return { outcome: "refused", reason: "bad_schedule" };
+        }
+        decision = { ...decision, time_zone: timeZone };
+        const read = readRoutineSchedule(decision.schedule, timeZone);
         if (
           "problem" in read ||
           nextRunAt(read.schedule, read.timeZone, now().getTime()) === null
@@ -745,13 +823,23 @@ export function createConversationReadTools(deps: {
             deps.serversOnOf?.(turn.workspaceId, turn.agentId) ?? [],
           ]);
           const found = routineDraftSources(decision.sources, {
-            repositories,
+            repositories: repositories ?? [],
             servers,
           });
           if (typeof found === "string") {
             return { outcome: "refused", reason: found };
           }
-          sources = found;
+          sources =
+            deps.gate === undefined
+              ? found
+              : await withDraftUnread(deps.gate, turn, found);
+        } else if (decision.results_in === "unsaid") {
+          // The words above the card name the place the card will show.
+          const place = routineResultsIn(
+            { schedule: decision.schedule },
+            await deps.store.askedAtTop(turn.turnId),
+          );
+          return { outcome: "refused", reason: `results_in_${place}` };
         }
       }
       if (
@@ -766,7 +854,7 @@ export function createConversationReadTools(deps: {
       // words are kept, for an answer, a task or a proposal alike.
       const withheld = await deps.channels?.recheck(turn.turnId);
       if (withheld) {
-        const reason = CHANNEL_READ_WITHHELD_REASON;
+        const { reason } = withheld;
         decision =
           decision.tool === "no_reply" || decision.tool === "report_channel"
             ? { tool: "no_reply", reason }
@@ -826,7 +914,7 @@ export function createConversationReadTools(deps: {
       if (read.tool === "read_channel" || read.tool === "search_channels") {
         return deps.channels === undefined
           ? { outcome: "refused", reason: "tool_not_allowed" }
-          : deps.channels.call(turn, read);
+          : withTooMuchSaid(turn, await deps.channels.call(turn, read));
       }
       // A repository read is judged on its own: whose turn it is, where it
       // is, and what the agent may read. A person's turn is given none.
@@ -842,15 +930,18 @@ export function createConversationReadTools(deps: {
       try {
         switch (read.tool) {
           case "read_thread":
-            return await readThread(turn);
+            return await withTooMuchSaid(turn, await readThread(turn));
           case "read_channel_summary":
-            return await readSummary(turn);
+            return await withTooMuchSaid(turn, await readSummary(turn));
           case "read_turns":
-            return await readTurns(turn);
+            return await withTooMuchSaid(turn, await readTurns(turn));
           case "list_open_tasks":
-            return await listTasks(turn, member);
+            return await withTooMuchSaid(turn, await listTasks(turn, member));
           case "read_task_progress":
-            return await readTaskProgress(turn, member);
+            return await withTooMuchSaid(
+              turn,
+              await readTaskProgress(turn, member),
+            );
         }
       } catch (error) {
         // The turn's decision was written while this read: what it read is

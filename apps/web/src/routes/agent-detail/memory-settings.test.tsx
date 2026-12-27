@@ -62,12 +62,12 @@ describe("에이전트 기억 탭의 기억 설정", () => {
         ?.textContent,
     ).toBe("워크스페이스에서 정한 범위(읽기 전용)를 넘어 고를 수 없습니다.");
     expect(above.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(1);
+    expect(screen.queryAllByText(/끄기는 삭제가 아닙니다/)).toHaveLength(1);
     await user.click(above);
     await user.click(await option("읽기 전용"));
     await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
     expect(sent()).toEqual([{ memory_access: "read_only" }]);
-    expect(screen.queryAllByText(/끄기는 지우기가 아닙니다/)).toHaveLength(0);
+    expect(screen.queryAllByText(/끄기는 삭제가 아닙니다/)).toHaveLength(0);
     // At the range's own edge nothing is held back.
     expect(
       document.querySelectorAll('[data-status="memory-capped"]'),

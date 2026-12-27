@@ -17,6 +17,7 @@ import type {
   ModelCallReader,
   ModelCallStore,
 } from "./ports/model-call-store.ts";
+import type { AgentUsageSpan } from "./ports/usage-reader.ts";
 
 const HOUR = 3_600_000;
 const SINCE = Date.parse("2026-12-01T00:00:00.000Z");
@@ -140,7 +141,10 @@ test("a connection's state is the first that holds, each at its own bound", () =
 });
 
 /** A service over a policy that allows `actions` alone, now, and what it read. */
-function reading(actions: Set<AuthorizationAction>) {
+function reading(
+  actions: Set<AuthorizationAction>,
+  parts: AgentUsageSpan[] = [],
+) {
   const readers: ModelCallReader[] = [];
   const periods: ModelCallPeriod[] = [];
   const [inside, refused] = [randomUUID(), randomUUID()];
@@ -153,7 +157,11 @@ function reading(actions: Set<AuthorizationAction>) {
       }),
     } as unknown as AuthorizationPolicy,
     store: {
-      agentsInside: async () => [inside, refused],
+      agentSpans: async () => [
+        { agentId: inside, since: null, until: null },
+        { agentId: refused, since: null, until: null },
+        ...parts,
+      ],
       agentsHiddenFrom: async () => [],
       took: async (reader, period) => {
         readers.push(reader);
@@ -192,6 +200,29 @@ test("only a person the policy lets read sessions reads calls, and of an agent's
   actions.delete("session.read");
   await expect(read(person)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(readers).toHaveLength(1);
+});
+
+test("a time that ended is read without a standing on the agent now, the present one is not", async () => {
+  const [left, joined] = [randomUUID(), randomUUID()];
+  const ended = { agentId: left, since: null, until: "2026-12-10 00:00:00+00" };
+  const present = {
+    agentId: joined,
+    since: "2026-12-10 00:00:00+00",
+    until: null,
+  };
+  const actions = new Set<AuthorizationAction>([
+    "session.read",
+    "usage.agent_read",
+  ]);
+  const { service, readers, inside } = reading(actions, [ended, present]);
+  const read = () => service.getModelCallDuration(person, QUERY);
+  await read();
+  actions.delete("usage.agent_read");
+  await read();
+  expect(readers).toMatchObject([
+    { agentIds: [inside], spans: [ended, present] },
+    { agentIds: [], spans: [ended] },
+  ]);
 });
 
 test("a file's reader is asked of the policy for each chunk: a right lost meanwhile ends there", async () => {

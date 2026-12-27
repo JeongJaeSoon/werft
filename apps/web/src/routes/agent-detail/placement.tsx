@@ -3,7 +3,7 @@ import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 
-export type Place = "page" | "releases" | "admins";
+export type Place = "page" | "history" | "admins";
 
 /** An outcome shows in the section whose button caused it. */
 export interface Placed {

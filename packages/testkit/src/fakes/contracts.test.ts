@@ -154,7 +154,6 @@ describe("the Slack Web API fake", () => {
     const answered = await call("auth.test", bot);
     expect(gaps(fixture("slack/auth.test.json"), answered)).toEqual([
       "url",
-      "team",
       "user",
     ]);
   });

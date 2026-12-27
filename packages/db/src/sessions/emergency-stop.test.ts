@@ -11,6 +11,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   SLACK_NOTICE_MESSAGES,
   scopesForRole,
+  TURN_CONVERSATION_HIDDEN_REASON,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -24,7 +25,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -33,6 +34,7 @@ import { beginConversationTurn } from "../conversations/conversation-turns.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   CREATE_SESSION,
+  createPostgresSessionControl,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   SESSIONS_RESOURCE,
@@ -41,6 +43,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   conversationTurns,
+  executions,
   memberships,
   receipts,
   sessions,
@@ -71,12 +74,17 @@ import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import {
+  gatewayFailure,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
   decideRecoveryAtomic as decideRecoveryWith,
@@ -118,7 +126,6 @@ const decideRecoveryAtomic = (
   decideRecoveryWith(on, input, {
     ...slackSessionInputParticipation,
     ...slackOutsideStopNotices,
-    notices: slackSessionThreadNotices,
   });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
   resumeWith(on, input, {
@@ -1279,6 +1286,53 @@ describe("a session waiting on a decision when the channel is stopped", () => {
   }
 });
 
+describe("a session a person ended when the channel is stopped", () => {
+  for (const [end, state] of [
+    ["terminateAtomic", "closed"],
+    ["closeAtomic", "closing"],
+  ] as const) {
+    test(`${state}: covered while an execution is bound to it, and closed as asked`, async () => {
+      const s = await stage();
+      const { sessionId, executionId } = s.worker;
+      const ended = await createPostgresSessionControl(db)[end]({
+        principal: OWNER,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: (await sessionOf(sessionId)).revision,
+        reason: null,
+        now: new Date(),
+      });
+      if (ended.outcome !== "accepted") throw new Error(ended.outcome);
+      expect((await sessionOf(sessionId)).admissionState).toBe(state);
+      // The kill is asked for again even where an earlier one was lost.
+      await db
+        .update(executions)
+        .set({ desiredState: "running" })
+        .where(eq(executions.id, executionId));
+
+      expect((await stop(s, s.admin)).outcome).toBe("stopped");
+      const [execution] = await db
+        .select({ desired: executions.desiredState })
+        .from(executions)
+        .where(eq(executions.id, executionId));
+      expect(execution?.desired).toBe("terminated");
+      const refused = await gatewayFailure(
+        gateway.nextInput(s.worker.principal, s.worker.scope),
+      );
+      expect(refused.code).toBe("STALE_EPOCH");
+
+      await executionGone(s.worker);
+      expect((await sessionOf(sessionId)).admissionState).toBe("closed");
+      const [receipt] = await db
+        .select({ status: receipts.status })
+        .from(receipts)
+        .where(eq(receipts.id, ended.response.receipt_id));
+      expect(receipt?.status).toBe("succeeded");
+    });
+  }
+});
+
 describe("a post that meets an emergency stop as it goes", () => {
   test("one claimed as the stop ran does not begin once it has", async () => {
     const s = await stage();
@@ -1956,6 +2010,91 @@ describe("two installs of one Slack team in the channel", () => {
     expect(ended.outcome).toBe("ended");
     expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
   });
+});
+
+describe("an admin hides the session's conversation", () => {
+  const hidden = (s: Stage) =>
+    db.transaction((tx) =>
+      stopSessionsWork(
+        tx as unknown as Database,
+        [s.worker.sessionId],
+        {
+          now: new Date(),
+          attempt: 0,
+          cause: TURN_CONVERSATION_HIDDEN_REASON,
+        },
+        {
+          turnsCut: async () => {},
+          queuedInputCancelled: async () => {},
+          notices: slackSessionThreadNotices,
+        },
+      ),
+    );
+
+  for (const checkpoint of [true, false]) {
+    test(`the next message goes on from the cut turn, ${checkpoint ? "on its checkpoint" : "with no checkpoint yet"}`, async () => {
+      await markCutTurnRetrySince(db);
+      const s = await stage({ checkpoint });
+      expect(await hidden(s)).toEqual({ sessions: 1, turns: 1 });
+      await executionGone(s.worker);
+      expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+        admissionState: "active",
+        pauseReason: null,
+      });
+      expect(
+        await db
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(
+            and(
+              eq(receipts.operation, "pause"),
+              sql`${receipts.targetRef} ->> 'session_id' = ${s.worker.sessionId}`,
+            ),
+          ),
+      ).toEqual([]);
+      // Nothing starts by itself.
+      expect(await turnsOf(s.worker.sessionId)).toMatchObject([
+        { sequence: 1, status: "failed", reason: "conversation_hidden" },
+      ]);
+      expect((await send(s, { message: "go on" })).outcome).toBe("accepted");
+      const worker = checkpoint
+        ? await restored(s.worker.sessionId)
+        : await nextWorker(s.worker.sessionId);
+      const { message } = await delivered(worker);
+      expect(message).toContain("first input");
+      expect(message).toContain("go on");
+    });
+  }
+
+  for (const [state, reason, after] of [
+    ["paused", null, "paused"],
+    ["paused", "heavy_token_use", "paused"],
+    ["paused", "emergency_stopped", "paused"],
+    ["paused", "awaiting_input", "active"],
+    ["pausing", "heavy_token_use", "paused"],
+    ["pausing", "awaiting_input", "active"],
+  ] as const) {
+    test(`${state} for ${reason ?? "a person"}: ${after} afterwards`, async () => {
+      const s = await stage();
+      if (state === "paused") {
+        await db
+          .update(turns)
+          .set({ status: "completed", endedAt: new Date() })
+          .where(eq(turns.sessionId, s.worker.sessionId));
+        await executionGone(s.worker);
+      }
+      await db
+        .update(sessions)
+        .set({ admissionState: state, pauseReason: reason })
+        .where(eq(sessions.id, s.worker.sessionId));
+      await hidden(s);
+      if (state === "pausing") await executionGone(s.worker);
+      expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+        admissionState: after,
+        pauseReason: after === "paused" ? reason : null,
+      });
+    });
+  }
 });
 
 describe("a stop of a session without its surface's part", () => {

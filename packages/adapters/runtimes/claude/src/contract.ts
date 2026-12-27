@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
+import {
+  type SessionEvent,
+  THREAD_POST_REQUEST_TOOL,
+  type TurnCompactionReport,
+  writesToAgent,
+} from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -42,6 +47,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import { holdsUnseen } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -263,10 +269,13 @@ export function claudeStartConfig(
     ...(config.responseLanguage === undefined
       ? {}
       : { responseLanguage: config.responseLanguage }),
+    ...(config.followUserLanguage === true ? { followUserLanguage: true } : {}),
     // Same reason: an agent's instructions change under its open sessions.
     ...(config.agentInstructions === undefined
       ? {}
       : { agentInstructions: config.agentInstructions }),
+    // Same reason: a person may change their language between two starts.
+    ...(config.hideAsk === undefined ? {} : { hideAsk: config.hideAsk }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}
@@ -286,10 +295,10 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
-    // Same reason: a token is the attempt's.
-    ...(config.egressReportToken === undefined
+    // Same reason: a trace ID is the attempt's.
+    ...(config.egressTraceId === undefined
       ? {}
-      : { egressReportToken: config.egressReportToken }),
+      : { egressTraceId: config.egressTraceId }),
     // Same reason: what a run trusts moves at every rotation.
     ...(config.egressTrust === undefined
       ? {}
@@ -321,6 +330,9 @@ export function claudeStartConfig(
     ...(config.memoryDirectory === undefined
       ? {}
       : { memoryDirectory: config.memoryDirectory }),
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { readableDirectories: config.readableDirectories }),
     ...(config.maxBudgetUsd === undefined
       ? {}
       : { maxBudgetUsd: config.maxBudgetUsd }),
@@ -358,13 +370,18 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       undefined,
       start.toolDecisions,
     );
-    const precheckTool = this.deps.precheckTool;
+    const { precheckTool, endsTurn } = this.deps;
+    const { repositoryEnvironments } = start;
     return claudeContractRun(
       (hooks) =>
-        driver.start(
-          config,
-          precheckTool === undefined ? hooks : { ...hooks, precheckTool },
-        ),
+        driver.start(config, {
+          ...hooks,
+          ...(precheckTool === undefined ? {} : { precheckTool }),
+          ...(repositoryEnvironments === undefined
+            ? {}
+            : { repositoryEnvironments }),
+          ...(endsTurn === undefined ? {} : { endsTurn }),
+        }),
       {
         ...(this.deps.toolCallWaitMs === undefined
           ? {}
@@ -673,6 +690,35 @@ class ClaudeContractRun implements AgentRun {
         behavior: "deny",
         message:
           "The AskUserQuestion arguments are not a question that can be shown",
+      };
+    }
+    // An allow posts or sends the text as the model wrote it. Where the person
+    // would not see all of it, they are not asked, and nothing leaves.
+    const refusal =
+      request.tool === THREAD_POST_REQUEST_TOOL
+        ? { not: "Not posted", again: " and post that" }
+        : writesToAgent(request.tool)
+          ? { not: "Not sent", again: "" }
+          : null;
+    if (
+      refusal !== null &&
+      Object.values(request.input).some(
+        (value) => typeof value === "string" && holdsUnseen(value),
+      )
+    ) {
+      return {
+        behavior: "deny",
+        message: `${refusal.not}, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them${refusal.again}.`,
+      };
+    }
+    if (
+      refusal !== null &&
+      view.kind === "permission" &&
+      approvalInputHash(request.tool, view.display) !== inputHash
+    ) {
+      return {
+        behavior: "deny",
+        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part${refusal.again}.`,
       };
     }
     // What the person is offered is the redacted copy; what the engine is
@@ -1006,7 +1052,10 @@ function decisionOf(
       return {
         behavior: "deny",
         message: answer.message ?? CANCELLED[answer.reason],
-        ...(answer.reason === "park" ? { interrupt: true } : {}),
+        // The host ends the turn with these two.
+        ...(answer.reason === "park" || answer.reason === "expired"
+          ? { interrupt: true }
+          : {}),
       };
   }
 }

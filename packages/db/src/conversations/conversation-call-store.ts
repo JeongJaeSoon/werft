@@ -31,7 +31,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
-  workspaceStopHolds,
+  agentWorkspaceStopHolds,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -65,12 +65,15 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
   heardListen,
+  openSlackRequestMark,
   recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { budgetWaitHasSeatIn } from "./budget-waits.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { topicHiddenNow } from "./hidden-conversations.ts";
 
 const CALL_LIMITS = {
   values: CONVERSATION_CALL_LIMIT_VALUES,
@@ -86,16 +89,20 @@ function issueIn(
   input: ConversationCallIssueInput,
 ): Promise<ConversationCallIssue> {
   return db.transaction(async (tx): Promise<ConversationCallIssue> => {
-    // Two issues of one key and attempt take it in turn, so the later one
-    // reads the earlier one's row below whatever its account holds.
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_key'), hashtext(${`${input.agentId}:${input.callKey}:${input.attempt}`}))`,
-    );
+    if (input.conversationId !== null) {
+      // Two issues of one key and attempt take it in turn, so the later one
+      // reads the earlier one's row below whatever its account holds.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('conversation_call_key'), hashtext(${`${input.agentId}:${input.callKey}:${input.attempt}`}))`,
+      );
+    }
     await lockBudgetCall(tx, input.callId);
-    // Before the conversation's checks: a replay is one even once the
-    // buffer has dropped the topic its call named.
-    const [taken] = await conversationCallOfKeyIn(tx, input);
-    if (taken) return { outcome: "already_issued" };
+    if (input.conversationId !== null) {
+      // Before the conversation's checks: a replay is one even once the
+      // buffer has dropped the topic its call named.
+      const [taken] = await conversationCallOfKeyIn(tx, input);
+      if (taken) return { outcome: "already_issued" };
+    }
     const [agent] = await tx
       .select({ id: agents.id })
       .from(agents)
@@ -108,43 +115,46 @@ function issueIn(
       )
       .limit(1);
     if (!agent) return { outcome: "unknown_agent" };
-    const [conversation] = await tx
-      .select({ kind: conversations.kind })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.id, input.conversationId),
-          eq(conversations.agentId, input.agentId),
-          eq(conversations.workspaceId, input.workspaceId),
-        ),
-      );
-    if (!conversation) return { outcome: "unknown_conversation" };
-    if (input.topicId !== null) {
-      const [topic] = await tx
-        .select({ id: conversationTopics.id })
-        .from(conversationTopics)
+    const requesterUserId = requesterUserOf(input.root);
+    // One of no conversation is under no limit of a channel or a topic.
+    if (input.conversationId !== null) {
+      const [conversation] = await tx
+        .select({ kind: conversations.kind })
+        .from(conversations)
         .where(
           and(
-            eq(conversationTopics.id, input.topicId),
-            eq(conversationTopics.conversationId, input.conversationId),
+            eq(conversations.id, input.conversationId),
+            eq(conversations.agentId, input.agentId),
+            eq(conversations.workspaceId, input.workspaceId),
           ),
-        )
-        .for("key share");
-      if (!topic) return { outcome: "unknown_conversation" };
+        );
+      if (!conversation) return { outcome: "unknown_conversation" };
+      if (input.topicId !== null) {
+        const [topic] = await tx
+          .select({ id: conversationTopics.id })
+          .from(conversationTopics)
+          .where(
+            and(
+              eq(conversationTopics.id, input.topicId),
+              eq(conversationTopics.conversationId, input.conversationId),
+            ),
+          )
+          .for("key share");
+        if (!topic) return { outcome: "unknown_conversation" };
+      }
+      const limited = await holdConversationCallLimitsIn(
+        tx,
+        {
+          agentId: input.agentId,
+          conversationId: input.conversationId,
+          conversationKind: conversation.kind,
+          topicId: input.topicId,
+          callClass: input.callClass,
+        },
+        CALL_LIMITS,
+      );
+      if (limited) return limited;
     }
-    const requesterUserId = requesterUserOf(input.root);
-    const limited = await holdConversationCallLimitsIn(
-      tx,
-      {
-        agentId: input.agentId,
-        conversationId: input.conversationId,
-        conversationKind: conversation.kind,
-        topicId: input.topicId,
-        callClass: input.callClass,
-      },
-      CALL_LIMITS,
-    );
-    if (limited) return limited;
     const choice = chooseBudgetAccount(input.root, agent.id);
     const judge = unknownPriceJudgeIn(tx, {
       agentId: input.agentId,
@@ -220,24 +230,18 @@ function issueIn(
  * emergency stop of the agent holds, read under that share: the stop writes
  * the row, so it waits for a turn written first and ends it, and a turn
  * after it reads the stop here. One of the agent's whole workspace is read
- * the same way, under a share of the workspace's row, taken after the
+ * the same way, under a share of the workspace's row, taken before the
  * agent's.
  */
 export async function shareAgentRow(tx: Database, agentId: string) {
+  const workspaceStopped = await agentWorkspaceStopHolds(tx, agentId);
   const [agent] = await tx
-    .select({
-      stoppedAt: agents.emergencyStoppedAt,
-      workspaceId: agents.workspaceId,
-    })
+    .select({ stoppedAt: agents.emergencyStoppedAt })
     .from(agents)
     .where(eq(agents.id, agentId))
     .for("share");
   if (agent == null) return { stopped: false };
-  return {
-    stopped:
-      agent.stoppedAt !== null ||
-      (await workspaceStopHolds(tx, agent.workspaceId, "share")),
-  };
+  return { stopped: agent.stoppedAt !== null || workspaceStopped };
 }
 
 /** Takes back a mention's turn whose message another turn engaged first. */
@@ -254,8 +258,8 @@ const dmOffIn = (conversationId: string) =>
 
 /**
  * Why a turn cannot be written in its scope, or null when it can: the agent,
- * its conversation, and the topic, held so the buffer does not drop it
- * before the turn holds it.
+ * its conversation, and the topic, held so that the buffer does not drop it,
+ * nor a hide miss the turn, before the turn holds it.
  */
 export async function turnScopeIn(
   tx: Database,
@@ -320,7 +324,10 @@ export async function turnScopeIn(
     )
     .for("key share");
   if (!topic) return { outcome: "unknown_conversation" };
-  return null;
+  // Nothing starts in one an admin hid, nor says why.
+  return (await topicHiddenNow(tx, input.topicId))
+    ? { outcome: "channel_stopped" }
+    : null;
 }
 
 /** Raises what each request of a turn may carry, and so what each reserves. */
@@ -504,6 +511,7 @@ export function createPostgresConversationCalls(
           if (input.retryOf !== undefined) {
             const [agent] = await tx
               .select({
+                status: agents.status,
                 rollout: agents.conversationRollout,
                 dmOff: dmOffIn(input.conversationId),
               })
@@ -514,6 +522,8 @@ export function createPostgresConversationCalls(
             // a rollout off: let go, nothing said.
             if (agent?.rollout !== "on" || agent.dmOff)
               return { outcome: "rollout_off" as const };
+            if (agent.status !== "active")
+              return { outcome: "agent_inactive" as const };
             // The try it follows must still be ended as its pass read it,
             // read after the binding's lock, so after any stop: one a stop
             // ended (the channel on again since, or the binding above would
@@ -591,6 +601,15 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw mentionEngaged.abort();
+          if (input.retryOf === undefined) {
+            await openSlackRequestMark(tx, {
+              workspaceId: input.workspaceId,
+              agentId: input.agentId,
+              teamId: message.teamId,
+              channelId: message.channelId,
+              askTs: message.ts,
+            });
+          }
           // The posts released with the mention, its one turn's too: a mention
           // among them is engaged by it, so its other event finds it taken. As
           // a reply: the turn's mention, which its readers take it by, stays
@@ -821,13 +840,23 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx): Promise<ConversationUnsolicitedTurnIssue> => {
-          // Before the scope: a record of `shadow` kept no topic for a turn.
+          // Before the scope: a record of `shadow`, or of a post overheard on
+          // the agent's first day, kept no topic for a turn.
           const { stopped } = await shareAgentRow(tx, input.agentId);
           const [before] = await tx
-            .select({ rollout: agents.conversationRollout })
+            .select({
+              rollout: agents.conversationRollout,
+              onlyListened: sql<boolean>`${agents.conversationShadowSince} IS NOT NULL
+                AND EXISTS (SELECT 1 FROM conversation_judgments j
+                  WHERE j.id = ${input.judgmentId}::uuid
+                    AND j.grade = 'buffer_m1')`,
+            })
             .from(agents)
             .where(eq(agents.id, input.agentId));
-          if (before !== undefined && before.rollout !== "on") {
+          if (
+            before !== undefined &&
+            (before.rollout !== "on" || before.onlyListened)
+          ) {
             return { outcome: "rollout_off" };
           }
           const refused = await turnScopeIn(tx, input);
@@ -980,6 +1009,7 @@ export function createPostgresConversationCalls(
               maxRequestBytes: p.maxRequestBytes,
               callKey: p.callKey,
               calls: p.calls,
+              waiting: p.budgetWaiting,
               expiresAt: p.expiresAt,
               workspaceId: t.workspaceId,
               agentId: t.agentId,
@@ -1037,7 +1067,12 @@ export function createPostgresConversationCalls(
           ) {
             await tx
               .update(p)
-              .set({ refusal: "turn_limit", waitedOnProvider: false })
+              .set({
+                refusal: "turn_limit",
+                refusedBudgetHeld: null,
+                budgetWaiting: null,
+                waitedOnProvider: false,
+              })
               .where(eq(p.turnId, permit.turnId));
             return { outcome: "turn_limited", turnId: permit.turnId };
           }
@@ -1055,6 +1090,8 @@ export function createPostgresConversationCalls(
             unknownPriceToo: boolean | null = null,
             refusedReserveCostUsd: number | null = null,
             refusedBudgetLeftUsd: number | null = null,
+            refusedBudgetHeld: true | null = null,
+            budgetWaiting: true | null = null,
           ) =>
             tx
               .update(p)
@@ -1064,6 +1101,8 @@ export function createPostgresConversationCalls(
                 unknownPriceToo,
                 refusedReserveCostUsd,
                 refusedBudgetLeftUsd,
+                refusedBudgetHeld,
+                budgetWaiting,
               })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
@@ -1114,22 +1153,45 @@ export function createPostgresConversationCalls(
             // what an older image reads and its CHECK holds. What refused
             // it goes beside, for the thread's notice and the turn list.
             const short =
-              reserved.limitBy?.reason === "reserve" ? reserved.limitBy : null;
-            await refuse(
-              "budget",
-              reserved.limitBy?.reason === "zero"
-                ? "budget_zero"
-                : (reserved.by ?? "budget"),
-              reserved.alsoBy === "unknown_price_tokens",
-              short?.reserveCostUsd,
-              short?.leftUsd,
-            );
+              reserved.limitBy?.reason === "reserve" ||
+              reserved.limitBy?.reason === "held"
+                ? reserved.limitBy
+                : null;
+            const heldByOthers = short?.reason === "held";
+            const waits =
+              input.waitsForBudget === true &&
+              heldByOthers &&
+              reserved.alsoBy === undefined &&
+              // One that waits already keeps its seat.
+              (permit.waiting === true ||
+                (await budgetWaitHasSeatIn(tx, permit, now)));
+            // Kept from the first wait on, so that a turn whose time runs
+            // out while its call waits ends on it too; a wait's later asks
+            // write nothing more.
+            if (!waits || permit.waiting !== true) {
+              await refuse(
+                "budget",
+                reserved.limitBy?.reason === "zero"
+                  ? "budget_zero"
+                  : (reserved.by ?? "budget"),
+                reserved.alsoBy === "unknown_price_tokens",
+                short?.reserveCostUsd,
+                short?.leftUsd,
+                heldByOthers ? true : null,
+                waits ? true : null,
+              );
+            }
+            if (waits) return { outcome: "budget_held", turnId: permit.turnId };
             return {
               outcome: "refused",
               turnId: permit.turnId,
               rootKind: choice.rootKind,
               accountId: reserved.accountId,
               by: reserved.by ?? "budget",
+              ...(heldByOthers ? { held: true as const } : {}),
+              ...(reserved.amounts === undefined
+                ? {}
+                : { amounts: reserved.amounts }),
             };
           }
           if (reserved.outcome !== "reserved") {
@@ -1172,7 +1234,22 @@ export function createPostgresConversationCalls(
           // The call goes to its provider: the turn waits on it no longer.
           await tx
             .update(p)
-            .set({ calls: permit.calls + 1, waitedOnProvider: false })
+            .set({
+              calls: permit.calls + 1,
+              waitedOnProvider: false,
+              // Its wait for the budget is over: the turn did not end on it.
+              ...(permit.waiting === true
+                ? {
+                    budgetWaiting: null,
+                    refusal: null,
+                    refusedBy: null,
+                    unknownPriceToo: null,
+                    refusedReserveCostUsd: null,
+                    refusedBudgetLeftUsd: null,
+                    refusedBudgetHeld: null,
+                  }
+                : {}),
+            })
             .where(eq(p.turnId, permit.turnId));
           return { outcome: "ok", turnId: permit.turnId, ...row };
         },

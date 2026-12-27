@@ -212,7 +212,7 @@ function serviceWith(
     agents: {
       async get() {
         // No active release: the workspace's ceiling decides alone.
-        return { active_release: null } as unknown as AgentDetail;
+        return { active_settings: null } as unknown as AgentDetail;
       },
     },
     repositoryCeiling: async () => ceilingHeld,
@@ -1009,7 +1009,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       } as GitHubAppDirectory,
       agents: {
         async get() {
-          return { active_release: null } as unknown as AgentDetail;
+          return { active_settings: null } as unknown as AgentDetail;
         },
       },
       repositoryCeiling: async () => ceilingHeld,

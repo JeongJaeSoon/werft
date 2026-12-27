@@ -11,7 +11,6 @@ import * as schema from "./schema.ts";
 import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// By name: db:restack renumbers the migration and not this file.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_session_link_old_uniques"),

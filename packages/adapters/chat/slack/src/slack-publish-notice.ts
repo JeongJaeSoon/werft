@@ -30,7 +30,7 @@ type Copy = {
   publisher: string;
   team: string;
   howTitle: string;
-  how: (name: string) => string;
+  how: (name: string, emoji: boolean) => string;
   copyTitle: string;
   copyText: (name: string, summary: string | null) => string;
 };
@@ -42,8 +42,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     publisher: "게시한 사람",
     team: "담당 팀",
     howTitle: "부르는 법",
-    how: (name) =>
-      `채널에서 멘션하면(@${name}) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.`,
+    how: (name, emoji) =>
+      `채널에서 멘션하${emoji ? `거나(@${name}) 글에 🤖를 붙이면` : `면(@${name})`} 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.`,
     copyTitle: "공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)",
     copyText: (name, summary) =>
       `${name} 에이전트가 게시됐습니다.${summary === null ? "" : ` ${summary}`}\n쓰려면 채널에서 @${name} 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.`,
@@ -54,8 +54,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     publisher: "Published by",
     team: "Responsible team",
     howTitle: "How to reach it",
-    how: (name) =>
-      `Mention it in a channel (@${name}) and it answers in a thread. With direct messages on, open the app and message it there too. The first time you open the app, its Home tab shows an introduction.`,
+    how: (name, emoji) =>
+      `Mention it in a channel (@${name})${emoji ? " or put 🤖 on a message" : ""} and it answers in a thread. With direct messages on, open the app and message it there too. The first time you open the app, its Home tab shows an introduction.`,
     copyTitle:
       "Introduction to paste into an announcement (use the code block's copy button)",
     copyText: (name, summary) =>
@@ -67,8 +67,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
     publisher: "公開した人",
     team: "担当チーム",
     howTitle: "呼び方",
-    how: (name) =>
-      `チャンネルでメンションすると（@${name}）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。`,
+    how: (name, emoji) =>
+      `チャンネルでメンションする${emoji ? `か（@${name}）、投稿に🤖を付ける` : ""}と${emoji ? "" : `（@${name}）`}、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。`,
     copyTitle:
       "お知らせに貼る紹介文（コードブロックのコピーボタンでコピーできます）",
     copyText: (name, summary) =>
@@ -97,7 +97,7 @@ const inCode = (value: string) => escapeMrkdwn(value.replaceAll("`", "'"));
 export function publishCardParts(
   target: Pick<
     PublishNoticeTarget,
-    "agentName" | "agentSummary" | "teamName" | "locale"
+    "agentName" | "agentSummary" | "emoji" | "teamName" | "locale"
   >,
   audience: "channel" | "publisher",
   publisherName: string | null,
@@ -132,7 +132,7 @@ export function publishCardParts(
         type: "section",
         text: {
           type: "mrkdwn",
-          text: `*${copy.howTitle}*\n${say(copy.how(name), 600)}`,
+          text: `*${copy.howTitle}*\n${say(copy.how(name, target.emoji), 600)}`,
         },
       },
       {
@@ -151,7 +151,7 @@ export function publishCardParts(
 function card(
   target: Pick<
     PublishNoticeTarget,
-    "agentName" | "agentSummary" | "teamName" | "locale"
+    "agentName" | "agentSummary" | "emoji" | "teamName" | "locale"
   >,
   audience: "channel" | "publisher",
   publisherName: string | null,
@@ -172,7 +172,12 @@ function card(
 export function publishNoticeBody(
   target: Pick<
     PublishNoticeTarget,
-    "agentName" | "agentSummary" | "publisherName" | "teamName" | "locale"
+    | "agentName"
+    | "agentSummary"
+    | "emoji"
+    | "publisherName"
+    | "teamName"
+    | "locale"
   >,
 ) {
   return card(target, "channel", target.publisherName);

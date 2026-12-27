@@ -1,5 +1,6 @@
 import {
   type ConversationRouteEffect,
+  isChannelThread,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -9,7 +10,6 @@ import type {
   ConversationRouteStore,
   ConversationRouteTask,
   ConversationRouteTaskThread,
-  ConversationTurnSurfaceSubject,
   PendingConversationRoute,
   SecretKey,
   StoredSourceSet,
@@ -18,10 +18,14 @@ import { asWerftNotice } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import {
+  type AskRow,
   adoptSessionParent,
+  askOfTurn,
+  askSubjectOf,
   handOffClosing,
-  keptTurnRequest,
+  keptTurnWords,
   lockedDeletedSource,
+  lockedTopicHidden,
   recordRouteEffect,
   releaseKeptTurnRequest,
   standaloneTaskOf,
@@ -50,8 +54,10 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
+import { emojiAboutTs } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -111,8 +117,12 @@ async function openTaskThread(
   executor: Database,
   route: PendingConversationRoute,
   hold = false,
-): Promise<(ConversationRouteTaskThread & { openedByTs: string }) | null> {
+): Promise<Omit<
+  Extract<ConversationRouteTask, { kind: "linked" }>,
+  "kind"
+> | null> {
   const [task] = await openSessionOfConversation<{
+    link_id: string;
     channel_id: string;
     thread_id: string;
     opened_by_ts: string;
@@ -124,7 +134,9 @@ async function openTaskThread(
       conversationId: route.conversationId,
     },
     {
-      columns: columns(sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`),
+      columns: columns(
+        sql`sl.id AS link_id, sl.channel_id, sl.thread_id, sl.opened_by_ts`,
+      ),
       join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
@@ -136,6 +148,7 @@ async function openTaskThread(
   return task === undefined
     ? null
     : {
+        linkId: task.link_id,
         channelId: task.channel_id,
         threadTs: task.thread_id,
         openedByTs: task.opened_by_ts,
@@ -231,31 +244,29 @@ export function createPostgresConversationRoutes(
 ): ConversationRouteStore {
   return {
     async pending(turnId) {
-      const [turn] = rowsOf<{
-        workspace_id: string;
-        agent_id: string;
-        conversation_id: string;
-        topic_id: string | null;
-        requester_kind: string;
-        requester_id: string;
-        routed_session_id: string | null;
-        slack_subject: ConversationTurnSurfaceSubject | null;
-        sources: StoredSourceSet | null;
-        trace_context: string | null;
-        installation_id: string | null;
-        slack_app_id: string | null;
-        conversation_kind: string;
-        person_user_id: string | null;
-        dm_binding_id: string | null;
-        thread_ts: string | null;
-        team_id: string | null;
-        channel_id: string | null;
-        ts: string | null;
-      }>(
+      const [turn] = rowsOf<
+        AskRow & {
+          workspace_id: string;
+          agent_id: string;
+          conversation_id: string;
+          topic_id: string | null;
+          routed_session_id: string | null;
+          sources: StoredSourceSet | null;
+          trace_context: string | null;
+          installation_id: string | null;
+          slack_app_id: string | null;
+          conversation_kind: string;
+          person_user_id: string | null;
+          dm_binding_id: string | null;
+          thread_ts: string | null;
+          stopped: boolean;
+          about_ts: string | null;
+        }
+      >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
-            t.requester_kind, t.requester_id, t.routed_session_id,
-            t.slack_subject, t.sources, t.trace_context,
+            t.routed_session_id, t.sources, t.trace_context,
+            t.given_up_at IS NOT NULL AS stopped,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -270,13 +281,12 @@ export function createPostgresConversationRoutes(
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             tp.slack_thread_ts AS thread_ts,
-            e.team_id, e.channel_id, e.ts
+            e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversations c ON c.id = t.conversation_id
           JOIN conversation_topics tp ON tp.id = t.topic_id
-          -- A person's mention alone hands work on (G2).
-          JOIN conversation_engagements e ON e.conversation_turn_id = t.id
-            AND e.kind = 'mention'
+          -- A person's ask alone hands work on.
+          JOIN LATERAL ${askOfTurn()} e ON true
           WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
             AND t.state = 'decided' AND t.decision = 'route_to_task'
             AND t.task_effect IS NULL`),
@@ -286,11 +296,7 @@ export function createPostgresConversationRoutes(
         turn.routed_session_id === null ||
         turn.topic_id === null ||
         turn.installation_id === null ||
-        turn.team_id === null ||
-        turn.channel_id === null ||
-        turn.ts === null ||
-        !turn.thread_ts ||
-        turn.requester_kind !== "user"
+        !turn.thread_ts
       ) {
         return null;
       }
@@ -308,9 +314,11 @@ export function createPostgresConversationRoutes(
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
+          aboutTs: turn.about_ts,
         },
-        requesterUserId: turn.requester_id,
-        subject: turn.slack_subject,
+        wokenBy: turn.woken_by,
+        requesterUserId: turn.person_id,
+        subject: askSubjectOf(turn, turn.installation_id),
         sources: turn.sources,
         dm:
           turn.conversation_kind === "dm" && turn.person_user_id !== null
@@ -320,6 +328,7 @@ export function createPostgresConversationRoutes(
               }
             : null,
         traceContext: turn.trace_context,
+        stopped: turn.stopped,
       } as PendingConversationRoute;
     },
 
@@ -338,11 +347,12 @@ export function createPostgresConversationRoutes(
             sessionId: null,
             sources: route.sources,
             throughTurn: null,
-          })) !== null,
+          })) !== null || (await lockedTopicHidden(tx, route.topicId)),
       );
     },
 
-    requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
+    requestText: async (turnId) =>
+      (await keptTurnWords(db, secretKey, turnId))?.text ?? null,
 
     async openTask(route): Promise<ConversationRouteTask | null> {
       const linked = await openTaskThread(db, route);
@@ -468,25 +478,37 @@ export function createPostgresConversationRoutes(
         if (effect !== "routed" && dmPersonOf(route) !== null) {
           await dropOwnBind(tx, route);
         }
-        const written = await recordRouteEffect(
+        // Closed since its input went in (a stop before its first turn,
+        // say): the effect stands, but no thread is pointed at it. The
+        // session before the turn, as an emergency stop takes the two.
+        const task =
+          mirror === null ? null : await openTaskThread(tx, route, true);
+        const [written] = await recordRouteEffect(
           tx,
           route.turnId,
           effect,
           handedInput(route),
         );
         await releaseKeptTurnRequest(tx, route.turnId);
-        if (written.length === 0) return false;
+        if (written === undefined) return false;
+        const stopped = stoppedTaskLine(effect, written.stopped_by);
+        const told = stopped ?? line;
         const { thread } = route;
         if (thread.appId === null) return true;
+        if (
+          stopped !== null &&
+          !(await threadOwedStopLine(tx, route.turnId, {
+            ...thread,
+            agentId: route.agentId,
+          }))
+        ) {
+          return true;
+        }
         let post: {
           text: SlackNoticeMessage;
           dedupeKey: string;
           link?: string;
         };
-        // Closed since its input went in (a stop before its first turn,
-        // say): the effect stands, but no thread is pointed at it.
-        const task =
-          mirror === null ? null : await openTaskThread(tx, route, true);
         if (task !== null) {
           const pointed = await pointThreadMirror(tx, {
             workspaceId: route.workspaceId,
@@ -498,14 +520,16 @@ export function createPostgresConversationRoutes(
           });
           if (pointed === null) return true;
           post = {
-            text: "routeMirror",
+            text: isChannelThread(task.threadTs)
+              ? "codeChannelRouted"
+              : "routeMirror",
             dedupeKey: taskMirrorDedupeKey(pointed),
             link: slackMessageUrl(task.channelId, task.threadTs),
           };
-        } else if (line !== null) {
+        } else if (told !== null) {
           // One line per turn, as its answer would be.
           post = {
-            text: line,
+            text: told,
             dedupeKey: conversationReplyDedupeKey(route.turnId),
           };
         } else {
@@ -517,7 +541,8 @@ export function createPostgresConversationRoutes(
           agentId: route.agentId,
           appId: thread.appId,
           installationId: thread.installationId,
-          kind: "conversation_reply",
+          kind:
+            stopped === null ? "conversation_reply" : "emergency_stop_notice",
           channelId: thread.channelId,
           threadTs: thread.threadTs,
           surfaceUserId: null,
@@ -530,8 +555,10 @@ export function createPostgresConversationRoutes(
           }),
           dedupeKey: post.dedupeKey,
           // The turn's whole set: a delete of any of it stops the line.
-          sources: route.sources,
-          conversationTurnId: route.turnId,
+          sources: stopped === null ? route.sources : null,
+          // The stop's line is the server's own: a given-up turn's rows are
+          // not sent.
+          conversationTurnId: stopped === null ? route.turnId : null,
         });
         return true;
       });

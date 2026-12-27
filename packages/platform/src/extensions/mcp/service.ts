@@ -190,14 +190,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     return { principal: caller, actorUserId: userId };
   }
 
-  async function existing(caller: Caller, serverId: string) {
-    const record = await store.get(caller.ownerId, serverId);
+  async function existing(
+    caller: Caller,
+    serverId: string,
+    subject?: WorkspaceMcpSubject,
+  ) {
+    const record = await store.get(caller.ownerId, serverId, subject);
     if (record === null) throw NOT_FOUND();
     return record;
   }
 
-  async function existingChecked(caller: Caller, serverId: string) {
-    const record = await existing(caller, serverId);
+  async function existingChecked(...of: Parameters<typeof existing>) {
+    const record = await existing(...of);
     if (record.network === "unchecked") throw UNCHECKED();
     return record;
   }
@@ -323,20 +327,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   }
 
   /**
-   * Reads the tool list with the stored credential; a failure, or a
-   * connection that changed meanwhile, leaves the list as it was.
+   * Reads the tool list with the subject's stored credential, for that
+   * subject's list; a failure, or a connection that changed meanwhile,
+   * leaves the list as it was.
    */
   async function readTools(
     record: WorkspaceMcpServerRecord,
-    check: ManagerCheck,
+    { check, subject }: { check: ManagerCheck | null } & Omit<Writer, "check">,
   ): Promise<WorkspaceMcpServerRecord> {
     let credential: WorkspaceMcpCredential | null;
     try {
-      credential = await credentialFor(
-        record.workspaceId,
-        record.id,
-        WORKSPACE_MCP_WORKSPACE,
-      );
+      credential = await credentialFor(record.workspaceId, record.id, subject);
     } catch (error) {
       if (error instanceof WorkspaceMcpRemoteError) return record;
       throw error;
@@ -351,7 +352,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         now,
       });
       const saved = await store.saveTools({
-        ...check,
+        check,
+        subject,
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
@@ -375,7 +377,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     check: ManagerCheck,
   ): Promise<WorkspaceMcpServerRecord> {
     try {
-      return await readTools(record, check);
+      return await readTools(record, {
+        check,
+        subject: WORKSPACE_MCP_WORKSPACE,
+      });
     } catch (error) {
       await store
         .delete({
@@ -704,7 +709,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (result.outcome !== "saved") throw notDone(result.outcome);
       // The OAuth sign-in the token replaced, after the commit.
       await revokeDropped([result.revocation], result.record);
-      return view(await readTools(result.record, check));
+      return view(
+        await readTools(result.record, {
+          check,
+          subject: WORKSPACE_MCP_WORKSPACE,
+        }),
+      );
     },
 
     async putOAuthClient(
@@ -1098,14 +1108,14 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
     },
 
-    async refreshTools(
+    async readAgain(
       caller: Caller,
       serverId: string,
-    ): Promise<WorkspaceMcpServer> {
-      const check = await manager(caller);
-      const record = await existingChecked(caller, serverId);
+      { check, subject }: Writer,
+    ): Promise<WorkspaceMcpServerRecord> {
+      const record = await existingChecked(caller, serverId, subject);
       const credential = await remoteCall(() =>
-        credentialFor(record.workspaceId, record.id, WORKSPACE_MCP_WORKSPACE),
+        credentialFor(record.workspaceId, record.id, subject),
       );
       if (credential === null) {
         throw new SessionServiceError(
@@ -1125,7 +1135,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         }),
       );
       const saved = await store.saveTools({
-        ...check,
+        check,
+        subject,
         workspaceId: record.workspaceId,
         serverId: record.id,
         generation: record.connection.generation,
@@ -1134,18 +1145,46 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      return view(saved.record);
+      return saved.record;
     },
   };
-  // Saving a token, signing in and disconnecting are the same steps for
-  // every subject; only who may take them differs (the Writer), so they are
-  // not called from outside.
-  const { saveToken, startSignIn, finishSignIn, cut, ...service } = all;
+  // Saving a token, signing in, reading the tools and disconnecting are the
+  // same steps for every subject; only who may take them differs (the
+  // Writer), so they are not called from outside.
+  const { saveToken, startSignIn, finishSignIn, readAgain, cut, ...service } =
+    all;
   const personal = personalMcpConnectionViewOf;
   const takesPersonal = (record: WorkspaceMcpServerRecord) =>
     record.network !== "unchecked" &&
     record.acceptedAuthKinds.length > 0 &&
     record.connectionLayers.includes("user");
+
+  /**
+   * The caller, for a server some agent they may use has on: without one it
+   * is no server to them, unless they connected it while there was one, and
+   * then theirs is only to disconnect.
+   */
+  async function personalWriter(
+    caller: Caller,
+    serverId: string,
+    disconnects = false,
+  ): Promise<Writer> {
+    const writer = await selfWriter(caller);
+    const { ownerId } = caller;
+    const { actorUserId } = writer.check;
+    if ((await store.serversOnForPerson(ownerId, actorUserId)).has(serverId)) {
+      return writer;
+    }
+    const record = await store.get(ownerId, serverId, writer.subject);
+    if (record === null || record.connection.state === "none") {
+      throw NOT_FOUND();
+    }
+    if (disconnects) return writer;
+    throw refused(
+      "no_agent",
+      "No agent you can use has this server on: your connection can only be disconnected",
+    );
+  }
 
   return {
     ...service,
@@ -1169,7 +1208,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         body,
         writer,
       );
-      return view(toolsRead ? record : await readTools(record, writer.check));
+      return view(toolsRead ? record : await readTools(record, writer));
     },
 
     async disconnect(
@@ -1180,28 +1219,63 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       return { server: view(cutOff.record), revoked: cutOff.revoked };
     },
 
-    /** The workspace's servers that take a person's connection, with the caller's own. */
-    async listPersonal(caller: Caller): Promise<PersonalMcpConnectionList> {
-      const { subject } = await selfWriter(caller, false);
-      const records = await store.list(caller.ownerId, subject);
-      return { items: records.filter(takesPersonal).map(personal) };
+    async refreshTools(
+      caller: Caller,
+      serverId: string,
+    ): Promise<WorkspaceMcpServer> {
+      const writer = await workspaceWriter(caller);
+      return view(await readAgain(caller, serverId, writer));
     },
 
-    /** The caller's own static token for a server that takes one; the server's tools are not read. */
+    /**
+     * The servers the caller may connect their own account to, and each they
+     * connected already, whether or not it can be used now.
+     */
+    async listPersonal(caller: Caller): Promise<PersonalMcpConnectionList> {
+      const { check, subject } = await selfWriter(caller, false);
+      const { ownerId } = caller;
+      const records = await store.list(ownerId, subject);
+      const on = await store.serversOnForPerson(ownerId, check.actorUserId);
+      return {
+        items: records.flatMap((record) => {
+          const unusable = !takesPersonal(record)
+            ? "layer_off"
+            : on.has(record.id)
+              ? null
+              : "no_agent";
+          return unusable === null || record.connection.state !== "none"
+            ? [personal(record, unusable)]
+            : [];
+        }),
+      };
+    },
+
+    /** The caller's own static token for a server that takes one. */
     async putPersonalBearerToken(
       caller: Caller,
       serverId: string,
       body: PutWorkspaceMcpBearerTokenRequest,
     ): Promise<PersonalMcpConnection> {
-      const writer = await selfWriter(caller);
-      return personal(await saveToken(caller, serverId, body, writer));
+      const writer = await personalWriter(caller, serverId);
+      const saved = await saveToken(caller, serverId, body, writer);
+      return personal(await readTools(saved, writer));
+    },
+
+    /** Reads the server's tools again with the caller's own connection. */
+    async refreshPersonalTools(
+      caller: Caller,
+      serverId: string,
+    ): Promise<PersonalMcpConnection> {
+      const writer = await personalWriter(caller, serverId);
+      return personal(await readAgain(caller, serverId, writer));
     },
 
     async startPersonalOAuth(
       caller: Caller,
       serverId: string,
     ): Promise<StartWorkspaceMcpOAuthResponse> {
-      return startSignIn(caller, serverId, await selfWriter(caller));
+      const writer = await personalWriter(caller, serverId);
+      return startSignIn(caller, serverId, writer);
     },
 
     async completePersonalOAuth(
@@ -1209,20 +1283,21 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<PersonalMcpConnection> {
-      const writer = await selfWriter(caller);
+      const writer = await personalWriter(caller, serverId);
       const { record } = await finishSignIn(caller, serverId, body, writer);
-      return personal(record);
+      return personal(await readTools(record, writer));
     },
 
     async disconnectPersonal(
       caller: Caller,
       serverId: string,
     ): Promise<DisconnectPersonalMcpConnectionResponse> {
-      const cutOff = await cut(caller, serverId, await selfWriter(caller));
+      const writer = await personalWriter(caller, serverId, true);
+      const cutOff = await cut(caller, serverId, writer);
       return { connection: personal(cutOff.record), revoked: cutOff.revoked };
     },
 
-    /** The agent's own static token for a `bearer` server; the server's tools are not read. */
+    /** The agent's own static token for a `bearer` server. */
     async putAgentBearerToken(
       caller: Caller,
       agentId: string,
@@ -1230,7 +1305,42 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: PutWorkspaceMcpBearerTokenRequest,
     ): Promise<void> {
       const writer = await agentWriter(caller, agentId);
-      await saveToken(caller, serverId, body, writer);
+      await readTools(await saveToken(caller, serverId, body, writer), writer);
+    },
+
+    /** Reads the server's tools again with the agent's own connection. */
+    async refreshAgentTools(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+    ): Promise<void> {
+      await readAgain(caller, serverId, await agentWriter(caller, agentId));
+    },
+
+    /**
+     * Reads the tools of every agent's connection that has no list since it
+     * was made: one from before lists were kept, or whose read then failed.
+     * One that fails again is left for its manager to read. Until its list is
+     * read an agent's account offers no tools, so a start need not wait for
+     * this: it never rejects.
+     */
+    async readUnreadAgentTools(): Promise<void> {
+      try {
+        for (const {
+          workspaceId,
+          serverId,
+          agentId,
+        } of await store.agentListsUnread()) {
+          const subject = { kind: "agent", agentId } as const;
+          const record = await store.get(workspaceId, serverId, subject);
+          if (record !== null)
+            await readTools(record, { check: null, subject });
+        }
+      } catch (error) {
+        deps.logger?.warn("Agents' MCP tool lists could not be read", {
+          error_name: error instanceof Error ? error.name : typeof error,
+        });
+      }
     },
 
     async startAgentOAuth(
@@ -1248,7 +1358,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<void> {
       const writer = await agentWriter(caller, agentId);
-      await finishSignIn(caller, serverId, body, writer);
+      const { record } = await finishSignIn(caller, serverId, body, writer);
+      await readTools(record, writer);
     },
 
     /** Whether the token was revoked at the server, as `disconnect` answers it. */

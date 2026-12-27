@@ -50,6 +50,10 @@ export function fakeConversationTools(): FakeConversationTools {
         });
         return tools.decide(decision);
       },
+      followUpTool: async () => ({ outcome: "none_set" }),
+      waitTool: async () => ({ outcome: "none_set" }),
+      scheduledWorkTool: async () => ({ outcome: "stopped" }),
+      handoffTool: async () => ({ outcome: "turn_not_held" }),
     }),
     {
       answer: (tool: ReadToolName): ReadAnswer => ({

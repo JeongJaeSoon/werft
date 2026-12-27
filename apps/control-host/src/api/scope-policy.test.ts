@@ -4,7 +4,8 @@ import type {
   IdentityStore,
   InterruptService,
   PendingRequestService,
-  PushRequestService,
+  PullRequestService,
+  SessionPushList,
   SessionService,
 } from "@werft-ai/platform";
 import { createApiApp } from "./app.ts";
@@ -13,7 +14,7 @@ import { hashApiKey } from "./keys.ts";
 import { API_ROUTE_SCOPES, type ApiOperationId } from "./openapi.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerAuthRoutes } from "./routes/access-control/auth.ts";
-import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
+import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
@@ -72,7 +73,10 @@ function appWithKey(
       registerSessionRoutes(router, sessions);
       registerReceiptRoutes(router, sessions);
       registerPendingRoutes(router, recorder<PendingRequestService>(calls));
-      registerPushRequestRoutes(router, recorder<PushRequestService>(calls));
+      const pulls = recorder<PullRequestService & { pushes: SessionPushList }>(
+        calls,
+      );
+      registerPullRequestRoutes(router, pulls, pulls.pushes);
       registerInterruptRoutes(router, recorder<InterruptService>(calls));
       registerPauseRoutes(router, sessions);
       registerCloseRoutes(router, sessions);
@@ -88,7 +92,7 @@ function concrete(path: string): string {
   return path
     .replace("{id}", path.startsWith("/v1/receipts") ? RECEIPT : SESSION)
     .replace("{turn_id}", TURN)
-    .replace("{push_request_id}", SESSION);
+    .replace("{number}", "7");
 }
 
 // The scope check is the first refusal only for a key that may call the

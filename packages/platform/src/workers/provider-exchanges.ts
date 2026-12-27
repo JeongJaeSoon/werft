@@ -4,7 +4,10 @@ import type {
   ProviderExchangeInput,
   ProviderExchangeLedger,
 } from "../limits/index.ts";
-import { exchangeBudgetRefusal } from "./egress-refusals.ts";
+import {
+  exchangeBudgetRefusal,
+  refusedAmountFields,
+} from "./egress-refusals.ts";
 import { WorkerGatewayError } from "./worker-gateway.ts";
 
 type Logger = {
@@ -44,6 +47,8 @@ export type ProviderExchangeDeps = {
     budgetLeftUsd?: number;
     /** The agent has no budget at all. */
     budgetZero?: true;
+    /** Other calls held what the call needed until its wait ended. */
+    budgetHeld?: true;
   }) => Promise<string>;
   /**
    * Keeps an open one of the session's own limits refused on the session,
@@ -106,11 +111,15 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
       return cut.outcome;
     },
 
-    // The proxy calls upstream only on an open answered `open`.
+    // The proxy calls upstream only on an open answered `open`. One that
+    // `waitsForBudget` is told `held` while only other calls' holds are in
+    // its way: nothing is held or recorded, and it opens the same exchange
+    // again.
     async open(
       call: ProviderExchangeCall,
       title: boolean,
-    ): Promise<"created" | "open" | "settled" | "released"> {
+      waitsForBudget = false,
+    ): Promise<"created" | "open" | "settled" | "released" | "held"> {
       const chosen = await deps.budgetOf?.({
         exchangeId: call.exchangeId,
         sessionId: call.sessionId,
@@ -128,6 +137,7 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
         case "released":
           return opened.outcome;
         case "budget_exceeded": {
+          if (waitsForBudget && opened.budgetHeld) return "held";
           logger.info("Provider exchange refused for the budget", {
             session_id: call.sessionId,
             attempt_id: call.attemptId,
@@ -136,6 +146,8 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
             session_limit: opened.limit,
             budget_root_kind: budget?.rootKind,
             budget_account_id: opened.accountId ?? undefined,
+            ...(opened.budgetHeld ? { budget_reason: "held" } : {}),
+            ...refusedAmountFields(opened.amounts),
           });
           const refusal = exchangeBudgetRefusal(opened);
           if (refusal.keep === "session") {
@@ -177,6 +189,7 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
                 ? {}
                 : { budgetLeftUsd: refusal.budgetLeftUsd }),
               ...(refusal.budgetZero ? { budgetZero: true } : {}),
+              ...(refusal.budgetHeld ? { budgetHeld: true } : {}),
             })
             .then((result) =>
               logger.info("Budget account refusal kept", {

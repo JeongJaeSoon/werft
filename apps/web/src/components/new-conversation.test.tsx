@@ -12,7 +12,8 @@ const WORKSPACE_HINT =
   "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.";
 const TEAM_HINT =
   "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.";
-const PRIVATE_HINT = "나만 봅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.";
+const PRIVATE_HINT =
+  "나만 봅니다. 내가 연결한 MCP 서버는 내 계정으로 부릅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.";
 
 type Posted = { readonly headers: Headers; readonly body: unknown };
 
@@ -90,7 +91,7 @@ describe("who sees the session the dialog starts", () => {
     await user.type(text, "배포 상태를 알려 주세요{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]?.body).toEqual({
-      agent_release_id: agent.active_release_id,
+      agent_id: agent.id,
       message: "배포 상태를 알려 주세요",
       share_scope: "workspace",
       remember_share_scope: false,
@@ -191,9 +192,7 @@ describe("the new conversation dialog", () => {
     }
     await user.type(text, "요약{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
-    expect(
-      (posted()[0]?.body as { agent_release_id: string }).agent_release_id,
-    ).toBe(live.active_release_id as string);
+    expect((posted()[0]?.body as { agent_id: string }).agent_id).toBe(live.id);
   });
 
   test("the dialog focuses the agent search on open; with the one agent known, the message", async () => {
@@ -345,11 +344,11 @@ describe("the new conversation dialog", () => {
     await waitFor(() => expect(posted()).toHaveLength(2));
     const [sent, resent] = posted();
     expect(sent?.body).toMatchObject({
-      agent_release_id: first.active_release_id,
+      agent_id: first.id,
       message: "요약",
     });
     expect(resent?.body).toMatchObject({
-      agent_release_id: second.active_release_id,
+      agent_id: second.id,
       message: "요약",
     });
     expect(

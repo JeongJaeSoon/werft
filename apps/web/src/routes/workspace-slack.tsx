@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -63,13 +64,22 @@ import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
-import { channelSearch } from "./channel-search-open.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
 import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
-import { SlackApps, useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
+import {
+  agentSlackApps,
+  SlackApps,
+  useWorkspaceSlackApps,
+} from "./workspace-slack-apps.tsx";
 import { SlackEventsSetting } from "./workspace-slack-events.tsx";
+import {
+  SlackSystemDisconnect,
+  SlackSystemSections,
+  systemMissing,
+  useSlackSystemApp,
+} from "./workspace-slack-system.tsx";
 
 const SLACK_APPS_URL = "https://api.slack.com/apps";
 const SLACK_APPS_LABEL = "api.slack.com/apps";
@@ -101,7 +111,23 @@ function useConfigToken() {
  * effect, so only the card's start is shown.
  */
 function WorkspaceSlackScreen() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const justInstalled = useLocation({
+    select: (location) => location.state.slackSystemInstalled === true,
+  });
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  useEffect(() => {
+    if (!justInstalled) return;
+    setOutcome({ kind: "notice", text: t("slackSystem.installed") });
+    // A reload or Back must not repeat the notice.
+    void navigate({
+      to: ".",
+      replace: true,
+      state: ({ slackSystemInstalled: _, ...rest }) => rest,
+    });
+  }, [justInstalled, navigate, t]);
+  const system = useSlackSystemApp();
   const canManage = useHasPermission("workspace.manage");
   const canSetEvents = useHasPermission("installation.settings.manage");
   const token = useConfigToken();
@@ -115,14 +141,11 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const settingKeys = [
-    "slack-reading",
-    ...(channelSearch.open ? (["slack-search"] as const) : []),
-  ] as const;
+  const settingKeys = ["slack-reading", "slack-search"] as const;
   const settings = (
     <>
       <ChannelReading onOutcome={setOutcome} />
-      {channelSearch.open ? <ChannelSearch onOutcome={setOutcome} /> : null}
+      <ChannelSearch onOutcome={setOutcome} />
     </>
   );
   return (
@@ -137,11 +160,26 @@ function WorkspaceSlackScreen() {
                 "slack-token",
                 ...(token.data && !start ? (["slack-addresses"] as const) : []),
                 ...(canSetEvents ? (["slack-events"] as const) : []),
-                ...(ready ? (["slack-apps", ...settingKeys] as const) : []),
+                ...(ready
+                  ? ([
+                      ...(systemMissing(system.error)
+                        ? []
+                        : (["slack-system"] as const)),
+                      ...(system.data
+                        ? (["slack-system-notices"] as const)
+                        : []),
+                      "slack-apps",
+                      ...settingKeys,
+                    ] as const)
+                  : []),
               ]
             : [...settingKeys, "slack"]
         }
-        danger={token.data?.configured ? "slack-danger" : null}
+        danger={
+          token.data?.configured || system.data?.state === "connected"
+            ? "slack-danger"
+            : null
+        }
       >
         {/* Members can only read these settings; they lead for them. */}
         {canManage ? null : settings}
@@ -204,6 +242,8 @@ function SlackCard({
   const canManage = useHasPermission("workspace.manage");
   const canSetEvents = useHasPermission("installation.settings.manage");
   const apps = useWorkspaceSlackApps();
+  const system = useSlackSystemApp();
+  const notifies = system.data?.state === "connected";
   const titleId = useId();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -347,7 +387,9 @@ function SlackCard({
     : start
       ? t("workspace.slackNone")
       : apps.isSuccess
-        ? t("workspace.slackCount", { count: apps.data.items.length })
+        ? t("workspace.slackCount", {
+            count: agentSlackApps(apps.data.items).length,
+          })
         : " ";
 
   const onEdit = (menu: HTMLButtonElement | null) => {
@@ -447,6 +489,12 @@ function SlackCard({
       )}
       {/* One place in every state, so a half-typed address survives. */}
       {events}
+      {withApps && !systemMissing(system.error) ? (
+        <SlackSystemSections
+          app={system}
+          issuerTeam={summary?.issuer?.team_id ?? null}
+        />
+      ) : null}
       {withApps ? <SlackApps /> : null}
     </>
   );
@@ -471,18 +519,21 @@ function SlackCard({
     <>
       {card}
       {after}
-      {canManage && summary?.configured ? (
+      {canManage && (summary?.configured || notifies) ? (
         <DangerZone
           {...sectionTarget("slack-danger")}
           title={t("workspace.danger")}
         >
-          <DangerZoneRow
-            title={t("workspace.tokenDelete")}
-            description={t("workspace.tokenDeleteHint")}
-            actionLabel={t("workspace.delete")}
-            disabled={remove.isPending}
-            onAction={onDelete}
-          />
+          {notifies ? <SlackSystemDisconnect onOutcome={onOutcome} /> : null}
+          {summary?.configured ? (
+            <DangerZoneRow
+              title={t("workspace.tokenDelete")}
+              description={t("workspace.tokenDeleteHint")}
+              actionLabel={t("workspace.delete")}
+              disabled={remove.isPending}
+              onAction={onDelete}
+            />
+          ) : null}
         </DangerZone>
       ) : null}
       <ConfirmDialog

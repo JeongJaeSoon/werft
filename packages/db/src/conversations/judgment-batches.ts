@@ -216,7 +216,8 @@ async function closeChannel(
             : sql`${catchUpTakeable(at)} AND ${behind(at, catchUp.pressed)}`
         }
         AND ${stillListened(rowColumns)}
-      ORDER BY i.received_at, i.id
+      -- As posted: one put back to be judged again is received again.
+      ORDER BY i.slack_ts, i.id
       FOR UPDATE OF i SKIP LOCKED`),
   );
   if (catchUp !== null) {

@@ -4,6 +4,7 @@ import {
   slackNoticeText,
 } from "@werft-ai/contracts";
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresConversationStore,
   createPostgresJudgmentBufferStore,
@@ -14,6 +15,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   findAgentSlackApp,
+  lookAroundCardLocale,
   lookAroundTargetOf,
   recordProposalStart,
 } from "@werft-ai/db";
@@ -45,13 +47,18 @@ import {
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
+  postAgentEphemeral,
   readOwnReply,
+  type SlackBotSender,
   sessionUrl,
+  slackAgentSender,
   slackBotToken,
+  slackNamedPost,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import { slackLaterPosts } from "./proposal-later-posts.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 type InteractionDeps = Param<typeof createSlackInteractionService>;
@@ -64,7 +71,8 @@ export type SlackProposalStartDeps = {
     ReturnType<typeof createSlackBotApi>,
     "postEphemeral" | "threadReplies" | "postMessage"
   > &
-    SlackAuthorApi;
+    SlackAuthorApi &
+    Param<typeof slackLaterPosts>["slack"];
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -76,10 +84,14 @@ export type SlackProposalStartDeps = {
   consoleOrigin: string | null;
   /** A look-around proposal's target, read again at each press. */
   lookAroundTargets: LookAroundTargetReader;
-  /** What a thread's proposal was made from, judged again at each press. */
-  channelReads: Pick<ChannelReadGate, "standing">;
-  /** Who is in its channel, asked where its card tells of another. */
-  outsidersIn?: ChannelReadAudience["outsidersIn"];
+  /**
+   * What a thread's proposal was made from, judged again at each press, and
+   * who is in its channel, asked where its card tells of another.
+   */
+  channelReads: Pick<ChannelReadGate, "standing"> &
+    Partial<Pick<ChannelReadAudience, "outsidersIn">> & {
+      codeChannels: Parameters<typeof startTaskProposal>[0]["codeChannels"];
+    };
   logger: StructuredLogger;
 };
 
@@ -131,7 +143,12 @@ export function slackTaskProposalStarter(
           agentId: pressed.agentId,
         })) ?? DEFAULT_USER_LOCALE;
       const { message: _message, admins: _admins, ...link } = notice;
-      await deps.botApi.postEphemeral(botToken, {
+      const named = {
+        slack: deps.botApi,
+        agentName: (agentId: string) => agentNameOf(db, agentId),
+      };
+      const from = { botToken, agentId: pressed.agentId };
+      await postAgentEphemeral(named, from, {
         channelId: press.channelId,
         userId: press.slackUserId,
         threadTs: press.threadTs,
@@ -168,7 +185,8 @@ export function slackTaskProposalStarter(
         connectUrl,
         logger: deps.logger,
         channelReads: deps.channelReads,
-        outsidersIn: deps.outsidersIn,
+        outsidersIn: deps.channelReads.outsidersIn,
+        codeChannels: deps.channelReads.codeChannels,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };
@@ -195,6 +213,16 @@ export function slackTaskProposalStarter(
             return null;
           }
         },
+        readLaterPosts: (_press, proposal) =>
+          slackLaterPosts(
+            {
+              db,
+              slack: deps.botApi,
+              botToken: () => token(pressed),
+              logger: deps.logger,
+            },
+            proposal,
+          ),
         async placeOf(proposal) {
           const live = await deps.bindings.findLiveSlackChannel(
             proposal.thread.installationId,
@@ -289,14 +317,24 @@ export function slackTaskProposalStarter(
           try {
             const botToken = await token(pressed);
             if (botToken === null) return null;
+            // As the card pressed reads.
             const locale =
+              (await lookAroundCardLocale(db, press.proposalId)) ??
               (await deps.outbox.readerLocale({
                 workspaceId: press.workspaceId,
                 teamId: press.teamId,
                 surfaceUserId: press.slackUserId,
                 agentId: press.agentId,
-              })) ?? DEFAULT_USER_LOCALE;
-            const sent = await deps.botApi.postMessage(botToken, {
+              })) ??
+              DEFAULT_USER_LOCALE;
+            const post = slackNamedPost(
+              (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
+                deps.botApi.postMessage(botToken, input),
+              slackAgentSender({
+                agentName: await agentNameOf(db, press.agentId),
+              }),
+            );
+            const sent = await post({
               channelId: proposal.thread.channelId,
               threadTs: "",
               ...slackWerftNoticeEphemeral(

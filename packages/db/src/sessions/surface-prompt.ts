@@ -1,0 +1,89 @@
+import {
+  type PermissionClassifier,
+  pendingQuestionSchema,
+  permissionClassifierSchema,
+  rememberRuleSchema,
+} from "@werft-ai/contracts";
+import type { AskedRequest } from "@werft-ai/platform";
+import { toolSummaryContext } from "../action/index.ts";
+import type { Database } from "../queries.ts";
+
+/**
+ * A pending request as a surface prompts for it, read from its stored
+ * payload: a question with at least one question that parses, or a
+ * permission naming its tool, with the context its tool's summary reads.
+ * Null for any other payload: no surface prompts for it.
+ */
+export async function surfacePromptOf(
+  db: Database,
+  request: {
+    sessionId: string;
+    requestId: string;
+    payload: unknown;
+    expiresAt: Date;
+  },
+): Promise<AskedRequest | null> {
+  const { requestId, expiresAt } = request;
+  const stored = request.payload as {
+    kind?: string;
+    tool?: string;
+    input?: unknown;
+    questions?: unknown;
+    remember_offer?: unknown;
+    classifier?: unknown;
+  };
+  if (stored.kind !== "permission" || typeof stored.tool !== "string") {
+    const questions = pendingQuestionSchema
+      .array()
+      .min(1)
+      .safeParse(stored.questions);
+    return stored.kind === "question" && questions.success
+      ? {
+          kind: "question",
+          requestId,
+          questions: questions.data,
+          expiresAt: expiresAt.toISOString(),
+        }
+      : null;
+  }
+  const input = stored.input ?? null;
+  return {
+    kind: "permission",
+    requestId,
+    tool: stored.tool,
+    input,
+    context: await toolSummaryContext(
+      db,
+      request.sessionId,
+      stored.tool,
+      input,
+    ),
+    ...rememberOfferOf(stored.remember_offer),
+    ...classifierOf(stored.classifier),
+    expiresAt: expiresAt.toISOString(),
+  };
+}
+
+// A stored offer that does not parse is no offer: the card then has no
+// session button rather than one the answer path would refuse.
+function rememberOfferOf(
+  stored: unknown,
+): { rememberOffer: { toolName: string; ruleContent?: string }[] } | object {
+  const parsed = rememberRuleSchema.array().min(1).safeParse(stored);
+  if (!parsed.success) return {};
+  return {
+    rememberOffer: parsed.data.map((rule) => ({
+      toolName: rule.tool_name,
+      ...(rule.rule_content === undefined
+        ? {}
+        : { ruleContent: rule.rule_content }),
+    })),
+  };
+}
+
+function classifierOf(
+  stored: unknown,
+): { classifier: PermissionClassifier } | object {
+  const parsed = permissionClassifierSchema.safeParse(stored);
+  return parsed.success ? { classifier: parsed.data } : {};
+}

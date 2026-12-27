@@ -14,13 +14,11 @@ import {
 } from "@werft-ai/ui";
 import { Info, MessageSquare, Wrench } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { useWerft } from "../provider.tsx";
 import type { SessionEventFrame } from "../sessions.ts";
-import {
-  chatItems,
-  destinationOf,
-  groupTools,
-  sessionEndedAt,
-} from "./session-chat.tsx";
+import { chatItems, destinationOf, sessionEndedAt } from "./session-chat.tsx";
+import { groupTools } from "./session-chat-lines.ts";
+import { isByAgent } from "./session-handoff-lines.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -38,6 +36,8 @@ type PlainRow = {
   readonly what: string;
   readonly under: string;
   readonly icon: typeof MessageSquare;
+  /** Ends in a link to the reader's own accounts. */
+  readonly signIn?: boolean;
 };
 
 /** A system event: its kind, state, time and person, then what was said. */
@@ -64,6 +64,16 @@ const TOOLS_SKIPPED = {
   agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
+  string
+>;
+
+/** By the account used in place of the one to be signed in to again. */
+const SIGN_IN_AGAIN = {
+  agent: "session.record.ownAccount.signInAgent",
+  workspace: "session.record.ownAccount.signInWorkspace",
+  none: "session.record.ownAccount.signIn",
+} as const satisfies Record<
+  NonNullable<TurnSummary["own_accounts_unused"]>[number]["used"],
   string
 >;
 
@@ -136,6 +146,38 @@ export function SessionRecord({
       }),
     }));
     for (const turn of turns ?? []) {
+      for (const { server, reason, used } of turn.own_accounts_unused ?? []) {
+        notices.push({
+          kind: "notice",
+          id: `own-account:${turn.turn_id}:${server}:${used}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            reason === "not_connected"
+              ? "session.record.ownAccount.none"
+              : SIGN_IN_AGAIN[used],
+            { server },
+          ),
+          ...(used === "none" ? { signIn: true as const } : {}),
+        });
+      }
+      for (const refusal of turn.mcp_refusals ?? []) {
+        const { server, reason } = refusal;
+        notices.push({
+          kind: "notice",
+          id: `mcp-refusal:${turn.turn_id}:${server}:${reason}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            "account" in refusal
+              ? `session.record.mcpRefusal.${refusal.reason}.${refusal.account}`
+              : `session.record.mcpRefusal.${refusal.reason}`,
+            { server },
+          ),
+          ...(reason === "not_connected" ||
+          (refusal.reason === "reconnect" && refusal.account === "own")
+            ? { signIn: true as const }
+            : {}),
+        });
+      }
       if (turn.workspace_tools_skipped === undefined) continue;
       notices.push({
         kind: "notice",
@@ -168,9 +210,9 @@ export function SessionRecord({
           started = true;
           continue;
         }
-        // The agent's own turn is no person's message: it says what it went
-        // on from, when the reader may know.
-        if (kind === "agent") {
+        // The agent's own turn, or another agent's, is no person's message:
+        // it says what it went on from, when the reader may know.
+        if (kind === "agent" || isByAgent(item.turn)) {
           const from = watching?.continued.get(item.turn.turn_id);
           if (from !== undefined) {
             out.push({
@@ -232,8 +274,14 @@ export function SessionRecord({
           id: item.id,
           at: item.at,
           icon: Info,
-          what: item.text,
+          what:
+            item.kind === "lateForSlack"
+              ? t("session.record.lateForSlack")
+              : item.kind === "unsentFiles"
+                ? t("session.unsentFiles.title")
+                : item.text,
           under: clock(item.at),
+          signIn: item.kind === "notice" && item.signIn === true,
         });
       }
     }
@@ -348,6 +396,8 @@ export function SessionRecord({
 
 function PlainLine({ row }: { readonly row: PlainRow }) {
   const Icon = row.icon;
+  const { t } = useBlockText();
+  const { renderLink } = useWerft();
   return (
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 py-1.5">
       <span className="w-4">
@@ -362,6 +412,16 @@ function PlainLine({ row }: { readonly row: PlainRow }) {
         className="min-w-0 [overflow-wrap:anywhere]"
       >
         {row.what}
+        {row.signIn ? (
+          <>
+            {" · "}
+            {renderLink({
+              to: "account",
+              id: "linked-accounts",
+              children: t("session.record.ownAccount.open"),
+            })}
+          </>
+        ) : null}
       </span>
       <span
         data-slot="session-record-under"

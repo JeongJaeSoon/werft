@@ -1,5 +1,5 @@
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
-import { and, eq, min, notInArray } from "drizzle-orm";
+import { and, eq, inArray, min, notInArray, sql } from "drizzle-orm";
 import {
   lockSessionWriter,
   type SessionWrite,
@@ -12,7 +12,14 @@ import {
   lockIdempotencyScope,
 } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
+import {
+  attempts,
+  receipts,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 export type ControlStageMeasure = <T>(
   stage: string,
@@ -22,7 +29,8 @@ export type ControlStageMeasure = <T>(
 /**
  * The turn a control receipt reports as unconfirmed: the earliest one whose
  * outcome is unknown, from this exit or from one the session was already
- * recovering from. Null when every turn has a known outcome.
+ * recovering from. Null when every turn has a known outcome, or the session
+ * went on without it.
  */
 export async function earliestUnknownTurn(
   tx: Database,
@@ -32,11 +40,39 @@ export async function earliestUnknownTurn(
     .select({ sequence: min(turns.sequence) })
     .from(turns)
     .where(
-      and(eq(turns.sessionId, sessionId), eq(turns.status, "outcome_unknown")),
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.status, "outcome_unknown"),
+        sql`NOT ${leftUnknown('"turns"')}`,
+      ),
     );
   return row?.sequence === null || row?.sequence === undefined
     ? null
     : String(row.sequence);
+}
+
+/**
+ * The answer to a stop pressed again on a closed session whose worker is not
+ * yet seen gone: the receipt that waits on it. Undefined once it settled.
+ */
+export async function endingReplay(tx: Database, sessionId: string) {
+  const [open] = await tx
+    .select({ id: receipts.id, status: receipts.status })
+    .from(receipts)
+    .where(
+      and(
+        inArray(receipts.operation, ["terminate", "close"]),
+        inArray(receipts.status, ["accepted", "unknown"]),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    )
+    .limit(1);
+  return (
+    open && {
+      outcome: "replayed" as const,
+      response: { receipt_id: open.id, receipt_status: open.status },
+    }
+  );
 }
 
 /**

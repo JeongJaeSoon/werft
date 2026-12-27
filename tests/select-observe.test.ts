@@ -139,6 +139,7 @@ describe("newList", () => {
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
+      "packages/db/src/access-control/read-scope.test.ts",
       "packages/db/src/sessions/closed-session.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
@@ -848,24 +849,28 @@ function unlistedTreeReaders(input: {
 // (a temporary repository, workspace or home), never the checkout: a changed
 // path cannot reach what they list, so `reads_tree` does not name them.
 const NOT_THE_CHECKOUT: Record<string, string> = {
-  "apps/control-host/src/api/egress/git-push.test.ts":
-    "reads what a push left under its own temporary root",
-  "apps/control-host/src/api/push-executor.test.ts":
-    "reads the credential files a push left under its own temporary root",
   "apps/worker/src/checkpoint-remote-base.test.ts":
     "git ls-files in the temporary repositories it captures and restores",
   "apps/worker/src/checkpoint-restore.test.ts":
     "git ls-files in the repositories it restores into",
   "apps/worker/src/conversation/topic-sessions.test.ts":
     "readdir of its own topic root; isDirectory is about what the code made",
+  "apps/worker/src/conversation/turn-runner.integration.test.ts":
+    "walks the temporary folders its engine writes under",
   "apps/worker/src/extension-bundles.test.ts":
     "lists the temporary workspace and home it installs bundles into",
   "apps/worker/src/instruction-files.test.ts":
     "git ls-files in the temporary repository it builds",
+  "apps/worker/src/package-managers.test.ts":
+    "readdir of its own temporary workspace and home",
   "apps/worker/src/session-checkpoints.test.ts":
     "readdir of its own temporary workspace",
+  "apps/worker/src/turn-files.test.ts":
+    "lists the temporary directory it lays a turn's files out in",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
+  "apps/worker/src/workspace.test.ts":
+    "adds up the files of the temporary workspace it prepares",
   "packages/adapters/forge/github/src/push-secrets.test.ts":
     "names git ls-files to fail it, in the temporary repository it pushes from",
   "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":

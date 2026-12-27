@@ -98,7 +98,6 @@ function pass(
           return options.replied ?? "none";
         },
       },
-      reactions: { react: log("react") },
       tasks: { spawn: log("spawn"), route: log("route") },
       calls: {
         endTurn: async (turnId) => {
@@ -127,6 +126,7 @@ function pass(
           callTooLarge: false,
           providerRefused: false,
           waitedOut: false,
+          agentInactive: false,
           ...options.attempt,
         }),
         tell: async (turnId, line) => {
@@ -153,6 +153,9 @@ function pass(
         },
         providerRefused: async (turnId) => {
           calls.push(`providerRefused ${turnId}`);
+        },
+        requesterRefused: async (turnId, refusal) => {
+          calls.push(`requesterRefused ${refusal} ${turnId}`);
         },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);
@@ -502,10 +505,10 @@ const webDueOf = (
   running,
 });
 
-// What only a Slack turn does: its 👀, its task, its thread's status.
+// What only a Slack turn does: its task, its thread's status.
 const slackOnly = (calls: string[]) =>
   calls.filter((call) =>
-    /^(react|spawn|route|claimReset|setStatus|retry) /.test(call),
+    /^(spawn|route|claimReset|setStatus|retry) /.test(call),
   );
 
 describe("endMentionTurns and a web input's turn", () => {
@@ -733,7 +736,6 @@ describe("a try its writer never queued", () => {
 
     expect(calls).toEqual([
       `endTurn ${turn.turnId}`,
-      `react ${turn.turnId}`,
       `spawn ${turn.turnId}`,
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,

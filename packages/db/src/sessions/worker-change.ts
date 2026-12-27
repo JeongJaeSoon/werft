@@ -16,8 +16,11 @@ import {
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
 import type { AttemptRow } from "./fence.ts";
-import { type FollowHost, leavesForRelease } from "./release-follow.ts";
-import type { SessionThreadNotices } from "./thread-notices.ts";
+import {
+  type FollowHost,
+  type FollowSources,
+  leavesForRelease,
+} from "./release-follow.ts";
 
 /**
  * Whether the attempt keeps a limit that the turn does not have. A limit
@@ -81,12 +84,13 @@ async function asksWorkerChange(
  * How a worker goes at a turn boundary instead of being handed the turn, or
  * null when it is handed it. The turn runs the agent's settings as they are
  * now, on the worker the next claim binds. So does one after a restart: this
- * engine holds the context given up. And one with fewer limits than this
- * attempt has, whose worker first saves what it holds.
+ * engine holds the context given up. So does one whose engine was asked to be
+ * started again (`requestAttemptRelaunch`). And one with fewer limits than
+ * this attempt has, whose worker first saves what it holds.
  */
 export async function leavesAtBoundary(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   input: {
     session: typeof sessions.$inferSelect;
     attempt: AttemptRow;
@@ -100,7 +104,8 @@ export async function leavesAtBoundary(
   const { session, attempt, turn, host, now } = input;
   if (
     session.contextRestartRequestedAt !== null ||
-    (await leavesForRelease(tx, notices, session, attempt, host, now))
+    attempt.relaunchRequestedAt !== null ||
+    (await leavesForRelease(tx, sources, session, attempt, host, now))
   ) {
     return { draining: true };
   }

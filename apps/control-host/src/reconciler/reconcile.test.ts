@@ -62,6 +62,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return ["session-r"];
       },
+      settleStatuses: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 100 });
+        return ["session-s"];
+      },
       announceInputReturns: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return [{ sessionId: "session-e", phase: "running" }];
@@ -226,6 +230,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Parked approval waits reminded",
         fields: { dry_run: false, session_ids: ["session-r"] },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Session statuses settled from their turns",
+        fields: { dry_run: false, session_ids: ["session-s"] },
       }),
       expect.objectContaining({
         level: "info",
@@ -407,6 +416,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return [];
       },
+      settleStatuses: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return [];
+      },
       announceInputReturns: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -479,7 +492,7 @@ describe("reconciler run", () => {
       },
     });
 
-    expect(seen).toEqual(Array(19).fill(true));
+    expect(seen).toEqual(Array(20).fill(true));
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
     expect(run.sessionCleanup).toBeNull();
@@ -533,6 +546,7 @@ describe("reconciler run", () => {
         parkDue: async () => [],
         expireParked: async () => [],
         remindParked: async () => [],
+        settleStatuses: async () => [],
         announceInputReturns: async () => [],
         deleteExpiredWebSessions: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
@@ -598,7 +612,7 @@ describe("reconciler run", () => {
     });
   });
 
-  test("a failed timed-park stage parks nothing and the stages after it still run", async () => {
+  test("a failed timed-park, reminder or status stage does nothing and the stages after it still run", async () => {
     const sink = new MemoryLogSink();
     const later: string[] = [];
     const result = await runReconciler({
@@ -618,6 +632,10 @@ describe("reconciler run", () => {
       remindParked: async () => {
         later.push("remindParked");
         throw new Error("approver table unreadable");
+      },
+      settleStatuses: async () => {
+        later.push("settleStatuses");
+        throw new Error("sessions unreadable");
       },
       announceInputReturns: async () => {
         later.push("announceInputReturns");
@@ -672,6 +690,7 @@ describe("reconciler run", () => {
     expect(later).toEqual([
       "expireParked",
       "remindParked",
+      "settleStatuses",
       "announceInputReturns",
     ]);
     expect(sink.records.filter((record) => record.level === "warn")).toEqual([
@@ -682,6 +701,10 @@ describe("reconciler run", () => {
       expect.objectContaining({
         message: "Parked approval waits not reminded",
         fields: { dry_run: false, error: "approver table unreadable" },
+      }),
+      expect.objectContaining({
+        message: "Session statuses not settled",
+        fields: { dry_run: false, error: "sessions unreadable" },
       }),
     ]);
   });

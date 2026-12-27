@@ -41,8 +41,8 @@ export const storedGitHubFeaturesSchema = z.object(githubFeatureFields);
 
 /**
  * The agent's own switches, as a save sends them and a read answers them: a
- * pin's, and `merge`, which lets the agent squash-merge the pull request its
- * own session opened. Only an agent's settings row and a session's start
+ * pin's, and `merge`, which lets the agent merge the pull request its own
+ * session opened. Only an agent's settings row and a session's start
  * snapshot carry `merge`, never a release pin; absent reads as off, so a row
  * saved before the key keeps merging off.
  */
@@ -67,7 +67,7 @@ export const storedAgentGitHubFeaturesSchema = z.object(
 export const githubCeilingSchema = z
   .object({
     ...githubFeatureFields,
-    /** Lets an agent squash-merge the pull request its own session opened. */
+    /** Lets an agent merge the pull request its own session opened. */
     merge: z.boolean().default(false),
   })
   .strict();
@@ -166,8 +166,8 @@ export const GITHUB_REFUSAL_VALUES = [
   "merge_off",
   // The agent's switch for approving reviews is off.
   "review_off",
-  // A merge in a repository besides the session's own of a pull request the
-  // platform has no record of this session opening.
+  // A merge or a close of a pull request the platform has no record of this
+  // session opening.
   "not_own_pull_request",
   // The session's agent was deleted: nothing of its sessions is written.
   "agent_deleted",
@@ -295,6 +295,8 @@ export function githubPermissionsFor(
         permissions: {
           contents: "read",
           pull_requests: "read",
+          // Left out for an App that has no such permission.
+          issues: "read",
           ...(features.workflows ? { actions: "read", checks: "read" } : {}),
         },
       };

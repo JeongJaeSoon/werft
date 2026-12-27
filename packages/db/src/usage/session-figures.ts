@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
+import { sessionPart } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // Whether a turn reported a cost is read from the one field finalize writes
@@ -36,8 +37,12 @@ export const incomplete = or(
   ),
   inArray(turns.status, IN_FLIGHT_STATUSES),
 );
+const ranUntil = sql`(CASE WHEN ${inArray(turns.status, IN_FLIGHT_STATUSES)} THEN now() ELSE ${turns.endedAt} END)`;
 // Wall clock from start to end; an open turn runs until the read.
-export const runSeconds = sql`greatest(extract(epoch FROM (CASE WHEN ${inArray(turns.status, IN_FLIGHT_STATUSES)} THEN now() ELSE ${turns.endedAt} END) - ${turns.startedAt}), 0)`;
+export const runSeconds = sql`greatest(extract(epoch FROM ${ranUntil} - ${turns.startedAt}), 0)`;
+/** What of it fell between the two. */
+export const runSecondsWithin = (since: SQL, until: SQL): SQL =>
+  sql`greatest(extract(epoch FROM least(${ranUntil}, ${until}) - greatest(${turns.startedAt}, ${since})), 0)`;
 export const ran = and(
   sql`${turns.startedAt} IS NOT NULL`,
   or(
@@ -75,17 +80,16 @@ export const requesterOf = (
   agentUsd: row.total_agent_usd,
 });
 
-/** The split of the sessions `inPeriod` picks, in the caller's snapshot. */
+/** The split of the `sessions` a read counts, in the caller's snapshot. */
 export async function readRequesterTotals(
   tx: Database,
-  inPeriod: SQL,
+  from: SQL,
 ): Promise<SessionByRequesterRecord> {
-  const split = requesterSplit(sessions.costUsd, personStarted);
+  const split = requesterSplit(sessionPart.costUsd, personStarted);
   const [row] = rowsOf<RequesterTotals>(
     await tx.execute(sql`
       SELECT ${split.personUsd} AS total_person_usd, ${split.agentUsd} AS total_agent_usd
-      FROM ${sessions}
-      WHERE ${inPeriod}`),
+      FROM ${from}`),
   );
   if (!row) throw new Error("session requester split read returned no row");
   return requesterOf(row);

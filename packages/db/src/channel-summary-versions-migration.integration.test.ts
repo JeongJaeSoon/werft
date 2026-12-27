@@ -13,6 +13,7 @@ import {
   pruneChannelSummaryHistory,
 } from "./conversations/channel-summaries.ts";
 import { migrate } from "./migrate.ts";
+import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
@@ -24,7 +25,6 @@ integration("0362 on a database that already has a channel summary", () => {
   let database: TempDatabase;
   let pool: Pool;
   let before: string;
-  let through: string;
   const workspaceId = randomUUID();
   const agentId = randomUUID();
   const place = { workspaceId, teamId: "T0MIG", channelId: "C0MIG" };
@@ -39,7 +39,6 @@ integration("0362 on a database that already has a channel summary", () => {
     before = migrationsThrough("0362_channel_summary_writes", {
       exclusive: true,
     });
-    through = migrationsThrough("0362_channel_summary_writes");
     await migrate(drizzle(pool), { migrationsFolder: before });
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
@@ -73,15 +72,14 @@ integration("0362 on a database that already has a channel summary", () => {
       "INSERT INTO channel_summary_line_sources (line_id, input_id, workspace_id, team_id, channel_id, ts, speaker_kind, speaker_id) VALUES ($1, $2, $3, 'T0MIG', 'C0MIG', '1.000100', 'slack_user', 'U0OLD')",
       [oldLine, randomUUID(), workspaceId],
     );
-    await migrate(drizzle(pool), { migrationsFolder: through });
+    // To the last one: the store below reads what later ones made.
+    await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
   }, 120_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
-    for (const folder of [before, through]) {
-      if (folder) rmSync(folder, { recursive: true, force: true });
-    }
+    if (before) rmSync(before, { recursive: true, force: true });
   });
 
   test("keeps the earlier versions readable, and the reconciler removes them past the 7 days", async () => {

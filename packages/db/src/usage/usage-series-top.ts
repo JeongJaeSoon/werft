@@ -8,28 +8,13 @@ import {
   sessionPreMeteringCost,
   sessions,
 } from "../schema.ts";
-
-/**
- * The rollup rows (`session_model_usage`, `session_pre_metering_cost`) of
- * the sessions a read counts. The installation's are the period's alone;
- * anyone else's go through their sessions.
- */
-export function rollupOfPeriod(
-  period: { since: SQL; until: SQL; started: SQL | undefined },
-  inPeriod: SQL,
-) {
-  return (createdAt: AnyColumn, sessionId: AnyColumn) =>
-    sql`${createdAt} >= ${period.since} AND ${createdAt} < ${period.until} AND ${
-      period.started
-        ? sql`${sessionId} IN (SELECT ${sessions.id} FROM ${sessions} WHERE ${inPeriod})`
-        : sql`TRUE`
-    }`;
-}
+import { sessionPart } from "../sessions/index.ts";
+import type { UsageParts } from "./usage-parts.ts";
 
 /** Where one key of a split is read: the breakdown's `breakdownKeys`. */
 export type SeriesSplitKey = {
   session: SQL;
-  sessionFrom: SQL;
+  sessionNamed: SQL;
   talk: SQL;
   talkFrom: SQL;
   label: SQL;
@@ -81,31 +66,29 @@ export function seriesTop(read: {
   key: SeriesSplitKey | undefined;
   bucketOf: (createdAt: AnyColumn) => SQL;
   slots: SQL;
-  inPeriod: SQL;
-  rollup: (createdAt: AnyColumn, sessionId: AnyColumn) => SQL;
+  parts: UsageParts;
   talk: { from: SQL; cost: SQL; where: SQL };
 }): SQL {
-  const { key, bucketOf, talk } = read;
+  const { key, bucketOf, parts: counted, talk } = read;
   const parts =
     key === undefined
       ? sql`
         SELECT ${bucketOf(sessionModelUsage.sessionCreatedAt)} AS day,
                ${sessionModelUsage.model} AS group_key, ${sessionModelUsage.costUsd} AS cost
-        FROM ${sessionModelUsage}
-        WHERE ${read.rollup(sessionModelUsage.sessionCreatedAt, sessionModelUsage.sessionId)}
+        FROM ${counted.pairs}
         UNION ALL
         SELECT ${bucketOf(sessionPreMeteringCost.sessionCreatedAt)}, NULL, ${sessionPreMeteringCost.costUsd}
         FROM ${sessionPreMeteringCost}
-        WHERE ${read.rollup(sessionPreMeteringCost.sessionCreatedAt, sessionPreMeteringCost.sessionId)}
+        WHERE ${counted.madeOf(sessionPreMeteringCost.sessionCreatedAt, sessionPreMeteringCost.sessionId)}
         UNION ALL
         SELECT ${bucketOf(conversationCalls.createdAt)}, ${conversationCalls.model}, ${talk.cost}
         FROM ${talk.from}
         WHERE ${talk.where}`
       : sql`
         SELECT ${bucketOf(sessions.createdAt)} AS day, ${key.session} AS group_key,
-               ${sessions.costUsd} AS cost
-        FROM ${key.sessionFrom}
-        WHERE ${read.inPeriod}
+               ${sessionPart.costUsd} AS cost
+        FROM ${counted.sessions} ${key.sessionNamed}
+        WHERE ${sessionPart.used}
         UNION ALL
         SELECT ${bucketOf(conversationCalls.createdAt)}, ${key.talk}, ${talk.cost}
         FROM ${key.talkFrom}

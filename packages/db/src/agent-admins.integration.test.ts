@@ -720,7 +720,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       member.requestId,
       member.requestId,
     ]);
-    expect(JSON.stringify(written)).not.toContain("csp_");
+    expect(JSON.stringify(written)).not.toMatch(/csp_|werft_/);
   });
 
   test("a role lowered after the decision stops the key and narrows the list", async () => {

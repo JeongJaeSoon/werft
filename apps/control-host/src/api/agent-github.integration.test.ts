@@ -236,7 +236,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
   async function release(body: object) {
     const response = await send(
       "POST",
-      `/v1/agents/${agentId}/releases`,
+      `/v1/agents/${agentId}/settings`,
       asCookie(cookies.admin),
       {
         connection_id: TEST_CONNECTION_ID,
@@ -257,7 +257,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       `/v1/agents/${agentId}/activate`,
       asCookie(cookies.admin),
       {
-        release_id: releaseId,
+        settings_id: releaseId,
         expected_revision: detail.agent.activation_revision,
       },
     );
@@ -398,7 +398,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     };
     agentId = detail.agent.id;
     versionId = detail.versions[0]?.id ?? "";
-    firstRelease = (await release({ version_id: versionId })).release.id;
+    firstRelease = (await release({ version_id: versionId })).settings.id;
     await activate(firstRelease);
   });
 
@@ -412,7 +412,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const body = agentGitHubResponseSchema.parse(await response.json());
     expect(body).toMatchObject({
       enabled: true,
-      active_release_id: firstRelease,
+      active_settings_id: firstRelease,
       github: null,
       settings_revision: null,
       start_repository_id: null,
@@ -460,11 +460,11 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
   test("before any save, a release may still pin settings (the legacy path); it and its activation are listed, a card-only release is not", async () => {
     const saved = await release({ version_id: versionId, github: GITHUB });
     expect(saved.created).toBe(true);
-    expect(saved.release.version_id).toBe(versionId);
+    expect(saved.settings.version_id).toBe(versionId);
     // A release pin still stores the retired switch, off, for images from
     // before and for the release id.
-    expect(saved.release.policy_pins.github).toEqual(PIN_STORED);
-    githubRelease = saved.release.id;
+    expect(saved.settings.policy_pins.github).toEqual(PIN_STORED);
+    githubRelease = saved.settings.id;
     await activate(githubRelease);
 
     const read = agentGitHubResponseSchema.parse(
@@ -496,8 +496,8 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       a.version_no > b.version_no ? a : b,
     );
     const cardOnly = await release({ version_id: newest.id });
-    expect(cardOnly.release.policy_pins.github).toEqual(PIN_STORED);
-    await activate(cardOnly.release.id);
+    expect(cardOnly.settings.policy_pins.github).toEqual(PIN_STORED);
+    await activate(cardOnly.settings.id);
 
     const items = await activity(cookies.admin);
     expect(
@@ -658,7 +658,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     // A release request carrying `github` is refused from now on.
     const refused = await send(
       "POST",
-      `/v1/agents/${agentId}/releases`,
+      `/v1/agents/${agentId}/settings`,
       asCookie(cookies.admin),
       {
         version_id: versionId,
@@ -808,7 +808,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     };
     const otherRelease = await send(
       "POST",
-      `/v1/agents/${otherDetail.agent.id}/releases`,
+      `/v1/agents/${otherDetail.agent.id}/settings`,
       asCookie(cookies.admin),
       {
         version_id: otherDetail.versions[0]?.id,
@@ -818,7 +818,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     );
     const otherReleaseId = createAgentReleaseResponseSchema.parse(
       await otherRelease.json(),
-    ).release.id;
+    ).settings.id;
     const foreign = await asked(await session(otherReleaseId, adminId), 5000);
     const items = await activity(cookies.admin);
     expect(items.map((item) => item.id)).not.toContain(foreign);
@@ -842,7 +842,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const releaseOf = async (body: object) => {
       const response = await send(
         "POST",
-        `/v1/agents/${id}/releases`,
+        `/v1/agents/${id}/settings`,
         asCookie(cookies.admin),
         {
           version_id: made.versions[0]?.id,
@@ -852,7 +852,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       );
       expect(response.status).toBe(200);
       return createAgentReleaseResponseSchema.parse(await response.json())
-        .release;
+        .settings;
     };
     const activateOf = async (releaseId: string) => {
       const detail = (await (
@@ -863,7 +863,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         `/v1/agents/${id}/activate`,
         asCookie(cookies.admin),
         {
-          release_id: releaseId,
+          settings_id: releaseId,
           expected_revision: detail.agent.activation_revision,
         },
       );
@@ -884,7 +884,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     await activateOf(first.id);
     const before = await read();
     expect(before).toMatchObject({
-      active_release_id: first.id,
+      active_settings_id: first.id,
       github: null,
       settings_revision: null,
       legacy_defaults: { repositories: [] },

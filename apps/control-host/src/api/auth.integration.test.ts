@@ -35,8 +35,8 @@ import {
 import { testCatalog } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
+  agentIn,
   allowRepositories,
-  releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import {
@@ -156,9 +156,9 @@ integration("auth API on PostgreSQL", () => {
     );
   const cookieOf = (response: Response) =>
     (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
-  // The release is made once the workspace exists (first session below).
+  // The agent is made once the workspace exists (first session below).
   const sessionBody = {
-    agent_release_id: "",
+    agent_id: "",
     repository_id: "sample-app",
     message: "Inspect the failing unit test and propose a fix.",
   };
@@ -324,7 +324,7 @@ integration("auth API on PostgreSQL", () => {
   });
 
   test("cookie-only POST /v1/sessions is 403 without the CSRF header, 201 with it", async () => {
-    sessionBody.agent_release_id = await releaseIn(db, workspaceId);
+    sessionBody.agent_id = await agentIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
     const refused = await json("/v1/sessions", sessionBody, {
       Cookie: cookie,

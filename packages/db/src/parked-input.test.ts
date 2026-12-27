@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RegisterPendingRequest, WebSessionId } from "@werft-ai/contracts";
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type RegisterPendingRequest,
+  type WebSessionId,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
   createPendingRequestService,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -14,6 +20,7 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -22,6 +29,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   attempts,
+  checkpoints,
   events,
   memberships,
   pendingRequests,
@@ -41,6 +49,7 @@ import { parkDueRequests } from "./sessions/timed-park.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
+import { createPostgresSlackSourceMarkStore } from "./surface/slack-source-marks.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -93,9 +102,14 @@ afterEach(async () => {
   await client.close();
 });
 
-function gateway() {
+function gateway(remoteBaseCommit?: string) {
   return testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
+    ...(remoteBaseCommit && {
+      checkpoints: {
+        verify: async () => ({ status: "verified", remoteBaseCommit }),
+      },
+    }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
@@ -117,30 +131,52 @@ async function asking(call?: AskedCall) {
 /** What the request is about; an ordinary card's without `classifier`. */
 type AskedCall = {
   classifier?: { verdict: "blocked"; reason: string };
-  inputHash?: string;
+  command?: string;
+  /** What the verifier reads from a light checkpoint's manifest. */
+  remoteBaseCommit?: string;
+  tool?: string;
 };
 
 /** The worker's next turn asks a person, its request due to park. */
 async function ask(
   worker: TestWorker & { sessionId: string },
   revision = 0,
-  { inputHash = "a".repeat(64), ...refused }: AskedCall = {},
+  call: AskedCall = {},
 ) {
   const next = await gateway().nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const scope = { ...worker.scope, turn_id: next.input.turn_id };
+  const requestId = await register({ ...worker, scope }, revision, call);
+  return { ...worker, scope, requestId };
+}
+
+/** One request of the turn the worker runs. */
+async function register(
+  worker: Pick<TestWorker, "principal"> & {
+    sessionId: string;
+    scope: TestWorker["scope"] & { turn_id: string };
+  },
+  revision: number,
+  {
+    command = "ls",
+    remoteBaseCommit,
+    tool = "Bash",
+    ...refused
+  }: AskedCall = {},
+) {
+  const { scope } = worker;
   const requestId = `req_${crypto.randomUUID()}`;
   const body: RegisterPendingRequest = {
     ...scope,
     request_id: requestId,
-    input_hash: inputHash,
+    input_hash: approvalInputHash(tool, { command }),
     request: {
       kind: "permission",
-      tool: "Bash",
-      input: { command: "ls" },
+      tool,
+      input: { command },
       ...refused,
     },
-    announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
+    announce: { tool_use_id: `toolu_${requestId}`, tool },
     checkpoint: {
       revision,
       manifest_ref: `sessions/${worker.sessionId}/checkpoints/${String(revision).padStart(10, "0")}/${scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
@@ -149,12 +185,12 @@ async function ask(
     },
     timed_park: true,
   };
-  await gateway().registerPending(worker.principal, body);
+  await gateway(remoteBaseCommit).registerPending(worker.principal, body);
   await db
     .update(pendingRequests)
     .set({ parkAt: new Date(Date.now() - 1_000) })
     .where(eq(pendingRequests.requestId, requestId));
-  return { ...worker, scope, requestId };
+  return requestId;
 }
 
 /** The park opened and still draining: the worker has not cut its turn. */
@@ -398,6 +434,17 @@ async function resumed(sessionId: string) {
 }
 
 describe("input sent to a session a park holds for a person's answer", () => {
+  test("its promoted checkpoint keeps the remote base the restore needs", async () => {
+    const remoteBaseCommit = "b".repeat(40);
+    const turn = await parked({ remoteBaseCommit });
+
+    const [row] = await db
+      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, turn.sessionId));
+    expect(row).toEqual({ remoteBaseCommit });
+  });
+
   test("is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused", async () => {
     const turn = await parked();
 
@@ -584,6 +631,56 @@ describe("a drain park, whose session stays active", () => {
   });
 });
 
+describe("an answered park whose session rests on a message that was deleted", () => {
+  const deleteSource = async (sessionId: string) => {
+    const place = { team_id: "T0GONE", channel_id: "C0GONE", ts: "1.1" };
+    await db
+      .update(turns)
+      .set({ sources: { direct: [place], inherited: [] } })
+      .where(eq(turns.sessionId, sessionId));
+    // A delete mark is matched in the session's workspace.
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: workspaceId, name: "ws" });
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, sessionId));
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      at: new Date(),
+    });
+  };
+
+  test("answered while it drained: once the worker is gone no turn carries it on", async () => {
+    const turn = await parking();
+    await allow(turn.sessionId, turn.requestId);
+    await deleteSource(turn.sessionId);
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+    await expireParkedGroups(db, EXPIRY_PASS);
+    expect(await line(turn.sessionId)).toHaveLength(1);
+  });
+
+  test("answered once parked: the turn that was to carry it on is cancelled, and no other is queued", async () => {
+    const turn = await parked();
+    await allow(turn.sessionId, turn.requestId);
+    expect((await line(turn.sessionId)).at(-1)?.[1]).toBe("queued");
+    await deleteSource(turn.sessionId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    expect((await line(turn.sessionId)).map(([, status]) => status)).toEqual([
+      "interrupted",
+      "cancelled",
+    ]);
+  });
+});
+
 /** A request's posted card, seeded without the Slack rows it hangs off. */
 async function postedCard(
   sessionId: string,
@@ -720,8 +817,8 @@ describe("a posted card, when a park moves its request's expiry", () => {
 
 describe("what the turn that carries a park on is told stays refused", () => {
   const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
-  const HASH_A = "a".repeat(64);
-  const HASH_B = "b".repeat(64);
+  const HASH_A = approvalInputHash("Bash", { command: "ls" });
+  const HASH_B = approvalInputHash("Bash", { command: "pwd" });
 
   async function nextOf(worker: Awaited<ReturnType<typeof resumedWorker>>) {
     const { input } = await gateway().nextInput(worker.principal, worker.scope);
@@ -800,7 +897,7 @@ describe("what the turn that carries a park on is told stays refused", () => {
     const turn = await parked({ classifier });
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
-    const again = await ask(worker, 1, { classifier, inputHash: HASH_B });
+    const again = await ask(worker, 1, { classifier, command: "pwd" });
     await parkDueRequests(db, PASS);
     await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
       executionId: worker.executionId,
@@ -810,10 +907,11 @@ describe("what the turn that carries a park on is told stays refused", () => {
 
     expect(
       (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
-    ).toEqual([
-      { input_hash: HASH_A, outcome: "denied" },
-      { input_hash: HASH_B, outcome: "denied" },
-    ]);
+    ).toEqual(
+      [HASH_A, HASH_B]
+        .sort()
+        .map((input_hash) => ({ input_hash, outcome: "denied" })),
+    );
   });
 });
 
@@ -861,6 +959,71 @@ describe("a park every request of which expired unanswered", () => {
       [turn.requestId, true],
     ]);
     expect(listed?.[0]?.on_expiry).toBe("hold");
+  });
+
+  describe("that asked to write to another agent", () => {
+    const writes = async (...beside: string[]) => {
+      const turn = await asking({ tool: CONFIRMED_HAND_OFF_REQUEST_TOOL });
+      const requests = [turn.requestId];
+      for (const [index, tool] of beside.entries()) {
+        const command = `echo ${index}`;
+        requests.push(await register(turn, 0, { tool, command }));
+      }
+      await parkDueRequests(db, PASS);
+      await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId: turn.executionId,
+        now: new Date(),
+      });
+      const turnRowId = await parkedTurnOf(turn.requestId);
+      return { ...turn, requests, turnRowId };
+    };
+    const onExpiry = async (sessionId: string) =>
+      (
+        await createPostgresPendingRequests(db).listOpen(
+          owner.ownerId,
+          sessionId,
+        )
+      )?.map((item) => item.on_expiry);
+
+    test("goes on by itself, the writing denied", async () => {
+      const turn = await writes(CONFIRMED_ANSWER_REQUEST_TOOL);
+      expect(await onExpiry(turn.sessionId)).toEqual(["carry_on", "carry_on"]);
+      for (const requestId of turn.requests) await lapse(requestId);
+      await expireParkedGroups(db, EXPIRY_PASS);
+
+      expect(await admission(turn.sessionId)).toEqual({
+        admission: "resuming",
+        pauseReason: null,
+      });
+      const [told] = await carriedOn(turn.turnRowId);
+      expect(told).toContain(
+        `${CONFIRMED_HAND_OFF_REQUEST_TOOL} call: nobody answered before it expired, so it is denied.`,
+      );
+      expect(await onExpiry(turn.sessionId)).toEqual([]);
+    });
+
+    test("stays paused when it asked about another call beside", async () => {
+      const turn = await writes("Bash");
+      expect(await onExpiry(turn.sessionId)).toEqual(["hold", "hold"]);
+      for (const requestId of turn.requests) await lapse(requestId);
+      await expireParkedGroups(db, EXPIRY_PASS);
+
+      expect(await admission(turn.sessionId)).toEqual({
+        admission: "paused",
+        pauseReason: "awaiting_input",
+      });
+      expect(await carriedOn(turn.turnRowId)).toEqual([]);
+    });
+
+    test("a person's words meanwhile wait for the answer, as with any request", async () => {
+      const turn = await writes();
+      await sendAs(await person(), turn.sessionId, "go on");
+      expect(await admission(turn.sessionId)).toEqual({
+        admission: "paused",
+        pauseReason: "awaiting_input",
+      });
+      expect(await carriedOn(turn.turnRowId)).toEqual([]);
+    });
   });
 
   test("a private session no person started is no exception: the request expires, its turn is over, and the session stays paused", async () => {
@@ -1012,6 +1175,40 @@ describe("a park every request of which expired unanswered", () => {
     });
     expect(await carriedOn(turn.turnRowId)).toEqual([]);
     expect(await slotsOf(turn.sessionId)).toBe(0);
+  });
+
+  test("once a stop took back what a park waited on, a person's input wakes it as the next turn, and nothing is carried on", async () => {
+    const turn = await parked();
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, turn.sessionId));
+    expect(
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: { ownerId: session?.ownerId ?? "" },
+        sessionId: turn.sessionId,
+        idempotencyKey: "slack-stop:parked",
+      }),
+    ).toMatchObject({ outcome: "cancelled", waits: 1, closed: false });
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+
+    expect(await sendAs(await person(), turn.sessionId, "go on")).toMatchObject(
+      { outcome: "accepted", response: { resumed: true } },
+    );
+
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "resuming",
+      pauseReason: null,
+    });
+    expect(await carriedOn(await parkedTurnOf(turn.requestId))).toEqual([]);
+    // 2 was kept for the turn the answer would have carried on.
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+      [3, "queued", "go on"],
+    ]);
   });
 
   test("a resume wakes it: the turn goes on with the denial", async () => {

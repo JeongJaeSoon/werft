@@ -20,6 +20,7 @@ import {
   holdDeletionRecord,
   storePendingRecord,
 } from "../deletion-records.ts";
+import { emptyHandoffWordsOfSource } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -27,6 +28,8 @@ import {
   stopSessionsOnDeletedSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { endWaitsOfSource } from "../waits/index.ts";
+import { dropSlackFile } from "./session-files.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
@@ -104,6 +107,7 @@ export function createPostgresSlackSourceMarkStore(
     mark: SlackSourceMark,
     body?: string,
   ): Promise<"recorded" | "deleted">;
+  dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {
   const key = (mark: SlackSourceMark) =>
     sql`${mark.workspaceId}::uuid, ${mark.teamId}, ${mark.channelId}, ${mark.ts}`;
@@ -155,9 +159,10 @@ export function createPostgresSlackSourceMarkStore(
             SET reason = 'slack_deleted', deleted_at = EXCLUDED.deleted_at
             WHERE deleted_sources.reason = 'admin_deleted'
           RETURNING ts`);
-        // A follow-up that rests on it wakes no turn, and keeps no note. Its
-        // try takes the queue's lock: before any buffer or outbox row below.
+        // A follow-up or a wait that rests on it wakes no turn, and keeps no
+        // note. Its try takes the queue's lock: before any buffer or outbox row below.
         await dropFollowUpsOfSource(tx, mark);
+        await endWaitsOfSource(tx, mark);
         await tx.execute(sql`
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
@@ -167,6 +172,7 @@ export function createPostgresSlackSourceMarkStore(
         await dropBufferedMessage(tx, mark);
         // Ahead of its days: a deleted message keeps no unanswered input.
         await dropUnansweredInputsOf(tx, mark);
+        await emptyHandoffWordsOfSource(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
         if (rowsOf(inserted).length === 0) {
@@ -233,6 +239,7 @@ export function createPostgresSlackSourceMarkStore(
         return rowsOf(written).length > 0 ? "recorded" : "deleted";
       });
     },
+    dropFile: (file) => dropSlackFile(db, file),
   };
 }
 

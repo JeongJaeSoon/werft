@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  type AdmissionState,
+  ENDED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
+import { liveSessionsPinning } from "./sessions/pinned-bundles.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
@@ -104,7 +110,15 @@ async function agent(connectionId: string, status = "active", past?: string) {
 }
 
 /** A session whose spec runs on `connectionId`, or one with no spec. */
-async function session(connectionId: string | null, status: string) {
+async function session(
+  connectionId: string | null,
+  status: string,
+  {
+    admissionState = "active",
+    bundleId,
+  }: { admissionState?: AdmissionState; bundleId?: string } = {},
+): Promise<string> {
+  const id = randomUUID();
   const pin =
     connectionId === null
       ? null
@@ -112,11 +126,12 @@ async function session(connectionId: string | null, status: string) {
   await client.query(
     `INSERT INTO sessions (id, owner_id, repo_url, branch, repository_id,
        workspace_id, created_by_user_id, status, model, spec_source,
-       spec_source_digest, runtime_spec, spec_digest)
+       spec_source_digest, runtime_spec, spec_digest, admission_state,
+       extensions)
      VALUES ($1, $2, 'https://github.com/acme/app.git', 'main', 'sample-app',
-       $3, $4, $5, $6, $7, $8, $9, $10)`,
+       $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [
-      randomUUID(),
+      id,
       workspaceId,
       workspaceId,
       userId,
@@ -126,8 +141,11 @@ async function session(connectionId: string | null, status: string) {
       pin?.spec_source_digest ?? null,
       pin?.runtime_spec ?? null,
       pin?.spec_digest ?? null,
+      admissionState,
+      JSON.stringify(bundleId === undefined ? [] : [{ bundle_id: bundleId }]),
     ],
   );
+  return id;
 }
 
 describe("connectionUse", () => {
@@ -157,7 +175,7 @@ describe("connectionUse", () => {
     ).toBe(1);
   });
 
-  test("sessions not yet failed or stopped count by the connection their spec names", async () => {
+  test("sessions not ended count by the connection their spec names, whatever they read as", async () => {
     for (const status of [
       "running",
       "queued",
@@ -168,12 +186,36 @@ describe("connectionUse", () => {
     ]) {
       await session("sess-a", status);
     }
+    for (const admissionState of ENDED_ADMISSION_STATES) {
+      await session("sess-a", "idle", { admissionState });
+    }
     await session("sess-b", "running");
     // A session without a spec runs on no connection.
     await session(null, "idle");
     expect(
       (await store().connectionUse({ connectionId: "sess-a" })).sessions,
-    ).toBe(4);
+    ).toBe(6);
+  });
+
+  test("a skill version is in use by the sessions not ended that pinned it, whatever they read as", async () => {
+    const [bundleId, other] = [randomUUID(), randomUUID()];
+    const open = [
+      await session(null, "stopped", { bundleId }),
+      await session(null, "failed", { bundleId }),
+      await session(null, "idle", { bundleId }),
+    ];
+    for (const admissionState of ENDED_ADMISSION_STATES) {
+      await session(null, "idle", { bundleId, admissionState });
+    }
+    await session(null, "idle", { bundleId: other });
+    const pinning = await liveSessionsPinning(
+      db as unknown as Database,
+      workspaceId,
+      [bundleId],
+    );
+    expect(pinning.map(({ sessionId }) => sessionId).sort()).toEqual(
+      open.sort(),
+    );
   });
 
   test("a workspace judge setting naming the connection is reported, another id is not", async () => {

@@ -409,7 +409,7 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
         executionId: worker.executionId,
         leaseEpoch: 1,
         admissionState: "active",
-        status: "idle",
+        status: "queued",
       },
       turns: [
         { sequence: 1, status: "completed" },
@@ -514,7 +514,6 @@ describe("confirmExecutionGoneAtomic: lock order", () => {
       "worker_credentials",
       "turns",
       "control_intents",
-      "push_intents",
       "queue_messages",
       "receipts",
       "events",

@@ -15,6 +15,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { slackUnlinkHint } from "./linked-accounts.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -51,7 +52,27 @@ async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 }
 
-describe("연동 계정", () => {
+describe("내 계정 연결", () => {
+  test("지금 로그인한 사람을 적는다", async () => {
+    renderAt("/account", meOk);
+    const { user } = me();
+    const line = await screen.findByText(/여기서 연결하는 계정은/);
+    expect(line.textContent).toContain(user?.display_name ?? "?");
+    expect(line.textContent).toContain(user?.email ?? "?");
+  });
+
+  test("Slack 계정을 해제하기 전에 무엇이 멈추는지 적고, 다시 보기는 켜졌을 때만 적는다", () => {
+    const t = (key: string) => key;
+    const hint = (waking: "record" | "on") =>
+      slackUnlinkHint(t as never, "ko", waking).split(" ");
+    expect(hint("record")).toEqual(["linked.unlinkHint", "linked.unlinkAgain"]);
+    expect(hint("on")).toEqual([
+      "linked.unlinkHint",
+      "linked.unlinkLooksBack",
+      "linked.unlinkAgain",
+    ]);
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     expect(linkedAccountSchema.safeParse(slack).success).toBe(true);
   });
@@ -111,6 +132,26 @@ describe("연동 계정", () => {
         takesTileColour,
       );
     }
+  });
+
+  test.each([
+    ["앱이 설치된 Slack의 계정에는 보안 알림이 온다고 적는다", "T0MOCK", true],
+    ["앱이 설치되지 않았으면 적지 않는다", undefined, false],
+    ["앱이 다른 Slack에 설치되어 있으면 적지 않는다", "T0OTHER", false],
+  ])("%s", async (_, team, said) => {
+    renderAt("/account", {
+      ...meOk,
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [slack], ...(team && { notice_team: team }) }),
+    });
+    await waitFor(() =>
+      expect(within(slackRow()).getByText(/U0MOCK/)).toBeTruthy(),
+    );
+    expect(
+      within(slackRow()).queryByText(
+        "보안 알림을 이 계정의 DM으로도 받습니다. 끌 수 없습니다.",
+      ) !== null,
+    ).toBe(said);
   });
 
   test("연결이 없으면 연결 버튼이 Slack 동의 화면으로 보낸다", async () => {
@@ -700,7 +741,7 @@ describe("연동 계정", () => {
       LINK_MESSAGES.taken,
     );
     expect(
-      screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
+      screen.getByRole("link", { name: "내 계정 연결로" }).getAttribute("href"),
     ).toBe("/account#linked-accounts");
   });
 
@@ -765,7 +806,7 @@ describe("연동 계정", () => {
   });
 });
 
-describe("연동 계정 — GitHub", () => {
+describe("내 계정 연결 — GitHub", () => {
   const GITHUB_LINK_ID = "6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d";
   const github: LinkedAccount = {
     ...slack,
@@ -900,7 +941,7 @@ describe("연동 계정 — GitHub", () => {
       LINK_MESSAGES.githubTaken,
     );
     expect(
-      screen.getByRole("link", { name: "연동 계정으로" }).getAttribute("href"),
+      screen.getByRole("link", { name: "내 계정 연결로" }).getAttribute("href"),
     ).toBe("/account#linked-accounts");
   });
 

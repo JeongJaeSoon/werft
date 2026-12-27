@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   InstallationConfig,
   UpdateInstallationConfigResponse,
@@ -35,7 +35,6 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { type ReactNode, type Ref, useId, useRef, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
 import {
   refusalText,
   useHasPermission,
@@ -51,6 +50,10 @@ import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
+  AuditExportLine,
+  installationConfigQuery,
+} from "./audit-export-status.tsx";
+import {
   type Draft,
   draftOf,
   inUnits,
@@ -65,6 +68,7 @@ import {
 } from "./execution-limits-data.ts";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -75,9 +79,6 @@ type Save = UseMutationResult<
   ApiError,
   unknown
 >;
-
-const configKey = (client: ApiClient) =>
-  scopedKey(client, "installation-config");
 
 const entryOf = (config: InstallationConfig, name: LimitName) =>
   config[limitOf(name).key];
@@ -109,14 +110,7 @@ function SessionRules() {
   const { client } = useWerft();
   const readsUse = useHasPermission(INSTALLATION_READ);
   const listsCleanups = useHasPermission("session.admin_list");
-  const read = useQuery({
-    queryKey: configKey(client),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/installation-config"),
-      ) as Promise<InstallationConfig>,
-    retry: false,
-  });
+  const read = useQuery(installationConfigQuery(client));
   if (read.isPending)
     return <Skeleton width="50%" label={t("status.loading.title")} />;
   if (read.isError)
@@ -146,6 +140,9 @@ function SessionRules() {
             { id: "share", label: t("limits.section.share") },
             ...(floor
               ? [{ id: "isolation", label: t("session.isolation.title") }]
+              : []),
+            ...(hasIsolationChecks(config)
+              ? [{ id: "isolation-checks", label: t("isolationChecks.title") }]
               : []),
             { id: "keep", label: t("limits.section.keep") },
             { id: "clean", label: t("limits.section.clean") },
@@ -211,6 +208,7 @@ function SessionRules() {
           }
         />
       ) : null}
+      <IsolationChecks config={config} />
       <SettingsSection
         {...sectionTarget("keep")}
         title={t("limits.section.keep")}
@@ -235,6 +233,13 @@ function SessionRules() {
             </Alert>
           )}
         </SettingsSection>
+        {config.audit_export ? (
+          <SettingsSection
+            titleAs="h3"
+            title={t("auditExport.title")}
+            rows={rows(SECTION_ROWS.audit)}
+          />
+        ) : null}
       </SettingsSection>
       <SettingsSection
         {...sectionTarget("clean")}
@@ -356,7 +361,10 @@ function useSaveLimit(name: LimitName): Save {
         }),
       ),
     onSuccess: ({ receipt_id: _receipt, ...next }) => {
-      cache.setQueryData<InstallationConfig>(configKey(client), next);
+      cache.setQueryData<InstallationConfig>(
+        installationConfigQuery(client).queryKey,
+        next,
+      );
       notify(t("limits.saved", { name: t(`limits.${name}.title`) }));
     },
   });
@@ -384,6 +392,9 @@ function LimitRow({
   const zone = name === "budgetTimeZone" && config.budget_time_zone_change;
   // A switch with no usable value has no side to show: it is chosen instead.
   const flips = rule.kind === "switch" && !blocked;
+  const exporting = name === "auditExport" ? config.audit_export : undefined;
+  // The server refuses it on; one left on can still be turned off.
+  const cannotTurnOn = exporting?.state === "unavailable" && value === false;
 
   return (
     <>
@@ -421,6 +432,7 @@ function LimitRow({
               </Text>
             ) : null}
             {name === "redirects" ? <RedirectsWarning config={config} /> : null}
+            {exporting ? <AuditExportLine status={exporting} /> : null}
             <LockedNote id={`${id}-withheld`} reason={withheld} />
             {flips && save.error ? (
               <FieldError>
@@ -440,6 +452,7 @@ function LimitRow({
           flips ? (
             <Switch
               checked={value as boolean}
+              disabled={cannotTurnOn}
               aria-disabled={save.isPending || undefined}
               onCheckedChange={(next) => {
                 if (!save.isPending) save.mutate(next);

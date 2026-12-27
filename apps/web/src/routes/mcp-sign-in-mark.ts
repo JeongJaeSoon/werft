@@ -1,11 +1,13 @@
 /**
- * Whose MCP sign-in the browser left for, when not the workspace's. Every
- * sign-in comes back to the one callback page, the address the server's
- * client is registered for; this tab's mark tells it where to post. A missing
- * or unreadable mark finishes it as the workspace's, and the server refuses a
- * state that was someone else's.
+ * Whose MCP sign-in the browser left for, when not the workspace's: an
+ * agent's, or the signed-in person's own. Every sign-in comes back to the one
+ * callback page, the address the server's client is registered for; this tab's
+ * mark tells it where to post. A missing or unreadable mark finishes it as the
+ * workspace's, and the server refuses a state that was someone else's.
  */
-export type McpSignInSubject = { readonly kind: "agent"; readonly id: string };
+export type McpSignInSubject =
+  | { readonly kind: "agent"; readonly id: string }
+  | { readonly kind: "person" };
 
 const keyOf = (serverId: string) =>
   `werft.mcp-sign-in.${serverId.toLowerCase()}`;
@@ -31,6 +33,7 @@ export function mcpSignInOf(serverId: string): McpSignInSubject | null {
       kind?: unknown;
       id?: unknown;
     } | null;
+    if (mark?.kind === "person") return { kind: "person" };
     if (
       mark?.kind === "agent" &&
       typeof mark.id === "string" &&

@@ -124,7 +124,7 @@ sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh init-config --console-origin '<console-origin>'
 ```
 
-`init-config` は `POSTGRES_PASSWORD`、`POSTGRES_APP_PASSWORD`、`EGRESS_AUTHORIZER_TOKEN`（32 文字以上）、`PLATFORM_SECRET_KEY`（64 文字 hex）、`CONSOLE_ORIGIN` を埋め、`EXECUTION_INSTALLATION_ID=test-ops`、`PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`、`EXECUTION_WORKSPACE_QUOTA=on`、private allowlist `localstack:4566` を設定します。AWS の key・region・bucket 変数は空のままにします。
+`init-config` は `POSTGRES_PASSWORD`、`POSTGRES_APP_PASSWORD`、`EGRESS_AUTHORIZER_TOKEN`（32 文字以上）、`PLATFORM_SECRET_KEY`（64 文字 hex）、`CONSOLE_ORIGIN` を埋め、`EXECUTION_INSTALLATION_ID=test-ops`、`PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`、`EXECUTION_WORKSPACE_QUOTA=on` を設定します。AWS の key・region・bucket 変数は空のままにします。
 
 3. `migrate` コンテナが読めるよう `0644` で設定ドキュメント（`/etc/werft/settings.json`）を作成します。リポジトリ項目に `"auth": { "kind": "github_app" }` がないと `preflight` が拒否します（[GitHub](/integrations/github)）。
 

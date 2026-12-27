@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { scopesForRole } from "@werft-ai/contracts";
+import { SLACK_CHANNEL_THREAD_TS, scopesForRole } from "@werft-ai/contracts";
 import type {
   SurfaceBindingRecord,
   SurfacePersonKind,
@@ -44,6 +44,8 @@ function world(
     linkTo?: string;
     withSecret?: boolean;
     ackDeadlineMs?: number;
+    /** The channel work was moved to. */
+    codeChannel?: string;
     // Each call of the method waits for this before it reaches the store.
     hold?: {
       seen?: Promise<void>;
@@ -115,6 +117,9 @@ function world(
   const readyChannels = new Map<string, "public_channel" | "private_channel">();
   const rejectedChannels = new Set<string>();
   const echoes: unknown[] = [];
+  /** The thread of the work each message is of, for an emoji that stops. */
+  const workThreads = new Map<string, string>();
+  const bells: Record<string, unknown>[] = [];
   const held = options.hold ?? {};
   const service = createSlackEventsService({
     gate: openSlackEventsGate,
@@ -133,6 +138,9 @@ function world(
     ...(options.ackDeadlineMs === undefined
       ? {}
       : { ackDeadlineMs: options.ackDeadlineMs }),
+    codeChannels: {
+      isOpen: async (_app, channelId) => channelId === options.codeChannel,
+    },
     apps: apps.store,
     identities: {
       ...identities.store,
@@ -143,6 +151,10 @@ function world(
     },
     installs: installs.store,
     sourceMarks: marks.store,
+    emoji: {
+      stopThread: async ({ ts }) => workThreads.get(ts) ?? null,
+      tellWhenDone: async (bell) => void bells.push(bell),
+    },
     mirrorEchoes: {
       matchMirrorEcho: async (echo) => {
         echoes.push(echo);
@@ -247,6 +259,8 @@ function world(
   return {
     service,
     echoes,
+    workThreads,
+    bells,
     signingSecrets,
     inbox,
     marks,
@@ -518,6 +532,33 @@ describe("Slack events service", () => {
     );
   });
 
+  test("`!restart` put to the agent is recorded as a stop; unmentioned in a channel, from a bot or any other command, it is not", async () => {
+    const w = world();
+    await w.install();
+    const said = [
+      { text: `<@${BOT_USER}> !restart` },
+      {
+        type: "message",
+        channel: "D0DM",
+        channel_type: "im",
+        text: "!restart",
+      },
+      { type: "message", text: "!restart" },
+      { text: `<@${BOT_USER}> !restart the server` },
+      { text: `<@${BOT_USER}> !status` },
+    ];
+    for (const [i, extra] of said.entries()) {
+      await w.service.receive(
+        w.signed(w.event({ ...MENTION, ...extra }, { eventId: `Ev0RE${i}` })),
+      );
+    }
+    expect(
+      [...w.inbox.rows.values()].map((row) =>
+        "stopWord" in row ? row.stopWord : undefined,
+      ),
+    ).toEqual([true, true, undefined, undefined, undefined]);
+  });
+
   test("a stop word alone, its mention aside, is recorded as one; any other post is not", async () => {
     const w = world();
     await w.install();
@@ -537,6 +578,195 @@ describe("Slack events service", () => {
         "stopWord" in row ? row.stopWord : undefined,
       ),
     ).toEqual([true, true, undefined, undefined]);
+  });
+
+  test("all said in a code channel, and its stop, is kept as one conversation", async () => {
+    const w = world({ codeChannel: "C0CODE" });
+    await w.install();
+    w.readyChannels.set("C0CODE", "public_channel");
+    const said = [
+      { ...MENTION, channel: "C0CODE", type: "message", text: "and the docs" },
+      { ...MENTION, channel: "C0CODE", thread_ts: "1761300000.000050" },
+      {
+        type: "agent_session_stopped",
+        channel: "C0CODE",
+        thread_ts: "1761300000.000050",
+        user: "U0PRESSER",
+        streaming_message_ts: [],
+        event_ts: "1761300001.000100",
+      },
+    ];
+    for (const [i, fields] of said.entries()) {
+      await w.service.receive(
+        w.signed(w.event(fields, { eventId: `Ev0CODE${i}` })),
+      );
+    }
+    const keys = [...w.inbox.rows.values()].map((row) =>
+      "conversationKey" in row ? row.conversationKey : undefined,
+    );
+    expect(keys).toEqual(
+      said.map(() => `${APP_ROW}:C0CODE:${SLACK_CHANNEL_THREAD_TS}`),
+    );
+  });
+
+  test("Slack's own stop button on a thread is kept for its thread, and is a stop", async () => {
+    const w = world();
+    await w.install();
+    await w.service.receive(
+      w.signed(
+        w.event(
+          {
+            type: "agent_session_stopped",
+            channel: "C0STOP",
+            thread_ts: "1782234671.392669",
+            user: "U0PRESSER",
+            streaming_message_ts: [],
+            event_ts: "1783536983.783769",
+          },
+          { eventId: "Ev0STOPBUTTON" },
+        ),
+      ),
+    );
+    expect([...w.inbox.rows.values()]).toMatchObject([
+      {
+        status: "received",
+        stopWord: true,
+        conversationKey: `${APP_ROW}:C0STOP:1782234671.392669`,
+      },
+    ]);
+  });
+
+  describe("an emoji on a message", () => {
+    const POST = "1761300000.000100";
+    const reaction = (over: Record<string, unknown> = {}) => ({
+      type: "reaction_added",
+      user: "U0PERSON",
+      reaction: "robot_face",
+      item: { type: "message", channel: "C0CHAN", ts: POST },
+      item_user: "U0WRITER",
+      event_ts: "1761300050.000200",
+      ...over,
+    });
+    const received = async (event: Record<string, unknown>) => {
+      const w = world();
+      await w.install();
+      w.workThreads.set(POST, "1761300000.000001");
+      const answer = await w.service.receive(w.signed(w.event(event)));
+      return { answer, rows: [...w.inbox.rows.values()], bells: w.bells };
+    };
+
+    test.each([
+      "robot_face",
+      "mag",
+      "memo",
+      "pencil",
+      "robot_face::skin-tone-2",
+      "memo::skin-tone-6",
+    ])("%s asks: kept for its message", async (name) => {
+      const { answer, rows } = await received(reaction({ reaction: name }));
+      expect(answer).toMatchObject({ kind: "ack", result: "recorded" });
+      expect(rows).toMatchObject([
+        {
+          status: "received",
+          eventType: "reaction_added",
+          conversationKey: `${APP_ROW}:C0CHAN:${POST}`,
+          payload: { event: reaction({ reaction: name }) },
+        },
+      ]);
+    });
+
+    test.each([
+      ["with no meaning", { reaction: "tada" }],
+      ["for a yes, which answers nothing", { reaction: "+1" }],
+      ["for a no", { reaction: "-1", item_user: BOT_USER }],
+      ["of a check mark", { reaction: "white_check_mark" }],
+      ["of the statuses the agent shows", { reaction: "eyes" }],
+      ["put on by the agent itself", { user: BOT_USER }],
+      ["put on by Slack", { user: "USLACK" }],
+      ["put on by no one Slack names", { user: undefined }],
+      ["on a message of the agent's own", { item_user: BOT_USER }],
+      ["on a message of no person's", { item_user: undefined }],
+      ["on a file", { item: { type: "file", file: "F0FILE" } }],
+      [
+        "that stops, on a message no work is of",
+        {
+          reaction: "octagonal_sign",
+          item: { type: "message", channel: "C0CHAN", ts: "1761300000.000900" },
+        },
+      ],
+      ["taken off", { type: "reaction_removed" }],
+    ] as const)("one %s leaves no ask behind", async (_name, over) => {
+      const { answer, rows, bells } = await received(reaction(over));
+      expect(answer.kind).toBe("ack");
+      expect(bells).toEqual([]);
+      expect(rows.filter((row) => row.status === "received")).toEqual([]);
+      if (!("type" in over)) expect(rows).toEqual([]);
+    });
+
+    test("one that stops work is kept as Slack's own stop of the work's thread", async () => {
+      const { rows } = await received(
+        reaction({ reaction: "octagonal_sign", item_user: BOT_USER }),
+      );
+      expect(rows).toMatchObject([
+        {
+          status: "received",
+          stopWord: true,
+          eventType: "agent_session_stopped",
+          conversationKey: `${APP_ROW}:C0CHAN:1761300000.000001`,
+          payload: {
+            event: {
+              type: "agent_session_stopped",
+              channel: "C0CHAN",
+              thread_ts: "1761300000.000001",
+              user: "U0PERSON",
+              emoji: true,
+            },
+          },
+        },
+      ]);
+    });
+
+    test.each([["U0WRITER"], [BOT_USER], [undefined]])(
+      "a bell on a message of %p is kept as its person's wish, and as no event",
+      async (writer) => {
+        const { answer, rows, bells } = await received(
+          reaction({ reaction: "bell", item_user: writer }),
+        );
+        expect(answer).toMatchObject({ kind: "ack", result: "ignored" });
+        expect(rows).toEqual([]);
+        expect(bells).toEqual([
+          {
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            channelId: "C0CHAN",
+            agentId: AGENT,
+            ts: POST,
+            slackUserId: "U0PERSON",
+          },
+        ]);
+      },
+    );
+
+    test.each([
+      ["the agent", { user: BOT_USER }],
+      ["Slack", { user: "USLACK" }],
+      ["no one, taken off", { type: "reaction_removed" }],
+    ])("a bell of %s is no one's wish", async (_name, over) => {
+      const { bells } = await received(reaction({ reaction: "bell", ...over }));
+      expect(bells).toEqual([]);
+    });
+
+    test("one in a channel the agent left is not kept", async () => {
+      const w = world();
+      await w.install();
+      w.leftChannels.add("C0CHAN");
+      await w.service.receive(w.signed(w.event(reaction())));
+      await w.service.receive(
+        w.signed(w.event(reaction({ reaction: "bell" }))),
+      );
+      expect(w.inbox.rows.size).toBe(0);
+      expect(w.bells).toEqual([]);
+    });
   });
 
   test("the verified-envelope entry records what the HTTP path records", async () => {
@@ -677,39 +907,26 @@ describe("Slack events service", () => {
     });
   });
 
-  test("events other than messages pass the bot rules: joins, leaves and the Home tab opening are received, a reaction is unsupported", async () => {
+  test("events other than messages pass the bot rules: joins, leaves and the Home tab opening are received", async () => {
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");
     const cases = [
-      [
-        { type: "member_joined_channel", user: BOT_USER, channel: "C0CHAN" },
-        "received",
-        undefined,
-      ],
-      [
-        { type: "member_left_channel", user: BOT_USER, channel: "G0CHAN" },
-        "received",
-        undefined,
-      ],
-      [{ type: "channel_left", channel: "C0CHAN" }, "received", undefined],
-      [{ type: "group_left", channel: "G0CHAN" }, "received", undefined],
-      [
-        {
-          type: "app_home_opened",
-          user: "U0P",
-          channel: "D0HOME",
-          tab: "home",
-        },
-        "received",
-        undefined,
-      ],
-      [{ type: "reaction_added", user: "U0P" }, "dropped", "unsupported_event"],
+      { type: "member_joined_channel", user: BOT_USER, channel: "C0CHAN" },
+      { type: "member_left_channel", user: BOT_USER, channel: "G0CHAN" },
+      { type: "channel_left", channel: "C0CHAN" },
+      { type: "group_left", channel: "G0CHAN" },
+      {
+        type: "app_home_opened",
+        user: "U0P",
+        channel: "D0HOME",
+        tab: "home",
+      },
     ] as const;
-    for (const [fields, status, reason] of cases) {
+    for (const fields of cases) {
       const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status });
-      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
+      expect(result).toMatchObject({ kind: "ack", status: "received" });
+      expect(result.kind === "ack" ? result.reason : null).toBeUndefined();
     }
   });
 
@@ -794,7 +1011,7 @@ describe("Slack events service", () => {
         { subtype: "message_changed", message: { subtype: "tombstone" } },
       ],
       [
-        { type: "reaction_added", user: "U0P", reaction: "eyes" },
+        { type: "reaction_removed", user: "U0P", reaction: "eyes" },
         { user: "U0P" },
       ],
     ] as const;
@@ -1530,8 +1747,8 @@ describe("what a message comes to under the bot rules, every case (94S-2931)", (
       bot_allowlist_empty: 300,
       bot_not_allowed: 300,
       bot_message: 270,
-      message_subtype: 108,
-      received: 222,
+      message_subtype: 84,
+      received: 246,
     });
   });
 
@@ -1595,11 +1812,11 @@ describe("what a message comes to under the bot rules, every case (94S-2931)", (
     const people = (await all()).filter((c) => c.sender === "person");
     expect(people).toHaveLength(300);
     const wrong = people.filter((c) => {
-      // A person's file or /me line counts in a thread only.
+      // A post with files is heard as its text is; a /me line in a thread only.
       const stray =
         c.mention !== "app_mention" &&
         (c.subtype === "message_changed" ||
-          (["file_share", "me_message"].includes(c.subtype) && !c.thread));
+          (c.subtype === "me_message" && !c.thread));
       return c.outcome !== (stray ? "message_subtype" : "received");
     });
     expect(wrong).toEqual([]);
@@ -1680,6 +1897,22 @@ describe("Slack edits and deletes", () => {
     // envelope's, which the world sets to NOW.
     at: new Date(1792800000 * 1000),
   };
+
+  test("[보안] a file deleted in Slack is forgotten, whichever channel had it", async () => {
+    const w = world();
+    await w.install();
+    const gone = w.event({
+      type: "file_deleted",
+      file_id: "F0GONE",
+      event_ts: "1792800000.000800",
+    });
+    expect(await w.service.receive(w.signed(gone))).toMatchObject({
+      kind: "ack",
+      status: "processed",
+    });
+    expect(w.marks.droppedFiles).toEqual(["F0GONE"]);
+    expect(w.marks.deleted.size).toBe(0);
+  });
 
   test("a delete leaves one mark and an inbox row processed without its payload", async () => {
     const w = world();
@@ -1890,7 +2123,31 @@ describe("Slack edits and deletes", () => {
         }),
       ),
     );
-    expect(w.marks.editedBodies).toEqual(["a && b &lt;"]);
+    // Its files stay said: the edit's text takes the held one's place.
+    const files = { subtype: "file_share", files: [{ id: "F1" }] };
+    await w.service.receive(
+      w.signed(
+        w.event(
+          { ...EDITED, message: { ...EDITED.message, ...files } },
+          { eventId: "Ev0FILE" },
+        ),
+      ),
+    );
+    expect(w.marks.editedBodies).toEqual([
+      "a && b &lt;",
+      "the fixed plan\n\n\u{1F4CE} F1",
+    ]);
+  });
+
+  test("an edit's text keeps a typed mention apart from Slack's own", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const text = "<@U0A> and &lt;@U0B&gt;";
+    await w.service.receive(
+      w.signed(w.event({ ...EDITED, message: { ...EDITED.message, text } })),
+    );
+    expect(w.marks.editedBodies).toEqual(["<@U0A> and <\u2060@U0B>"]);
   });
 
   test("an edit without its own time takes the envelope's", async () => {

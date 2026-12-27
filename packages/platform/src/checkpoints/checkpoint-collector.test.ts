@@ -24,6 +24,7 @@ import {
   createGitBundleChain,
 } from "@werft-ai/testkit/git-bundle";
 import { DELETION_RECORDS_PREFIX } from "../ports/deletion-records.ts";
+import { AUDIT_LOG_PREFIX } from "../sessions/audit-export.ts";
 import {
   type CommitCheckpointInput,
   type CommitCheckpointResult,
@@ -261,9 +262,14 @@ function service(options: { unversioned?: boolean } = {}) {
 }
 
 function collector(
-  options: { maxRestoreFallbacks?: number; unversioned?: boolean } = {},
+  options: {
+    maxRestoreFallbacks?: number;
+    unversioned?: boolean;
+    files?: Parameters<typeof createCheckpointCollector>[0]["files"];
+  } = {},
 ) {
   return createCheckpointCollector({
+    ...(options.files === undefined ? {} : { files: options.files }),
     codecs: { [runtime.engine]: codec },
     collector: objects,
     objectProtection: options.unversioned ? "unversioned" : "locked",
@@ -640,6 +646,26 @@ describe("superseded revisions", () => {
       expect(await present(entry)).toBe(true);
     expect(session.collected.size).toBe(0);
     expect(session.purged.size).toBe(0);
+  });
+
+  test("a stored file goes once no message of the session has it, and the others stay", async () => {
+    const at = (name: string) => `${prefix}attachments/${name}`;
+    const put = async (name: string) => {
+      const { key, version } = await upload(at(name), encode(name));
+      return { key, version: version as string };
+    };
+    const kept = await put("F1.png");
+    const gone = await put("F2.pdf");
+    // An id that only begins like a kept one's.
+    const alike = await put("F11.txt");
+    const files = { kept: async () => new Set(["F1"]) };
+
+    await collector({ files }).collectSession(sessionId, { dryRun: true });
+    expect(await present(gone)).toBe(true);
+    await collector({ files }).collectSession(sessionId, { dryRun: false });
+    expect(await present(kept)).toBe(true);
+    expect(await present(gone)).toBe(false);
+    expect(await present(alike)).toBe(false);
   });
 
   test("a retained manifest that cannot be read leaves the whole session alone", async () => {
@@ -1611,6 +1637,33 @@ describe("a session being purged", () => {
       ),
     ).toEqual([]);
     expect(await present(versionOf(record))).toBe(true);
+  });
+
+  test("an audit bundle under audit-log/ stays, held, through a collection and a purge, even one filed under the session's own id", async () => {
+    await filled();
+    const bundles = [
+      await upload(
+        `${AUDIT_LOG_PREFIX}${sessionId}/receipts/2026-12-17/20261217T030405.000006Z-0011223344556677.jsonl.gz`,
+        encode("audit rows\n"),
+      ),
+      await upload(
+        `${AUDIT_LOG_PREFIX}_installation/authz_decisions/2026-12-17/20261217T030405.000006Z-8899aabbccddeeff.jsonl.gz`,
+        encode("audit rows\n"),
+      ),
+    ];
+    for (const { key, version } of bundles)
+      await objects.hold?.(key, version as string);
+
+    await collector({ maxRestoreFallbacks: 0 }).collectSession(sessionId, {
+      dryRun: false,
+    });
+    await collector().purgeSession(sessionId);
+
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    for (const bundle of bundles)
+      expect(await objects.head(bundle.key, bundle.version)).toMatchObject({
+        held: true,
+      });
   });
 
   test("stopped by a delete that failed, its rows stay counted, and the next call deletes the rest", async () => {

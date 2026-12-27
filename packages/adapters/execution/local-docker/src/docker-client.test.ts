@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
+  type ContainerCreateBody,
   DockerApiError,
   DockerClient,
   DockerTimeoutError,
@@ -53,6 +54,58 @@ describe("parseDockerHost", () => {
   test("rejects unknown schemes and an empty socket path", () => {
     expect(() => parseDockerHost("unix://")).toThrow("socket path");
     expect(() => parseDockerHost("/var/run/docker.sock")).toThrow("unix://");
+  });
+});
+
+describe("DockerClient.createContainer", () => {
+  test("limits the log of any container it makes, and sends the rest as given", async () => {
+    const sent: unknown[] = [];
+    const daemon = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        sent.push(await request.json());
+        return Response.json({ Id: "made" }, { status: 201 });
+      },
+    });
+    const body: ContainerCreateBody = {
+      Cmd: ["true"],
+      Env: [],
+      HostConfig: {
+        CapDrop: ["ALL"],
+        Memory: 1,
+        Mounts: [],
+        NanoCpus: 1,
+        NetworkMode: "none",
+        PidsLimit: 1,
+        ReadonlyRootfs: true,
+        RestartPolicy: { Name: "no" },
+        SecurityOpt: [],
+        Tmpfs: {},
+      },
+      Image: "helper",
+      Labels: {},
+      User: "0:0",
+    };
+    try {
+      await new DockerClient(`tcp://127.0.0.1:${daemon.port}`).createContainer(
+        "helper",
+        body,
+      );
+    } finally {
+      daemon.stop(true);
+    }
+    expect(sent).toEqual([
+      {
+        ...body,
+        HostConfig: {
+          ...body.HostConfig,
+          LogConfig: {
+            Config: { "max-file": "5", "max-size": "50m" },
+            Type: "json-file",
+          },
+        },
+      },
+    ]);
   });
 });
 

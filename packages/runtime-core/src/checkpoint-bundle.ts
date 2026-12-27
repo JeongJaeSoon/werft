@@ -33,6 +33,8 @@ export const CHECKPOINT_UPSTREAM_PREFIX = "refs/checkpoint/upstream/";
  */
 export const CHECKPOINT_SOURCE_PREFIX = "refs/checkpoint/source/";
 export const MAX_CHECKPOINT_SOURCES = 16;
+/** Over this, a capture lists none of the merged remote commits. */
+export const MAX_CHECKPOINT_MERGED = 32;
 /**
  * Where a bundle carries the commit of one `git stash` entry
  * (`refs/checkpoint/stash/<n>` for `stash@{n}`, 0 the newest), so a restore

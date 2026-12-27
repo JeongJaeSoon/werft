@@ -347,10 +347,12 @@ describe("slackInboxPassSettings", () => {
       const store = createPostgresInstallationConfigStore(db);
       await store.importValue("slack_input_hold_sec", 120);
       await store.importValue("slack_task_reply_wait_sec", 45);
+      await store.importValue("slack_close_links", false);
       const logger = createLogger({ sinks: [] });
       const config = installationConfigOf(db, logger);
-      expect(await slackInboxPassSettings(config)).toEqual({
+      expect(await slackInboxPassSettings(config, logger)).toEqual({
         taskReplyWaitMs: 45_000,
+        closeLinks: false,
       });
       expect(
         (await slackOutboxPassSettings(config, slackRoleSettings(), logger))
@@ -361,16 +363,17 @@ describe("slackInboxPassSettings", () => {
     }
   });
 
-  test("a reply wait that cannot be read is none", async () => {
+  test("settings that cannot be read are no reply wait and links that will close", async () => {
     expect(
-      await slackInboxPassSettings({
-        get: async () => {
-          throw new InstallationConfigUnavailableError(
-            "slack_task_reply_wait_sec",
-          );
+      await slackInboxPassSettings(
+        {
+          get: async (key) => {
+            throw new InstallationConfigUnavailableError(key);
+          },
         },
-      }),
-    ).toEqual({ taskReplyWaitMs: null });
+        createLogger({ sinks: [] }),
+      ),
+    ).toEqual({ taskReplyWaitMs: null, closeLinks: true });
   });
 });
 
@@ -690,6 +693,31 @@ describe("slackRoutinesThenOutbox", () => {
   });
 });
 
+test("a pass sends the answers of the turns it ended before any other step, and the outbox again last", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const pass = source.slice(source.indexOf("async function slackPass("));
+  const order = [
+    "await slackMentionTurnEndings(",
+    "if (mentions.ended > 0) {\n      const sent = await drainOutbox({",
+    "await slackFollowUpStep(",
+    "await slackRoutinesThenOutbox(",
+    "drainOutbox({\n          ...outboxSettings,",
+  ].map((step) => pass.indexOf(step));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+test("each drain of the outbox is handed what the role keeps between passes", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const drain = source.slice(
+    source.indexOf("const drainOutbox = ("),
+    source.indexOf("...by,"),
+  );
+  for (const kept of ["readersUntold", "dmOpenWait", "enqueueErrors"]) {
+    expect(drain).toContain(`\n        ${kept},`);
+  }
+});
+
 describe("a Slack pass without its database", () => {
   test("one that refuses the connection fails the pass", async () => {
     // No server listens on port 1, so every connection is refused at once.
@@ -742,10 +770,13 @@ describe("tellSlackRequester", () => {
             };
           },
         },
+        agentName: async (agentId) =>
+          agentId === "agent-1" ? "Payments Agent" : null,
       },
       {
         turnId: 1 as never,
         workspaceId: "ws-1",
+        agentId: "agent-1",
         subject: { slackUserId: "U0ASKER" } as never,
         thread: {
           appId: "app-1",
@@ -785,11 +816,17 @@ describe("tellSlackRequester", () => {
         threadTs: "",
         text: slackOutboxText(body),
         blocks: notice.blocks,
+        username: "Payments Agent",
       },
     ]);
   });
 
-  test("a mention inside a thread is told in that thread", async () => {
+  test.each([
+    ["a mention inside a thread", {}, "100.000100"],
+    ["an emoji on a reply", { aboutTs: "150.000150" }, "100.000100"],
+    // Its thread may have no reply yet, and then shows nothing.
+    ["an emoji on a message of the channel", { aboutTs: "100.000100" }, ""],
+  ])("%s is told where it is seen", async (_what, about, threadTs) => {
     const threads: string[] = [];
     await tellSlackRequester(
       {
@@ -806,10 +843,12 @@ describe("tellSlackRequester", () => {
             };
           },
         },
+        agentName: async () => null,
       },
       {
         turnId: 1 as never,
         workspaceId: "ws-1",
+        agentId: "agent-1",
         subject: { slackUserId: "U0ASKER" } as never,
         thread: {
           appId: "app-1",
@@ -817,10 +856,11 @@ describe("tellSlackRequester", () => {
           channelId: "C0ROOM1",
           threadTs: "100.000100",
           messageTs: "200.000200",
+          ...about,
         },
       },
       { message: "taskConnect" },
     );
-    expect(threads).toEqual(["100.000100"]);
+    expect(threads).toEqual([threadTs]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
   GITHUB_POLICY_SOURCE_VALUES,
@@ -6,6 +7,7 @@ import {
   GITHUB_REVIEW_OUTCOME_STATE_VALUES,
   KILL_RECEIPT_OPERATIONS,
   MEMORY_ACCESS_VALUES,
+  type OwnAccountSignIn,
   PAUSE_REASON_VALUES,
   type PlatformPrompt,
   SESSION_OUTCOME_CHECK_ERROR_VALUES,
@@ -67,10 +69,13 @@ import {
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { memberNoticeIndex } from "./member-notice-index.ts";
 import {
   PREPEND_SKIP_REASONS,
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
+import { sessionRestoreColumns } from "./restore-columns.ts";
+import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -187,6 +192,9 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // The last turn given up unsaved; the pointer stays (unsaved-leave.ts).
+    unsavedTurnSequence: integer("unsaved_turn_sequence"),
+    unsavedToldAt: timestamp("unsaved_told_at", { withTimezone: true }),
     // A person asked for a new context on a session that takes work (a
     // restart): the worker bound then is sent away at its next poll for
     // input, and the next claim retires the turns and the pointer as a
@@ -196,8 +204,9 @@ export const sessions = pgTable(
     }),
     // The pointer that claim retired: its workspace alone is what a worker
     // brings back where the volume is gone, at every claim until a checkpoint
-    // of the new context commits. A start_fresh decision and a lost
-    // checkpoint clear it too: neither leaves anything to bring back.
+    // of the new context commits. A lost checkpoint clears it, and so does a
+    // start_fresh decision, but for a session whose volume is behind its
+    // workspace (workspace_away_attempt_id): that one names the pointer.
     workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
@@ -232,12 +241,7 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
-    // The session and the checkpoint revision this session's first checkpoint
-    // was copied from (session_forks); both null on every other session.
-    // Written with the row and never changed. No foreign key: the record
-    // outlives what the source keeps.
-    forkedFromSessionId: uuid("forked_from_session_id"),
-    forkedFromRevision: integer("forked_from_revision"),
+    ...beganFromColumns,
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -278,6 +282,9 @@ export const sessions = pgTable(
     // The Slack channels whose posts it was told of, by id alone, on a session
     // closed to guests. Null there: which ones is not known.
     toldChannelIds: text("told_channel_ids").array(),
+    // The channels a search found posts in that the session was started with,
+    // and when. Never what a post said.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -302,8 +309,8 @@ export const sessions = pgTable(
       .notNull()
       .default(0),
     // Every token of those same calls (input, cache writes and reads, output),
-    // whatever they cost. A provider_usage insert trigger (migration 0127)
-    // adds them, so every API build counts them. Compared against
+    // whatever they cost. The provider_usage triggers add them (a corrected
+    // row's again), so every API build counts them. Compared against
     // SESSION_TOKEN_LIMIT wherever cost_usd is compared against its limit.
     providerTokens: bigint("provider_tokens", { mode: "number" })
       .notNull()
@@ -319,16 +326,7 @@ export const sessions = pgTable(
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
     ...sessionStopMarkerColumns,
-    // Startups that failed before their worker was ready for input: a restore
-    // not reported ready, or any claim that never asked for input. The attempt
-    // is the one claimed and not yet ready the count is consecutive, cleared by
-    // a ready worker, and at its limit the session waits in recovery_required.
-    // Until then no launch is made before retry_at. The reason is the last
-    // failed attempt's. Named for the restores they first counted.
-    restoreAttemptId: text("restore_attempt_id"),
-    restoreFailureCount: integer("restore_failure_count").notNull().default(0),
-    restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
-    restoreFailureReason: text("restore_failure_reason"),
+    ...sessionRestoreColumns,
     // The worker pool that may run this session. Chosen when the
     // session is created and never changed after: every signal and launch
     // copies it, and a claim only binds a session whose partition is the
@@ -628,6 +626,10 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // The turn whose work this one goes on with, by its sequence, at the first
+    // of them: what is said now goes where that one was asked. Null for a
+    // turn that began work of its own, and on turns from before the column.
+    askedSequence: integer("asked_sequence"),
     // When the control plane stored the turn's first answer text, on its own
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.
@@ -658,6 +660,9 @@ export const turns = pgTable(
     // before that allow is answered (forward-allowed-turn.ts); written once.
     // Null when none was let out, and on turns from before the column.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The MCP servers its person was told under it to sign in to again
+    // (release-follow.ts), with the connection each was told of. Null: none.
+    signInAgain: jsonb("sign_in_again").$type<OwnAccountSignIn[]>(),
   },
   (table) => [
     check(
@@ -1145,6 +1150,7 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
+    memberNoticeIndex(table),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.
@@ -1394,7 +1400,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestVersion: text("manifest_version"),
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
-  // Carried to checkpoints.runtime_* when promoted.
+  remoteBaseCommit: text("remote_base_commit"),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),
@@ -1465,32 +1471,3 @@ export const turnContinuations = pgTable("turn_continuations", {
     .unique()
     .references(() => turns.id, { onDelete: "cascade" }),
 });
-
-// What a stop did, under the key of the request that asked for it: a retry
-// of that request replays it, so it never cancels or interrupts later work.
-export const sessionStops = pgTable(
-  "session_stops",
-  {
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id, { onDelete: "cascade" }),
-    idempotencyKey: text("idempotency_key").notNull(),
-    // Which request the row replays: a key used for one is a conflict for
-    // the other.
-    kind: text({ enum: ["stop", "restart"] })
-      .notNull()
-      .default("stop"),
-    cancelled: integer().notNull(),
-    // The turn sequence the stop interrupted; null when none was running.
-    runningTurnId: text("running_turn_id"),
-    // Whoever asked, when they may not control the session: the stop took
-    // their own queued input alone. Null: it took all there was.
-    ownInputOf: uuid("own_input_of"),
-    // Whether that stop left turns queued that they did not ask for.
-    othersWait: boolean("others_wait").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [primaryKey({ columns: [table.sessionId, table.idempotencyKey] })],
-);

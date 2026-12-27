@@ -245,7 +245,11 @@ describe("a link callback", () => {
       nonce: slackFlow.nonce,
       verifier: "v",
       startedAt: T0,
-      link: { userId: PERSON, sessionId: "s" },
+      link: {
+        userId: PERSON,
+        sessionId: "s",
+        proof: { kind: "password_entered" },
+      },
     });
     expect(
       (await slackCallback(`${SLACK_LINK_COOKIE_NAME}=${login}`)).bound,

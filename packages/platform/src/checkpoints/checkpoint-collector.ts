@@ -1,3 +1,4 @@
+import { TURN_FILES_OBJECT_DIRECTORY } from "@werft-ai/contracts";
 import {
   type CheckpointCodec,
   type CheckpointManifest,
@@ -29,6 +30,11 @@ import type { SessionForkCleanupStore } from "./ports/session-fork-store.ts";
 export type CheckpointCollectorDependencies = {
   codecs: Readonly<Record<string, CheckpointCodec>>;
   collector: CheckpointObjectCollector;
+  /**
+   * The files attached to the session's messages it may still keep, by id;
+   * left out, none of its files is looked at.
+   */
+  files?: { kept(sessionId: string): Promise<ReadonlySet<string>> };
   /** Left out, no failed fork's copies are looked for. */
   forks?: SessionForkCleanupStore;
   /**
@@ -61,7 +67,8 @@ const REVISION_END = 2 ** 31 - 1;
  * Releases and deletes the checkpoint objects no restore can reach and no
  * finalize can still commit: attempt directories under
  * `<session>/checkpoints/<revision>/<attempt>/` and transcript parts under
- * `<session>/transcripts/generation-<n>/`, nothing else. Both conditions only
+ * `<session>/transcripts/generation-<n>/`, and the files whose message or
+ * themselves were deleted where they were posted. The first two only
  * ever grow more true, so reading the database before listing the objects
  * needs no lock — only the order the two reads run in (`collectSession`).
  * What each condition keeps and lets go is in `checkpoint-collector.test.ts`.
@@ -190,6 +197,8 @@ export function createCheckpointCollector(
     if (fences === null) {
       return { status: "skipped", reason: "session does not exist" };
     }
+    const files = await droppedFiles(sessionId);
+    if (!options.dryRun) await release(files);
     const pointer = await store.readPointer(sessionId);
     // Pins after the pointer: a request made after this read pins the
     // pointer it sees, which is this one or newer and so kept anyway.
@@ -257,7 +266,27 @@ export function createCheckpointCollector(
         await store.markPurged(sessionId, collected);
       }
     }
-    return { status: "collected", kept, purged: doomed.length };
+    return {
+      status: "collected",
+      kept,
+      purged: doomed.length + files.length,
+    };
+  }
+
+  // Listed before the rows are read: a file is named by its row before it is
+  // stored, so one listed here and named nowhere is one deleted since.
+  async function droppedFiles(
+    sessionId: string,
+  ): Promise<StoredObjectVersion[]> {
+    if (deps.files === undefined) return [];
+    const directory = `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
+    const stored = await collector.listVersions(directory);
+    if (stored.length === 0) return [];
+    const kept = await deps.files.kept(sessionId);
+    return stored.filter(
+      (entry) =>
+        !kept.has(entry.key.slice(directory.length).replace(/\..*$/, "")),
+    );
   }
 
   // The one place a hold is lifted (hold-release-paths.test.ts).

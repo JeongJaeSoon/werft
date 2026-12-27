@@ -7,8 +7,11 @@ import type {
 import { claudeProfileConfig } from "./contract.ts";
 import {
   GITHUB_TOOLS_NOT_GH,
+  hidingIsAskedFor,
   instructionsChangedNotice,
+  SESSION_TOOLS,
   systemPromptAppend,
+  TMP_RUNS_NOTHING,
 } from "./repository-instructions.ts";
 
 describe("the appended system prompt of a profile", () => {
@@ -50,18 +53,46 @@ describe("the appended system prompt of a profile", () => {
 
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
-      `${PLATFORM}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${PLATFORM}\n\n${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
-    expect(appended([])).toBe(`${REPO_HEADING}\n\nrepo rules`);
-    expect(appended([], null)).toBeUndefined();
+    expect(appended([])).toBe(
+      `${hidingIsAskedFor()}\n\n${REPO_HEADING}\n\nrepo rules`,
+    );
+    expect(appended([], null)).toBe(hidingIsAskedFor());
+  });
+});
+
+describe("the words on hiding", () => {
+  const said = {
+    ko: ["이 대화 숨겨 줘", "숨기기 부탁"],
+    ja: ["この会話を非表示にして", "非表示を依頼"],
+    en: ["hide this conversation", "Ask to hide"],
+  } as const;
+  const every = Object.values(said).flat();
+  const quoted = (text: string) =>
+    every.filter((words) => text.includes(words));
+
+  test.each(["ko", "ja", "en"] as const)(
+    "%s: they give that language's words alone, and the button only where there is a page",
+    (locale) => {
+      const at = (page: boolean) =>
+        systemPromptAppend({ hideAsk: { locale, page, mention: !page } });
+      expect(quoted(at(true))).toEqual([...said[locale]]);
+      expect(quoted(at(false))).toEqual([said[locale][0]]);
+      expect(at(false)).not.toContain("console");
+    },
+  );
+
+  test("told of no language, they are in English", () => {
+    expect(quoted(systemPromptAppend({}))).toEqual([...said.en]);
   });
 });
 
 describe("systemPromptAppend", () => {
   test("adds nothing of the repository's unless the config lets it in", () => {
-    expect(systemPromptAppend({})).toBeUndefined();
+    expect(systemPromptAppend({})).toBe(hidingIsAskedFor());
     expect(systemPromptAppend({ appendSystemPrompt: "platform" })).toBe(
-      "platform",
+      `platform\n\n${hidingIsAskedFor()}`,
     );
   });
 
@@ -72,7 +103,7 @@ describe("systemPromptAppend", () => {
         repositoryClaudeMd: { contents: "repo rules" },
       }),
     ).toBe(
-      "platform\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules",
+      `platform\n\n${hidingIsAskedFor()}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
     );
   });
 
@@ -84,18 +115,53 @@ describe("systemPromptAppend", () => {
         agentInstructions: "be brief",
       }),
     ).toStartWith(
-      `platform\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
+      `platform\n\n${hidingIsAskedFor()}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
-    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBeUndefined();
+    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(
+      hidingIsAskedFor(),
+    );
+  });
+
+  test("a session with a shell is told its commands, and one without it is not", () => {
+    expect(
+      systemPromptAppend({
+        appendSystemPrompt: "platform",
+        tools: ["Read", "Bash"],
+        mcpServers: { github: {} },
+      }),
+    ).toBe(
+      `platform\n\n${hidingIsAskedFor()}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
+    );
+    expect(systemPromptAppend({ tools: ["Read"] })).toBe(hidingIsAskedFor());
+  });
+
+  test("the word on /tmp is for a worker whose /tmp runs nothing, read from the mount seen there", () => {
+    const told = (...mounts: string[]) =>
+      systemPromptAppend({ tools: ["Bash"] }, mounts.join("\n")).replace(
+        `${hidingIsAskedFor()}\n\n`,
+        "",
+      );
+    const root = "overlay / overlay ro,relatime 0 0";
+    const docker = "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0";
+    const kubernetes = "tmpfs /tmp tmpfs rw,relatime,size=262144k 0 0";
+    expect(told(root, docker)).toBe(`${SESSION_TOOLS}\n\n${TMP_RUNS_NOTHING}`);
+    expect(told(root, kubernetes)).toBe(SESSION_TOOLS);
+    expect(told(root, docker, kubernetes)).toBe(SESSION_TOOLS);
+    // Another path's option, and no mount of its own.
+    expect(told(root, "tmpfs /tmp/x tmpfs rw,noexec 0 0")).toBe(SESSION_TOOLS);
+    // Without a shell there is nothing to run.
+    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBe(
+      hidingIsAskedFor(),
+    );
   });
 
   test("an empty or missing file adds nothing", () => {
-    expect(
-      systemPromptAppend({ repositoryClaudeMd: { contents: null } }),
-    ).toBeUndefined();
+    expect(systemPromptAppend({ repositoryClaudeMd: { contents: null } })).toBe(
+      hidingIsAskedFor(),
+    );
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
-    ).toBeUndefined();
+    ).toBe(hidingIsAskedFor());
   });
 });
 

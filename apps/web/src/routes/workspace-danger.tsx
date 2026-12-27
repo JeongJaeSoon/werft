@@ -45,8 +45,13 @@ import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { useLeave } from "../services.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
-import { UNPROVEN } from "./owner-transfer.ts";
+import {
+  TRANSFER_FLOW_KEY,
+  transferRefusalKey,
+  UNPROVEN,
+} from "./owner-transfer.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 /** What an admin can do to the whole workspace at once. */
@@ -231,27 +236,60 @@ function TransferRow({
 }: {
   readonly landing: RefObject<HTMLElement | null>;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
   const notify = useNotify();
+  const [held, leaveFor] = useLeave();
   const workspaceId = useMe()?.workspace?.id ?? "";
   const [open, setOpen] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [to, setTo] = useState<MemberView | null>(null);
   const [typed, setTyped] = useState("");
   const secret = useRef<HTMLInputElement>(null);
-  // The person shows it is them with a password; without one the role moves on
-  // the server.
+  // How the person shows it is them: a password if the account has one, else
+  // signing in again.
   const methods = useQuery({
     queryKey: scopedKey(client, "my-login-methods"),
     queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
+    enabled: open,
     staleTime: 0,
   });
-  const hasPassword = methods.data?.methods.some(
-    (method) => method.kind === "password",
-  );
+  const proof = methods.data
+    ? methods.data.methods.some((method) => method.kind === "password")
+      ? "password"
+      : "sign-in"
+    : null;
+
+  const signIn = useMutation<void, ApiError>({
+    mutationFn: () =>
+      leaveFor(async () => {
+        const { authorization_url } = await unwrap(
+          client.POST("/v1/auth/me/reauth/start", {
+            body: {
+              action: {
+                kind: "transfer_primary_owner",
+                user_id: to?.user_id ?? "",
+              },
+            },
+          }),
+        );
+        try {
+          sessionStorage.setItem(
+            TRANSFER_FLOW_KEY,
+            new URL(authorization_url).searchParams.get("state") ?? "",
+          );
+        } catch {
+          // Without it a refused callback leads back to the login page.
+        }
+        return authorization_url;
+      }),
+    onError: () => {
+      void methods.refetch();
+      void cache.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
   const transfer = useMutation<unknown, ApiError, string>({
     // The variables hold the password; keep it nowhere once the attempt ends.
     gcTime: 0,
@@ -281,40 +319,21 @@ function TransferRow({
   };
   const error = transfer.error
     ? refusal(transfer.error)
-    : methods.error
-      ? t(errorKey((methods.error as ApiError).code))
-      : null;
+    : signIn.error
+      ? t(transferRefusalKey(signIn.error))
+      : methods.error
+        ? t(errorKey((methods.error as ApiError).code))
+        : null;
 
-  if (hasPassword === false) {
-    return (
-      <SettingRow
-        title={t("workspace.transfer.row")}
-        description={
-          <>
-            {t("workspace.transfer.onServer")}{" "}
-            <TextLink
-              underline="always"
-              href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/`}
-              target="_blank"
-              newTabLabel={t("shell.docsNewTab")}
-            >
-              {t("workspace.transfer.docs")}
-            </TextLink>
-          </>
-        }
-      />
-    );
-  }
   return (
     <>
       <DangerZoneRow
         title={t("workspace.transfer.row")}
         description={t("workspace.transfer.rowHint")}
         actionLabel={t("workspace.transfer.action")}
-        disabled={methods.isPending}
         onAction={() => {
-          void methods.refetch();
           transfer.reset();
+          signIn.reset();
           setTo(null);
           setTyped("");
           setOpener(document.activeElement as HTMLElement | null);
@@ -325,7 +344,7 @@ function TransferRow({
         open={open}
         onOpenChange={setOpen}
         opener={opener}
-        pending={transfer.isPending}
+        pending={transfer.isPending || held}
         title={t("workspace.transfer.row")}
         description={
           <>
@@ -334,12 +353,20 @@ function TransferRow({
           </>
         }
         error={error}
-        submitLabel={t("workspace.transfer.action")}
-        pendingLabel={t("workspace.transfer.pending")}
+        submitLabel={t(
+          proof === "sign-in"
+            ? "workspace.transfer.signInAction"
+            : "workspace.transfer.action",
+        )}
+        pendingLabel={t(
+          held ? "loginMethods.starting" : "workspace.transfer.pending",
+        )}
         destructive
-        blocked={!hasPassword || to === null || typed !== to.display_name}
+        blocked={proof === null || to === null || typed !== to.display_name}
         onSubmit={(form) =>
-          transfer.mutate(String(form.get("current_password")))
+          proof === "sign-in"
+            ? signIn.mutate()
+            : transfer.mutate(String(form.get("current_password")))
         }
       >
         <AdminPicker
@@ -349,7 +376,7 @@ function TransferRow({
             setTyped("");
           }}
         />
-        {hasPassword ? (
+        {proof === "password" ? (
           <Field>
             <FieldLabel>{t("workspace.transfer.password")}</FieldLabel>
             <Input
@@ -360,6 +387,11 @@ function TransferRow({
               required
             />
           </Field>
+        ) : proof === "sign-in" ? (
+          <div className="grid gap-1.5">
+            <Text weight="medium">{t("workspace.transfer.signIn")}</Text>
+            <Text variant="meta">{t("workspace.transfer.signInHint")}</Text>
+          </div>
         ) : null}
         <Field>
           <FieldLabel>{t("workspace.transfer.type")}</FieldLabel>

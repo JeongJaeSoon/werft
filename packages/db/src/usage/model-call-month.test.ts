@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationId, ModelCallEnd } from "@werft-ai/contracts";
+import type {
+  ConversationCallId,
+  ConversationCallKey,
+  ConversationId,
+  ConversationTopicId,
+  ModelCallEnd,
+} from "@werft-ai/contracts";
 import type { ModelCallFilter, ModelCallReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
@@ -12,8 +18,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
+  conversationCalls,
   conversations,
+  conversationTopics,
   deletedSources,
+  hiddenConversations,
   modelCallAddedDays,
   modelCallDayHours,
   modelCallDayPlaces,
@@ -32,6 +41,7 @@ import {
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
+  modelCallsNumbered,
   modelCallTook,
 } from "./model-call-reads.ts";
 
@@ -921,6 +931,82 @@ test("every day since the first call is added up once it is two hours over, one 
   expect(await addUp()).toEqual({ added: due.length, rewritten: 0 });
   expect(await daysAdded()).toEqual(due);
   expect(await addUp()).toEqual({ added: 0, rewritten: 0 });
+});
+
+test("[보안] a call of a hidden thread is in no figure, list or number, its day added up or not, and its conversation's others still are", async () => {
+  const it = await world();
+  const [ann] = it.readers;
+  const dm = it.places.find((place) => place.conversationId);
+  if (!ann?.viewer.agentIds[0] || !dm?.conversationId) {
+    throw new Error("nobody to read as");
+  }
+  const agentId = ann.viewer.agentIds[0];
+  const endedAt = new Date(SINCE + HOUR);
+  const calls: string[] = [];
+  const topics: ConversationTopicId[] = [];
+  for (const _ of ["hidden", "kept"]) {
+    const exchangeId = await it.call({ ...dm, endedAt });
+    const topicId = randomUUID() as ConversationTopicId;
+    await db.insert(conversationTopics).values({
+      id: topicId,
+      workspaceId: it.workspaceId,
+      agentId,
+      conversationId: dm.conversationId,
+      conversationKind: "dm",
+    });
+    await db.insert(conversationCalls).values({
+      id: randomUUID() as ConversationCallId,
+      workspaceId: it.workspaceId,
+      agentId,
+      conversationId: dm.conversationId,
+      topicId,
+      callClass: "m2",
+      callKey: `${topicId}:m2` as ConversationCallKey,
+      attempt: 1,
+      tokenHash: randomBytes(32),
+      rootKind: "user",
+      connectionId: "conn-a",
+      path: "/v1/messages",
+      model: "model-a",
+      maxTokens: 1,
+      maxRequestBytes: 1,
+      state: "in_flight",
+      exchangeId,
+      startedAt: endedAt,
+      expiresAt: endedAt,
+    });
+    calls.push(exchangeId);
+    topics.push(topicId);
+  }
+  const page = { sort: "recent", limit: 500 } as const;
+  const read = async () => {
+    const { counts } = await modelCallSummary(db, ann, PERIOD, {}, DAYS);
+    const rows = await modelCallPage(db, ann, PERIOD, {}, page);
+    const numbered: string[] = [];
+    for (const exchangeId of calls) {
+      const found = await modelCallsNumbered(db, ann, { exchangeId }, 1);
+      numbered.push(...found.map((row) => row.exchangeId));
+    }
+    const listed = new Set(rows.map((row) => row.exchangeId));
+    expect(new Set(numbered)).toEqual(listed);
+    return [counts.all, listed];
+  };
+  const [hidden, kept] = calls;
+  if (!hidden || !kept) throw new Error("no calls");
+  expect(await read()).toEqual([2, new Set([hidden, kept])]);
+  await db.insert(hiddenConversations).values({
+    id: randomUUID(),
+    workspaceId: it.workspaceId,
+    topicId: topics[0],
+    state: "hidden",
+    reason: "sensitive",
+    hiderSaw: true,
+    hiddenAt: new Date(),
+  });
+  expect(await read()).toEqual([1, new Set([kept])]);
+  await addUp();
+  expect(await daysAdded()).toContain(dayAt(0));
+  expect(await read()).toEqual([1, new Set([kept])]);
 });
 
 test("a day that cannot be added up holds up none of the others, and is told of", async () => {

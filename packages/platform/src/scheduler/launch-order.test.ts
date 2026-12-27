@@ -32,12 +32,13 @@ describe("startedWithNoOneWaiting", () => {
       [
         { requesterKind: "slack_bot", requesterAuth: null },
         { requesterKind: "agent", requesterAuth: wait },
+        { requesterKind: "agent", requesterAuth: { method: "follow_up" } },
         { requesterKind: "user", requesterAuth: null },
         { requesterKind: "api_key", requesterAuth: { method: "service_key" } },
         { requesterKind: "agent", requesterAuth: { method: "push_decision" } },
         { requesterKind: null, requesterAuth: "wait" },
       ].map(startedWithNoOneWaiting),
-    ).toEqual([true, true, false, false, false, false]);
+    ).toEqual([true, true, true, false, false, false, false]);
   });
 });
 

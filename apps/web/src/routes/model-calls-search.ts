@@ -181,10 +181,14 @@ export function searchOfPicks(picks: CallPicks) {
 
 /**
  * The picks as the API's filters. A number is looked for by a read of its
- * own, and a trace ID by none, so neither narrows the figures.
+ * own, and a trace ID by none, so neither narrows the figures; only a text
+ * looked for as `words` does.
  */
-export function filtersOf(picks: CallPicks) {
-  const { place, text: words } = picks;
+export function filtersOf(
+  picks: CallPicks,
+  words = pastedAs(picks.text) === "words",
+) {
+  const { place, text: q } = picks;
   return {
     ...(picks.result.length > 0 ? { result: [...picks.result] } : {}),
     ...(picks.model.length > 0 ? { model: [...picks.model] } : {}),
@@ -198,7 +202,7 @@ export function filtersOf(picks: CallPicks) {
     ...(picks.slow ? { slow: "true" } : {}),
     ...(place?.kind === "session" ? { session_id: place.id } : {}),
     ...(place?.kind === "conversation" ? { conversation_id: place.id } : {}),
-    ...(words && pastedAs(words) === "words" ? { q: words } : {}),
+    ...(q && words ? { q } : {}),
   };
 }
 

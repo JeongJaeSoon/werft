@@ -1,4 +1,7 @@
-import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
+import {
+  ENDED_ATTEMPT_STATES,
+  TURN_REQUESTER_DISABLED_REASON,
+} from "@werft-ai/contracts";
 import type { receiptActorOf } from "@werft-ai/platform";
 import {
   and,
@@ -28,7 +31,9 @@ import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
+import { settleStatus } from "./session-events.ts";
 import { shareScopeOf } from "./session-projections.ts";
+import { turnInterruptPending } from "./turn-interrupts.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
 export type DepartedTurnsSurface = ContinuationSources &
@@ -118,7 +123,7 @@ export async function stopRequesterTurns(
     const at = await dbNow(tx);
     const cancelled = await cancelQueuedInput(tx, {
       sessionId: session.id,
-      terminalReason: "requester_disabled",
+      terminalReason: TURN_REQUESTER_DISABLED_REASON,
       error: {
         code: "CONTROL_SUPERSEDED",
         message: "cancelled because the person who asked for it was disabled",
@@ -147,6 +152,8 @@ export async function stopRequesterTurns(
       )
       .orderBy(asc(turns.sequence));
     for (const turn of open) {
+      // One asked to stop already does, for whoever asked first.
+      if (await turnInterruptPending(tx, turn.id)) continue;
       await interruptTurn(
         tx,
         {
@@ -156,6 +163,7 @@ export async function stopRequesterTurns(
           ownerId: session.ownerId,
           actor: input.actor,
           at,
+          reason: TURN_REQUESTER_DISABLED_REASON,
         },
         surface,
       );
@@ -202,6 +210,7 @@ export async function stopRequesterTurns(
         }
       }
     }
+    await settleStatus(tx, { sessionId: session.id, now: at });
     const first = open[0]?.id ?? cancelled[0]?.id;
     if (first !== undefined) {
       await surface.stoppedOutside(tx, {

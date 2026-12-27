@@ -238,7 +238,16 @@ test("the guest setting is read again as a queued console turn is handed out, fo
     expect(await handedOut("untold", false)).toBe(true);
 
     // A turn the agent carries a person's request on with goes as theirs.
-    const carrying = (method: "push_decision" | "wait") => (userId: string) => {
+    const CARRIED = {
+      wait: () => ({ wait_id: crypto.randomUUID() }),
+      follow_up: () => ({ follow_up_id: crypto.randomUUID() }),
+      push_decision: () => ({
+        push_request_id: crypto.randomUUID(),
+        decision: "approve",
+      }),
+    };
+    type Carried = keyof typeof CARRIED;
+    const carrying = (method: Carried) => (userId: string) => {
       const root = {
         requester_kind: "user",
         requester_id: userId,
@@ -252,18 +261,10 @@ test("the guest setting is read again as a queued console turn is handed out, fo
         actorId: null,
         requesterKind: "agent",
         requesterId: agentId,
-        requesterAuth:
-          method === "wait"
-            ? { method, wait_id: crypto.randomUUID(), root }
-            : {
-                method,
-                push_request_id: crypto.randomUUID(),
-                decision: "approve",
-                root,
-              },
+        requesterAuth: { method, ...CARRIED[method](), root },
       };
     };
-    for (const method of ["push_decision", "wait"] as const) {
+    for (const method of Object.keys(CARRIED) as Carried[]) {
       const as = carrying(method);
       expect(await handedOut("guest", true, "member", as)).toBe(false);
       expect(await handedOut("external", true, "member", as)).toBe(false);

@@ -5,18 +5,28 @@
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
+  createPostgresCodeChannelStore,
+  createPostgresHideAsks,
   createPostgresLinkedAccountStore,
+  createPostgresMcpAccountAskStore,
+  createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
+  createPostgresSessionStops,
   createPostgresSlackAppStore,
+  createPostgresSlackEmojiStore,
+  createPostgresSlackFinishTells,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
+  createPostgresTaskCloses,
   createPostgresTaskProposalStore,
+  createPostgresThreadPersonalSessionStore,
   createPostgresUnjoinedBindings,
   type Database,
 } from "@werft-ai/db";
@@ -31,10 +41,12 @@ import {
   type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
-  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  channelNameGate,
+  createSessionStop,
   createSurfaceBindingService,
+  createTaskClose,
   createTaskProposalListService,
   type DeletionRecords,
   messageOf,
@@ -53,6 +65,7 @@ import {
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type ThreadFileReader,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import {
@@ -60,6 +73,7 @@ import {
   consolePostTexts,
 } from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
+import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
@@ -70,7 +84,6 @@ import {
   createSlackAudienceCache,
   createSlackAuditThreadReader,
   createSlackBotApi,
-  createSlackBotNames,
   createSlackChannelGuests,
   createSlackChannelJoiner,
   createSlackChannelKinds,
@@ -83,30 +96,42 @@ import {
   createSlackEventsService,
   createSlackInstallService,
   createSlackInteractionService,
+  createSlackLastNotice,
   createSlackLinkAppService,
+  createSlackPressAnswer,
   createSlackRoutineThreadFinder,
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
-  createSlackStartChannels,
+  type createSlackStartChannels,
+  createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
   type SlackChannelMembers,
   type SlackGuestQuestion,
+  type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
+import { wireOwnAccountWork } from "./slack-account-asks.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHandoffViewer } from "./slack-handoff-view.ts";
+import { slackHome } from "./slack-home.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
-import { slackRoutinePauser } from "./slack-routine-pause.ts";
+import {
+  slackRoutinePauser,
+  slackRoutineResumedLines,
+} from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+import { slackStartChannels } from "./slack-start-channels.ts";
+import { slackWaitRearmer } from "./slack-wait-rearm.ts";
 import { slackWaitTurner } from "./slack-wait-turn-off.ts";
 
 /**
@@ -126,6 +151,7 @@ export function slackApiOptions(deps: {
 }
 
 export interface SlackBotStageDeps {
+  db: Database;
   apiUrl: string;
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
@@ -143,6 +169,8 @@ export interface SlackBotStage {
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: SessionStartChannels;
+  /** Says on a paused routine's lines that it is back on. */
+  routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**
    * One per process: a turn's read tools and the console's DM reads share it;
    * a routine made in a thread asks it whether the thread is there.
@@ -182,21 +210,8 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     api,
     join,
     welcome,
-    startChannels: {
-      ...createSlackStartChannels({
-        apps: appStore,
-        secrets: secrets(),
-        slack: api,
-        members: deps.members,
-        logger: deps.logger,
-      }),
-      ...createSlackBotNames({
-        apps: appStore,
-        secrets: secrets(),
-        slack: api,
-        logger: deps.logger,
-      }),
-    },
+    startChannels: slackStartChannels({ ...deps, api }),
+    routineResumed: slackRoutineResumedLines({ ...deps, botApi: api }),
     threads,
     postTexts: consolePostTexts({
       threads,
@@ -336,6 +351,11 @@ export const wireSlackThreadReader = (
   deps: ThreadReaderDeps,
 ): ConversationThreadReader => createSlackThreadReader(threadReads(deps));
 
+/** The files of a session's thread, heard of whom its posts are. */
+export const wireSlackThreadFiles = (
+  deps: ThreadReaderDeps,
+): ThreadFileReader => createSlackThreadFiles(threadReads(deps));
+
 /** An audit read's thread reads, which share nothing with a turn's. */
 export const wireSlackAuditThreadReader = (
   deps: ThreadReaderDeps,
@@ -466,7 +486,10 @@ export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
 }
 
 export interface SlackServicesStageDeps {
-  authorization: Param<typeof createSlackSecretService>["authorization"];
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "authorization" | "channelMembers"
+  >;
   appStore: SlackBotStageDeps["appStore"];
   secrets: SlackBotStageDeps["secrets"];
   config: SlackConfigStage;
@@ -476,9 +499,14 @@ export interface SlackServicesStageDeps {
   agentAuthority: Param<typeof createSlackChannelSearchService>["agents"];
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
+  emoji: NonNullable<Param<typeof createSlackEventsService>["emoji"]>;
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
+  codeChannels: NonNullable<
+    Param<typeof createSlackEventsService>["codeChannels"]
+  >;
+  memberNotices: Param<typeof createSlackLastNotice>["store"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -505,19 +533,31 @@ export const slackRemovalStores = (
   installs: createPostgresSlackInstallStore(db, deletionRecords),
 });
 
-/** The events service's stores that only close over what they are given. */
+/** The services' stores that only close over what they are given. */
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
 ): Pick<
   SlackServicesStageDeps,
-  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+  | "inbox"
+  | "sourceMarks"
+  | "emoji"
+  | "mirrorEchoes"
+  | "people"
+  | "codeChannels"
+  | "memberNotices"
 > {
   return {
+    memberNotices: createPostgresMemberNoticeStore(db),
     inbox: createPostgresSlackInboundEventStore(db),
     sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
+    emoji: {
+      ...createPostgresSlackEmojiStore(db),
+      ...createPostgresSlackFinishTells(db),
+    },
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
+    codeChannels: createPostgresCodeChannelStore(db),
   };
 }
 
@@ -529,7 +569,7 @@ export const slackActiveReleaseWarning =
     catalog: SessionCatalogView,
   ): SlackServicesStageDeps["activeReleaseWarning"] =>
   async (workspaceId, agentId) => {
-    const release = (await agents.get(workspaceId, agentId))?.active_release;
+    const release = (await agents.get(workspaceId, agentId))?.active_settings;
     if (!release) return { code: "no_active_release" };
     try {
       await resolveAgentRelease(
@@ -542,14 +582,14 @@ export const slackActiveReleaseWarning =
         error instanceof SessionServiceError &&
         error.code === "RELEASE_SPEC_UNAVAILABLE"
       ) {
-        return { code: "release_unavailable", release_id: release.id };
+        return { code: "release_unavailable", settings_id: release.id };
       }
       throw error;
     }
     // Missing and dropped from the catalog take the same fix: a new release.
     return (await releaseStartableIn(db, catalog, workspaceId, release))
       ? null
-      : { code: "repository_required", release_id: release.id };
+      : { code: "repository_required", settings_id: release.id };
   };
 
 /** The binding service, with the introductions store that only closes over `db`. */
@@ -575,6 +615,7 @@ export interface SlackServicesStage {
   install: ReturnType<typeof createSlackInstallService>;
   approvals: ReturnType<typeof createSlackAppApprovalService>;
   linkApps: ReturnType<typeof createSlackLinkAppService>;
+  lastNotice: SlackLastNotice;
 }
 
 /**
@@ -600,7 +641,8 @@ export function inboxWithRequestTrace(
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
-  const { appStore, secrets, config, authorization } = deps;
+  const { appStore, secrets, config } = deps;
+  const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
     store: secrets(),
@@ -619,9 +661,17 @@ export function wireSlackServices(
     apps: appStore,
     secrets: secrets(),
     api: deps.botApi,
+    members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
+  const lastNotice = createSlackLastNotice({
+    store: deps.memberNotices,
+    slack: deps.botApi,
+    consoleOrigin: deps.consoleOrigin,
+    logger: deps.logger,
+  });
   const apps = createSlackAppService({
+    lastNotice,
     authorization,
     apps: appStore,
     tokens: config.tokens,
@@ -638,9 +688,11 @@ export function wireSlackServices(
     gate: deps.eventsGate,
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
+    emoji: deps.emoji,
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
     searchPasses: deps.searchPasses,
+    codeChannels: deps.codeChannels,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
@@ -684,6 +736,7 @@ export function wireSlackServices(
       tokens: config.tokens,
     }),
     linkApps,
+    lastNotice,
   };
 }
 
@@ -693,6 +746,8 @@ export interface SlackInteractionsStageDeps {
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
+  /** Answers whoever pressed on something, seen by them alone. */
+  answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore;
@@ -700,8 +755,12 @@ export interface SlackInteractionsStageDeps {
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
-    Pick<SessionService, "createSession" | "appendMessage">;
+    Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
+  channelMembers: Param<typeof slackHome>["channelMembers"];
+  startChannels: SessionStartChannels;
+  githubOAuth: Param<typeof slackHome>["githubOAuth"];
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
+  stops: NonNullable<Param<typeof createSlackInteractionService>["stops"]>;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
@@ -709,7 +768,6 @@ export interface SlackInteractionsStageDeps {
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
   channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
-  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
@@ -718,6 +776,7 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
+  const resumed = slackRoutineResumedLines(deps);
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -727,17 +786,38 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
+    stops: deps.stops,
     tasks: deps.tasks,
+    codeChannels: createPostgresCodeChannelStore(deps.db),
     proposals: slackTaskProposalStarter({ ...deps, links }),
-    routines: slackRoutinePauser({ ...deps, links }),
+    routines: slackRoutinePauser({ ...deps, links, resumed }),
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    hides: createPostgresHideAsks(deps.db),
+    rearm: slackWaitRearmer({ ...deps, links }),
+    home: slackHome({ ...deps, resumed }),
+    handoffs: slackHandoffViewer({ ...deps, links }),
+    emoji: {
+      asks: createPostgresSlackEmojiStore(deps.db),
+      inbox: inboxWithRequestTrace(
+        createPostgresSlackInboundEventStore(deps.db),
+      ),
+      answer: deps.answerPress,
+      slack: deps.botApi,
+    },
+    answerPress: deps.answerPress,
+    threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
+    mcpAsks: {
+      store: createPostgresMcpAccountAskStore(deps.db),
+      carryOut: wireOwnAccountWork({ ...deps, links }),
+    },
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
     outbox: deps.outbox,
+    agentName: (agentId) => agentNameOf(deps.db, agentId),
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });
@@ -748,7 +828,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
  * Slack, and the console's route for a press there, both over the one
  * starter. The stores a press reads that only close over `db` are built here.
  */
-export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
+export function wireSlackPresses(
+  deps: Omit<SlackInteractionsStageDeps, "answerPress" | "stops" | "tasks"> &
+    Parameters<typeof slackApiOptions>[0] & {
+      interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
+    },
+) {
   const proposalStart = consoleTaskProposalStart({
     ...deps,
     links: createPostgresLinkedAccountStore(deps.db),
@@ -757,9 +842,23 @@ export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
   const proposalList = createTaskProposalListService({
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
+    channelNames: channelNameGate(deps.startChannels),
   });
   return {
-    interactions: wireSlackInteractions(deps),
+    interactions: wireSlackInteractions({
+      ...deps,
+      answerPress: createSlackPressAnswer(slackApiOptions(deps)),
+      stops: createSessionStop({
+        authorization: deps.authorization,
+        fromThread: true,
+        stops: createPostgresSessionStops(deps.db),
+        interrupts: deps.interrupts,
+      }),
+      tasks: createTaskClose({
+        authorization: deps.authorization,
+        closes: createPostgresTaskCloses(deps.db),
+      }),
+    }),
     proposalStartRoutes: (router: ApiRouter) =>
       registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };

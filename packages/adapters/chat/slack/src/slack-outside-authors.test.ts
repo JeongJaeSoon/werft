@@ -130,8 +130,9 @@ async function readThread(
       recordDecision: unused,
       closeThreadReads: unused,
       addDirectSources: async () => true,
+      readTooMuch: async () => false,
       markInternalRead: unused,
-      deletedAmong: async () => [],
+      withheldAmong: async () => [],
       endedTurns: unused,
       openTasks: unused,
       threadTask: unused,
@@ -144,6 +145,7 @@ async function readThread(
       closeRepositoryReads: unused,
       repositoryReadsClosed: unused,
       tallyRepositoryRead: unused,
+      askedAtTop: unused,
     },
     threads,
     door: {

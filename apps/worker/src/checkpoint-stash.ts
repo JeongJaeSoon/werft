@@ -1,13 +1,5 @@
 import type { Git } from "./workspace.ts";
 
-/**
- * Whether a capture carries the workspace's `git stash` entries by default
- * (`CHECKPOINT_STASH_PREFIX`). Off until the release after the one whose API
- * and restore accept those refs: an older API's finalize refuses them, and so
- * every checkpoint.
- */
-export const CHECKPOINT_STASH_WRITE = false;
-
 /** Git as a capture runs it in the workspace, with what to feed its stdin. */
 export type StashGit = (
   args: string[],

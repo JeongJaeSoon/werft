@@ -3,7 +3,7 @@ import {
   canonicalJson,
   canonicalJsonOfJson,
   connectionKindSchema,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   isRecord,
   type ReceiptActor,
   type ReceiptOperation,
@@ -191,7 +191,7 @@ export function createPostgresSettingsDocumentStore(
             WHERE a.status = 'active' AND r.connection_id = ${connectionId}
           ) AS agents,
           (SELECT count(*) FROM sessions s
-            WHERE s.status NOT IN (${sqlLiterals(ENDED_SESSION_STATUSES)})
+            WHERE s.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
               AND s.runtime_spec -> 'connection' ->> 'id' = ${connectionId}
           ) AS sessions,
           EXISTS (

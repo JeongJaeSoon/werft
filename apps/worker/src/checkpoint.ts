@@ -14,6 +14,18 @@ import type {
 } from "@werft-ai/runtime-core";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 
+/** The fenced identity a claim runs under, before any turn. */
+export function claimScope(claim: BootstrapClaimResponse): WorkerScope {
+  return {
+    session_id: claim.session_id,
+    turn_id: null,
+    attempt_id: claim.attempt_id,
+    lease_epoch: claim.lease_epoch,
+    execution_generation: claim.execution_generation,
+    auth_revision: claim.auth_revision,
+  };
+}
+
 /**
  * How a run is opened: fresh, or continuing the engine session a checkpoint
  * named. `sessionStore` is where the engine mirrors its transcripts; a run
@@ -123,14 +135,23 @@ export type CheckpointCaptureContext = {
 export interface WorkerCheckpointPort {
   /**
    * The claim's `workspace_restore` when the volume holds no workspace to
-   * keep, null otherwise. Asked before the workspace is prepared: the
-   * preparer leaves a tree `restorePlan` then brings back alone, and prepares
-   * one that is there as for any claim with nothing to restore. A port
-   * without it never brings a workspace back.
+   * keep, or a stale one; null otherwise. Asked before the workspace is
+   * prepared: the preparer leaves a tree `restorePlan` then brings back alone,
+   * and prepares one that is there as for any claim with nothing to restore. A
+   * port without it never brings a workspace back.
    */
   workspaceRestore?(
     claim: BootstrapClaimResponse,
   ): Promise<CheckpointRef | null>;
+  /**
+   * Clears the volume of a claim that is `workspace_stale` and names no
+   * checkpoint to write over it, so that the preparer starts a new workspace;
+   * answers whether it did. Asked before the workspace is prepared.
+   */
+  clearStale?(
+    claim: BootstrapClaimResponse,
+    signal: AbortSignal,
+  ): Promise<boolean>;
   /**
    * Turns the claim into the config the runtime starts with: its restore
    * pointer, and the generation and identity the transcripts are kept under.

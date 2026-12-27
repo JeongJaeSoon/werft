@@ -86,7 +86,7 @@ export function rosterSearch(search: Record<string, unknown>): RosterSearch {
     : {};
 }
 
-/** The agents the roster lists: switched on, or held by a stop; never one that was not released. */
+/** The agents the roster lists: switched on, or held by a stop; never one that was not published. */
 export function rosterAgents(agents: readonly AgentListItem[]) {
   return agents
     .filter(
@@ -508,15 +508,15 @@ function AgentPanel({
         items={[
           {
             label: t("roster.model"),
-            value: summary?.release_model ? (
-              <span className="font-mono">{summary.release_model}</span>
+            value: summary?.settings_model ? (
+              <span className="font-mono">{summary.settings_model}</span>
             ) : (
               dash
             ),
           },
           { label: t("roster.team"), value: agentTeamText(t, agent) },
           {
-            label: t("roster.release"),
+            label: t("roster.settings"),
             value: <AgentLastChange agent={agent} />,
           },
           {

@@ -15,7 +15,6 @@ import type { Database } from "../queries.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
 import { ensureRepositoryCeilingWhenUnset } from "./github-settings.ts";
 
-// Found by name: a restack renumbers it.
 const TAG = (
   JSON.parse(
     readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8"),

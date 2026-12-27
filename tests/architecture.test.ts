@@ -823,13 +823,11 @@ const contractsSrc = (repo: string) =>
 const sharedPlatformDirs = new Set(["ports", "testing"]);
 
 // What the shared ports/ holds. A2 lets any domain import it, so a port one
-// domain owns belongs in that domain's ports/. Three stay here although one
-// domain owns them: the conversation turn queue is also read by limits, the
-// surface outbox store also names an action port, and the action notice the
-// action side writes is worded by surface; owned there, each would be a Kiel
-// to Wache (L1) or surface to action (R4) import.
+// domain owns belongs in that domain's ports/. Two stay here although one
+// domain owns them: the conversation turn queue is also read by limits, and
+// the surface outbox store also names an action port; owned there, each would
+// be a Kiel to Wache (L1) or surface to action (R4) import.
 const SHARED_PLATFORM_PORTS = [
-  "action-notice.ts",
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
   "deletion-records.ts",
@@ -1353,7 +1351,8 @@ export function tsconfigAliases(repo: string): string[] {
 
 /**
  * L1: Kiel cannot import Wache, and side modules cannot import either layer.
- * The domain table in docs/architecture/modules.md assigns the modules.
+ * Lotse stands between the two: neither Kiel nor a side module imports it,
+ * and it does not import Wache. The domain table in docs/architecture/modules.md assigns the modules.
  * Shared and mixed folders have no single layer. The worker is all Kiel.
  *
  * Count both the file loaded by path and the files declaring the exports
@@ -1404,11 +1403,17 @@ export async function layerImports(repo: string) {
     "Takelage",
     "Logbuch",
   ]);
-  const sources = new Map<string, "kiel" | "side">();
+  const forbidden = {
+    kiel: new Set(["Wache", "Lotse"]),
+    side: new Set(["Wache", "Lotse", "Kiel"]),
+    lotse: new Set(["Wache"]),
+  };
+  const sources = new Map<string, keyof typeof forbidden>();
   for (const root of [...domainRoots, workerRoot]) {
     for (const file of await productSourcesIn(join(repo, root))) {
       const name = moduleOf(slashed(relative(repo, file)));
       if (name === "Kiel") sources.set(file, "kiel");
+      else if (name === "Lotse") sources.set(file, "lotse");
       else if (name && sideModules.has(name)) sources.set(file, "side");
     }
   }
@@ -1460,7 +1465,11 @@ export async function layerImports(repo: string) {
       ambient(owner)
     );
   };
-  const pairs = { kiel: new Set<string>(), side: new Set<string>() };
+  const pairs = {
+    kiel: new Set<string>(),
+    side: new Set<string>(),
+    lotse: new Set<string>(),
+  };
   for (const [file, origin] of sources) {
     const found = pairs[origin];
     const from = slashed(relative(repo, file));
@@ -1544,12 +1553,15 @@ export async function layerImports(repo: string) {
     });
     for (const target of targets) {
       const path = slashed(relative(repo, target));
-      const layer = moduleOf(path);
-      if (layer === "Wache" || (origin === "side" && layer === "Kiel"))
+      if (forbidden[origin].has(moduleOf(path) ?? ""))
         found.add(`${from} -> ${path}`);
     }
   }
-  return { kiel: [...pairs.kiel].sort(), side: [...pairs.side].sort() };
+  return {
+    kiel: [...pairs.kiel].sort(),
+    side: [...pairs.side].sort(),
+    lotse: [...pairs.lotse].sort(),
+  };
 }
 
 function propertyKey(name: ts.Node): string | undefined {
@@ -2764,8 +2776,6 @@ const wideSurfaceStoreHomes = new Set([
   "packages/db/src/surface/slack-outbox.ts",
   "packages/db/src/surface/slack-apps.ts",
   "packages/db/src/surface/surface-bindings.ts",
-  // The slack-app CLI makes its stores and wires its services itself.
-  "apps/control-host/src/cli/slack-app.ts",
 ]);
 
 export async function wideSurfaceStoreUses(repo: string): Promise<string[]> {
@@ -4518,7 +4528,8 @@ describe("architecture", () => {
   });
 
   test("L1: Kiel to Wache and side module to either layer import pairs only shrink", async () => {
-    const { kiel, side } = await layerImports(root);
+    const { kiel, side, lotse } = await layerImports(root);
+    expect(lotse).toEqual([]);
     expect(
       baselineRatchet("L1", tally(kiel), baselineCounts("kielToWacheImports")),
     ).toEqual([]);
@@ -4527,6 +4538,43 @@ describe("architecture", () => {
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
+
+  test("L1 catches Kiel and side modules importing Lotse, and Lotse importing Wache, and leaves Wache to Lotse and Lotse to Kiel alone", async () => {
+    const found = await inFixture(
+      {
+        "docs/architecture/modules.md": [
+          "<!-- domains:begin -->",
+          "| `access-control` | Musterrolle |",
+          "| `sessions` | Kiel |",
+          "| `handoffs` | Lotse |",
+          "| `surface` | Wache |",
+          "<!-- domains:end -->",
+        ].join("\n"),
+        [platformFile("sessions/start.ts")]: 'import "../handoffs/rules.ts";',
+        [platformFile("sessions/ports/part.ts")]: stub,
+        [platformFile("access-control/rules.ts")]:
+          'import "../handoffs/rules.ts";',
+        [platformFile("handoffs/rules.ts")]: [
+          'import "../sessions/ports/part.ts";',
+          'import "../access-control/rules.ts";',
+          'import "../surface/line.ts";',
+        ].join("\n"),
+        [platformFile("surface/line.ts")]: 'import "../handoffs/rules.ts";',
+      },
+      layerImports,
+    );
+    expect(found).toEqual({
+      kiel: [
+        "packages/platform/src/sessions/start.ts -> packages/platform/src/handoffs/rules.ts",
+      ],
+      side: [
+        "packages/platform/src/access-control/rules.ts -> packages/platform/src/handoffs/rules.ts",
+      ],
+      lotse: [
+        "packages/platform/src/handoffs/rules.ts -> packages/platform/src/surface/line.ts",
+      ],
+    });
+  });
 
   test("L1 catches side modules importing Kiel or Wache, including types and ports", async () => {
     const { side } = await inFixture(

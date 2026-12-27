@@ -3,11 +3,12 @@ import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
 import type {
   EgressForwardFinding,
   EgressForwardRead,
+  SessionGitHubApi,
 } from "@werft-ai/platform";
 import {
   apiConnectionHeaderOf,
   egressHostsOpening,
-  isGitHubApi,
+  openedByOwnRow,
 } from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
@@ -32,7 +33,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import { sessionLendsGitHub } from "../github/index.ts";
+import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -57,13 +58,33 @@ const narrowed = (entry: {
 const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
   sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
 
+/** What is set for one address, for one agent. */
+type AddressSettings = {
+  /**
+   * The entries placed for it: the agent's own first, so its allow's network
+   * is the one told, and the exact host's before a wildcard's.
+   */
+  entries: ReadonlyArray<
+    Pick<
+      typeof egressBundleEntries.$inferSelect,
+      "id" | "host" | "kind" | "methods" | "pathPatterns" | "network"
+    >
+  >;
+  /** The GitHub API it goes to in the App's name; null when it does not. */
+  github: SessionGitHubApi | null;
+  /** The fields of the connections whose keys go there. */
+  fields: ReadonlyArray<
+    Parameters<typeof apiConnectionHeaderOf>[0] & { opensAddress: boolean }
+  >;
+};
+
 /**
  * The address judged for a proxy that holds an entry's methods and paths:
  * a block of the whole address shuts it; with an allow it is listed, and when
  * any entry names methods or paths every entry for it goes along, for the
  * proxy to judge each request by. An API connection a workspace admin
  * registered opens its own address where no entry names it; one an agent's
- * administrator registered opens none. GitHub's API is opened the same way to
+ * administrator registered opens none. A GitHub API is opened the same way to
  * a session that goes there in the App's name. With no allow it is otherwise
  * unlisted, unless public web read is on and the host is a name: then it
  * opens read-only and with no connection's key, its narrowed blocks still
@@ -82,7 +103,7 @@ async function findForEntryRules(
     publicWebRead: boolean;
   },
 ): Promise<EgressForwardFinding> {
-  const found = await db
+  const entries = await db
     .select({
       id: egressBundleEntries.id,
       host: egressBundleEntries.host,
@@ -104,37 +125,73 @@ async function findForEntryRules(
         placedFor(where.agentId),
       ),
     )
-    // The agent's own first, so its allow's network is the one told, and
-    // the exact host's before a wildcard's.
     .orderBy(
       sql`${egressBundlePlaces.agentId} NULLS LAST`,
       sql`${egressBundleEntries.host} = ${where.host} DESC`,
       egressBundleEntries.id,
     );
+  const { agentId } = where;
+  const asks =
+    where.apiConnections && agentId !== null && !entries.some(blocksWhole);
+  const github = asks
+    ? await sessionGitHubApi(db, where.sessionId, where)
+    : null;
+  const fields =
+    asks && (github === null || github.enterpriseRoot === null)
+      ? await agentApiConnectionFields(db, {
+          workspaceId: where.workspaceId,
+          agentId,
+          address: where,
+        })
+      : [];
+  return findAmong({ entries, github, fields }, where);
+}
+
+const blocksWhole = (entry: AddressSettings["entries"][number]): boolean =>
+  entry.kind === "block" && !narrowed(entry);
+
+/** `findForEntryRules` over settings already read. */
+function findAmong(
+  { entries: placed, github, fields: going }: AddressSettings,
+  where: { workspaceId: string; host: string; publicWebRead: boolean },
+): EgressForwardFinding {
   // A bundle placed on the workspace and on the agent names its entry twice.
   const entries = [
-    ...new Map(found.map((entry) => [entry.id, entry])).values(),
+    ...new Map(placed.map((entry) => [entry.id, entry])).values(),
   ];
-  if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
+  if (entries.some(blocksWhole)) {
     return { outcome: "unlisted", blocked: true };
   }
-  const fields =
-    where.apiConnections && where.agentId !== null
-      ? (
-          await agentApiConnectionFields(db, {
-            workspaceId: where.workspaceId,
-            agentId: where.agentId,
-            address: where,
-          })
-        ).filter((field) => apiConnectionHeaderOf(field) !== null)
-      : [];
-  const lendsGitHub =
-    where.apiConnections &&
-    isGitHubApi(where) &&
-    (await sessionLendsGitHub(db, where.sessionId));
+  const ruleOf = (entry: (typeof entries)[number]) => ({
+    kind: entry.kind,
+    methods: entry.methods,
+    pathPatterns: entry.pathPatterns,
+  });
+  // No allow opens the host its repositories' git credentials go to, so the
+  // API stands there by itself; what an entry blocks stays shut.
+  if (github !== null && github.enterpriseRoot !== null) {
+    const blocks = entries.filter((entry) => entry.kind === "block");
+    return {
+      outcome: "listed",
+      workspaceId: where.workspaceId,
+      network: github.network,
+      connectionOnly: true,
+      enterpriseApi: true,
+      connectionHeaders: ["authorization"],
+      ...(blocks.length === 0
+        ? {}
+        : {
+            rules: [
+              { kind: "allow", methods: null, pathPatterns: [] },
+              ...blocks.map(ruleOf),
+            ],
+          }),
+    };
+  }
+  const fields = going.filter((field) => apiConnectionHeaderOf(field) !== null);
   const headers = [
     ...fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []),
-    ...(lendsGitHub ? ["authorization"] : []),
+    ...(github === null ? [] : ["authorization"]),
   ];
   const connection =
     headers.length === 0
@@ -142,7 +199,7 @@ async function findForEntryRules(
       : { connectionHeaders: [...new Set(headers)].sort() };
   if (
     entries.length === 0 &&
-    (lendsGitHub || fields.some((field) => field.opensAddress))
+    (github !== null || fields.some((field) => field.opensAddress))
   ) {
     return {
       outcome: "listed",
@@ -152,11 +209,6 @@ async function findForEntryRules(
       ...connection,
     };
   }
-  const ruleOf = (entry: (typeof entries)[number]) => ({
-    kind: entry.kind,
-    methods: entry.methods,
-    pathPatterns: entry.pathPatterns,
-  });
   const rules = entries.map(ruleOf);
   const allows = entries.filter((entry) => entry.kind === "allow");
   const [allow] = allows;
@@ -200,8 +252,34 @@ async function findForEntryRules(
 }
 
 /**
+ * Whether the gate opens the address by these settings, them and the
+ * credential routes judged together as `createEgressForwardService` does.
+ */
+export function gateOpens(
+  settings: AddressSettings,
+  /** As the credential routes answer for the workspace. */
+  {
+    routed,
+    modelEndpoint,
+  }: Record<
+    "routed" | "modelEndpoint",
+    (host: string, port: number) => boolean
+  >,
+  where: Parameters<typeof findAmong>[1] & { port: number },
+): boolean {
+  const { host, port } = where;
+  const found = findAmong(settings, where);
+  return (
+    found.outcome === "listed" &&
+    (found.enterpriseApi === true ||
+      !routed(host, port) ||
+      (openedByOwnRow(found) !== undefined && modelEndpoint(host, port)))
+  );
+}
+
+/**
  * The egress proxy's question about one destination, read and never locked:
- * the attempt behind the `egress_report` token must hold its session as an
+ * the attempt behind the egress trace ID must hold its session as an
  * egress refusal's does, and an allow is placed on its workspace or its
  * agent, the agent's own first, with no block placed there. An entry taken
  * away is seen by the next question.
@@ -210,7 +288,14 @@ export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port, entryRules, apiConnections }) {
+    async find({
+      tokenHash,
+      host,
+      port,
+      entryRules,
+      apiConnections,
+      readsOnly,
+    }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
@@ -254,11 +339,18 @@ export function createPostgresEgressForwardRead(
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
+      const onlyReads = async () =>
+        agentId !== null &&
+        (await attemptReadsOnly(db, {
+          sessionId: token.sessionId,
+          attemptId: token.attemptId,
+          agentId,
+        }));
       // Only a proxy that holds methods can keep an address read-only, so an
       // older one is never told public web read's addresses, nor a
       // connection's.
       if (entryRules) {
-        return findForEntryRules(db, {
+        const found = await findForEntryRules(db, {
           workspaceId,
           sessionId: token.sessionId,
           agentId,
@@ -267,6 +359,10 @@ export function createPostgresEgressForwardRead(
           apiConnections: apiConnections === true,
           publicWebRead: token.publicWebRead,
         });
+        if (found.outcome !== "listed" || !(await onlyReads())) return found;
+        return readsOnly
+          ? { ...found, readsOnly: true }
+          : { outcome: "unlisted" };
       }
       // A wildcard row opens every name under it, as its own row would.
       const opening = egressHostsOpening(host);
@@ -332,7 +428,7 @@ export function createPostgresEgressForwardRead(
         );
       const [row] = rows;
       const own = rows.find((one) => one.host === host);
-      return row === undefined
+      return row === undefined || (await onlyReads())
         ? { outcome: "unlisted" }
         : {
             outcome: "listed",

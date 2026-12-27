@@ -29,11 +29,12 @@ export function conversationCallGates(
         tokenName: "conversationTurnToken",
         peek: (token) =>
           store.peekTurnCall({ tokenHash: hashConversationCallToken(token) }),
-        async authorize({ token, exchangeId, reserveFor }) {
+        async authorize({ token, exchangeId, waitsForBudget, reserveFor }) {
           const result = await store.authorizeTurnCallAtomic({
             tokenHash: hashConversationCallToken(token),
             exchangeId,
             callId: conversationCallIdSchema.parse(randomUUID()),
+            ...(waitsForBudget === true ? { waitsForBudget } : {}),
             reserveFor,
           });
           switch (result.outcome) {
@@ -44,6 +45,7 @@ export function conversationCallGates(
             case "turn_limited":
               return { outcome: "count_limited", permitId: result.turnId };
             case "refused":
+            case "budget_held":
             case "concurrency_limited": {
               const { turnId, ...refused } = result;
               return { ...refused, permitId: turnId };

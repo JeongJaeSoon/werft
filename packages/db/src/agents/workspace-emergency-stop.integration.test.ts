@@ -9,13 +9,20 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { receipts, workspaces } from "../schema.ts";
 import { workspaceStopRefusesStart } from "../sessions/runnable-gates.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
 import { idOf, person } from "../testing/people.ts";
+import { slackAcceptanceStage } from "../testing/slack-acceptance.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import {
+  plainStart,
+  START_ASKERS,
+  type StartAsker,
+} from "../testing/start-askers.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
 
 /**
@@ -149,6 +156,60 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     }
     expect(await stoppedSetting(workspaceId)).toBe(true);
   }, 60_000);
+
+  test.each(Object.keys(START_ASKERS) as StartAsker[])(
+    "a start by %s under way as it runs is refused, and the stop ends on its first try",
+    async (asker) => {
+      const stage = await slackAcceptanceStage(db);
+      const { workspaceId, agentId } = stage;
+      const admin = await person(db, workspaceId, "admin");
+      const caller = await START_ASKERS[asker](db, stage);
+      let attempts = 0;
+      const counted = new Proxy(db, {
+        get(target, name) {
+          const value = Reflect.get(target, name, target);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (name === "transaction") attempts += 1;
+            return Reflect.apply(value, target, args);
+          };
+        },
+      });
+      // Whoever holds the agent keeps the stop between its two rows.
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("SELECT 1 FROM agents WHERE id = $1 FOR SHARE", [
+          agentId,
+        ]);
+        const stopping = createPostgresWorkspaceEmergencyStopStore(
+          counted,
+        ).stop({
+          principal: admin,
+          workspaceId,
+          actorUserId: idOf(admin),
+          reason: "a leak suspected",
+        });
+        await waitForLockWaiters(1);
+        const starting = createSessionUnitOfWorkWithoutSurface(
+          db,
+        ).acceptInputAtomic(plainStart(stage, caller));
+        await waitForLockWaiters(2);
+        await holder.query("COMMIT");
+        const [stopped, started] = await Promise.all([stopping, starting]);
+        expect(stopped).toMatchObject({ outcome: "stopped" });
+        expect(started).toEqual({
+          outcome: "not_runnable",
+          reason: "workspace_stopped",
+        });
+        expect(attempts).toBe(1);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        holder.release();
+      }
+    },
+    60_000,
+  );
 
   test("a stop sent while a turn-on of the stopped workspace is still to commit waits for it, then stops the workspace again", async () => {
     const { workspaceId, admins } = await workspace();

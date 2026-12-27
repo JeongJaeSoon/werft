@@ -106,6 +106,12 @@ export async function runReconciler(input: {
   // Parked turns still waiting: the line of the stage each is at, once per
   // stage and person, after the pass above settled the ones that lapsed.
   remindParked(options: { dryRun: boolean; limit: number }): Promise<string[]>;
+  // Sessions whose status is not what their turns say, left by a release that
+  // kept it otherwise. Before the waits below, which read it.
+  settleStatuses(options: {
+    dryRun: boolean;
+    limit: number;
+  }): Promise<string[]>;
   // Waits for input the stream still reports after they ended with nothing
   // written (expiry, a lost attempt). Last, so the lease pass above has
   // already fenced what it fences and this reports the result in one go.
@@ -262,6 +268,20 @@ export async function runReconciler(input: {
   input.logger.info("Parked approval waits reminded", {
     dry_run: dryRun,
     session_ids: reminded,
+  });
+  // Nor on this one: the next pass finds the same sessions again.
+  const statusesSettled = await input
+    .settleStatuses({ dryRun, limit })
+    .catch((error: unknown) => {
+      input.logger.warn("Session statuses not settled", {
+        dry_run: dryRun,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
+  input.logger.info("Session statuses settled from their turns", {
+    dry_run: dryRun,
+    session_ids: statusesSettled,
   });
   const inputReturns = await input.announceInputReturns({ dryRun, limit });
   input.logger.info("Ended input waits announced", {

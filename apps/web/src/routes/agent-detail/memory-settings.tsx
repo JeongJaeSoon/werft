@@ -22,6 +22,7 @@ import {
   SegmentedControlItem,
   SettingRow,
   Skeleton,
+  Text,
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { scopedKey } from "../../api/queries.ts";
@@ -117,21 +118,25 @@ export function MemorySettings({
         meta={
           <>
             {value === "off" ? (
-              <span>{t("memoryAccess.agent.offIsNotErase")}</span>
+              <Text as="span" variant="sub">
+                {t("memoryAccess.agent.offIsNotErase")}
+              </Text>
             ) : null}
             {stored !== "off" &&
             ceiling !== "read_write" &&
             aboveCeiling(stored, ceiling) ? (
-              <output data-status="memory-capped">
-                {t(CAPPED[ceiling])} {t(RESTORE[stored])}
-              </output>
+              <Text as="span" variant="sub">
+                <output data-status="memory-capped">
+                  {t(CAPPED[ceiling])} {t(RESTORE[stored])}
+                </output>
+              </Text>
             ) : null}
             {withheld ? (
-              <span id={whyId}>
+              <Text as="span" variant="sub" id={whyId}>
                 {t("memoryAccess.agent.aboveCeiling", {
                   ceiling: memoryAccessLabel(t, ceiling),
                 })}
-              </span>
+              </Text>
             ) : null}
             {save.error ? (
               <FieldError>

@@ -4,7 +4,11 @@ import {
   parseUserId,
   parseWorkspaceId,
 } from "@werft-ai/contracts";
-import { type SettingListSection, settingsStale } from "@werft-ai/platform";
+import {
+  apiConnectionRulesOf,
+  type SettingListSection,
+  settingsStale,
+} from "@werft-ai/platform";
 import { ENTRY_METHODS } from "@werft-ai/system";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
@@ -72,7 +76,9 @@ export const apiConnectionsSection: SettingListSection<Database> = {
           fake_prefix: field.fakePrefix,
           fake_length: field.fakeLength,
         })),
-        methods: [...(row.methods ?? ENTRY_METHODS)],
+        ...(row.followsAllowed
+          ? {}
+          : { methods: [...(row.methods ?? ENTRY_METHODS)] }),
         path_patterns: row.pathPatterns,
       } satisfies ApiConnectionFile;
       return {
@@ -94,11 +100,7 @@ export const apiConnectionsSection: SettingListSection<Database> = {
         agentId: null,
         opensHosts: true,
         name,
-        // Judged and put in their kept order with the file; every method is
-        // kept as null.
-        methods:
-          file.methods.length === ENTRY_METHODS.length ? null : file.methods,
-        pathPatterns: file.path_patterns,
+        ...apiConnectionRulesOf(file),
         createdByUserId: parseUserId(userId),
         hosts: file.hosts,
         fields: file.fields.map((field) => ({

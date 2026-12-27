@@ -1,0 +1,513 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  MemberNotice,
+  MemberNoticeClaim,
+  MemberNoticeSettle,
+} from "@werft-ai/platform";
+import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
+import {
+  createSlackLastNotice,
+  createSlackMemberNotices,
+  slackMemberNoticeMessage,
+  slackMemberNoticeSettle,
+} from "./slack-member-notice.ts";
+
+const CONSOLE = "https://werft.example.invalid";
+const KEY: MemberNotice = {
+  kind: "api_key_revoked",
+  facts: { key_name: "deploy script" },
+};
+const RECEIVED: MemberNotice = {
+  kind: "primary_owner_received",
+  facts: { from_name: "Park" },
+};
+const GIVEN: MemberNotice = {
+  kind: "primary_owner_given",
+  facts: { to_name: "Kim", by: "self" },
+};
+const HAD = {
+  agent_id: "a1",
+  agent_name: "문서",
+  place: "thread",
+  short_id: "0a1b2c3d",
+} as const;
+const HIDDEN: MemberNotice = {
+  kind: "conversation_hidden",
+  facts: {
+    ...HAD,
+    hidden_id: "h1",
+    hider_name: "Park",
+    requester_name: "Kim",
+    reason: "sensitive",
+  },
+};
+const LINKED: MemberNotice = {
+  kind: "login_method_linked",
+  facts: { method: "Google" },
+};
+const UNLINKED: MemberNotice = {
+  kind: "login_method_unlinked",
+  facts: { method: null },
+};
+
+const message = (
+  notice: MemberNotice,
+  locale: "ko" | "en" | "ja" = "en",
+  workspaceName = "Acme",
+) => slackMemberNoticeMessage({ ...notice, locale, workspaceName }, CONSOLE);
+
+const answer = (over: Partial<SlackSendResponse>): SlackSendResponse => ({
+  httpStatus: 200,
+  retryAfterHeader: null,
+  body: { ok: true, ts: "1.0" },
+  ...over,
+});
+const refusal = (error: string) => answer({ body: { ok: false, error } });
+
+describe("what a notice says", () => {
+  test.each([
+    [
+      KEY,
+      "ko",
+      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      KEY,
+      "en",
+      "Your API key was revoked\nAn admin revoked your API key “deploy script”. Programs that used it can no longer reach Werft. The reason is in the console.",
+    ],
+    [
+      KEY,
+      "ja",
+      "API キーが失効しました\n管理者があなたの API キー「deploy script」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "ko",
+      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "en",
+      "Your API key was revoked\nAn admin revoked your API key. Programs that used it can no longer reach Werft. The reason is in the console.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "ja",
+      "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ko",
+      "시험 알림입니다\n보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "en",
+      "This is a test notice\nSecurity notices arrive like this. There is nothing to do.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ja",
+      "テスト通知です\nセキュリティ通知はこのように届きます。必要な操作はありません。",
+    ],
+    [
+      RECEIVED,
+      "ko",
+      "프라이머리 오너가 되었습니다\nPark 님이 Acme의 프라이머리 오너를 회원님에게 넘겼습니다. 할 수 있는 일은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      GIVEN,
+      "en",
+      "You transferred the primary owner role\nYour account transferred the primary owner role of Acme to Kim. If this wasn't you, tell a workspace admin right away.",
+    ],
+    [
+      { ...RECEIVED, facts: { from_name: null } },
+      "en",
+      "You are now the primary owner\nThe server's operator made you the primary owner of Acme. The console shows what you can do.",
+    ],
+    [
+      { ...GIVEN, facts: { to_name: "Kim", by: "operator" } },
+      "ja",
+      "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。",
+    ],
+    [
+      HIDDEN,
+      "ko",
+      "대화를 숨겼습니다\nPark 님이 대화를 숨겼습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보나 비밀값이 들어감. 아직 남아 있는 것: Slack에 올라간 글.",
+    ],
+    [
+      {
+        kind: "conversation_hide_done",
+        facts: { ...HAD, restored_by: "admin" },
+      },
+      "ko",
+      "부탁하신 대화를 숨겼습니다\n부탁하신 대화를 어드민이 숨겼습니다(문서 에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 다시 보아야 하면 어드민에게 세션 ID를 알려 주세요.",
+    ],
+    [
+      {
+        kind: "conversation_hidden_yours",
+        facts: { ...HAD, place: "web", restored_by: "primary_owner" },
+      },
+      "en",
+      "An admin hid one of your conversations\nAn admin hid a session with 문서 (session ID 0a1b2c3d). You can no longer see it in the console, and the agent no longer reads it. If you need it back, give the primary owner the session ID.",
+    ],
+    [
+      { kind: "conversation_hide_refused", facts: { ...HAD, place: "dm" } },
+      "ja",
+      "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+    ],
+    ...(
+      [
+        [
+          "ko",
+          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 어드민이 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
+        ],
+        [
+          "en",
+          "The conversation you asked about stays visible\nAn admin decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
+        ],
+        [
+          "ja",
+          "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_hide_refused",
+        facts: { ...HAD, agent_name: null },
+      },
+      locale,
+      text,
+    ]),
+    [
+      { kind: "conversation_deletions_released", facts: { count: 2 } },
+      "ko",
+      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
+    ],
+    [
+      { kind: "conversation_deletions_released", facts: { count: 1 } },
+      "en",
+      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
+    ],
+    [
+      {
+        kind: "conversation_hide_asked",
+        facts: { requester_name: "Kim", reason: null },
+      },
+      "en",
+      "Someone asked to hide a conversation\nKim asked to hide a conversation of theirs. You will not see what it says; decide in the console.",
+    ],
+    [
+      LINKED,
+      "ko",
+      "로그인 수단이 연결되었습니다\n회원님 계정에 새 로그인 수단(Google)이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
+    ],
+    [
+      LINKED,
+      "en",
+      "A sign-in method was connected\nA new sign-in method (Google) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.",
+    ],
+    [
+      LINKED,
+      "ja",
+      "ログイン方法が連携されました\nあなたのアカウントに新しいログイン方法（Google）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
+    ],
+    [
+      UNLINKED,
+      "ko",
+      "로그인 수단의 연결이 해제되었습니다\n회원님 계정에서 로그인 수단(비밀번호)의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.",
+    ],
+    [
+      UNLINKED,
+      "en",
+      "A sign-in method was disconnected\nA sign-in method (password) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.",
+    ],
+    [
+      UNLINKED,
+      "ja",
+      "ログイン方法の連携が解除されました\nあなたのアカウントからログイン方法（パスワード）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
+    ],
+  ] as [MemberNotice, "ko" | "en" | "ja", string][])(
+    "%o in %s",
+    (notice, locale, text) => {
+      expect(message(notice, locale).text).toBe(text);
+    },
+  );
+
+  test("links to where the person sees it in the console", () => {
+    const trial: MemberNotice = { kind: "test", facts: {} };
+    const links = [KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial, HIDDEN].map(
+      (notice) =>
+        /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
+    );
+    expect(links).toEqual([
+      `${CONSOLE}/account#api-keys`,
+      `${CONSOLE}/settings/workspace`,
+      `${CONSOLE}/`,
+      `${CONSOLE}/account#login-methods`,
+      `${CONSOLE}/account#login-methods`,
+      `${CONSOLE}/settings/workspace/integrations/slack`,
+      `${CONSOLE}/sessions/hidden/h1`,
+    ]);
+  });
+
+  test("a name is shown as it was typed, never read as Slack markup", () => {
+    const name = "<!channel> *a* <@U0ADA> :tada: & `b`";
+    const { text, blocks } = message(
+      { kind: "api_key_revoked", facts: { key_name: name } },
+      "en",
+      "<!here> Labs",
+    );
+    // Rich text parts are literal; nothing in the blocks is mrkdwn.
+    const drawn = JSON.stringify(blocks);
+    expect(drawn).toContain(JSON.stringify(name).slice(1, -1));
+    expect(drawn).not.toContain("mrkdwn");
+    expect(drawn).toContain("<!here> Labs");
+    expect(drawn).not.toContain('"emoji":true');
+    expect(text).not.toMatch(/[<>]/);
+    expect(text).toContain("&lt;!channel&gt;");
+  });
+});
+
+describe("what Slack's answer leaves a notice as", () => {
+  test.each([
+    ["a post", 1, answer({}), { status: "sent", slackTs: "1.0" }],
+    [
+      "a rate limit",
+      1,
+      answer({ httpStatus: 429, retryAfterHeader: "420", body: null }),
+      { status: "pending", errorCode: "rate_limited", retryInMs: 420_000 },
+    ],
+    [
+      "a server error that names its time",
+      1,
+      answer({ httpStatus: 503, retryAfterHeader: "7", body: null }),
+      { status: "pending", errorCode: "http_503", retryInMs: 7_000 },
+    ],
+    [
+      "the fifth rate limit",
+      5,
+      answer({ httpStatus: 429, retryAfterHeader: "1", body: null }),
+      { status: "failed", errorCode: "rate_limited" },
+    ],
+    [
+      "the fifth server error",
+      5,
+      answer({ httpStatus: 500, body: { ok: false, error: "fatal_error" } }),
+      { status: "failed", errorCode: "fatal_error", disconnected: false },
+    ],
+    [
+      "an answer that cannot be read",
+      1,
+      answer({ body: null }),
+      { status: "uncertain", errorCode: "unreadable_answer" },
+    ],
+    [
+      "a server error that says nothing",
+      1,
+      answer({ httpStatus: 502, body: null }),
+      { status: "uncertain", errorCode: "unreadable_answer" },
+    ],
+    [
+      "a refusal of this person alone",
+      1,
+      refusal("channel_not_found"),
+      {
+        status: "failed",
+        errorCode: "channel_not_found",
+        disconnected: false,
+      },
+    ],
+  ] as [string, number, SlackSendResponse, MemberNoticeSettle][])(
+    "%s",
+    (_label, attempts, response, settled) => {
+      expect(slackMemberNoticeSettle(attempts, response)).toEqual(settled);
+    },
+  );
+
+  test("a server error with Slack's word is tried again", () => {
+    expect(
+      slackMemberNoticeSettle(
+        1,
+        answer({ httpStatus: 500, body: { ok: false, error: "fatal_error" } }),
+      ),
+    ).toMatchObject({ status: "pending", errorCode: "fatal_error" });
+  });
+
+  test.each(["token_revoked", "account_inactive"])(
+    "%s disconnects the app",
+    (error) => {
+      expect(slackMemberNoticeSettle(1, refusal(error))).toEqual({
+        status: "failed",
+        errorCode: error,
+        disconnected: true,
+      });
+    },
+  );
+
+  test.each(["invalid_auth", "token_expired", "not_authed"])(
+    "%s ends at most this one notice",
+    (error) => {
+      for (const attempts of [1, 5]) {
+        const settled = slackMemberNoticeSettle(attempts, refusal(error));
+        expect(settled).toMatchObject({ errorCode: error });
+        expect(["pending", "failed"]).toContain(settled.status);
+        expect("disconnected" in settled && settled.disconnected).toBe(false);
+      }
+    },
+  );
+});
+
+describe("the last notice of an app taken out", () => {
+  const LAST: MemberNoticeClaim = {
+    kind: "app_disconnected",
+    facts: { by_name: "Kim" },
+    id: "last",
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    slackUserId: "U0PARK",
+    locale: "en",
+    attempts: 1,
+  };
+
+  test.each([
+    ["ko", "Kim 님이 Acme의 Werft 앱을 Slack에서 해제했습니다."],
+    ["en", "Kim disconnected the Werft app of Acme from Slack."],
+    ["ja", "Kim さんがAcmeの Werft アプリを Slack から解除しました。"],
+  ] as const)("says who did it, in %s", (locale, said) => {
+    expect(message(LAST, locale).text).toContain(said);
+  });
+
+  test.each([
+    ["is sent", async () => answer({}), "sent"],
+    [
+      "that must wait is not tried again",
+      async () => answer({ httpStatus: 429, retryAfterHeader: "9" }),
+      "failed",
+    ],
+    [
+      "that gets no answer is left uncertain",
+      () => Promise.reject(new Error("socket closed")),
+      "uncertain",
+    ],
+  ] as [string, () => Promise<SlackSendResponse>, string][])(
+    "one %s, and nothing is thrown",
+    async (_label, post, status) => {
+      const settled: string[] = [];
+      let posts = 0;
+      const send = createSlackLastNotice({
+        store: {
+          settle: async (_claim, result) => {
+            settled.push(result.status);
+            throw new Error("the database went away");
+          },
+        },
+        slack: {
+          postMessage: () => {
+            posts += 1;
+            return post();
+          },
+        },
+        consoleOrigin: CONSOLE,
+        logger: { warn: () => {} },
+      });
+      await send(LAST, "bot");
+      expect([posts, settled]).toEqual([1, [status]]);
+    },
+  );
+});
+
+describe("a pass", () => {
+  const claimOf = (id: string): MemberNoticeClaim => ({
+    ...KEY,
+    id,
+    workspaceId: "workspace-1",
+    workspaceName: "Acme",
+    slackAppId: "app-1",
+    slackUserId: `U0${id.toUpperCase()}`,
+    locale: "en",
+    attempts: 1,
+  });
+
+  async function pass(
+    claims: MemberNoticeClaim[],
+    post: SlackBotSender["postMessage"],
+    options: { token?: string | null; deadline?: number } = {},
+  ) {
+    const settled: [string, MemberNoticeSettle][] = [];
+    const swept = await createSlackMemberNotices({
+      store: {
+        collect: () => Promise.resolve(0),
+        claim: () => Promise.resolve(claims.shift() ?? null),
+        settle: (claim, result) => {
+          settled.push([claim.id, result]);
+          return Promise.resolve();
+        },
+      },
+      slack: { postMessage: post },
+      botToken: () =>
+        Promise.resolve(options.token === undefined ? "bot" : options.token),
+      consoleOrigin: CONSOLE,
+      logger: { warn: () => {} },
+    }).sweep({
+      limit: 10,
+      deadline: options.deadline ?? Number.POSITIVE_INFINITY,
+    });
+    return { swept, settled };
+  }
+
+  test("goes to the person's direct messages as the app, with no sender's name or icon", async () => {
+    const posts: unknown[] = [];
+    const { swept } = await pass([claimOf("ada")], (_token, input) => {
+      posts.push(input);
+      return Promise.resolve(answer({}));
+    });
+    expect(swept).toEqual({ sent: 1, unsent: 0 });
+    expect(posts).toEqual([
+      {
+        channelId: "U0ADA",
+        threadTs: "",
+        text: expect.any(String),
+        blocks: expect.any(Array),
+      },
+    ]);
+  });
+
+  test("a send with no answer is left uncertain, and the next still goes", async () => {
+    let calls = 0;
+    const { settled } = await pass([claimOf("ada"), claimOf("bo")], () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new Error("socket closed"))
+        : Promise.resolve(answer({}));
+    });
+    expect(settled).toEqual([
+      ["ada", { status: "uncertain", errorCode: "send_threw" }],
+      ["bo", { status: "sent", slackTs: "1.0" }],
+    ]);
+  });
+
+  test("with no readable token nothing is posted, and it waits", async () => {
+    let calls = 0;
+    const { settled } = await pass(
+      [claimOf("ada")],
+      () => {
+        calls += 1;
+        return Promise.resolve(answer({}));
+      },
+      { token: null },
+    );
+    expect(calls).toBe(0);
+    expect(settled).toMatchObject([
+      ["ada", { status: "pending", errorCode: "no_bot_token" }],
+    ]);
+  });
+
+  test("past the pass's deadline nothing more is taken", async () => {
+    const claims = [claimOf("ada")];
+    await pass(claims, () => Promise.resolve(answer({})), { deadline: 0 });
+    expect(claims).toHaveLength(1);
+  });
+});

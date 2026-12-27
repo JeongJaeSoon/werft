@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { SessionId, WaitId, WorkspaceId } from "@werft-ai/contracts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
-import type { WaitReading } from "./wait-github-read.ts";
+import type { WaitReadAs, WaitReading } from "./wait-github-read.ts";
 import {
   createWaitReadPass,
   type DueWait,
@@ -42,7 +42,7 @@ function world(
   batches: DueWait[][],
   options: {
     waits?: typeof WAITS;
-    read?: (sessionId: SessionId) => Promise<WaitReading>;
+    read?: (as: WaitReadAs) => Promise<WaitReading>;
     membership?: Record<string, ChannelMembership>;
   } = {},
 ) {
@@ -67,7 +67,7 @@ function world(
       },
     },
     reader: {
-      read: async ({ sessionId }) => options.read?.(sessionId) ?? NOT_YET,
+      read: async (target) => options.read?.(target) ?? NOT_YET,
     },
     members: {
       membership: async ({ channelId }) =>
@@ -89,14 +89,33 @@ describe("the pass that reads GitHub for waits", () => {
   test("reads every due wait, and a read that throws leaves the others", async () => {
     const [broken, second, later] = [due(null), due(["C1"]), due([])];
     const { pass, seen } = world([[broken, second], [later]], {
-      read: async (sessionId) => {
-        if (sessionId === broken.sessionId) throw new Error("no answer");
+      read: async (as) => {
+        if ("sessionId" in as && as.sessionId === broken.sessionId) {
+          throw new Error("no answer");
+        }
         return NOT_YET;
       },
     });
     await pass.runOnce();
     expect([...seen.recorded.keys()]).toEqual([second.id, later.id]);
     expect(seen.warned).toEqual([broken.id]);
+  });
+
+  test("one armed in a conversation is read as its agent, which has no session", async () => {
+    const wait: DueWait = { ...due(null), sessionId: null };
+    const reads: WaitReadAs[] = [];
+    const { pass, seen } = world([[wait]], {
+      read: async (as) => {
+        reads.push(as);
+        return NOT_YET;
+      },
+    });
+    await pass.runOnce();
+    const { workspaceId, agentId } = wait;
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatchObject({ workspaceId, agentId });
+    expect("sessionId" in (reads[0] as WaitReadAs)).toBe(false);
+    expect([...seen.recorded.keys()]).toEqual([wait.id]);
   });
 
   test("a wait that hangs on its session's push is recorded with what the push says, and GitHub is not read", async () => {

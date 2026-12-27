@@ -11,7 +11,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentStore } from "../agents/agents.ts";
-import { createPostgresMemberStore } from "../index.ts";
+import {
+  createPostgresManagingTeamStore,
+  createPostgresMemberStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -472,13 +475,14 @@ describe("an agent's managing team keeps an active member, who administers it", 
     await joinTeam(db, w.owner, from, only);
     const agentId = await agentOf(w, from);
     const empty = await newTeam(db, w.owner);
-    const store = createPostgresAgentAdminStore(db);
+    const store = createPostgresManagingTeamStore(db);
     const move = (teamId: string) =>
-      store.setManagingTeam({
+      store.set({
         actor: acting(w.owner),
         receiptId: randomUUID(),
         agentId,
         teamId,
+        keep: {},
       });
     expect(await move(empty)).toEqual({
       outcome: "team_empty",

@@ -66,6 +66,8 @@ const ORIGINS: Record<string, string[]> = {
     ALONE,
     TOGETHER,
   ],
+  // The post of the person whose own session it is.
+  "packages/platform/src/surface/own-account-work.ts": [ALONE],
 };
 
 test("each place that gives a turn its posts has its way in the test that judges them", async () => {
@@ -102,14 +104,17 @@ test("each place that gives a turn what other turns read says who wrote it, by a
 
 test("each place that names a post read beside a turn's own keeps who wrote it", () => {
   // The read tools name what they read; the second call names posts read
-  // before, whose writers are kept.
+  // before, whose writers are kept, as does what other agents wrote back.
   expect(calls("addDirectSources")).toEqual({
     [`${db}/conversations/conversation-read-tools.ts`]: 1,
     [`${platform}/channel-reads.ts`]: 1,
     [`${platform}/conversation-read-tools.ts`]: 2,
+    [`${platform}/handoff-tool.ts`]: 1,
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
+    // The posts that answered what a session asked.
+    [`${db}/conversations/answer-posts.ts`]: 1,
     // The posts a conversation's turn answers.
     [`${db}/conversations/conversation-call-store.ts`]: 1,
     // What its read tools read.
@@ -120,13 +125,15 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${db}/surface/channel-introduction-turns.ts`]: 1,
     // A session's own message and the replies taken together with it.
     [`${db}/surface/session-input-participation.ts`]: 1,
+    // An earlier message of a session's thread whose file its agent opened.
+    [`${db}/surface/thread-files.ts`]: 1,
   });
 });
 
-test("both judgments read the writers from the one list", () => {
+test("all three judgments read the writers from the one list", () => {
   const file = `${db}/sessions/attempt-requesters.ts`;
   const text = sources.find(({ path }) => path === file)?.text ?? "";
-  expect(text.match(/of await voicesOf\(/g)).toHaveLength(2);
+  expect(text.match(/of await voicesOf\(/g)).toHaveLength(3);
   expect(text.match(/\btext_authors\b/g)).toHaveLength(1);
   expect(
     sources
@@ -137,9 +144,16 @@ test("both judgments read the writers from the one list", () => {
       .map(({ path }) => path)
       .sort(),
   ).toEqual([
+    // The list kept with what agents write each other, given whole to the turn
+    // that hears it. They judge nothing.
+    `${db}/handoffs/handed-session.ts`,
+    `${db}/handoffs/handoff-rows.ts`,
     file,
-    // The insert, and the turns that carry another's list on.
+    // The turns that carry another's list on, and the insert.
     `${db}/sessions/post-authors-since.ts`,
-    `${db}/sessions/postgres-unit-of-work.ts`,
+    `${db}/sessions/queued-turn.ts`,
+    // Who to ask Slack about again, written back over `unknown` alone. It
+    // judges nothing.
+    `${db}/sessions/unconfirmed-authors.ts`,
   ]);
 });

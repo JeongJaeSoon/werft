@@ -94,8 +94,6 @@ const ADDED_COLUMNS: Record<string, string[]> = {
     "github_policy_start",
     // 0242
     "mcp_start",
-    // 0249
-    "env_start",
     // 0262
     "engine_settings_start",
     // 0267
@@ -131,6 +129,8 @@ const ADDED_COLUMNS: Record<string, string[]> = {
     //
     "context_reset_turn_sequence",
     "context_reset_checkpoint_revision",
+    "unsaved_turn_sequence",
+    "unsaved_told_at",
     // arrives as false
     "input_announced",
     //

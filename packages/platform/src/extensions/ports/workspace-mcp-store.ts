@@ -224,6 +224,16 @@ export type WorkspaceMcpListedTools = {
   readAt: Date;
 };
 
+/** An agent's or a person's list, with the connection it was read with. */
+export type WorkspaceMcpHeldToolList = Omit<
+  WorkspaceMcpListedTools,
+  "readAt"
+> & {
+  generation: number;
+  /** ISO 8601. */
+  readAt: string;
+};
+
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
 export type WorkspaceMcpConnectionRecord = {
@@ -241,6 +251,11 @@ export type WorkspaceMcpConnectionRecord = {
   accessExpiresAt: Date | null;
   grantedScope: string | null;
   refreshFailedAt: Date | null;
+  /**
+   * What the server lists to this connection; null for the workspace's, whose
+   * list is the server's, and while it has not been read since connecting.
+   */
+  toolList: WorkspaceMcpHeldToolList | null;
 };
 
 export type WorkspaceMcpServerRecord = {
@@ -268,6 +283,16 @@ export type WorkspaceMcpServerRecord = {
    */
   network: WorkspaceMcpRecordNetwork;
   tools: WorkspaceMcpTool[];
+  /**
+   * The tools only agents' own connections are listed, for whoever manages
+   * the workspace; empty on a record read for an agent or a person.
+   */
+  agentTools: ListedWorkspaceMcpTool[];
+  /**
+   * Whether every agent's own connection stands and was read whole: without
+   * it a tool in neither list may be unread, and not gone.
+   */
+  agentToolsWhole: boolean;
   toolsSkipped: number;
   /** Set when the last read stopped before the list's end: no session carries it. */
   toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
@@ -423,20 +448,35 @@ export interface WorkspaceMcpServerStore {
       }
   >;
   /**
-   * Stores a tool list read with the connection at `generation`, if the
-   * actor still manages the workspace and the connection is still that
-   * one and active (`stale` otherwise).
+   * Stores the tool list `subject`'s connection was given at `generation`,
+   * if the actor may still write that connection and it is still that one
+   * and active (`stale` otherwise). The workspace's is the server's list,
+   * another subject's its own. With `check` null, a list the installation
+   * read by itself: for an agent's connection only.
    */
   saveTools(
-    input: ManagerCheck &
-      WorkspaceMcpListedTools & {
-        workspaceId: string;
-        serverId: string;
-        generation: number;
-      },
+    input: WorkspaceMcpListedTools & {
+      check: ManagerCheck | null;
+      subject: WorkspaceMcpSubject;
+      workspaceId: string;
+      serverId: string;
+      generation: number;
+    },
   ): Promise<
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /** The ids of the servers that some agent the person may use has on. */
+  serversOnForPerson(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ReadonlySet<string>>;
+  /**
+   * The active agents' connections whose tools were not read since they were
+   * made. A person's is never among them: theirs is read when they ask.
+   */
+  agentListsUnread(): Promise<
+    ReadonlyArray<{ workspaceId: string; serverId: string; agentId: AgentId }>
   >;
   /**
    * Keeps the OAuth metadata of an `unchecked` server a manager asked to

@@ -3,60 +3,47 @@ import {
   adminClosePullRequestsResponseSchema,
   commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
-  openPullRequestQuerySchema,
+  listPullRequestsResponseSchema,
+  listSessionPushesResponseSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
-  openPullRequestResultSchema,
-  pushRequestParamsSchema,
+  pullRequestParamsSchema,
   sessionIdParamsSchema,
+  updatePullRequestRequestSchema,
+  updatePullRequestResponseSchema,
 } from "@werft-ai/contracts";
-import type { PullRequestService } from "@werft-ai/platform";
+import type { PullRequestService, SessionPushList } from "@werft-ai/platform";
 import {
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { actorOf, requireParams, requireQuery } from "../errors.ts";
+import { actorOf, requireParams } from "../errors.ts";
 
+/** What a session pushed, and the pull requests of its branches. */
 export function registerPullRequestRoutes(
   router: ApiRouter,
   service: PullRequestService,
+  listPushes: SessionPushList,
 ) {
+  apiRoute(router, "listSessionPushes", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const pushes = await listPushes(context.get("caller"), params.id);
+    return jsonWithSchema(context, listSessionPushesResponseSchema, pushes);
+  });
+
+  apiRoute(router, "listPullRequests", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const listed = await service.list(actorOf(context), params.id);
+    return jsonWithSchema(context, listPullRequestsResponseSchema, listed);
+  });
+
   apiRoute(router, "openPullRequest", async (context) => {
-    const params = requireParams(context, pushRequestParamsSchema);
-    const query = requireQuery(context, openPullRequestQuerySchema);
-    const readBody = () => parseJsonBody(context, openPullRequestRequestSchema);
-    // Without the query a push that has not finished is still refused with
-    // `409 not_pushed`; the schedule is opt-in.
-    if (query.schedule === "true") {
-      const answered = await service.schedule(
-        actorOf(context),
-        params.id,
-        { pushRequestId: params.push_request_id },
-        { readBody },
-      );
-      if ("status" in answered) {
-        return jsonWithSchema(
-          context,
-          openPullRequestResultSchema,
-          answered,
-          202,
-        );
-      }
-      return jsonWithSchema(
-        context,
-        openPullRequestResultSchema,
-        answered,
-        answered.created ? 201 : 200,
-      );
-    }
-    const opened = await service.open(
-      actorOf(context),
-      params.id,
-      params.push_request_id,
-      { readBody },
-    );
+    const params = requireParams(context, sessionIdParamsSchema);
+    const opened = await service.open(actorOf(context), params.id, {
+      readBody: () => parseJsonBody(context, openPullRequestRequestSchema),
+    });
     return jsonWithSchema(
       context,
       openPullRequestResponseSchema,
@@ -65,12 +52,25 @@ export function registerPullRequestRoutes(
     );
   });
 
+  apiRoute(router, "updatePullRequest", async (context) => {
+    const params = requireParams(context, pullRequestParamsSchema);
+    const updated = await service.update(
+      actorOf(context),
+      params.id,
+      params.number,
+      {
+        readBody: () => parseJsonBody(context, updatePullRequestRequestSchema),
+      },
+    );
+    return jsonWithSchema(context, updatePullRequestResponseSchema, updated);
+  });
+
   apiRoute(router, "commentPullRequest", async (context) => {
-    const params = requireParams(context, pushRequestParamsSchema);
+    const params = requireParams(context, pullRequestParamsSchema);
     const commented = await service.comment(
       actorOf(context),
       params.id,
-      params.push_request_id,
+      params.number,
       {
         readBody: () => parseJsonBody(context, commentPullRequestRequestSchema),
       },

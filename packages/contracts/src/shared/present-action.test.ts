@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
-import { presentPendingRequest, TOOL_VERB_VALUES } from "./present-action.ts";
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  presentPendingRequest,
+  TOOL_VERB_VALUES,
+  writesToAgent,
+  writingToAgent,
+} from "./present-action.ts";
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
@@ -27,6 +34,60 @@ describe("presentPendingRequest", () => {
     expect(presented.verb.key).toBe("action.tool.writeFile");
     expect(presented.target).toBe("a.ts");
     expect(presented.excerpt).toBe("1\n2\n3\n…");
+  });
+
+  test("names the agent a tool writes to, and shows the first lines it is sent", () => {
+    const words = "1\n2\n3\n4\n5";
+    const context = { agent: "Reporter" };
+    expect(
+      presentPendingRequest(
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        { agent_id: "019a", title: "Sales", request: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.handOffWork" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      presentPendingRequest(
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        { handoff_id: "019b", answer: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.answerAgent" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      [
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        "mcp__werft__hand_off_work",
+        "Bash",
+      ].map(writesToAgent),
+    ).toEqual([true, true, false, false]);
+  });
+
+  test("a request to write to another agent holds its tool's own fields and no more", () => {
+    const work = { agent_id: "019a", title: "Sales", request: "Add up." };
+    const answer = { handoff_id: "019b", answer: "Net." };
+    const read = (tool: string, input: unknown) =>
+      writingToAgent(tool, input) !== null;
+    const HAND = CONFIRMED_HAND_OFF_REQUEST_TOOL;
+    const ANSWER = CONFIRMED_ANSWER_REQUEST_TOOL;
+    expect(writingToAgent(HAND, work)).toEqual(work);
+    expect(writingToAgent(ANSWER, answer)).toEqual(answer);
+    expect(read(HAND, answer)).toBe(false);
+    expect(read(ANSWER, work)).toBe(false);
+    expect(read(HAND, { ...work, handoff_id: "019b" })).toBe(false);
+    expect(read(ANSWER, { ...answer, agent_id: "019a" })).toBe(false);
+    expect(read(HAND, { ...work, title: undefined })).toBe(false);
+    expect(read(HAND, { agent_id: "019a", request: "Add up." })).toBe(false);
+    expect(read(HAND, null)).toBe(false);
+    expect(read("Bash", work)).toBe(false);
   });
 
   test("an excerpt keeps real line breaks, whatever the file tool", () => {
@@ -156,19 +217,42 @@ describe("presentPendingRequest", () => {
     expect(presentPendingRequest("Edit", { file_path: 3 }).target).toBeNull();
   });
 
-  test("reads a GitHub tool's repository and branch from the context", () => {
+  test("names a pull request tool's repository, and its branch or number", () => {
+    const line = (tool: string, input: unknown, repository?: string) => {
+      const { verb, target } = presentPendingRequest(
+        `mcp__github__${tool}`,
+        input,
+        { repository },
+      );
+      return [verb.key.replace("action.tool.", ""), target];
+    };
     expect(
-      presentPendingRequest(
-        "mcp__github__request_push",
-        {},
-        { repository: "acme/app", branch: "agent/s1" },
-      ),
-    ).toEqual({
-      verb: { key: "action.tool.requestPush" },
-      target: "acme/app ← agent/s1",
-      excerpt: null,
-      details: [{ name: "branch", value: "agent/s1" }],
-    });
+      line("open_pull_request", { head: "fix", title: "Fix it" }, "acme/app"),
+    ).toEqual(["openPullRequest", "Fix it (acme/app ← fix)"]);
+    expect(line("open_pull_request", { head: "fix" }, "acme/app")).toEqual([
+      "openPullRequest",
+      "acme/app ← fix",
+    ]);
+    expect(line("update_pull_request", { number: 7 }, "acme/app")).toEqual([
+      "updatePullRequest",
+      "acme/app #7",
+    ]);
+    expect(
+      line("update_pull_request", { number: 7, state: "closed" }, "acme/app"),
+    ).toEqual(["closePullRequest", "acme/app #7"]);
+    expect(
+      line("update_pull_request", { number: 7, state: "open" }, "acme/app"),
+    ).toEqual(["reopenPullRequest", "acme/app #7"]);
+    expect(line("comment_pull_request", { number: 7 })).toEqual([
+      "commentPullRequest",
+      "#7",
+    ]);
+    expect(line("merge_pull_request", { number: 7 }, "acme/app")).toEqual([
+      "mergePullRequest",
+      "acme/app #7",
+    ]);
+    // A question an earlier version's session still asks.
+    expect(line("request_push", {}, "acme/app")).toEqual(["useMcpTool", null]);
   });
 
   test("falls back to the tool's name, and a remote server's", () => {
@@ -197,9 +281,9 @@ describe("presentPendingRequest", () => {
     }
   });
 
-  test("names the change, the branch and the reason of a file write, a git push and a command", () => {
-    const details = (tool: string, input: unknown, context = {}) =>
-      presentPendingRequest(tool, input, context).details;
+  test("names the change of a file write and the reason of a command", () => {
+    const details = (tool: string, input: unknown) =>
+      presentPendingRequest(tool, input).details;
     for (const tool of ["Write", "Edit", "MultiEdit"]) {
       expect(details(tool, { file_path: "src/a.ts" })).toEqual([
         { name: "change", value: "src/a.ts" },
@@ -208,13 +292,6 @@ describe("presentPendingRequest", () => {
     expect(details("NotebookEdit", { notebook_path: "n.ipynb" })).toEqual([
       { name: "change", value: "n.ipynb" },
     ]);
-    expect(
-      details(
-        "mcp__github__request_push",
-        {},
-        { repository: "acme/app", branch: "agent/s1" },
-      ),
-    ).toEqual([{ name: "branch", value: "agent/s1" }]);
     expect(
       details("Bash", { command: "ls", description: "List\nbranch: main" }),
     ).toEqual([{ name: "reason", value: "List" }]);
@@ -232,7 +309,7 @@ describe("presentPendingRequest", () => {
     );
     expect(presentPendingRequest("Write", {})).not.toHaveProperty("details");
     expect(
-      presentPendingRequest("mcp__github__request_push", {}),
+      presentPendingRequest("mcp__github__merge_pull_request", { number: 7 }),
     ).not.toHaveProperty("details");
   });
 

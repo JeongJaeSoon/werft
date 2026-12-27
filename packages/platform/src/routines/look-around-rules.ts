@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type {
+  LookAroundSource,
   LookAroundSourceKind,
   TaskProposalOutcome,
 } from "@werft-ai/contracts";
@@ -56,14 +58,32 @@ export function lookAroundIgnoredStreak(
  */
 export type LookAroundSourceMark = {
   sourceId: string;
-  kind: LookAroundSourceKind;
+  kind: LookAroundSourceKind | "routine";
   mark: string | null;
 };
 
 /**
+ * The mark of what the routine is to look for and where, kept beside its
+ * places': the first run after either was saved as another looks, though no
+ * place changed. Its name and its times are no part of it.
+ */
+export function lookAroundRoutineMark(routine: {
+  instructions: string;
+  sources: readonly LookAroundSource[] | null;
+}): LookAroundSourceMark {
+  return {
+    sourceId: "routine",
+    kind: "routine",
+    mark: createHash("sha256")
+      .update(JSON.stringify([routine.instructions, routine.sources]))
+      .digest("hex"),
+  };
+}
+
+/**
  * Whether a run should look at all. It does on its first run, when it watches
- * a connector (no cheap mark tells a connector's change), and when any place
- * has no mark now, had none last run, or has another one.
+ * a connector (no cheap mark tells a connector's change), and when any mark
+ * is none now, was none last run, or is another one.
  */
 export function lookAroundShouldOpen(input: {
   marks: readonly LookAroundSourceMark[];

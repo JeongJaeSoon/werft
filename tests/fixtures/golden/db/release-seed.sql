@@ -19,6 +19,9 @@ SELECT workspace, 'seeded', 'Seeded workspace' FROM seed_ids;
 INSERT INTO users (id, email, display_name)
 SELECT person, 'person@example.invalid', 'Seeded person' FROM seed_ids;
 
+INSERT INTO member_teams (id, workspace_id, name)
+SELECT team, workspace, 'Seeded team' FROM seed_ids;
+
 INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
 SELECT agent, workspace, 'seeded-agent', 'Seeded agent', team FROM seed_ids;
 

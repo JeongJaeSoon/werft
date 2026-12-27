@@ -1,5 +1,18 @@
-import { type SQL, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
 import { agentReleases, agents } from "../schema.ts";
+
+/** An agent's name as it is now; null when there is no such agent. */
+export async function agentNameOf(
+  db: Database,
+  agentId: string,
+): Promise<string | null> {
+  const [agent] = await db
+    .select({ name: agents.name })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  return agent?.name ?? null;
+}
 
 /** The agent a release belongs to, for a release id column or value. */
 export const agentIdOfRelease = (releaseId: SQL | unknown) =>

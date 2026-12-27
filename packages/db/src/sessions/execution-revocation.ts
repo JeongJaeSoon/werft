@@ -99,7 +99,10 @@ export async function revokeExecutionAtomic(
         reason: session.executionRevokedReason ?? "",
       };
     }
-    if (session.admissionState === "closed") return { outcome: "closed" };
+    // A closed session is covered while an execution is still bound to it.
+    if (session.admissionState === "closed" && session.executionId === null) {
+      return { outcome: "closed" };
+    }
     if (session.executionId === null && session.podId !== null) {
       return { outcome: "unsupported" };
     }

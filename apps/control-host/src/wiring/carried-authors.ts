@@ -14,16 +14,21 @@ type CarriedAuthorsDeps = Param<typeof createCarriedAuthors>;
 export type SlackAuthorApi = CarriedAuthorsDeps["slack"] &
   Param<typeof createSlackAudience>["slack"];
 
-/** Slack asked what the authors of posts an input carries are, by the rows kept. */
+/**
+ * Slack asked what the authors of posts an input carries are, by the rows
+ * kept unless `authorsOf` names them.
+ */
 export function slackCarriedAuthors(deps: {
   db: Database;
   slack: SlackAuthorApi;
   botToken: CarriedAuthorsDeps["botToken"];
+  authorsOf?: CarriedAuthorsDeps["authorsOf"];
   logger: Pick<StructuredLogger, "warn">;
 }): CarriedAuthors {
   return createCarriedAuthors({
-    authorsOf: (workspaceId, sources) =>
-      authorsToAsk(deps.db, workspaceId, sources),
+    authorsOf:
+      deps.authorsOf ??
+      ((workspaceId, sources) => authorsToAsk(deps.db, workspaceId, sources)),
     botToken: deps.botToken,
     slack: deps.slack,
     audience: createSlackAudience({

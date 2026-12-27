@@ -5,6 +5,7 @@ import {
   type AuthorizationRequest,
   type CreateRoutineRequest,
   createRoutineRequestSchema,
+  type EditRoutineRequest,
   type LookAroundSource,
   type RoutineChannelRefusal,
   type RoutineHold,
@@ -20,11 +21,20 @@ import {
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
+import { lookAroundRoutineMark } from "./look-around-rules.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
+  RoutineSave,
   RoutineStore,
+  RoutineTeam,
 } from "./ports/routine-store.ts";
+import type {
+  RoutinePassDeps,
+  RoutineRunBlock,
+  RoutineRunPlace,
+} from "./routine-pass.ts";
 import { createRoutineService } from "./routine-service.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -79,6 +89,11 @@ function policy(allowed: readonly string[]) {
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
+    conversationViewerOf: async (subject, _ownerScope, agentIds) => ({
+      userId: subject.principal?.id ?? null,
+      agentIds: [...agentIds],
+      presentIn: [],
+    }),
   };
   return { authorization, asked };
 }
@@ -94,6 +109,7 @@ const binding = (
     agentId,
     installationId: INSTALL,
     channelId,
+    channelKind: channelId === null ? null : "public_channel",
     revokedAt: null,
   }) as SurfaceBindingRecord;
 
@@ -106,6 +122,7 @@ const BINDINGS = [
     ...binding(PRIVATE_BINDING, AGENT, "C4"),
     channelKind: "private_channel" as const,
   },
+  { ...binding(crypto.randomUUID(), AGENT, "C6"), channelKind: null },
 ];
 
 const daily = (time: string) => ({
@@ -121,6 +138,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: MAKER,
     name: "daily report",
     instructions: "sum up yesterday's failures",
+    foundBySearch: null,
     schedule: daily("10:00"),
     timeZone: "Asia/Seoul" as RoutineTimeZone,
     installationId: INSTALL,
@@ -134,6 +152,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     nextRunAt: NOW + 3_600_000,
     consecutiveMisses: 0,
     makerChecked: true,
+    revision: 0,
     createdAt: NOW - 86_400_000,
     deletedAt: null,
     ...overrides,
@@ -182,13 +201,27 @@ function world(
   const watchAsks: string[] = [];
   const channelSets: string[][] = [];
   const memberAsks: string[] = [];
+  const nameAsks: string[] = [];
+  /** The channels whose names a caller is told now: C-gone and C2 are public. */
+  const named = new Set<string>(["C-gone", "C2"]);
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
   const summedSince: string[] = [];
   const saves: string[] = [];
+  const saved: (RoutineSave & { operation: string })[] = [];
+  const ways: Parameters<RoutineStore["runNowAudited"]>[2][] = [];
+  /** What the pass would read of the routine's place, and of what it watches. */
+  const judged: {
+    block: RoutineRunBlock | null;
+    watched: Awaited<ReturnType<RoutinePassDeps["watched"]>>;
+  } = { block: null, watched: [] };
   const holds = new Map<string, RoutineHold>();
+  // What a routine, or an agent's next one, is judged under, and the change the
+  // store finds as it writes.
+  const teams = new Map<string, RoutineTeam>();
+  const stored = new Map<string, string>();
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -220,21 +253,44 @@ function world(
           r.agentId === agentId &&
           r.state !== "deleted",
       ),
+    makerOf: async ({ createdByUserId }) =>
+      createdByUserId === null
+        ? []
+        : [{ user_id: createdByUserId, display_name: "Mina", active: true }],
     runPage: async (_routineId, { viewer }) => {
       runViewers.push(viewer.userId);
       return { runs, nextCursor: null };
     },
     runSums: async (_routineId, since) => {
       summedSince.push(new Date(since).toISOString());
-      return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
+      return {
+        teamSince: new Date(NOW),
+        runs: 9,
+        proposals: 3,
+        started: 1,
+        costUsd: "0.42",
+      };
     },
-    createAudited: async (input, audit) => {
+    teamChangedAt: async (id) => teams.get(id)?.changedAt ?? null,
+    createAudited: async (input, teamChangedAt, audit) => {
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
+      if (teamChangedAt !== (stored.get(input.agentId) ?? null)) {
+        return { outcome: "team_changed" };
+      }
       const made = routine({ ...input, createdAt: NOW });
       created.push(made);
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
     },
+    teamOf: async (id) =>
+      teams.get(id) ?? {
+        changedAt: null,
+        madeForEarlier: false,
+        agentDeleted: false,
+      },
     moveAudited: async (_workspaceId, id, move, audit) => {
+      if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
       moves.push(`${id} ${move.to}`);
       if (move.to === "on") checks.push(move.makerChecked);
       const found = routines.find((r) => r.id === id);
@@ -259,15 +315,34 @@ function world(
       };
     },
     holdOf: async (id) => holds.get(id) ?? null,
-    saveInstructionsAudited: async (_workspaceId, id, instructions, audit) => {
-      saves.push(`${id} ${audit.principal.actor?.userId} ${instructions}`);
-      holds.delete(id);
+    saveAudited: async (_workspaceId, id, save, audit) => {
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;
+      if (save.revision !== undefined && save.revision !== found.revision) {
+        return "moved";
+      }
+      if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
+      saves.push(`${id} ${audit.principal.actor?.userId} ${save.instructions}`);
+      saved.push({ operation: audit.operation, ...save });
+      holds.delete(id);
+      const { instructions, name = found.name, times } = save;
+      const revision = found.revision + 1;
       return {
-        routine: { ...found, instructions },
+        routine: { ...found, instructions, name, ...times, revision },
         receiptId: audit.receiptId,
       };
+    },
+    runNowAudited: async (_workspaceId, id, way, audit) => {
+      if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
+        return "team_changed";
+      }
+      ways.push(way);
+      if (!routines.some((r) => r.id === id)) return null;
+      return way.block === null
+        ? { runId: crypto.randomUUID() }
+        : { block: way.block };
     },
   };
   const service = createRoutineService({
@@ -321,11 +396,22 @@ function world(
         return member === "unknowable" ? "unconfirmed" : member;
       },
     },
+    channelNames: async (caller, agentId, channelIds) => {
+      nameAsks.push(`${caller.actor?.userId} ${agentId} ${channelIds}`);
+      return new Set(channelIds.filter((id) => named.has(id)));
+    },
     sharingOf: async ({ externalShared }) =>
       externalShared ? "external" : "internal",
     watchChannel: async (_caller, { agentId, installationId, channelId }) => {
       watchAsks.push(`${agentId} ${installationId} ${channelId}`);
       return UNWATCHABLE[channelId] ?? null;
+    },
+    runs: {
+      placeOf: async () =>
+        judged.block === null
+          ? { block: null, place: {} as RoutineRunPlace }
+          : { block: judged.block },
+      watched: async () => judged.watched,
     },
     now: () => NOW,
   });
@@ -339,12 +425,19 @@ function world(
     moves,
     checks,
     saves,
+    saved,
+    ways,
+    judged,
     holds,
+    teams,
+    stored,
     runs,
     runViewers,
     summedSince,
     threadAsks,
     memberAsks,
+    nameAsks,
+    named,
   };
 }
 
@@ -382,6 +475,19 @@ const createBody = (
     ...overrides,
   });
 
+/** The routine as its reader sends it back, with what they changed. */
+const editBody = (
+  made: RoutineRecord,
+  changed: Partial<EditRoutineRequest> = {},
+): EditRoutineRequest => ({
+  name: made.name,
+  instructions: made.instructions,
+  schedule: made.schedule as EditRoutineRequest["schedule"],
+  time_zone: made.timeZone,
+  revision: made.revision,
+  ...changed,
+});
+
 describe("who sees a routine's instructions", () => {
   test("a member who can read the agent sees the instructions in the list and the detail", async () => {
     const made = routine();
@@ -392,6 +498,38 @@ describe("who sees a routine's instructions", () => {
     ]);
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(detail.routine.instructions).toBe("sum up yesterday's failures");
+  });
+
+  test("[보안] who made it is named to a reader of the agent, and neither to who no longer reads it nor to a guest", async () => {
+    const made = routine();
+    const { service, authorization } = world([readAgent(READER)], [made]);
+    const named = async () =>
+      (await service.get(person(READER), made.id, { limit: 1 })).people;
+    expect(await named()).toEqual([
+      { user_id: MAKER, display_name: "Mina", active: true },
+    ]);
+    // Taken out of the agent after the detail was let through: no guest, and
+    // the name is judged again.
+    const { authorize } = authorization;
+    let reads = 0;
+    authorization.authorize = async (request) =>
+      request.action === "agent.read" && ++reads > 1
+        ? ({
+            outcome: "deny",
+            reason_code: "not_found",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : authorize(request);
+    expect(await named()).toEqual([]);
+    expect(reads).toBeGreaterThan(1);
+    authorization.authorize = authorize;
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await named()).toEqual([]);
   });
 
   test("someone who may start work in its channel but not read the agent gets no instructions back from stopping it", async () => {
@@ -524,6 +662,20 @@ describe("making a routine", () => {
       ),
     ).toBe("FORBIDDEN role");
     expect(asked).toEqual([startIn(BINDING, READER)]);
+    expect(created).toEqual([]);
+  });
+
+  test("[보안] the managing team changing between the judging and the making makes nothing", async () => {
+    const { service, created, stored } = world([startIn(BINDING, MAKER)]);
+    stored.set(AGENT, "2026-12-14 00:00:00.000001+00");
+    expect(
+      await outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: createBody(),
+        }),
+      ),
+    ).toBe("REVISION_CONFLICT");
     expect(created).toEqual([]);
   });
 
@@ -1068,6 +1220,161 @@ describe("the channels a look-around routine watches", () => {
     });
     expect(await kinds()).toEqual(["past_tasks"]);
   });
+
+  test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const made = routine({ foundBySearch });
+    const { service, authorization, named } = world(
+      [readAgent(READER)],
+      [made],
+    );
+    const told = async () =>
+      (await service.get(person(READER), made.id, { limit: 20 })).routine
+        .found_by_search;
+    named.add("C0PRODUCT");
+    expect(await told()).toEqual(foundBySearch);
+    // Private since, and the reader is not in it.
+    named.delete("C0PRODUCT");
+    expect(await told()).toEqual({
+      ...foundBySearch,
+      search: [{ id: "C0PRODUCT", name: null, is_private: true }],
+    });
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await told()).toBeNull();
+  });
+});
+
+describe("a routine in a private channel", () => {
+  // C4 is bound, approved or waiting for it. C5 is bound no more: refused,
+  // or archived. C6 is bound, and its kind is not known.
+  const places = ["C4", "C5", "C6"] as const;
+  const manager = [
+    manageAgent(MANAGER),
+    resumeAgent(MANAGER),
+    readAgent(MANAGER),
+  ];
+  const lookAroundIn = (channelId: string) =>
+    routine({
+      channelId,
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      state: "paused",
+      pausedReason: "person",
+    });
+  const everything = async (
+    { service }: ReturnType<typeof world>,
+    made: RoutineRecord,
+  ) => {
+    const who = person(MANAGER);
+    return {
+      edit: await outcome(service.edit(who, made.id, editBody(made))),
+      instructions: await outcome(
+        service.saveInstructions(who, made.id, { instructions: "sum" }),
+      ),
+      run: await outcome(service.runNow(who, made.id)),
+      resume: await outcome(service.resume(who, made.id)),
+      channels: await outcome(
+        service.setChannels(who, made.id, { channel_ids: ["C9"] }),
+      ),
+      pause: await outcome(service.pause(who, made.id)),
+      delete: await outcome(service.remove(who, made.id)),
+    };
+  };
+
+  test.each(
+    places.flatMap((channelId) => [
+      [channelId, "not_member", "FORBIDDEN not_channel_member"] as const,
+      [channelId, "unknowable", "FORBIDDEN not_channel_member"] as const,
+      [channelId, "unconfirmed", "BACKEND_UNAVAILABLE"] as const,
+    ]),
+  )(
+    "its manager in %s, %s, stops and deletes it and does nothing else to it",
+    async (channelId, member, refused) => {
+      const made = lookAroundIn(channelId);
+      const at = world(manager, [made], {}, REACH, member);
+      expect(await everything(at, made)).toEqual({
+        edit: refused,
+        instructions: refused,
+        run: refused,
+        resume: refused,
+        channels: refused,
+        pause: "ok",
+        delete: "ok",
+      });
+      expect([at.saved, at.ways, at.watchAsks, at.channelSets]).toEqual([
+        [],
+        [],
+        [],
+        [],
+      ]);
+      expect(at.moves).toEqual([`${made.id} paused`, `${made.id} deleted`]);
+    },
+  );
+
+  test.each(places)("its manager who is in %s does all of it", async (id) => {
+    const made = lookAroundIn(id);
+    const at = world(manager, [made]);
+    expect(new Set(Object.values(await everything(at, made)))).toEqual(
+      new Set(["ok"]),
+    );
+  });
+
+  test.each(["C4", "C5"])(
+    "a manager out of %s is told so, and is offered only the stop and the delete; one in it is told nothing",
+    async (channelId) => {
+      const made = { ...lookAroundIn(channelId), state: "on" as const };
+      const said = async (member: Member) => {
+        const at = world(manager, [made], {}, REACH, member);
+        // The name of a private channel is told to those in it alone.
+        if (member === "member") at.named.add(channelId);
+        const who = person(MANAGER);
+        const [listed] = (await at.service.list(who, AGENT)).items;
+        const { routine: seen } = await at.service.get(who, made.id, {
+          limit: 20,
+        });
+        expect(listed?.allowed).toEqual(seen.allowed);
+        return seen.allowed;
+      };
+      const could = (yes: boolean) => ({
+        pause: true,
+        delete: true,
+        resume: yes,
+        edit: yes,
+        save_instructions: yes,
+        set_channels: yes,
+      });
+      expect(await said("not_member")).toEqual({
+        ...could(false),
+        outside_channel: ["resume", "edit", "set_channels"],
+      });
+      expect(await said("member")).toEqual(could(true));
+    },
+  );
+
+  test("one who could do no more to it anyway is not told that they are out of its channel", async () => {
+    const made = lookAroundIn("C4");
+    const { service, memberAsks } = world(
+      [readAgent(READER)],
+      [made],
+      {},
+      REACH,
+      "not_member",
+    );
+    const { routine: seen } = await service.get(person(READER), made.id, {
+      limit: 20,
+    });
+    expect(seen.allowed).not.toHaveProperty("outside_channel");
+    expect(memberAsks).toEqual([]);
+  });
 });
 
 describe("stopping, turning on again and deleting", () => {
@@ -1186,6 +1493,85 @@ describe("stopping, turning on again and deleting", () => {
       `${made.id} on`,
       `${made.id} deleted`,
     ]);
+  });
+
+  test("[보안] its maker from before the agent's managing team changed stops and deletes it but does not turn it on; those who manage it do", async () => {
+    const made = routine({
+      state: "paused",
+      pausedReason: "managing_team_changed",
+    });
+    const { service, moves, teams, stored } = world(
+      [
+        startIn(BINDING, MAKER),
+        readAgent(MAKER),
+        manageAgent(MANAGER),
+        resumeAgent(MANAGER),
+      ],
+      [made],
+    );
+    const changedAt = "2026-12-14 00:00:00.000001+00";
+    teams.set(made.id, {
+      changedAt,
+      madeForEarlier: true,
+      agentDeleted: false,
+    });
+    stored.set(made.id, changedAt);
+    const [shown] = (await service.list(person(MAKER), AGENT)).items;
+    expect(shown?.allowed).toMatchObject({
+      pause: true,
+      resume: false,
+      delete: true,
+      save_instructions: false,
+      edit: false,
+    });
+    expect([
+      await outcome(service.edit(person(MAKER), made.id, editBody(made))),
+      await outcome(service.runNow(person(MAKER), made.id)),
+    ]).toEqual(["FORBIDDEN role", "FORBIDDEN role"]);
+    expect([
+      await outcome(service.resume(person(MAKER), made.id)),
+      await outcome(
+        service.saveInstructions(person(MAKER), made.id, {
+          instructions: "sum up",
+        }),
+      ),
+      await outcome(service.pause(person(MAKER), made.id)),
+      await outcome(service.resume(person(MANAGER), made.id)),
+      await outcome(service.remove(person(MAKER), made.id)),
+    ]).toEqual(["FORBIDDEN role", "FORBIDDEN role", "ok", "ok", "ok"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} on`,
+      `${made.id} deleted`,
+    ]);
+  });
+
+  test("[보안] the managing team changing between the judging and the turning on turns nothing on", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const { service, moves, stored } = world([startIn(BINDING, MAKER)], [made]);
+    stored.set(made.id, "2026-12-14 00:00:00.000001+00");
+    expect(await outcome(service.resume(person(MAKER), made.id))).toBe(
+      "REVISION_CONFLICT",
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("[보안] nor does it save an edit or the instructions, or open a run now", async () => {
+    const made = routine();
+    const { service, saved, ways, stored } = world(
+      [manageAgent(MANAGER), readAgent(MANAGER), resumeAgent(MANAGER)],
+      [made],
+    );
+    stored.set(made.id, "2026-12-14 00:00:00.000001+00");
+    const caller = person(MANAGER);
+    expect([
+      await outcome(service.edit(caller, made.id, editBody(made))),
+      await outcome(
+        service.saveInstructions(caller, made.id, { instructions: "sum" }),
+      ),
+      await outcome(service.runNow(caller, made.id)),
+    ]).toEqual(Array(3).fill("REVISION_CONFLICT"));
+    expect([saved, ways]).toEqual([[], []]);
   });
 
   test("on Slack the maker is the member the press's linked account names: turned on as a start in the channel; a press naming them with no linked account, or a pause, is not the maker's", async () => {
@@ -1490,6 +1876,245 @@ describe("stopping, turning on again and deleting", () => {
   });
 });
 
+describe("editing a routine and running it now", () => {
+  const manager = [resumeAgent(MANAGER), readAgent(MANAGER)];
+  const works =
+    (at: ReturnType<typeof world>, who: string) => (made: RoutineRecord) => ({
+      edit: () => at.service.edit(person(who), made.id, editBody(made)),
+      run: () => at.service.runNow(person(who), made.id),
+    });
+
+  test.each([
+    ["its manager", MANAGER, "C1", manager, "member", "ok"],
+    [
+      "its maker",
+      MAKER,
+      "C1",
+      [startIn(BINDING, MAKER), readAgent(MAKER)],
+      "member",
+      "ok",
+    ],
+    [
+      "its maker in its private channel",
+      MAKER,
+      "C4",
+      [startIn(PRIVATE_BINDING, MAKER), readAgent(MAKER)],
+      "member",
+      "ok",
+    ],
+    [
+      "a manager out of its private channel",
+      MANAGER,
+      "C4",
+      manager,
+      "not_member",
+      "FORBIDDEN not_channel_member",
+    ],
+    [
+      "a manager Slack says nothing of",
+      MANAGER,
+      "C4",
+      manager,
+      "unconfirmed",
+      "BACKEND_UNAVAILABLE",
+    ],
+    [
+      "another who may start work there",
+      READER,
+      "C1",
+      [startIn(BINDING, READER), readAgent(READER)],
+      "member",
+      "FORBIDDEN role",
+    ],
+    [
+      "someone who cannot see the agent",
+      OUTSIDER,
+      "C1",
+      [],
+      "member",
+      "NOT_FOUND",
+    ],
+  ] as const)(
+    "%s: both are answered alike, and a refusal does neither",
+    async (_what, who, channelId, allowed, member, answer) => {
+      const made = routine({ channelId });
+      const at = world(allowed, [made], {}, REACH, member);
+      const { edit, run } = works(at, who)(made);
+      expect([await outcome(edit()), await outcome(run())]).toEqual([
+        answer,
+        answer,
+      ]);
+      const done = answer === "ok" ? 1 : 0;
+      expect([at.saved.length, at.ways.length]).toEqual([done, done]);
+    },
+  );
+
+  test("a new schedule moves the next time, and the same one leaves it, on or paused; the paused one stays paused", async () => {
+    const kept = NOW + 5 * 60_000;
+    for (const state of ["on", "paused"] as const) {
+      const made = routine({ state, nextRunAt: kept });
+      const { service, saved } = world(manager, [made]);
+      const save = (changed: Partial<EditRoutineRequest>) =>
+        service.edit(person(MANAGER), made.id, editBody(made, changed));
+      const same = await save({ name: "  weekly   report " });
+      const moved = await save({
+        schedule: { kind: "daily", time: "11:00" },
+        time_zone: "UTC",
+      });
+      expect(saved).toEqual([
+        {
+          operation: "edit_routine",
+          name: "weekly report",
+          instructions: made.instructions,
+          revision: 0,
+        },
+        expect.objectContaining({
+          times: {
+            schedule: daily("11:00"),
+            timeZone: "UTC" as RoutineTimeZone,
+            nextRunAt: Date.UTC(2026, 11, 14, 11),
+          },
+        }),
+      ]);
+      expect([same.routine.revision, moved.routine.state]).toEqual([1, state]);
+      expect(moved.routine.next_run_at).toBe(
+        state === "on" ? "2026-12-14T11:00:00.000Z" : null,
+      );
+    }
+  });
+
+  test("a schedule that cannot run is refused as when one is made, and nothing is saved", async () => {
+    const made = routine();
+    const { service, saved } = world(manager, [made]);
+    const tried = [];
+    for (const changed of [
+      { time_zone: "Mars/Olympus" },
+      { schedule: { kind: "once", date: "2026-02-30", time: "10:00" } },
+      { schedule: { kind: "once", date: "2026-12-01", time: "10:00" } },
+    ] as Partial<EditRoutineRequest>[]) {
+      tried.push(
+        await outcome(
+          service.edit(person(MANAGER), made.id, editBody(made, changed)),
+        ),
+      );
+    }
+    expect(tried).toEqual([
+      "BAD_REQUEST bad_time_zone",
+      "BAD_REQUEST bad_date",
+      "BAD_REQUEST no_run_left",
+    ]);
+    expect(saved).toEqual([]);
+  });
+
+  test("a save over another since it was read is refused, whether of everything or of the instructions", async () => {
+    const made = routine({ revision: 4 });
+    const { service, saved } = world(manager, [made]);
+    const caller = person(MANAGER);
+    const stale = { revision: 3 };
+    expect([
+      await outcome(service.edit(caller, made.id, editBody(made, stale))),
+      await outcome(
+        service.saveInstructions(caller, made.id, {
+          instructions: "sum",
+          ...stale,
+        }),
+      ),
+    ]).toEqual(Array(2).fill("REVISION_CONFLICT routine_changed"));
+    expect(saved).toEqual([]);
+  });
+
+  test("its maker who may still start work there but no longer sees the agent does neither, nor saves its instructions", async () => {
+    const made = routine();
+    const at = world([startIn(BINDING, MAKER)], [made]);
+    const { edit, run } = works(at, MAKER)(made);
+    expect([
+      await outcome(edit()),
+      await outcome(run()),
+      await outcome(
+        at.service.saveInstructions(person(MAKER), made.id, {
+          instructions: "sum",
+        }),
+      ),
+    ]).toEqual(Array(3).fill("NOT_FOUND"));
+    expect([at.saved, at.ways]).toEqual([[], []]);
+  });
+
+  test("an ended one-time routine is neither edited nor run", async () => {
+    const made = routine({ state: "ended", nextRunAt: null });
+    const at = world(manager, [made]);
+    const { edit, run } = works(at, MANAGER)(made);
+    expect([await outcome(edit()), await outcome(run())]).toEqual(
+      Array(2).fill("BAD_REQUEST no_run_left"),
+    );
+    expect([at.saved, at.ways]).toEqual([[], []]);
+  });
+
+  test.each([
+    "guest_instructions",
+    "writer_unconfirmed",
+    "agent_stopped",
+    "no_agent_admin",
+    "place_unreachable",
+    "thread_work_stopped",
+    "budget_refused",
+    "budget_zero",
+    "provider_refused",
+    "channel_shared",
+    "sharing_unconfirmed",
+  ] as const)(
+    "a run now is refused for what stops a scheduled one: %s",
+    async (block) => {
+      const made = routine();
+      const { service, judged, ways } = world(manager, [made]);
+      judged.block = block;
+      expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
+        `AGENT_NOT_RUNNABLE ${block}`,
+      );
+      expect(ways).toEqual([{ block }]);
+    },
+  );
+
+  test("a run now in a thread Slack no longer has is refused; one Slack could not be asked about opens", async () => {
+    const gone = routine({ threadTs: "1.1" });
+    const silent = routine({ threadTs: "2.2" });
+    const { service } = world(manager, [gone, silent], {
+      "C1/2.2": "unavailable",
+    });
+    expect([
+      await outcome(service.runNow(person(MANAGER), gone.id)),
+      await outcome(service.runNow(person(MANAGER), silent.id)),
+    ]).toEqual(["AGENT_NOT_RUNNABLE place_unreachable", "ok"]);
+  });
+
+  test("a look-around run now opens whatever its places say, keeping what they said; one that cannot be read refuses it", async () => {
+    const made = routine({
+      kind: "look_around",
+      sources: [{ id: "s-code", kind: "code", repositoryId: REPO }],
+    });
+    const { service, judged, ways } = world(manager, [made]);
+    judged.watched = [
+      { sourceId: "s-code", kind: "code", mark: "abc" },
+    ] as typeof judged.watched;
+    expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe("ok");
+    judged.watched = { unreadable: ["s-code"] };
+    expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
+      "AGENT_NOT_RUNNABLE source_unreadable",
+    );
+    expect(ways).toEqual([
+      {
+        block: null,
+        // The routine's own beside its places': the next one at its time does
+        // not look again for a run that already did.
+        marks: [
+          { sourceId: "s-code", mark: "abc" },
+          { sourceId: "routine", mark: lookAroundRoutineMark(made).mark },
+        ],
+      },
+      { block: "source_unreadable" },
+    ]);
+  });
+});
+
 describe("what the list and the detail say the caller may do", () => {
   const callers = [
     { who: "its maker", id: MAKER },
@@ -1525,7 +2150,11 @@ describe("what the list and the detail say the caller may do", () => {
           (await outcome(
             service.saveInstructions(caller, made.id, { instructions: "sum" }),
           )) === "ok",
+        edit: (await outcome(service.runNow(caller, made.id))) === "ok",
       };
+      expect(await outcome(service.edit(caller, made.id, editBody(made)))).toBe(
+        tried.edit ? "ok" : "FORBIDDEN role",
+      );
       expect(said).toEqual(tried);
       const listed = (await service.list(caller, AGENT)).items[0]?.allowed;
       expect(listed).toEqual(tried);
@@ -1550,12 +2179,14 @@ describe("what the list and the detail say the caller may do", () => {
       resume: true,
       delete: true,
       save_instructions: true,
+      edit: true,
     };
     const none = {
       pause: false,
       resume: false,
       delete: false,
       save_instructions: false,
+      edit: false,
     };
     expect(answers).toEqual([all, all, { ...none, pause: true }, none, null]);
   });
@@ -1568,7 +2199,12 @@ describe("what the list and the detail say the caller may do", () => {
       const detail = await service.get(person(id), made.id, { limit: 50 });
       answers.push(detail.routine.allowed);
     }
-    const none = { pause: false, resume: false, save_instructions: false };
+    const none = {
+      pause: false,
+      resume: false,
+      save_instructions: false,
+      edit: false,
+    };
     expect(answers).toEqual([
       { ...none, delete: true },
       { ...none, delete: false },
@@ -1602,32 +2238,109 @@ describe("what the list and the detail say the caller may do", () => {
     expect(saves).toHaveLength(1);
   });
 
+  const starts = (id: string) => startIn(id, MAKER);
   test.each([
-    ["may not start work there", "C1", [], "member", false, 0],
-    ["may, in a public channel", "C1", [BINDING], "not_member", true, 0],
-    ["may, in it", "C4", [PRIVATE_BINDING], "member", true, 1],
-    ["may, out of it", "C4", [PRIVATE_BINDING], "not_member", false, 1],
-    ["may, no list kept", "C4", [PRIVATE_BINDING], "pending", true, 1],
-    ["may, Slack silent", "C4", [PRIVATE_BINDING], "unconfirmed", true, 1],
+    [
+      "a maker who may not start work there",
+      MAKER,
+      "C1",
+      [],
+      "member",
+      false,
+      0,
+    ],
+    [
+      "a maker who may, in a public channel",
+      MAKER,
+      "C1",
+      [starts(BINDING)],
+      "not_member",
+      true,
+      0,
+    ],
+    [
+      "a maker who may, in it",
+      MAKER,
+      "C4",
+      [starts(PRIVATE_BINDING)],
+      "member",
+      true,
+      1,
+    ],
+    [
+      "a maker who may, out of it",
+      MAKER,
+      "C4",
+      [starts(PRIVATE_BINDING)],
+      "not_member",
+      false,
+      1,
+    ],
+    [
+      "a maker who may, no list kept",
+      MAKER,
+      "C4",
+      [starts(PRIVATE_BINDING)],
+      "pending",
+      true,
+      1,
+    ],
+    [
+      "a maker who may, Slack silent",
+      MAKER,
+      "C4",
+      [starts(PRIVATE_BINDING)],
+      "unconfirmed",
+      true,
+      1,
+    ],
+    [
+      "a manager, in a public channel",
+      MANAGER,
+      "C1",
+      [],
+      "not_member",
+      true,
+      0,
+    ],
+    ["a manager in the private channel", MANAGER, "C4", [], "member", true, 1],
+    [
+      "a manager out of the private channel",
+      MANAGER,
+      "C4",
+      [],
+      "not_member",
+      false,
+      1,
+    ],
   ] as const)(
-    "turning on again is offered to a maker who %s, from the kept member list alone",
-    async (_what, channelId, starts, member, resume, asks) => {
+    "%s: turning on again and editing are offered from the kept member list alone",
+    async (_what, who, channelId, allowed, member, resume, asks) => {
       const made = routine({ channelId });
       const { service, memberAsks } = world(
-        [readAgent(MAKER), ...starts.map((id) => startIn(id, MAKER))],
+        [
+          readAgent(who),
+          manageAgent(MANAGER),
+          resumeAgent(MANAGER),
+          ...allowed,
+        ],
         [made],
         {},
         REACH,
         member,
       );
-      const detail = await service.get(person(MAKER), made.id, { limit: 50 });
+      const detail = await service.get(person(who), made.id, { limit: 50 });
       expect(detail.routine.allowed).toEqual({
         pause: true,
         resume,
         delete: true,
         save_instructions: resume,
+        edit: resume,
+        ...(!resume && asks === 1
+          ? { outside_channel: ["resume", "edit"] }
+          : {}),
       });
-      expect(memberAsks).toEqual(Array(asks).fill(`cached C4 ${MAKER}`));
+      expect(memberAsks).toEqual(Array(asks).fill(`cached C4 ${who}`));
     },
   );
 
@@ -1640,6 +2353,7 @@ describe("what the list and the detail say the caller may do", () => {
       resume: false,
       delete: false,
       save_instructions: false,
+      edit: false,
     });
   });
 
@@ -1666,6 +2380,7 @@ describe("a routine's runs", () => {
     id: crypto.randomUUID(),
     routineId: crypto.randomUUID(),
     scheduledAt: NOW,
+    manual: false,
     state: "ended",
     reason: null,
     missedCount: 0,
@@ -1687,8 +2402,10 @@ describe("a routine's runs", () => {
       unposted_channel_shared: 0,
       unposted_sharing_unconfirmed: 0,
       unposted_refused: 0,
+      unread: 0,
     },
     channels: [],
+    placeReads: null,
     endedAt: NOW,
     ...over,
   });
@@ -1712,12 +2429,14 @@ describe("a routine's runs", () => {
       unposted_channel_shared: 2,
       unposted_sharing_unconfirmed: 1,
       unposted_refused: 1,
+      unread: 2,
     };
     runs.push(run({ proposals }));
     const read = (id: string) => service.get(person(READER), id, { limit: 20 });
     const seen = await read(watching.id);
     expect(seen.runs.map((r) => r.proposals)).toEqual([proposals]);
     expect(seen.this_month).toMatchObject({
+      team_since: new Date(NOW).toISOString(),
       runs: 9,
       proposals: 3,
       started: 1,
@@ -1762,6 +2481,153 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1", "C2", "C3"] },
     });
     expect(await said()).toEqual([undefined, undefined]);
+  });
+
+  test("[보안] why a run did not read a place is for members; a guest, or someone not confirmed, hears only of a place they may name", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    const place = (kind: LookAroundPlaceRead["kind"]): LookAroundPlaceRead => ({
+      sourceId: crypto.randomUUID(),
+      kind,
+      name: "",
+      unread: "refused",
+      unreadRuns: 1,
+      notReadRuns: 0,
+      told: null,
+    });
+    const issues = place("issues");
+    const others = [place("connector"), place("channel")];
+    runs.push(run({ placeReads: [issues, ...others] }));
+    const said = async (caller = person(READER)) =>
+      (await service.get(caller, watching.id, { limit: 20 })).runs[0]
+        ?.unread_places;
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+    });
+    expect(await said()).toEqual(
+      [issues, ...others].map(({ sourceId }) => ({
+        source_id: sourceId,
+        reason: "refused",
+      })),
+    );
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: null,
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    // A key is told what its maker is.
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: READER,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await said(key)).toHaveLength(3);
+    authorization.privateChannelsOf = async () => ({
+      conversationIds: [],
+      pending: false,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said(key)).toEqual([{ source_id: issues.sourceId }]);
+  });
+
+  test("[보안] someone not confirmed is given no channel by any part of the answer, as a guest is", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "channel", channelId: "C0OTHER" },
+      ],
+    });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    runs.push(
+      run({
+        channels: [
+          {
+            channelId: "C0OTHER",
+            name: "other-team",
+            posts: 0,
+            state: "read",
+            reason: null,
+          },
+        ],
+      }),
+    );
+    const shown = async () =>
+      JSON.stringify(
+        await service.get(person(READER), watching.id, { limit: 20 }),
+      );
+    expect(await shown()).toContain("C0OTHER");
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    for (const seen of [
+      { userId: null },
+      { userId: READER, guest: { dms: true, publicIn: ["C1"] } },
+    ]) {
+      authorization.conversationViewerOf = async () => ({ ...viewer, ...seen });
+      expect(await shown()).not.toMatch(/C0OTHER|other-team/);
+    }
+  });
+
+  test("[보안] a run's channels are named as the reader may see them now, each asked once; what was kept stays as it was", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs, named, nameAsks, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    const channel = { state: "read", reason: null, posts: 1 } as const;
+    const channels: RoutineRunRead["channels"] = [
+      { ...channel, channelId: "C1", name: "open" },
+      { ...channel, channelId: "C4", name: "kept-name" },
+      { ...channel, channelId: "C5", name: null },
+    ];
+    runs.push(run({ channels }), run({ channels }));
+    const said = async () =>
+      (await service.get(person(READER), watching.id, { limit: 20 })).runs.map(
+        (each) =>
+          each.channels?.map(({ channel_id, name, is_private }) => [
+            channel_id,
+            name,
+            is_private,
+          ]),
+      );
+    named.add("C1");
+    const withheld = [
+      ["C1", "open", undefined],
+      ["C4", null, true],
+      ["C5", null, undefined],
+    ];
+    expect(await said()).toEqual([withheld, withheld]);
+    expect(nameAsks).toEqual([`${READER} ${AGENT} C1,C4`]);
+    named.add("C4");
+    expect((await said())[0]?.[1]).toEqual(["C4", "kept-name", undefined]);
+    // A guest is told of no channel, so none is asked about.
+    nameAsks.length = 0;
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said()).toEqual([undefined, undefined]);
+    expect(nameAsks).toEqual([]);
   });
 
   test("what the month cost is said to those who read the agent's usage alone", async () => {

@@ -41,6 +41,7 @@ import {
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { writeTaskRequest } from "./task-open.ts";
 
 // A restart of a session's context: the mark a person's request writes, what
 // the next claim retires on it, and the checkpoint kept for its workspace
@@ -162,6 +163,14 @@ async function send(sessionId: string, ownerId: string, message: string) {
   expect(appended.outcome).toBe("accepted");
 }
 
+/** Its saves can no longer be trusted, so an operator decides once it goes. */
+async function mirrorFailed(worker: Worker) {
+  await db
+    .update(sessions)
+    .set({ checkpointPendingReason: "mirror_error" })
+    .where(eq(sessions.id, worker.sessionId));
+}
+
 async function gone(worker: Worker) {
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
     executionId: worker.executionId,
@@ -213,6 +222,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -234,6 +244,7 @@ describe("asking for a restart", () => {
     expect(await restart(before)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -295,6 +306,7 @@ describe("asking for a restart", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -306,6 +318,7 @@ describe("asking for a restart", () => {
     expect(restarted).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -439,6 +452,37 @@ describe("the claim's part of a restart", () => {
     });
   });
 
+  test("a task session's first request is not done again: nothing waits until a person writes, and the next worker is handed that alone", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await writeTaskRequest(db, {
+      sessionId: worker.sessionId,
+      inputId: crypto.randomUUID(),
+      text: "write the notes",
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    await restart(session);
+    await gone(worker);
+    expect(
+      await db
+        .select()
+        .from(queueMessages)
+        .where(eq(queueMessages.sessionId, session.id)),
+    ).toEqual([]);
+
+    await send(session.id, session.ownerId, "only this");
+    const next = await launched(session.id);
+    const fresh = workerOf(await next.claim(CARRIES), next.executionId);
+    expect(
+      (await gateway.nextInput(fresh.principal, fresh.scope)).input,
+    ).toMatchObject({
+      turn_id: "2",
+      message: `${NEW_WORKER_LINE}\n\nonly this`,
+    });
+  });
+
   test("writes off the turns that ran and retires the pointer, once, and keeps the pointer for its workspace", async () => {
     const { session } = await restartedWithInput();
 
@@ -456,18 +500,22 @@ describe("the claim's part of a restart", () => {
     expect(await applied(session.id)).toEqual(row);
   });
 
-  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted to an operator", async () => {
+  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted going on from its save", async () => {
     const { session } = await restartedWithInput();
-    expect((await sessionRow(session.id)).admissionState).toBe("active");
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: null,
+    });
 
     const plain = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
     });
     await ranFirstTurn(plain);
     await gone(plain);
-    expect((await sessionRow(plain.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    expect(await sessionRow(plain.sessionId)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: 1,
+    });
   });
 
   test("leaves a session nobody restarted as it is", async () => {
@@ -676,7 +724,7 @@ describe("the checkpoint kept for its workspace", () => {
     const launch = await launched(session.id);
 
     await expect(launch.claim()).rejects.toThrow(
-      "does not bring a workspace back without its conversation yet",
+      "does not bring its workspace back, or start it over, without one yet",
     );
     const passed = await sessionRow(session.id);
     expect(passed).toMatchObject({
@@ -768,6 +816,7 @@ describe("the checkpoint kept for its workspace", () => {
       decision: "start_fresh",
       retired_checkpoint_revision: 0,
     });
+    await send(session.id, session.ownerId, "after the start over");
     const third = await launched(session.id);
     const claimed = await third.claim(CARRIES);
     expect(claimed.restore).toBeNull();
@@ -861,6 +910,7 @@ describe("what collection keeps of a context given up", () => {
     await ranFirstTurn(worker);
     expect((await commit(worker, 1)).outcome).toBe("committed");
     expect((await commit(worker, 2)).outcome).toBe("committed");
+    await mirrorFailed(worker);
     await gone(worker);
     // Revision 2 no longer verified, and the last restore fell back to 1.
     await db
@@ -906,6 +956,7 @@ describe("what collection keeps of a context given up", () => {
       .set({ contextResetCheckpointRevision: 0 })
       .where(eq(sessions.id, worker.sessionId));
     expect(await retired(worker.sessionId)).toEqual([0]);
+    await mirrorFailed(worker);
     await gone(worker);
     const held = await sessionRow(worker.sessionId);
     expect(held.admissionState).toBe("recovery_required");

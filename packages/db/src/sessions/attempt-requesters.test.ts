@@ -108,6 +108,15 @@ const woken = (root: Root) => ({
     root: rootOf(root),
   },
 });
+/** A turn started by one a follow-up woke, carrying on the request of `root`. */
+const cameBack = (root: Root) => ({
+  ...agentsOwn(),
+  requesterAuth: {
+    method: "follow_up",
+    follow_up_id: randomUUID(),
+    root: rootOf(root),
+  },
+});
 /** A turn a push's decision started, carrying on the request of `root`. */
 const pushDecided = (root?: Root) => ({
   ...agentsOwn(),
@@ -581,6 +590,7 @@ describe("a turn no person started, on a new attempt", () => {
     "the agent's own": agentsOwn,
     push_decision: () => pushDecided(person("member")),
     wait: () => woken(person("member")),
+    follow_up: () => cameBack(person("member")),
   };
 
   test("no method that carries a request on is left out here", () => {

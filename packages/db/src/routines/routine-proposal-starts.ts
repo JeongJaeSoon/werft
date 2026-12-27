@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -16,9 +17,11 @@ import type {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { agentTeamChanges } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
+import { lockedTeamStands } from "./team-change-routines.ts";
 
 export async function openRoutineProposal(
   tx: Database,
@@ -32,6 +35,7 @@ export async function openRoutineProposal(
     channelId: string;
     threadTs: string | null;
     draft: ConversationRoutineDraft;
+    foundBySearch: AnswerChannelsRead | null;
     nowMs: number;
     openForMs: number;
   },
@@ -40,12 +44,14 @@ export async function openRoutineProposal(
   await tx.execute(sql`
     INSERT INTO routine_proposals (id, workspace_id, agent_id,
       conversation_id, topic_id, turn_id, installation_id, channel_id,
-      thread_ts, draft, state, opened_at, expires_at)
+      thread_ts, draft, found_by_search, state, opened_at, expires_at)
     VALUES (${proposalId}::uuid, ${input.workspaceId}::uuid,
       ${input.agentId}::uuid, ${input.conversationId}::uuid,
       ${input.topicId}::uuid, ${input.turnId}::uuid,
       ${input.installationId}::uuid, ${input.channelId},
-      ${input.threadTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
+      ${input.threadTs}, ${JSON.stringify(input.draft)}::jsonb,
+      ${input.foundBySearch && JSON.stringify(input.foundBySearch)}::jsonb,
+      'open',
       ${new Date(input.nowMs).toISOString()}::timestamptz,
       ${new Date(input.nowMs + input.openForMs).toISOString()}::timestamptz)`);
   return proposalId;
@@ -71,6 +77,7 @@ type ProposalRow = {
   channel_id: string;
   thread_ts: string | null;
   draft: ConversationRoutineDraft;
+  found_by_search: AnswerChannelsRead | null;
   state: "open" | "started" | "expired";
   past: boolean;
 };
@@ -105,13 +112,16 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             card_thread_ts: string | null;
             external_shared: boolean | null;
             external_shared_at: Date | string | null;
+            team_changed_at: string | null;
           }
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
             p.draft, o.thread_ts AS card_thread_ts,
-            b.external_shared, b.external_shared_at
+            b.external_shared, b.external_shared_at,
+            c.changed_at::text AS team_changed_at
           FROM routine_proposals p
+          LEFT JOIN ${agentTeamChanges} c ON c.agent_id = p.agent_id
           LEFT JOIN surface_bindings b ON b.installation_id = p.installation_id
             AND b.external_surface_id = p.channel_id AND b.revoked_at IS NULL
           LEFT JOIN slack_outbox o ON o.conversation_turn_id = p.turn_id
@@ -133,6 +143,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             ? null
             : new Date(row.external_shared_at),
         draft: row.draft,
+        teamChangedAt: row.team_changed_at,
       };
     },
 
@@ -156,6 +167,11 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             WHERE id = ${proposal.id}::uuid`);
           return "expired";
         }
+        if (
+          !(await lockedTeamStands(tx, proposal.agent_id, input.teamChangedAt))
+        ) {
+          return "team_changed";
+        }
         const { draft } = proposal;
         const made = {
           id: randomUUID(),
@@ -164,6 +180,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           createdByUserId: input.createdByUserId,
           name: normalizeSessionTitle(draft.name),
           instructions: draft.instructions,
+          foundBySearch: proposal.found_by_search,
           schedule: input.schedule,
           timeZone: input.timeZone,
           installationId: proposal.installation_id,

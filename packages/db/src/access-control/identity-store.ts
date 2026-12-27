@@ -10,6 +10,7 @@ import type {
   ViewMarkOwner,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
+import { keysRevokedByAdmin } from "./api-keys.ts";
 import { findWorkspace } from "./find-workspace.ts";
 import {
   bootstrapAdmin,
@@ -32,7 +33,12 @@ import {
   revokeOtherLoginSessions,
   revokeWebSession,
 } from "./login-sessions.ts";
-import { primaryOwnerNamedAt, transferPrimaryOwner } from "./primary-owner.ts";
+import {
+  noticesEndedByOthers,
+  primaryOwnerGivenBy,
+  primaryOwnerNamedAt,
+  transferPrimaryOwner,
+} from "./primary-owner.ts";
 import { markViewSeen, readViewMark } from "./view-marks.ts";
 
 export class DatabaseIdentityStore implements IdentityStore {
@@ -57,6 +63,15 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   primaryOwnerNamedAt(workspaceId: string, userId: string, since: Date) {
     return primaryOwnerNamedAt(this.db, workspaceId, userId, since);
+  }
+  keysRevokedByAdmin(workspaceId: string, userId: string, since: Date) {
+    return keysRevokedByAdmin(this.db, workspaceId, userId, since);
+  }
+  primaryOwnerGivenBy(workspaceId: string, userId: string, since: Date) {
+    return primaryOwnerGivenBy(this.db, workspaceId, userId, since);
+  }
+  noticesEndedByOthers(workspaceId: string, userId: string, since: Date) {
+    return noticesEndedByOthers(this.db, workspaceId, userId, since);
   }
   consumePasswordReset(input: ConsumePasswordResetInput) {
     return consumePasswordReset(this.db, input);

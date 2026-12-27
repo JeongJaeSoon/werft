@@ -1,6 +1,14 @@
 import type { SurfacePromptCard } from "@werft-ai/platform";
 
-const UNDECIDED = ["expired", "closed", "stopped", "workspaceStopped"] as const;
+const UNDECIDED = [
+  "expired",
+  "waitEnded",
+  "closed",
+  "stopped",
+  "workspaceStopped",
+  // A push request an update ended unsent.
+  "notPushed",
+] as const;
 
 /** How a request ended, as its card says once it is settled. */
 export type SlackPromptResult =
@@ -30,6 +38,7 @@ export function slackSettledResult(
 ): SlackPromptResult | null {
   if (display.kind === "push") {
     if (display.state === "requested") return null;
+    if (display.endedUnsent) return "notPushed";
     return display.state === "rejected" ? "rejected" : "approved";
   }
   if (display.state === "open") return null;
@@ -38,6 +47,7 @@ export function slackSettledResult(
     return "workspaceStopped";
   }
   if (display.closedReason === "expired") return "expired";
+  if (display.closedReason === "wait_ended") return "waitEnded";
   if (display.state === "closed") return "closed";
   if (display.kind === "question") return "answered";
   if (display.decision !== "allow") return "denied";

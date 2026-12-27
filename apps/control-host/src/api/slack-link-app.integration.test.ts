@@ -358,21 +358,21 @@ integration("the workspace's link app, made on the first Slack link", () => {
     expect(url.searchParams.get("redirect_uri")).toBe(LINK_REDIRECT);
     expect(url.searchParams.get("scope")).toBe("openid profile");
     const made = webApi.apps.get(row?.appId ?? "");
-    expect(made?.manifest).toEqual({
-      display_information: {
-        name: "Acme 계정 연결",
-        description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
-      },
+    expect(made?.manifest).toMatchObject({
+      display_information: { name: "Werft · Acme" },
       oauth_config: {
-        redirect_urls: [LINK_REDIRECT],
+        redirect_urls: [
+          LINK_REDIRECT,
+          `${CONSOLE}/settings/workspace/integrations/slack/callback`,
+        ],
         scopes: { user: ["openid", "profile"] },
       },
-      settings: {
-        org_deploy_enabled: false,
-        socket_mode_enabled: false,
-        token_rotation_enabled: false,
-      },
     });
+    // Linking installs nothing: the app sends notices once an admin says so.
+    expect(row?.botTokenRef).toBeNull();
+    expect(webApi.calls.map((call) => call.method)).not.toContain(
+      "oauth.v2.access",
+    );
   });
 
   test("more starts, sequential and concurrent, reuse it", async () => {

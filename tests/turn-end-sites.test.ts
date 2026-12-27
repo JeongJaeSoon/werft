@@ -10,7 +10,9 @@ import ts from "typescript";
  * ended_at and unsettled-status indexes (usage/execution-queue.ts): a
  * settled turn without ended_at would drop out of it unseen. So any write of
  * a turn's status other than one still to run must set ended_at in the same
- * object; a write whose object this scan cannot read is named below.
+ * object; a write whose object this scan cannot read is named below. One that
+ * cancels a turn takes its reason through cancelledFor, so that each reason
+ * says whether it stops the session (sessions/turn-stops.ts).
  */
 
 const ROOT = join(import.meta.dir, "..");
@@ -107,8 +109,22 @@ function lacks(object: ts.Expression): string[] | null {
         property.initializer.kind === ts.SyntaxKind.NullKeyword
       ),
   );
-  return ended ? [] : [`${status.getText()} without endedAt`];
+  if (!ended) return [`${status.getText()} without endedAt`];
+  const cancels =
+    value !== undefined &&
+    ts.isStringLiteralLike(value) &&
+    value.text === "cancelled";
+  return cancels && !object.properties.some(reasonDecided)
+    ? [`${status.getText()} without cancelledFor(reason)`]
+    : [];
 }
+
+/** `terminalReason: cancelledFor(…)`, which takes only a decided reason. */
+const reasonDecided = (property: ts.ObjectLiteralElementLike) =>
+  keyOf(property) === "terminalReason" &&
+  ts.isPropertyAssignment(property) &&
+  ts.isCallExpression(property.initializer) &&
+  property.initializer.expression.getText() === "cancelledFor";
 
 type Scan = {
   /** `<file>#<function>: <what it lacks>` of each write that ends a turn badly. */
@@ -223,7 +239,7 @@ describe("the scan", () => {
   test("passes an end written with ended_at and a turn still to run", () => {
     const { problems, opaque } = scanned(`
       import { turns } from "./schema.ts";
-      async function ends(tx) { await tx.update(turns).set({ status: "cancelled", endedAt: now }); }
+      async function ends(tx) { await tx.update(turns).set({ status: "cancelled", endedAt: now, terminalReason: cancelledFor("closed") }); }
       async function ending(tx) { await tx.update(turns).set({ status: input.terminal.status, endedAt: now }); }
       async function runs(tx) { await tx.update(turns).set({ status: "running", startedAt: now }); }
       async function queues(tx) { await tx.insert(turns).values({ status: "queued" }); }
@@ -252,6 +268,18 @@ describe("the scan", () => {
       "packages/db/src/sample.ts#nulled",
       "packages/db/src/sample.ts#raw",
       "packages/db/src/sample.ts#table",
+    ]);
+  });
+
+  test("finds a cancel whose reason is not decided", () => {
+    const { problems } = scanned(`
+      import { turns } from "./schema.ts";
+      async function words(tx) { await tx.update(turns).set({ status: "cancelled", endedAt: now, terminalReason: "new" }); }
+      async function none(tx) { await tx.update(turns).set({ status: "cancelled", endedAt: now }); }
+    `);
+    expect(problems).toEqual([
+      'packages/db/src/sample.ts#words: status: "cancelled" without cancelledFor(reason)',
+      'packages/db/src/sample.ts#none: status: "cancelled" without cancelledFor(reason)',
     ]);
   });
 

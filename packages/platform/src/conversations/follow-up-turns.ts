@@ -7,16 +7,19 @@ import type {
 import { createConversationCalls } from "./conversation-calls.ts";
 import type { ConversationCallStore } from "./ports/conversation-call-store.ts";
 import type {
-  FollowUpRecord,
   FollowUpStore,
   FollowUpWake,
   FollowUpWakeInput,
+  WakingInThread,
 } from "./ports/follow-up-store.ts";
 
 /** A woken turn and its permit, written where a follow-up's wake is judged. */
 export type FollowUpTurnIssue = (
-  input: Pick<FollowUpWakeInput, "block" | "asker" | "sharing" | "claimMs"> & {
-    followUp: FollowUpRecord;
+  input: Pick<
+    FollowUpWakeInput,
+    "attempt" | "block" | "asker" | "sharing" | "claimMs"
+  > & {
+    followUp: WakingInThread;
     turnId: ConversationTurnId;
     releaseId: string | null;
     connectionId: string;
@@ -54,7 +57,15 @@ export function followUpTurnIssues(deps: {
   calls: ConversationCallStore;
   catalog: Parameters<typeof createConversationCalls>[0]["catalog"];
 }): FollowUpTurnIssue {
-  return async ({ followUp, block, asker, sharing, claimMs, ...turn }) => {
+  return async ({
+    followUp,
+    attempt,
+    block,
+    asker,
+    sharing,
+    claimMs,
+    ...turn
+  }) => {
     const asked: { woke?: FollowUpWake } = {};
     const issued = await createConversationCalls({
       store: {
@@ -63,6 +74,7 @@ export function followUpTurnIssues(deps: {
           const woke = await deps.followUps.wakeAtomic({
             id: followUp.id,
             workspaceId: followUp.workspaceId,
+            attempt,
             block,
             asker,
             sharing,

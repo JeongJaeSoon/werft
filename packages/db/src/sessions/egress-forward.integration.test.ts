@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   createEgressForwardService,
   type EgressClientAddress,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -140,7 +140,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
       );
     if (!credential) throw new Error("no egress_report credential");
     const { tokenHash } = credential;
-    const elsewhere: EgressTokenElsewhere[] = [];
+    const elsewhere: EgressTraceElsewhere[] = [];
     const service = createEgressForwardService({
       read: createPostgresEgressForwardRead(asDb()),
       binding: createPostgresEgressForwardBinding(asDb()),

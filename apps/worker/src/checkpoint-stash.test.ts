@@ -17,11 +17,7 @@ import {
   restoreCheckpointTree,
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
-import {
-  CHECKPOINT_STASH_WRITE,
-  readStashes,
-  restoreStashes,
-} from "./checkpoint-stash.ts";
+import { readStashes, restoreStashes } from "./checkpoint-stash.ts";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
@@ -228,7 +224,6 @@ describe("a checkpoint with git stash entries", () => {
       signal,
     });
 
-    expect(CHECKPOINT_STASH_WRITE).toBe(false);
     expect(
       byDefault.status === "captured" && byDefault.capture.stashLeftOut,
     ).toBeFalsy();

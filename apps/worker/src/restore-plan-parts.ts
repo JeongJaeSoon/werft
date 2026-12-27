@@ -4,6 +4,9 @@ import {
   AppError,
   type CheckpointTranscripts,
   type ObjectRef,
+  type RestoreRefusal,
+  type RestoreRefusalCode,
+  restoreRefusedReason,
   type TranscriptRevision,
   type WorkerGatewayClient,
   type WorkspaceArtifact,
@@ -19,14 +22,19 @@ import { messageOf } from "./message-of.ts";
  */
 export class RestoreRefused extends AppError {
   constructor(
-    readonly code:
-      | "CHECKPOINT_UNAVAILABLE"
-      | "INCOMPATIBLE_CHECKPOINT"
-      | "REMOTE_BASE_REFUSED",
+    readonly code: RestoreRefusalCode,
     reason: string,
   ) {
-    super("conflict", `Checkpoint restore refused (${code}): ${reason}`);
+    super("conflict", restoreRefusedReason(code, reason));
   }
+}
+
+/** Of an `unavailable` answer, the gateway's or the workspace writer's. */
+export function unavailableAs(answer: RestoreRefusal): RestoreRefused {
+  return new RestoreRefused(
+    answer.damaged ? "CHECKPOINT_DAMAGED" : answer.code,
+    answer.reason,
+  );
 }
 
 /**
@@ -48,7 +56,7 @@ export function planFor(
         `the claim names revision ${pointer.revision} and the gateway has no checkpoint`,
       );
     case "unavailable":
-      throw new RestoreRefused(answer.code, answer.reason);
+      throw unavailableAs(answer);
     case "incompatible":
       throw new RestoreRefused(
         answer.code,

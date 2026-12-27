@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   ANSWER_TEXT_MAX_BYTES,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  HANDOFF_WRITING_MAX,
   type PendingQuestion,
   SLACK_INTERACTION_ACTIONS,
   USER_LOCALE_VALUES,
@@ -70,28 +72,35 @@ const permission = (
 });
 
 describe("Slack prompt cards", () => {
-  test("model-written text never reaches a mrkdwn field", () => {
-    for (const prompt of [
+  const asked = (questions: PendingQuestion[]): SlackPrompt => ({
+    kind: "question",
+    sessionId: SESSION,
+    requestId: "q_1",
+    questions,
+    expiresAt: "2026-11-03T00:00:00Z",
+  });
+
+  test("a request's model-written text never reaches a mrkdwn field", () => {
+    const { blocks } = slackPromptMessage(
       permission({ command: HOSTILE }, { tool: HOSTILE }),
-      {
-        kind: "question" as const,
-        sessionId: SESSION,
-        requestId: "q_1",
-        questions: [question(3)],
-        expiresAt: "2026-11-03T00:00:00Z",
-      },
-    ]) {
-      const { blocks } = slackPromptMessage(prompt, {
-        locale: "en",
-        requesterSlackUserId: "U0ASKER",
-        linkUrl: LINK,
-      });
-      const mrkdwn = mrkdwnTexts(blocks);
-      expect(mrkdwn).toContain("<@U0ASKER>");
-      expect(mrkdwn).not.toContain("evil.example");
-      expect(mrkdwn).not.toContain("<!channel>");
-      expect(JSON.stringify(blocks)).toContain("evil.example");
-    }
+      { locale: "en", requesterSlackUserId: "U0ASKER", linkUrl: LINK },
+    );
+    const mrkdwn = mrkdwnTexts(blocks);
+    expect(mrkdwn).toContain("<@U0ASKER>");
+    expect(mrkdwn).not.toContain("evil.example");
+    expect(mrkdwn).not.toContain("<!channel>");
+    expect(JSON.stringify(blocks)).toContain("evil.example");
+  });
+
+  test("a question's words read as the agent's replies do: no broadcast, and no link that hides where it goes", () => {
+    const { blocks } = slackPromptMessage(asked([question(3)]), {
+      locale: "en",
+      requesterSlackUserId: "U0ASKER",
+      linkUrl: LINK,
+    });
+    expect(mrkdwnTexts(blocks)).toBe(
+      '"type":"mrkdwn","text":"<@U0ASKER>, &lt;!channel&gt; click (<https://evil.example>) *bold*"',
+    );
   });
 
   describe("allow for the session", () => {
@@ -128,9 +137,9 @@ describe("Slack prompt cards", () => {
 
     test("an offered rule adds a button between Allow and Deny, with a plain_text confirm naming the rule", () => {
       const copies = {
-        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: Bash(git status:*)",
-        ja: "このセッションが終わるまで、次を確認せずに許可します: Bash(git status:*)",
-        en: "Until this session ends, this is allowed without asking: Bash(git status:*)",
+        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 명령 실행(git status:*)",
+        ja: "このセッションが終わるまで、次を確認せずに許可します: コマンド実行(git status:*)",
+        en: "Until this session ends, this is allowed without asking: Run a command(git status:*)",
       } as const;
       const labels = {
         ko: "이 세션 동안 허용",
@@ -138,9 +147,9 @@ describe("Slack prompt cards", () => {
         en: "Allow for session",
       } as const;
       const warnings = {
-        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: Bash(git status:*)",
-        ja: "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: Bash(git status:*)",
-        en: 'With "Allow for session", the same command is not asked about again in this session: Bash(git status:*)',
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: 명령 실행(git status:*)",
+        ja: "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: コマンド実行(git status:*)",
+        en: 'With "Allow for session", the same command is not asked about again in this session: Run a command(git status:*)',
       } as const;
       for (const locale of ["ko", "ja", "en"] as const) {
         const { blocks } = slackPromptMessage(
@@ -266,7 +275,9 @@ describe("Slack prompt cards", () => {
         )
           .filter((block) => block.type === "context")
           .flatMap((block) => block.elements ?? [])
-          .filter((element) => element.text.includes(`Bash(${content})`));
+          .filter((element) =>
+            element.text.includes(`Run a command(${content})`),
+          );
         expect(lines).toHaveLength(1);
         // plain_text is never parsed for mentions, links or formatting.
         expect(lines[0]?.type).toBe("plain_text");
@@ -290,7 +301,7 @@ describe("Slack prompt cards", () => {
           { locale: "en", requesterSlackUserId: null },
         );
         expect(actionsOf(blocks)[1]?.confirm?.text.text).toContain(
-          `Bash(${content})`,
+          `Run a command(${content})`,
         );
       }
     });
@@ -363,7 +374,7 @@ describe("Slack prompt cards", () => {
     expect(folded.default_collapsed).toBe(true);
     expect(folded.title).toMatchObject({
       type: "plain_text",
-      text: "입력 원본 (Bash)",
+      text: "입력 원본",
     });
     expect(folded.child_blocks[0]?.elements[0]?.type).toBe(
       "rich_text_preformatted",
@@ -409,11 +420,104 @@ describe("Slack prompt cards", () => {
     expect(raw).not.toContain('"content"');
   });
 
+  describe("a card that asks to write to another agent", () => {
+    const written = (request: string) =>
+      permission(
+        { agent_id: "019a", title: "Sales", request },
+        {
+          tool: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+          context: { agent: "Reporter" },
+          rememberOffer: [{ toolName: CONFIRMED_HAND_OFF_REQUEST_TOOL }],
+        },
+      );
+    const drawn = (
+      prompt: SlackPrompt,
+      { locale = "en" as UserLocale, guard = (text: string) => text } = {},
+    ) => {
+      const { blocks } = slackPromptMessage(prompt, {
+        locale,
+        requesterSlackUserId: null,
+        linkUrl: LINK,
+        guard,
+      });
+      const found = <Block>(type: string) =>
+        blocks.filter(
+          (block) => (block as { type: string }).type === type,
+        ) as Block[];
+      const whole = found<{
+        child_blocks: { elements: { elements: { text: string }[] }[] }[];
+      }>("container")
+        .flatMap(({ child_blocks }) => child_blocks)
+        .map(({ elements }) => elements[0]?.elements[0]?.text)
+        .join("");
+      const buttons = found<{ elements: { action_id?: string }[] }>("actions")
+        .flatMap(({ elements }) => elements)
+        .map(({ action_id }) => action_id);
+      return { blocks, whole, buttons, said: JSON.stringify(blocks) };
+    };
+    const ANSWERS = [
+      SLACK_INTERACTION_ACTIONS.permissionAllow,
+      SLACK_INTERACTION_ACTIONS.permissionDeny,
+    ];
+
+    test.each(USER_LOCALE_VALUES.map((locale) => [locale]))(
+      "names the agent, and says before the buttons what may be in the text and how long an allow lasts, in %s",
+      (locale) => {
+        const { blocks, said, buttons } = drawn(written("Add up the sales."), {
+          locale,
+        });
+        expect(said).toContain("Reporter");
+        const types = typesOf(blocks);
+        const note = blocks.findIndex((block) =>
+          JSON.stringify(block).includes(SLACK_PROMPT_MESSAGES[locale].toAgent),
+        );
+        expect(note).toBeGreaterThan(types.indexOf("container"));
+        expect(note).toBeLessThan(types.indexOf("actions"));
+        // An allow already lasts for this agent: no other kind is offered.
+        expect(buttons).toEqual(ANSWERS);
+      },
+    );
+
+    test("holds the longest text there is, every character of it", () => {
+      const line = "각 지점의 매출을 더한다 🙂\n";
+      const request = line
+        .repeat(Math.ceil(HANDOFF_WRITING_MAX / line.length))
+        .slice(0, HANDOFF_WRITING_MAX - 4)
+        .concat("END.");
+      const { blocks, whole, buttons } = drawn(written(request));
+      expect(whole).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${request}`);
+      expect(whole).not.toContain("…");
+      expect(buttons).toEqual(ANSWERS);
+      expect(countBlocks(blocks)).toBeLessThanOrEqual(50);
+    });
+
+    test.each([
+      [
+        "hides some of the text",
+        "Add up ACME's sales.",
+        (text: string) => text.replaceAll("ACME", "[…]"),
+      ],
+      ["is too short for it", "x".repeat(26_000), (text: string) => text],
+    ])(
+      "takes no allow where it %s: the web shows it whole",
+      (_, request, guard) => {
+        const { said, buttons } = drawn(written(request), { guard });
+        expect(buttons).toEqual([SLACK_INTERACTION_ACTIONS.permissionDeny]);
+        expect(said).toContain(SLACK_PROMPT_MESSAGES.en.answerOnWeb);
+        expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+      },
+    );
+
+    test("no other tool's card says so", () => {
+      const { said } = drawn(permission({ command: "ls" }));
+      expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+    });
+  });
+
   test("an empty input still gets the folded raw input, showing it was empty", () => {
-    // E2E-1c: request_push({}) posted a card with no raw input at all.
     const rawOf = (input: unknown) => {
       const { blocks } = slackPromptMessage(
-        permission(input, { tool: "mcp__github__request_push" }),
+        permission(input, { tool: "mcp__github__list_repositories" }),
         { locale: "ko", requesterSlackUserId: null, linkUrl: LINK },
       );
       const container = blocks.find(
@@ -437,7 +541,7 @@ describe("Slack prompt cards", () => {
     };
     expect(rawOf({})).toEqual({
       collapsed: true,
-      title: "입력 원본 (mcp__github__request_push)",
+      title: "입력 원본",
       type: "rich_text_preformatted",
       text: "{}",
     });
@@ -518,7 +622,7 @@ describe("Slack prompt cards", () => {
     for (const { blocks } of largest) {
       expect(countBlocks(blocks)).toBeLessThanOrEqual(50);
     }
-    expect(countBlocks(largest[0]?.blocks ?? [])).toBe(13);
+    expect(countBlocks(largest[0]?.blocks ?? [])).toBe(31);
   });
 
   test("a simple question gets option buttons; a larger one opens a form", () => {
@@ -541,7 +645,6 @@ describe("Slack prompt cards", () => {
     expect(actionIds([question(2, { allow_free_text: true })])).toEqual([
       ["question.option:0", "0"],
       ["question.option:1", "1"],
-      ["question.open", undefined],
     ]);
     expect(actionIds([question(6)])).toEqual([["question.open", undefined]]);
     expect(actionIds([question(2, { multi_select: true })])).toEqual([
@@ -620,9 +723,11 @@ describe("Slack prompt cards", () => {
       "approved",
       "rejected",
       "expired",
+      "waitEnded",
       "closed",
       "stopped",
       "workspaceStopped",
+      "notPushed",
     ];
     for (const locale of USER_LOCALE_VALUES) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
@@ -633,17 +738,13 @@ describe("Slack prompt cards", () => {
       for (const word of [
         copy.rawInput,
         copy.details,
-        copy.typedAnswer,
-        copy.pushApprovalRemoved,
         copy.done,
         copy.answerOnWeb,
         copy.openConsole,
       ]) {
         expect(word).not.toBe("");
       }
-      expect(copy.rawInput).toContain("{tool}");
-      expect(copy.chosen.slack).toContain("{answer}");
-      expect(copy.chosen.web).toContain("{answer}");
+      expect(copy.rawInput).not.toContain("{tool}");
     }
   });
 });
@@ -659,7 +760,7 @@ describe("slackCardText", () => {
         }),
         slackPromptMessage(
           permission(
-            { title: hostile, push_request_id: SESSION },
+            { title: hostile, head: hostile },
             { tool: "mcp__github__open_pull_request" },
           ),
           { locale: "en", requesterSlackUserId: null, linkUrl: LINK },
@@ -747,17 +848,6 @@ const askedTool = (
     ...extra,
   }) as PendingRequestDisplay;
 
-const askedQuestion = (
-  answers: { selected_option_ids: string[]; typed: boolean },
-  questions = [question(2, { prompt: "Which branch?", allow_free_text: true })],
-): PendingRequestDisplay => ({
-  ...base,
-  kind: "question",
-  questions,
-  answers: [{ question_id: "q-1", ...answers }],
-  state: "answered",
-});
-
 const settledLine = (settled: { blocks: unknown[] } | null) => {
   expect(settled?.blocks).toHaveLength(1);
   const [block] = settled?.blocks as {
@@ -780,8 +870,8 @@ describe("slackSettledCard", () => {
           targetBranch: "agent/x",
           gitCommit: "a".repeat(40),
           state: "requested",
+          endedUnsent: false,
           decidedByUserId: null,
-          createdAt: "2026-11-03T00:00:00Z",
         }),
       ),
     ).toBeNull();
@@ -876,8 +966,8 @@ describe("slackSettledCard", () => {
             targetBranch: "agent/x",
             gitCommit: "abcdef1".padEnd(40, "0"),
             state: "rejected",
+            endedUnsent: false,
             decidedByUserId: base.decidedByUserId,
-            createdAt: "2026-11-03T00:00:00Z",
           },
           { locale, linkUrl: null, decidedVia: "web" },
         ),
@@ -906,6 +996,7 @@ describe("slackSettledCard", () => {
   test("an expired or closed request, or one the agent's or the workspace's emergency stop cancelled, names nobody and says why", () => {
     for (const [closedReason, line] of [
       ["expired", ":hourglass: *만료됨*"],
+      ["wait_ended", ":hourglass: *함께 기다리던 요청이 만료되어 취소됨*"],
       ["stale", ":white_circle: *더 이상 답할 수 없어요*"],
       ["session_closed", ":white_circle: *더 이상 답할 수 없어요*"],
       [
@@ -933,128 +1024,11 @@ describe("slackSettledCard", () => {
     }
   });
 
-  test("an answered question keeps its full text with the answer under it", () => {
-    const long = `${"Which branch should the README change go on, ".repeat(3)}?`;
-    const settled = slackSettledCard(
-      card(
-        askedQuestion({ selected_option_ids: ["o1"], typed: false }, [
-          question(2, { prompt: long }),
-        ]),
-      ),
-    );
-    expect(settled?.blocks).toEqual([
-      {
-        type: "section",
-        text: { type: "plain_text", text: long, emoji: false },
-      },
-      {
-        type: "context",
-        elements: [
-          { type: "mrkdwn", text: ":speech_balloon:" },
-          {
-            type: "plain_text",
-            text: `${HOSTILE} 1 선택됨`,
-            emoji: false,
-          },
-          { type: "mrkdwn", text: "· <@U0DECIDER>" },
-          { type: "mrkdwn", text: `<${LINK}|웹에서 열기>` },
-        ],
-      },
-    ]);
-    expect(JSON.stringify(settled?.blocks)).toContain(long);
-  });
-
-  test("a question answered on the web: `웹에서 <label> 선택됨 · who`, a typed answer only as 직접 입력", () => {
-    for (const [locale, answer] of [
-      ["ko", `웹에서 ${HOSTILE} 1, 직접 입력 선택됨`],
-      ["ja", `Webで${HOSTILE} 1, 直接入力を選択`],
-      ["en", `Chose ${HOSTILE} 1, a typed answer on the web`],
-    ] as const) {
-      const settled = slackSettledCard(
-        card(askedQuestion({ selected_option_ids: ["o1"], typed: true }), {
-          locale,
-          decidedVia: "web",
-        }),
-      );
-      const [section, context] = settled?.blocks as {
-        type: string;
-        text?: { text: string };
-        elements?: { type: string; text: string }[];
-      }[];
-      expect(section?.text?.text).toBe("Which branch?");
-      expect(context?.elements?.map((element) => element.text)).toEqual([
-        ":speech_balloon:",
-        answer,
-        "· <@U0DECIDER>",
-        `<${LINK}|${SLACK_PROMPT_MESSAGES[locale].link}>`,
-      ]);
-      // The label is model text: plain text in the block, escaped in `text`.
-      expect(context?.elements?.[1]?.type).toBe("plain_text");
-      expect(settled?.text).not.toContain("<!channel>");
-    }
-  });
-
-  test("several answered questions each keep their text and answer, then one footer", () => {
-    const settled = slackSettledCard(
-      card(
-        {
-          ...askedQuestion({ selected_option_ids: ["o0"], typed: false }, [
-            question(2, { prompt: "First?" }),
-            { ...question(2, { prompt: "Second?" }), question_id: "q-2" },
-          ]),
-          answers: [
-            { question_id: "q-1", selected_option_ids: ["o0"], typed: false },
-            { question_id: "q-2", selected_option_ids: [], typed: true },
-          ],
-        } as PendingRequestDisplay,
-        { decidedVia: "web" },
-      ),
-    );
-    const texts = (
-      settled?.blocks as {
-        text?: { text: string };
-        elements?: { text: string }[];
-      }[]
-    ).map(
-      (block) =>
-        block.text?.text ?? block.elements?.map((e) => e.text).join(" | "),
-    );
-    expect(texts).toEqual([
-      "First?",
-      `${HOSTILE} 0 선택됨`,
-      "Second?",
-      "직접 입력 선택됨",
-      `:speech_balloon: *웹에서 답함* · <@U0DECIDER> | <${LINK}|웹에서 열기>`,
-    ]);
-  });
-
-  test("an expired question keeps its text over the result line", () => {
-    const settled = slackSettledCard(
-      card({
-        ...askedQuestion({ selected_option_ids: [], typed: false }),
-        answers: [],
-        state: "closed",
-        decidedByUserId: null,
-        closedReason: "expired",
-      } as PendingRequestDisplay),
-    );
-    const texts = (
-      settled?.blocks as {
-        text?: { text: string };
-        elements?: { text: string }[];
-      }[]
-    ).map(
-      (block) =>
-        block.text?.text ?? block.elements?.map((e) => e.text).join(" | "),
-    );
-    expect(texts).toEqual([
-      "Which branch?",
-      `:hourglass: *만료됨* | <${LINK}|웹에서 열기>`,
-    ]);
-  });
-
   test("a decided push names the repository, the short commit and the branch", () => {
-    const decided = (state: "approved" | "pushed" | "rejected") =>
+    const decided = (
+      state: "approved" | "pushed" | "rejected",
+      endedUnsent = false,
+    ) =>
       settledLine(
         slackSettledCard(
           card(
@@ -1065,8 +1039,8 @@ describe("slackSettledCard", () => {
               targetBranch: "agent/x",
               gitCommit: "abcdef1".padEnd(40, "0"),
               state,
+              endedUnsent,
               decidedByUserId: base.decidedByUserId,
-              createdAt: "2026-11-03T00:00:00Z",
             },
             { locale: "en" },
           ),
@@ -1079,6 +1053,12 @@ describe("slackSettledCard", () => {
     expect(decided("rejected")[0]).toBe(
       ":no_entry_sign: *Push rejected* · <@U0DECIDER>",
     );
+    // Ended by an update: nobody rejected it, and nobody is named.
+    for (const state of ["approved", "rejected"] as const) {
+      expect(decided(state, true)[0]).toBe(
+        `:white_circle: *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
+      );
+    }
   });
 
   test("model text in a settled line is plain text, and the card's language is its own", () => {
@@ -1087,7 +1067,7 @@ describe("slackSettledCard", () => {
         card(
           askedTool({
             tool: "mcp__github__open_pull_request",
-            input: { title: "<!channel>", push_request_id: SESSION },
+            input: { title: "<!channel>", head: "fix" },
           }),
           { locale },
         ),

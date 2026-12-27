@@ -22,11 +22,13 @@ import {
   type ModuleMessages,
 } from "./messages/index.ts";
 
-/** A place a module links to; the host app turns it into its own URL. */
-export type LinkTarget = {
-  readonly to: "session" | "agent";
-  readonly id: string;
-};
+/**
+ * A place a module links to; the host app turns it into its own URL. Of
+ * `account`, the reader's own settings, `id` names the section.
+ */
+export type LinkTarget =
+  | { readonly to: "session" | "agent"; readonly id: string }
+  | { readonly to: "account"; readonly id: "linked-accounts" };
 
 export type RenderLink = (
   link: LinkTarget & {

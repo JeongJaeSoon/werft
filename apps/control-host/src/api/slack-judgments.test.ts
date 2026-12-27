@@ -254,6 +254,7 @@ describe("M1 shadow records over the real policy", () => {
     for (const item of read.recent) {
       expect(Object.keys(item).sort()).toEqual([
         "answer",
+        "answered_with_later",
         "channel_id",
         "decision",
         "grade",

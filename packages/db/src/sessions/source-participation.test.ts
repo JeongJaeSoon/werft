@@ -9,10 +9,8 @@ import type { ContinuationSources } from "./parked-group.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  type WorkerSources,
-} from "./worker-unit-of-work.ts";
+import type { WorkerSources } from "./worker-sources.ts";
+import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 // A database no factory may touch while it refuses: any statement throws.
 const untouched = new Proxy({} as Database, {

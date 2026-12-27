@@ -1,3 +1,4 @@
+import type { PullRequestMergeMethod } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 
 // The repository host behind a catalog repository, as the API talks to it:
@@ -19,6 +20,8 @@ export type ForgeRepository = {
   id: number;
   defaultBranch: string;
   private: boolean;
+  /** What its settings allow; absent when GitHub did not say. */
+  mergeMethods?: readonly PullRequestMergeMethod[];
 };
 
 /** A pull request as the forge reports it; `head` and `base` are branch names. */
@@ -33,16 +36,6 @@ export type ForgePullRequest = {
   /** GitHub's own times, as it reports them; null while open or unmerged. */
   mergedAt: string | null;
   closedAt: string | null;
-};
-
-/**
- * A list entry with what the drain compares: the body (it may hold the
- * platform's marker, which anyone can write) and the repository the head
- * branch lives in (`owner/name`, lower case; null when the fork was deleted).
- */
-export type ForgePullRequestWithBody = ForgePullRequest & {
-  body: string;
-  headRepository: string | null;
 };
 
 /** One pull request read by number, with the figures its list entry lacks. */

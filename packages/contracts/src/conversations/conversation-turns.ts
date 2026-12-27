@@ -23,7 +23,7 @@ import {
   sessionIdSchema,
   userIdSchema,
 } from "../shared/ids.ts";
-import { timestampSchema } from "../shared/index.ts";
+import { namedPeopleSchema, timestampSchema } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { taskProposalViewSchema } from "./task-proposals.ts";
 
@@ -139,14 +139,22 @@ export const conversationTurnItemSchema = z
     /** Beside it: what was left of the budget; null for an older refusal. */
     budget_left_usd: costUsdSchema.nullable().optional(),
     /**
+     * Beside it: other calls held what the call needed until its wait
+     * ended. Never from an older server.
+     */
+    budget_held: z.literal(true).optional(),
+    /**
      * Why a `no_decision` turn ended: its runtime's report, the queue's own
      * end, or a call its permit refused. Null for any other turn, and for one
      * that ended before this was kept.
      */
     end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
     /**
-     * The engine's own word for an `end_reason`, or `provider_refused` when
-     * the model connection was refused; never a message body.
+     * The engine's own word for an `end_reason`, or the server's for why no
+     * next try was made: `provider_refused` when the model connection was
+     * refused, `requester_not_allowed` when who asked could not use the agent
+     * by then, `requester_unconfirmed` when that could not be told; never a
+     * message body.
      */
     end_detail: z
       .string()
@@ -198,7 +206,9 @@ export const listConversationTurnsQuerySchema = paginationQuerySchema.extend({
 
 export const listConversationTurnsResponseSchema = pageSchema(
   conversationTurnItemSchema,
-).strict();
+)
+  .extend({ people: namedPeopleSchema })
+  .strict();
 
 export const conversationTurnParamsSchema = z.object({
   id: agentIdSchema,

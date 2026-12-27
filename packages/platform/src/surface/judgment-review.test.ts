@@ -11,7 +11,6 @@ import {
   type DroppedTallyRow,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
-  type ShadowSpeechTally,
   type TaskProposalTallyRow,
 } from "./judgment-review.ts";
 
@@ -61,6 +60,7 @@ const item = (n: number, channelId: string): JudgmentReviewItem => ({
   decision: "quiet",
   reason: "human_conversation",
   answer: null,
+  answeredWithLater: false,
   proposal: null,
   judgedAt: NOW,
 });
@@ -71,13 +71,11 @@ function service(options: {
   proposals?: TaskProposalTallyRow[];
   proposal?: JudgmentReviewItem["proposal"];
   dropped?: DroppedTallyRow[];
-  speech?: ShadowSpeechTally;
 }) {
   const reads: { viewer: unknown }[] = [];
   const reasons: (string | undefined)[] = [];
   const answers: (string | undefined)[] = [];
   const proposalReads: unknown[] = [];
-  const speechReads: unknown[] = [];
   const review = createJudgmentReviewService({
     authorization: {
       authorize: async () =>
@@ -118,14 +116,9 @@ function service(options: {
         proposalReads.push(input);
         return options.proposals ?? [];
       },
-      shadowSpeech: async (input) => {
-        reads.push(input);
-        speechReads.push(input);
-        return options.speech ?? { speak: 0, speakCalled: 0, quietCalled: 0 };
-      },
     },
   });
-  return { review, reads, reasons, answers, proposalReads, speechReads };
+  return { review, reads, reasons, answers, proposalReads };
 }
 
 describe("who sees M1's shadow records", () => {
@@ -177,6 +170,7 @@ describe("who sees M1's shadow records", () => {
         decision: "quiet",
         reason: "human_conversation",
         answer: null,
+        answered_with_later: false,
         proposal: null,
         judged_at: NOW.toISOString(),
       },
@@ -344,30 +338,6 @@ describe("who sees M1's shadow records", () => {
     ]);
   });
 
-  test("the shadow speech counts are the store's, over the window's judgments a day old, each given a day to be called", async () => {
-    const { review, speechReads } = service({
-      tallies: [tally("C0PUBLIC", "public_channel")],
-      speech: { speak: 12, speakCalled: 3, quietCalled: 2 },
-    });
-    const read = await review.getSlackJudgments(person, AGENT);
-    expect(read.shadow_speech).toEqual({
-      settled_before: "2026-11-24T00:00:00.000Z",
-      speak: 12,
-      speak_called: 3,
-      quiet_called: 2,
-    });
-    expect(speechReads).toEqual([
-      {
-        workspaceId: WORKSPACE,
-        agentId: AGENT,
-        viewer: VIEWER,
-        since: new Date("2026-11-18T00:00:00.000Z"),
-        settledBefore: new Date("2026-11-24T00:00:00.000Z"),
-        calledWithinMs: 86_400_000,
-      },
-    ]);
-  });
-
   test("a reason narrows the list only: the store is asked for it, the counts stay whole", async () => {
     const { review, reasons } = service({
       tallies: [
@@ -420,7 +390,7 @@ describe("who sees M1's shadow records", () => {
       "C0PUBLIC",
     ]);
     expect(read.channels[0]?.channel_kind).toBe("private_channel");
-    expect(reads.map((input) => input.viewer)).toEqual(Array(5).fill(VIEWER));
+    expect(reads.map((input) => input.viewer)).toEqual(Array(4).fill(VIEWER));
   });
 
   test("no response field holds a message body", async () => {

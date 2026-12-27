@@ -16,6 +16,7 @@
     "./testing/refusal": "./src/testing/refusal.ts",
     "./testing/forge-subject": "./src/testing/forge-contract-subject.ts",
     "./testing/repository-readable": "./src/testing/repository-readable-contract.ts",
+    "./testing/pull-request-world": "./src/testing/pull-request-world.ts",
     "./testing/pull-request-readable": "./src/testing/pull-request-readable-contract.ts",
     "./testing/pull-request-writable": "./src/testing/pull-request-writable-contract.ts",
     "./testing/pull-request-mergeable": "./src/testing/pull-request-mergeable-contract.ts",

@@ -13,11 +13,11 @@ import * as schema from "../schema.ts";
 import { createPostgresLookAroundPosts } from "../surface/look-around-posts.ts";
 import { readByMembersOnly } from "../surface/session-slack-place.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
+import { answerChannelsRead } from "./answer-channels.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { answersForLaterTurns, leftForLaterTurns } from "./input-texts.ts";
 import {
-  answerChannelsRead,
   createPostgresChannelReadStore,
   turnChannelReads,
 } from "./turn-channel-reads.ts";
@@ -243,9 +243,7 @@ for (const analyzed of [false, true]) {
         ]),
       "a channel's turn": () => lookAround.turnOf(turnId),
       "what look-arounds have to post": () =>
-        createPostgresLookAroundPosts(db, {
-          enqueue: () => Promise.resolve("enqueued"),
-        } as never)(20),
+        createPostgresLookAroundPosts(db)(20),
     };
     const costs: Record<string, number> = {};
     for (const [name, read] of Object.entries(reads)) {

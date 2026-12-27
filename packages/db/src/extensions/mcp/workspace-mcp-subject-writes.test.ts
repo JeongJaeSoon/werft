@@ -993,6 +993,7 @@ describe("writing a person's workspace MCP connection", () => {
       reauth_reason: null,
       connected_by: { user_id: idOf(member), display_name: "member" },
       connected_at: expect.any(String),
+      tool_count: 1,
     });
     expect(row?.connected_by?.user_id).toBe(idOf(admin));
     expect(

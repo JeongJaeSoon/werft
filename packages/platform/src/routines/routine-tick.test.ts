@@ -200,6 +200,10 @@ describe("routineTick", () => {
       skipped: null,
       nextRunAt: null,
     });
+    // Its only time: behind an open run it is looked at again, not skipped.
+    expect(tick({ schedule: once, dueAt: DUE, previousRunOpen: true })).toEqual(
+      { start: null, skipped: null, nextRunAt: dueMs + 30_000 },
+    );
   });
 
   test("refuses a graceMs that is negative or not a number", () => {
@@ -330,6 +334,21 @@ function passedBetween(
   }
 }
 
+/** A one-time routine whose time came, on time, behind an open run. */
+const waits = (
+  s: Pick<
+    RoutineTickInput,
+    "schedule" | "paused" | "previousRunOpen" | "graceMs"
+  >,
+  dueAt: number,
+  nowMs: number,
+) =>
+  s.schedule.kind === "once" &&
+  s.previousRunOpen &&
+  !s.paused &&
+  dueAt <= nowMs &&
+  nowMs - dueAt <= s.graceMs;
+
 describe("routineTick properties", () => {
   test("a pass starts at most one run, never a late one, and never one that is not the latest scheduled time", () => {
     assertProperty(
@@ -341,7 +360,9 @@ describe("routineTick properties", () => {
         const result = routineTick(input);
         expect(routineTick(input)).toEqual(result);
         expect(result.nextRunAt).toBe(
-          nextRunAt(s.schedule, s.timeZone, Math.max(nowMs, dueAt - 1)),
+          waits(s, dueAt, nowMs)
+            ? nowMs + 30_000
+            : nextRunAt(s.schedule, s.timeZone, Math.max(nowMs, dueAt - 1)),
         );
         if (result.start === null) return;
         expect(result.skipped).toBeNull();
@@ -357,7 +378,7 @@ describe("routineTick properties", () => {
     );
   });
 
-  test("a passed time is either run, or skipped in one record, or left alone for a pause", () => {
+  test("a passed time is either run, or skipped in one record, or left alone for a pause or a one-time routine that waits", () => {
     assertProperty(
       fc.property(scenarioArb, (s) => {
         const dueAt = nextRunAt(s.schedule, s.timeZone, s.after);
@@ -365,7 +386,7 @@ describe("routineTick properties", () => {
         const nowMs = dueAt + s.elapsed;
         const result = routineTick({ ...s, dueAt, nowMs });
         const hasPassed = dueAt <= nowMs;
-        if (!hasPassed || s.paused) {
+        if (!hasPassed || s.paused || waits(s, dueAt, nowMs)) {
           expect([result.start, result.skipped]).toEqual([null, null]);
           return;
         }

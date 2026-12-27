@@ -95,7 +95,7 @@ describe("movedTab", () => {
       ),
     ).toEqual([
       { tab: "connect", section: "con-addr" },
-      { tab: "connect", section: "con-addr" },
+      { tab: "connect", section: "con-secret" },
       { tab: "connect", section: "con-web" },
     ]);
     for (const section of ["", "acc-people", "acc-admins"])
@@ -121,7 +121,7 @@ describe("useAgentTabs", () => {
       return [at, result.current.tab];
     });
     expect(opened.slice(1)).toEqual([
-      ["releases", "settings"],
+      ["history", "settings"],
       ["admins", "permissions"],
     ]);
   });

@@ -277,7 +277,12 @@ function ShareChange({
             <FieldDescription id={hintId}>{t(hint)}</FieldDescription>
             {leavesSlack ? (
               <FieldDescription id={slackId}>
-                {t("session.shareChange.leavesSlack")}
+                {/* One narrowed to its person alone is never widened again. */}
+                {t(
+                  choice === "private"
+                    ? "session.shareChange.leavesSlackPrivate"
+                    : "session.shareChange.leavesSlack",
+                )}
               </FieldDescription>
             ) : null}
           </FieldSet>

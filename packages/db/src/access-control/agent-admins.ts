@@ -7,7 +7,6 @@ import type {
   AgentAdminStore,
   AgentAdmins,
   AssignOwnerlessResult,
-  SetManagingTeamResult,
   TeamActor,
 } from "@werft-ai/platform";
 import { roleHolds } from "@werft-ai/platform";
@@ -20,7 +19,6 @@ import {
   managingTeamName,
 } from "../agents/index.ts";
 import { findPgError, UUID } from "../control-shared.ts";
-import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -42,11 +40,6 @@ import {
   liveMember,
   ownerlessNow,
 } from "./administers.ts";
-import {
-  emptiedByTrigger,
-  lockTeamsForRule,
-  teamKeepsAdmin,
-} from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -229,65 +222,8 @@ export async function managingTeamAllowed(
   return held?.holds ? "team_holding" : "ok";
 }
 
-async function setManagingTeam(
-  db: Database,
-  input: Parameters<AgentAdminStore["setManagingTeam"]>[0],
-): Promise<SetManagingTeamResult> {
-  const { actor } = input;
-  if (!UUID.test(input.agentId)) return { outcome: "not_found" };
-  const agentId = input.agentId.toLowerCase();
-  const workspaceId = actor.workspaceId;
-  return db.transaction(async (tx) => {
-    const people = await lockPeople(tx, workspaceId, [actor.userId]);
-    const may = await actorMayManage(tx, actor, people, agentId);
-    if (may === "no") return { outcome: "actor_inactive" };
-    if (may === "no_agent") return { outcome: "not_found" };
-    const manager = roleHolds(people[0]?.role, "agent.admin.manage");
-    const [before] = await tx
-      .select({ teamId: agents.managingTeamId })
-      .from(agents)
-      .where(eq(agents.id, agentId));
-    // The destination is locked as the rule's trigger locks it, before
-    // managingTeamAllowed share-locks it: taking the stronger lock second
-    // would deadlock two moves to the same team.
-    if (
-      UUID.test(input.teamId) &&
-      input.teamId.toLowerCase() !== before?.teamId
-    ) {
-      await lockTeamsForRule(tx, [input.teamId.toLowerCase()]);
-    }
-    const allowed = await managingTeamAllowed(
-      tx,
-      workspaceId,
-      input.teamId,
-      { userId: actor.userId, manager },
-      before?.teamId,
-    );
-    if (allowed !== "ok") return { outcome: allowed };
-    const teamId = input.teamId.toLowerCase();
-    if (before?.teamId === teamId) {
-      return { outcome: "unchanged", agent: await agentRow(tx, agentId) };
-    }
-    if (!(await teamKeepsAdmin(tx, teamId))) {
-      return { outcome: "team_empty", agentIds: [agentId] };
-    }
-    await tx
-      .update(agents)
-      .set({ managingTeamId: teamId, updatedAt: DB_NOW })
-      .where(eq(agents.id, agentId));
-    await writeSucceededReceipt(tx, actor.principal, {
-      id: input.receiptId,
-      operation: "set_agent_managing_team",
-      resource: { kind: "agent", id: agentId },
-      workspaceId,
-      result: { from: before?.teamId ?? null, to: teamId },
-    });
-    await notifyPermissionChange(tx, workspaceId);
-    return { outcome: "set", agent: await agentRow(tx, agentId) };
-  });
-}
-
-async function agentRow(tx: Database, agentId: string) {
+/** The agent as the API shows it, to a caller that holds its row. */
+export async function agentRow(tx: Database, agentId: string) {
   const [row] = await tx
     .select({
       agent: agents,
@@ -402,7 +338,7 @@ async function listAdmins(
 // locked first by lockPeople; the agent row, locked before the admin rows,
 // queues changes to one agent's admins so two admins removing each other
 // cannot each hold the row the other deletes.
-async function actorMayManage(
+export async function actorMayManage(
   tx: Database,
   actor: TeamActor,
   people: Awaited<ReturnType<typeof lockPeople>>,
@@ -904,13 +840,6 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         if (KEEP_ONE.includes(String(constraint))) {
           return { outcome: "last_admin" as const };
         }
-        throw error;
-      }),
-    // The trigger refuses only what the store's own count missed.
-    setManagingTeam: (input) =>
-      setManagingTeam(db, input).catch((error: unknown) => {
-        const agentIds = emptiedByTrigger(error);
-        if (agentIds) return { outcome: "team_empty" as const, agentIds };
         throw error;
       }),
     listOwnerless: (workspaceId, limit) =>

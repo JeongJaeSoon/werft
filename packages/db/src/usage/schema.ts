@@ -14,8 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { agentUsage, memberships, memberTeams, users } from "../schema.ts";
 
-// provider_usage summed per session and model by the provider_usage insert
-// trigger (migration usage_breakdown_rollup), so the usage breakdown reads a row per pair
+// provider_usage summed per session and model by the provider_usage insert and
+// update triggers, so the usage breakdown reads a row per pair
 // instead of every call. The session's created_at and agent are copied for
 // the period filter and the grouping; neither changes after the session is
 // created. No foreign keys: rows only come from provider_usage, which holds
@@ -59,7 +59,8 @@ export const sessionModelUsage = pgTable(
 // provider_usage summed per model and pricing by its insert, delete and
 // truncate triggers (migration session_data_rollups), for the platform
 // metrics. Unbounded numerics: the sums of every call an installation ever
-// made, exactly as sum() over provider_usage gives them.
+// made, as each was first recorded. A late correction of an estimate is left
+// out, or a counter would go down.
 export const providerUsageTotals = pgTable(
   "provider_usage_totals",
   {

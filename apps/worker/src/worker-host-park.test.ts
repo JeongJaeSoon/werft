@@ -224,6 +224,111 @@ describe("WorkerHost park", () => {
     ]);
   });
 
+  test("a request that expires while held live ends its turn there, saved and saying why, and the same worker takes what is said next", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    gateway.registerPending = async (request) => ({
+      ...(await register(request)),
+      expires_in_ms: 20,
+    });
+    const { captured, host, runtime } = harness(
+      [
+        ...askingTurn(),
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { gateway },
+    );
+    gateway.enqueue("run ls");
+    gateway.enqueue("go on without it");
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_expired" },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    // Nothing is left to park: the request is over.
+    expect(captured[0]?.pendingApprovals).toBeUndefined();
+    expect(gateway.settled.map((settled) => settled.outcome)).toEqual([
+      "expired",
+    ]);
+    expect(runtime.permissionDecisions).toEqual([
+      {
+        behavior: "deny",
+        message: expect.stringContaining("No answer arrived"),
+        interrupt: true,
+      },
+    ]);
+  });
+
+  test("a request that expires ends the wait of those beside it: each is denied as such, and an answer after it is not taken", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    gateway.registerPending = async (request) => ({
+      ...(await register(request)),
+      ...(request.announce?.tool_use_id === BASH_LS.toolUseId
+        ? { expires_in_ms: 20 }
+        : {}),
+    });
+    const beside = {
+      input: { command: "pwd" },
+      requestId: "sdk-pwd",
+      tool: "Bash",
+      toolUseId: "toolu_pwd",
+    };
+    const { host, log, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "permissions", requests: [BASH_LS, beside] },
+        { type: "delay", delayMs: 10_000 },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        // The engine takes the interrupt only after the answer has come.
+        wrap: (run) =>
+          Object.assign(Object.create(run) as AgentRun, {
+            interrupt: async () => {
+              await Bun.sleep(150);
+              return run.interrupt();
+            },
+          }),
+      },
+    );
+    gateway.enqueue("run both");
+    const loop = host.runLoop();
+    await waitFor(
+      () => log.includes("worker.turn.wait_expired"),
+      "the first to expire",
+    );
+    gateway.answer({
+      request_id: gateway.requestIdFor(beside.toolUseId),
+      kind: "permission",
+      decision: "allow",
+    });
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "input_wait_expired" },
+    ]);
+    expect(runtime.permissionDecisions).toEqual([
+      expect.objectContaining({
+        behavior: "deny",
+        message: expect.stringContaining("No answer arrived"),
+      }),
+      expect.objectContaining({
+        behavior: "deny",
+        message: expect.stringContaining("Another request expired unanswered"),
+      }),
+    ]);
+    expect(gateway.settled.map(({ outcome }) => outcome).sort()).toEqual([
+      "cancelled",
+      "expired",
+    ]);
+  });
+
   test("a park control cuts the turn, finalizes it parked and releases for the control", async () => {
     const { captured, gateway, host, runtime } = harness(askingTurn());
     gateway.enqueue("run ls");

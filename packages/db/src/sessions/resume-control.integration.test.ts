@@ -776,7 +776,10 @@ integration(
       });
     });
 
-    test("pause, resume and terminate racing on one revision: one wins, the rest are revision conflicts", async () => {
+    test("pause, resume and terminate racing on one revision: one wins, the rest are revision conflicts, or find it closed", async () => {
+      // Closed is answered whatever the revision.
+      const beaten = (result: { outcome: string }) =>
+        result.outcome === "revision_conflict" || result.outcome === "rejected";
       const { session } = await pausedSession("race");
       const row = await sessionRow(session.sessionId);
       const results = await Promise.all([
@@ -789,9 +792,7 @@ integration(
       expect(outcomes.filter((outcome) => outcome === "accepted")).toHaveLength(
         1,
       );
-      expect(
-        outcomes.filter((outcome) => outcome === "revision_conflict"),
-      ).toHaveLength(3);
+      expect(results.filter(beaten)).toHaveLength(3);
 
       const live = await newSession("race-active");
       const worker = await claim(live);
@@ -805,9 +806,7 @@ integration(
       expect(
         racing.filter((result) => result.outcome === "accepted"),
       ).toHaveLength(1);
-      expect(
-        racing.filter((result) => result.outcome === "revision_conflict"),
-      ).toHaveLength(1);
+      expect(racing.filter(beaten)).toHaveLength(1);
     });
 
     // the held attempt was the only one that could commit the pause.

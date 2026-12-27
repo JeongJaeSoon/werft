@@ -10,10 +10,15 @@ import type {
   UnlinkAccountResult,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { linkedAccounts, slackInstallations, workspaces } from "../schema.ts";
+import {
+  linkedAccounts,
+  slackApps,
+  slackInstallations,
+  workspaces,
+} from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { findLiveRole } from "./identity-reader.ts";
 import { actorStillMember } from "./people-locks.ts";
@@ -97,6 +102,35 @@ export async function installedSlackTeams(
     )
     .orderBy(asc(slackInstallations.teamId));
   return rows.map((row) => row.teamId);
+}
+
+async function noticeSlackTeam(
+  db: Database,
+  workspaceId: string,
+): Promise<string | null> {
+  // `connected_at`: installed to send notices, not only to link accounts.
+  const [install] = await db
+    .select({ teamId: slackInstallations.teamId })
+    .from(slackInstallations)
+    .innerJoin(
+      slackApps,
+      and(
+        eq(slackApps.appId, slackInstallations.appId),
+        eq(slackApps.workspaceId, slackInstallations.workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(slackInstallations.workspaceId, workspaceId),
+        eq(slackInstallations.status, "verified"),
+        isNotNull(slackInstallations.connectedAt),
+        eq(slackApps.kind, "link"),
+        eq(slackApps.state, "created"),
+      ),
+    )
+    .orderBy(desc(slackInstallations.connectedAt))
+    .limit(1);
+  return install?.teamId ?? null;
 }
 
 async function link(
@@ -335,6 +369,7 @@ export function createPostgresLinkedAccountStore(
 ): LinkedAccountStore {
   return {
     installedSlackTeams: (workspaceId) => installedSlackTeams(db, workspaceId),
+    noticeSlackTeam: (workspaceId) => noticeSlackTeam(db, workspaceId),
     link: (input) => link(db, input),
     unlink: (input) => unlink(db, input),
     async list(workspaceId, userId, limit) {

@@ -70,6 +70,7 @@ import { agentRefusal } from "../components/agent-refusal.ts";
 import {
   AgentStateText,
   listedAgentState,
+  published,
 } from "../components/agent-state.tsx";
 import {
   CursorListFailure,
@@ -262,7 +263,7 @@ function AgentList({
   };
   const administered = useQuery(administeredAgentsQuery(client));
   // The administered list carries no summaries; the sessions, model and
-  // release come from the list API by id, as the "all" tab reads them.
+  // settings come from the list API by id, as the "all" tab reads them.
   const ids = administered.data?.items.map((agent) => agent.id) ?? [];
   const summaries = useQuery({
     ...agentSummariesQuery(client, ids),
@@ -469,7 +470,7 @@ function AgentList({
           onRetry={() => void administered.refetch()}
         />
       ) : summaries.error ? (
-        // A dash would claim no model or release; say the read failed.
+        // A dash would claim no model or settings; say the read failed.
         <LoadFailure
           error={summaries.error}
           onRetry={() => void summaries.refetch()}
@@ -517,10 +518,8 @@ function administeredWithSummaries(
  * fails the type check here.
  */
 function activationOf(agent: Agent): AgentActivation {
-  if (agent.status === "active" && agent.active_release_id !== null)
-    return "active";
-  if (agent.status !== "archived" && agent.active_release_id === null)
-    return "draft";
+  if (agent.status === "active" && published(agent)) return "active";
+  if (agent.status !== "archived" && !published(agent)) return "draft";
   return "inactive";
 }
 
@@ -611,7 +610,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
     return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
   };
   const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
-  return (
+  const table = (
     <TableContainer label={t("agents.title")}>
       <Table stackOnPhone={true}>
         <TableHeader>
@@ -635,7 +634,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
               {t("agents.column.model")}
             </TableHead>
             <TableHead scope="col" variant="nowrap" ratio={0.8}>
-              {t("agents.column.release")}
+              {t("agents.column.settings")}
             </TableHead>
             <TableHead scope="col" variant="numeric">
               {t("agents.column.cost")}
@@ -733,6 +732,12 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
         </TableFooter>
       </Table>
     </TableContainer>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {table}
+      <Text variant="meta">{t("agents.costOf")}</Text>
+    </div>
   );
 }
 

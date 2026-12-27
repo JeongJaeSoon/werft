@@ -8,6 +8,7 @@ import type {
   StartGitHubLinkResponse,
   StartSlackLinkResponse,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_WAKING } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
@@ -30,7 +31,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
-import { refusalText, useRole } from "../auth/guard.tsx";
+import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import {
   GitHubTileMark,
@@ -42,6 +43,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
+import { LinkedMcpServers } from "./linked-mcp.tsx";
 
 // The hash of the links that open this section.
 const SECTION_ID = "linked-accounts";
@@ -52,6 +54,10 @@ const SERVICE_ROW =
 // Lines under a service start where its name does: inset, mark, gap.
 const SERVICE_INDENT =
   "pl-[calc(var(--werft-row-padding-x)+var(--werft-size-tile-two-line)+0.75rem)]";
+const SERVICE_ITEM = cn(
+  SERVICE_INDENT,
+  "flex-col items-start sm:flex-row sm:items-center",
+);
 const SERVICE_DETAIL = cn(
   SERVICE_INDENT,
   "border-t pr-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]",
@@ -83,13 +89,14 @@ function linkRefusal(
   return t(errorKey(error.code));
 }
 
-/** The caller's accounts on other services; v1 links Slack only. */
+/** The caller's accounts on other services, MCP servers among them. */
 export function LinkedAccounts() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const { leave } = useAppServices();
   const role = useRole();
+  const user = useMe()?.user;
   const accounts = useQuery(linkedAccountsQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState<LinkedAccount | null>(null);
@@ -225,6 +232,15 @@ export function LinkedAccounts() {
       title={t("linked.title")}
       description={t("linked.intro")}
     >
+      {/* The page a link in Slack opens: whose accounts these become. */}
+      {user ? (
+        <Text variant="meta" className="[overflow-wrap:anywhere]">
+          {t("linked.signedInAs", {
+            name: user.display_name,
+            email: user.email,
+          })}
+        </Text>
+      ) : null}
       <OutcomeLine outcome={outcome} live />
       <RowList ref={listRef} variant="joined">
         <GitHubService
@@ -297,11 +313,18 @@ export function LinkedAccounts() {
           ) : (
             <SlackAccounts
               accounts={live}
+              noticeTeam={accounts.data.notice_team}
               unlinking={unlink.isPending ? unlink.variables?.id : undefined}
               onUnlink={setConfirming}
             />
           )}
         </li>
+        <LinkedMcpServers
+          rowClass={SERVICE_ROW}
+          itemClass={SERVICE_ITEM}
+          detailClass={SERVICE_DETAIL}
+          onOutcome={setOutcome}
+        />
         <SoonService
           mark={GoogleDriveMark}
           name="Google Workspace"
@@ -318,11 +341,11 @@ export function LinkedAccounts() {
             ? "linked.github.unlinkTitle"
             : "linked.unlinkTitle",
         )}
-        consequence={t(
+        consequence={
           confirming?.provider === "github"
-            ? "linked.github.unlinkHint"
-            : "linked.unlinkHint",
-        )}
+            ? t("linked.github.unlinkHint")
+            : slackUnlinkHint(t, locale)
+        }
         target={confirming ? accountName(confirming, t) : undefined}
         confirmLabel={t("linked.unlink")}
         cancelLabel={t("common.cancel")}
@@ -335,6 +358,19 @@ export function LinkedAccounts() {
       />
     </SettingsSection>
   );
+}
+
+/** What stops with a Slack link; the look back is named while one wakes. */
+export function slackUnlinkHint(
+  t: Translate,
+  locale: string,
+  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
+): string {
+  return [
+    t("linked.unlinkHint"),
+    ...(waking === "on" ? [t("linked.unlinkLooksBack")] : []),
+    t("linked.unlinkAgain"),
+  ].join(locale === "ja" ? "" : " ");
 }
 
 function LinkState({ linked }: { readonly linked: boolean }) {
@@ -441,10 +477,7 @@ function GitHubService({
             <RowListItem
               key={account.id}
               data-account={account.id}
-              className={cn(
-                SERVICE_INDENT,
-                "flex-col items-start sm:flex-row sm:items-center",
-              )}
+              className={SERVICE_ITEM}
             >
               <RowLines>
                 <Text as="span" weight="medium" className="block break-words">
@@ -523,10 +556,13 @@ function SoonService({
 
 function SlackAccounts({
   accounts,
+  noticeTeam,
   unlinking,
   onUnlink,
 }: {
   readonly accounts: readonly LinkedAccount[];
+  /** The Slack team security notices go out in, while the app is installed. */
+  readonly noticeTeam: string | undefined;
   readonly unlinking: string | undefined;
   readonly onUnlink: (account: LinkedAccount) => void;
 }) {
@@ -539,10 +575,7 @@ function SlackAccounts({
         <RowListItem
           key={account.id}
           data-account={account.id}
-          className={cn(
-            SERVICE_INDENT,
-            "flex-col items-start sm:flex-row sm:items-center",
-          )}
+          className={SERVICE_ITEM}
         >
           <RowLines>
             <SlackAccountName account={account} />
@@ -562,6 +595,12 @@ function SlackAccounts({
                 })}
               </Text>
             )}
+            {account.status === "active" &&
+            account.external_tenant === noticeTeam ? (
+              <Text as="span" variant="meta" className="block">
+                {t("linked.slackNotices")}
+              </Text>
+            ) : null}
           </RowLines>
           <RowAction
             // Not `disabled` while it runs: Chrome takes focus off a disabled

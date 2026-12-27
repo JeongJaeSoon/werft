@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import type { EgressDenialReason } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
+import { AGENT_LIST, listed } from "../../test-support/fake-secrets.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, within } = await appHarness();
@@ -78,7 +80,7 @@ describe("an agent's allowed and refused addresses", () => {
       name: "막힌 기록",
     });
     expect(lines.textContent).toContain("api.other.com:8443");
-    expect(lines.textContent).toContain("turn 3개에서 막힘");
+    expect(lines.textContent).toContain("턴 3개에서 막힘");
     expect(lines.textContent).not.toContain("old.example.com");
     const user = await setupUser();
     await user.click(within(refused).getByRole("button", { name: "더 보기" }));
@@ -229,7 +231,7 @@ describe("an agent's allowed and refused addresses", () => {
       await within(allowed).findByRole("list", { name: "허용 주소" }),
     ).getAllByRole("listitem");
     const UNNARROWED =
-      "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
+      "같은 주소에 모든 요청을 경로 없이 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
     expect(
       rows.flatMap((row, n) =>
         row.textContent?.includes(UNNARROWED) ? [n] : [],
@@ -259,7 +261,7 @@ const ASKED = `/v1/agents/${AGENT_ID}/egress-allow-requests`;
 const asked = (
   host: string,
   port: number,
-  state: "open" | "allowed" | "returned",
+  state: "open" | "allowed" | "returned" | "cancelled",
   reason: string | null = null,
 ) => ({
   id: crypto.randomUUID(),
@@ -320,13 +322,115 @@ async function askFor(address: string, note?: string) {
   return dialog;
 }
 
+/** Whether allowing the address ends a refusal of each reason, or its fix. */
+const FIXED_BY = {
+  not_listed: "allow",
+  blocked: "allow",
+  method: "allow",
+  path: "allow",
+  rule_error: "allow",
+  not_connected: "allow",
+  keyless: "allow",
+  key_rules: "이 요청에는 비밀 값이 붙지 않아",
+  traversal: "경로를 정해 둔 주소에서는",
+  websocket: "websocket을 쓸 수 없습니다",
+  tls_handshake_failed: "도구가 Werft 인증서를 믿게 설정하세요",
+  web_search_off: "어드민이 웹 검색을 켜야 합니다",
+  foreign_key: "비밀 값의 환경 변수를 그대로 쓰게 하세요",
+  look_around: "에이전트에게 직접 시키세요",
+  two_connections: "요청을 나누어 보내게 하세요",
+  place: "구성원이 새로 시켜야 합니다",
+  no_key: "[변경]에서 값을 다시 넣으세요",
+  key_unusable: "[변경]에서 값을 다시 넣으세요",
+  github_read_only: "push는 git으로",
+  github_api_only: "gh 명령을 쓰게 하세요",
+  github_unavailable: "GitHub App의 설치와 저장소를 확인해야",
+  access_lost: "이 세션을 쓸 수 있는 사람이 다시",
+  budget_spent: "월 예산을 올려야 합니다",
+} as const satisfies Record<EgressDenialReason, string>;
+
+describe("[보안] a refused line offers the button only where allowing the address ends its latest refusal", () => {
+  const refusedFor = (over: object, secrets?: readonly unknown[]) => ({
+    ...refusedRoutes([]),
+    [`GET ${REFUSED}`]: () =>
+      json(200, {
+        items: [{ ...line("docs.example.com", 443, 1), ...over }],
+        next_cursor: null,
+      }),
+    ...(secrets && {
+      [`GET ${AGENT_LIST}`]: () => json(200, { connections: secrets }),
+    }),
+  });
+  const only = async () => {
+    const rows = await within(await section("막힌 기록")).findAllByRole(
+      "listitem",
+    );
+    return rows[0] as HTMLElement;
+  };
+  const button = { name: "docs.example.com:443 허용 요청" };
+
+  for (const [reason, by] of Object.entries(FIXED_BY))
+    test(reason, async () => {
+      // An earlier reason of the line's does not decide it.
+      const earlier = by === "allow" ? "place" : "not_listed";
+      renderAt(
+        ACCESS,
+        refusedFor({ reasons: [earlier, reason], last_reason: reason }),
+      );
+      const row = await only();
+      if (by === "allow") {
+        expect(await within(row).findByRole("button", button)).toBeDefined();
+        return;
+      }
+      await waitForText(row, by);
+      expect(within(row).queryByRole("button")).toBeNull();
+    });
+
+  const strict = { follows_allowed: false, methods: ["GET" as const] };
+  for (const [what, secrets, says] of [
+    [
+      "the workspace's",
+      [listed("A_KEY", "docs.example.com", { ...strict, level: "workspace" })],
+      '어드민이 워크스페이스 비밀 값의 [변경]에서 "모든 요청"을 골라야 합니다.',
+    ],
+    [
+      "the agent's",
+      [listed("A_KEY", "docs.example.com", strict)],
+      "이 에이전트의 비밀 값을 삭제하고 다시 추가하세요.",
+    ],
+    [
+      "one of each",
+      [
+        listed("A_KEY", "docs.example.com", strict),
+        listed("B_KEY", "docs.example.com", { ...strict, level: "workspace" }),
+      ],
+      "비밀 값 화면에서 이 값이 붙는 요청을 확인하세요.",
+    ],
+  ] as const)
+    test(`a request a secret is not to go with says what to do for ${what}, and once no secret is so limited, the button is back`, async () => {
+      const over = { reasons: ["key_rules"], last_reason: "key_rules" };
+      renderAt(ACCESS, refusedFor(over, secrets));
+      const row = await only();
+      await waitForText(row, says);
+      expect(within(row).queryByRole("button")).toBeNull();
+      cleanup();
+      renderAt(ACCESS, refusedFor(over, [listed("A_KEY", "docs.example.com")]));
+      expect(
+        await within(await only()).findByRole("button", button),
+      ).toBeDefined();
+    });
+});
+
 describe("asking the workspace admins to allow a refused address", () => {
   test("each line shows where the agent's request stands; an open or allowed one has no button, a returned one shows why and can be asked again", async () => {
     renderAt(
       ACCESS,
       refusedRoutes([
         asked("api.other.com", 8443, "open"),
-        asked("docs.example.com", 443, "allowed"),
+        {
+          ...asked("docs.example.com", 443, "allowed"),
+          decided_at: "2026-12-10T09:00:00.000Z",
+        },
         asked("old.example.com", 443, "returned", "Use the mirror"),
       ]),
     );
@@ -343,6 +447,70 @@ describe("asking the workspace admins to allow a refused address", () => {
         .getAllByRole("button", { name: /허용 요청$/ })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["old.example.com:443 허용 요청"]);
+  });
+
+  test("an address refused again after its request was allowed can be asked for again", async () => {
+    renderAt(
+      ACCESS,
+      refusedRoutes([asked("docs.example.com", 443, "allowed")]),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "docs.example.com:443 허용 요청",
+      }),
+    ).toBeDefined();
+  });
+
+  test("a request cancelled with the change of team says so, and can be asked again", async () => {
+    renderAt(
+      ACCESS,
+      refusedRoutes([asked("api.other.com", 8443, "cancelled")]),
+    );
+    const refused = await section("막힌 기록");
+    const [row] = within(
+      await within(refused).findByRole("list", { name: "막힌 기록" }),
+    ).getAllByRole("listitem");
+    await waitForText(row, "담당 팀이 바뀌어 취소됨");
+    expect(
+      within(refused).getByRole("button", {
+        name: "api.other.com:8443 허용 요청",
+      }),
+    ).toBeDefined();
+  });
+
+  test("a line never asked for says so once every page of requests is read", async () => {
+    const pages = [
+      { items: [asked("api.other.com", 8443, "open")], next_cursor: "next" },
+      { items: [asked("old.example.com", 443, "open")], next_cursor: null },
+    ];
+    renderAt(ACCESS, {
+      ...refusedRoutes([]),
+      [`GET ${ASKED}`]: (request: Request) =>
+        json(
+          200,
+          pages[new URL(request.url).searchParams.has("cursor") ? 1 : 0],
+        ),
+    });
+    const refused = await section("막힌 기록");
+    const rows = within(
+      await within(refused).findByRole("list", { name: "막힌 기록" }),
+    ).getAllByRole("listitem");
+    await waitForText(rows[1], "요청 없음");
+    expect(rows[0]?.textContent).toContain("요청함");
+    expect(rows[2]?.textContent).toContain("요청함");
+    expect(refused.textContent?.split("요청 없음")).toHaveLength(2);
+  });
+
+  test("a failed read of the requests claims no state, and asking still works", async () => {
+    renderAt(ACCESS, {
+      ...refusedRoutes([]),
+      [`GET ${ASKED}`]: () => apiError(500, "INTERNAL_ERROR", "down"),
+    });
+    const refused = await section("막힌 기록");
+    await within(refused).findByRole("button", {
+      name: "docs.example.com:443 허용 요청",
+    });
+    expect(refused.textContent).not.toContain("요청 없음");
   });
 
   test("a state this console does not know shows as sent, and the screen stays up", async () => {
@@ -672,6 +840,6 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
 });
 
 async function waitForText(element: HTMLElement | undefined, text: string) {
-  await screen.findAllByText(new RegExp(text));
+  await screen.findAllByText(text, { exact: false });
   expect(element?.textContent).toContain(text);
 }

@@ -57,16 +57,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   gateway = testWorkerGateway(db, CATALOG);
-  await db
-    .insert(schema.installationConfig)
-    .values({ key: "workspace_reuse", value: true });
 });
-
-const switchOff = () =>
-  db
-    .update(schema.installationConfig)
-    .set({ value: false })
-    .where(eq(schema.installationConfig.key, "workspace_reuse"));
 
 afterEach(async () => {
   await client.close();
@@ -142,14 +133,6 @@ describe("a workspace stamp is sealed", () => {
     expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
   });
 
-  test("not while the installation has reuse off", async () => {
-    const worker = await claimed();
-    await commit(worker);
-    await switchOff();
-
-    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
-  });
-
   test("not past the lease", async () => {
     const worker = await claimed();
     await commit(worker);
@@ -219,6 +202,17 @@ describe("a workspace stamp is sealed", () => {
       expect(nonce !== null).toBe(seals);
     },
   );
+
+  test("not by a worker started ahead of the session, whose volume goes with its Pod", async () => {
+    const worker = await claimed();
+    await commit(worker);
+    await db
+      .update(schema.workerLaunches)
+      .set({ warm: true })
+      .where(eq(schema.workerLaunches.executionId, worker.executionId));
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
+  });
 
   test("not for a session launched with Docker", async () => {
     const worker = await claimed();
@@ -314,11 +308,18 @@ describe("a claim is handed the seal", () => {
     expect((await row(sessionId)).workspaceStamp).toBeNull();
   });
 
-  test("not one sealed before the installation switched reuse off", async () => {
-    const { claim } = await nextClaim({}, asking, switchOff);
+  test("where an installation saved the retired workspace_reuse setting as false", async () => {
+    await db
+      .insert(schema.installationConfig)
+      .values({ key: "workspace_reuse", value: false });
+    const worker = await claimed();
+    await commit(worker);
 
-    expect(claim.restore).not.toBeNull();
-    expect(claim.workspace_reuse).toBeUndefined();
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toHaveLength(
+      64,
+    );
+    const { claim } = await nextClaim({}, asking);
+    expect(claim.workspace_reuse).toEqual({ nonce: "n", fingerprint: "f" });
   });
 
   // This gateway hands no additional repository, so any on record is one the

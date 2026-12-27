@@ -72,8 +72,11 @@ const REASON_LABEL = {
   budget_refused: "agent.followUps.reason.budget_refused",
   provider_refused: "agent.followUps.reason.provider_refused",
   waits_for_person: "agent.followUps.reason.waits_for_person",
+  asker_gone: "agent.followUps.reason.asker_gone",
+  thread_left: "agent.followUps.reason.thread_left",
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
+  restarted: "agent.followUps.reason.restarted",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 // The states the server turns off.
@@ -282,8 +285,10 @@ export function useTurnOff(
         {notice}
       </output>
     ),
+    // A follow-up is turned off under its agent, so not by one not told of it.
     button: (watch, manages) =>
       OPEN_STATES.includes(lineOf(watch).state) &&
+      !(watch.type === "follow_up" && watch.agent_id === null) &&
       (manages || askedByMe(watch)) ? (
         <TurnOffButton
           watch={watch}

@@ -32,7 +32,7 @@ const MODES = [
   "plan",
   "auto",
 ] as const;
-const TRUSTED = [[], ["mcp__github__request_push"]];
+const TRUSTED = [[], ["mcp__github__open_pull_request"]];
 const TOOLS = [
   [],
   ["Bash"],

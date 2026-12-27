@@ -1,9 +1,11 @@
-import type {
-  ConversationInputId,
-  ConversationTurnId,
+import {
+  CHANNEL_READ_WITHHELD_VALUES,
+  type ConversationInputId,
+  type ConversationTurnId,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -57,14 +59,18 @@ export const ANSWER_DELETED = sql`EXISTS (
   SELECT 1 FROM slack_outbox o WHERE ${POSTS_OF_TURN} AND ${POST_DELETED})`;
 
 /**
- * Whether the turn `ct` read a channel other than its own. A read refused
- * gave it nothing; one withheld since did.
+ * Whether a channel read whose `refused` column this is gave its turn posts: a
+ * read refused did not; one withheld since, for whatever reason, did.
  */
+export const wasRead = (refused: SQL): SQL =>
+  sql`(${refused} IS NULL OR ${refused} IN (${sqlLiterals(CHANNEL_READ_WITHHELD_VALUES)}))`;
+
+/** Whether the turn `ct` read a channel other than its own. */
 const READ_ELSEWHERE = sql`EXISTS (
   SELECT 1 FROM conversation_turn_channel_reads cr
   JOIN conversations cc ON cc.id = ct.conversation_id
   WHERE cr.turn_id = ct.id
-    AND (cr.refused IS NULL OR cr.refused = 'withheld')
+    AND ${wasRead(sql`cr.refused`)}
     AND cr.channel_id IS DISTINCT FROM cc.channel_id)`;
 
 /**

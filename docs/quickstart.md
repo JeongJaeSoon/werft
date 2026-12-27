@@ -7,7 +7,7 @@ not run as-is is ```sh or ```text.
 
 # Quickstart — 로컬 스택과 curl로 세션 한 바퀴
 
-저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → terminate → 복구 결정 → resume.
+저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → 실행 중 pause·resume → terminate.
 
 로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커는 [Claude 어댑터의 의존성 선언](../packages/adapters/runtimes/claude/package.json)에 명시한 Agent SDK에 포함된 **진짜 Claude Code**를 실행한다. fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
 
@@ -90,7 +90,7 @@ scripts/local.sh status
 - 계정을 쓰는 CLI(`apps/control-host/src/cli/demo-accounts.ts`)도 스스로 거부한다. `DEMO_ACCOUNTS=local`(`local.sh`만 넘긴다)이 없거나, Kubernetes 안(`KUBERNETES_SERVICE_HOST`)이거나, `DATABASE_URL`의 host가 compose의 `postgres`나 이 머신(`localhost`·`127.0.0.1`·`[::1]`)이 아니거나 query(`?host=` 등 연결 대상을 바꿀 수 있는 옵션)가 붙어 있으면 아무것도 쓰지 않고 exit 2로 끝난다.
 - 사용자는 있는데 살아 있는 admin이 없는 설치도 거부한다. 그 상태의 bootstrap은 복구여서 모든 세션을 끝낸다.
 
-`--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/cli/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 게시하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 진행 중, 권한 요청 대기, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 진행 중·권한 요청 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 진행 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 진행 중으로 남고, 질문·권한 요청은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 에이전트의 월 예산만 다르다. 셋 모두 월 $100로 만들고, 이미 있는 에이전트는 예산을 정한 적이 없을 때만 같은 금액을 넣는다. 예산이 0이면 세션을 열 수 없기 때문이다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·진행 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 연동 계정(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
+`--fake-model`로 띄운 스택에서는 계정 다음에 화면을 채울 데모 데이터를 공개 API로 더한다(`apps/control-host/src/cli/demo-data.ts`). 데모 owner가 에이전트 셋(`release-notes`·`code-review`는 저장소 `sample-app`, `support-triage`는 저장소 없음)을 만들어 게시하고, owner와 member가 세션 일곱 개를 연다. owner의 세션은 쉬는 중(성과물 `out/release-notes.md` 하나), 진행 중, 권한 요청 대기, 종료가 하나씩이고, member의 세션은 질문 대기, 쉬는 중, 제목 없는 쉬는 중이다. owner의 진행 중·권한 요청 세션은 owner에게만 공유돼 있어 member 목록에는 다섯 개, owner 목록에는 일곱 개가 보인다. 모델은 fake가 대본대로 답하므로 세션 상세의 첫 메시지에 `GATE-SPEC` 대본이 그대로 보이고, 사용량은 fake 호출이 남긴 아주 작은 값이다. 시드는 세션을 하나씩 열고 원하는 상태가 될 때까지 기다리므로 몇 분 걸린다. 상태는 시드 직후의 모습이다. 진행 중 세션은 fake가 단계마다 답을 늦게 돌려줘서 약 1시간(worker의 turn 상한) 진행 중으로 남고, 질문·권한 요청은 답하지 않으면 30분 뒤 만료된다. 그 뒤 화면을 다시 채우려면 `scripts/local.sh reset --fake-model`로 새로 띄운다(데이터를 모두 지운다). 에이전트는 slug로, 세션은 제목으로(제목 없는 세션은 첫 메시지로) 찾아 이미 있으면 건너뛴다. 그래서 다시 돌려도 중복이 없고 기존 데이터를 지우거나 바꾸지 않는다. 에이전트의 월 예산만 다르다. 셋 모두 월 $100로 만들고, 이미 있는 에이전트는 예산을 정한 적이 없을 때만 같은 금액을 넣는다. 예산이 0이면 세션을 열 수 없기 때문이다. 시드는 끝날 때 자기가 연 로그인 세션을 로그아웃해서, 다시 돌려도 브라우저의 데모 로그인이 밀려나지 않는다. 앞선 시드가 세션을 만든 뒤 마무리 전에 실패했으면(owner만 공유, 성과물, 종료 중 하나가 빠짐) 다시 돌릴 때 `incomplete`를 출력하고 실패한다. 쉬는 중·답변 대기·진행 중은 시드 뒤에 저절로 바뀌므로 보지 않는다. 그 세션은 고치지 않으므로 `reset`으로 다시 띄운다. 내 계정 연결(Slack·GitHub)과 PR은 실제 provider가 필요해 만들지 않는다. 사용하는 연결(`fake-messages`)이 fake Messages API(`http://fake-messages:4010`)를 부르지 않으면 CLI가 exit 2로 거부하고 `local.sh`는 `local.sh: demo data not added`를 출력한 뒤 `up`을 마친다. 옵션 없는 `up`(실제 Claude)이 이 경우다. `LOCAL_DEMO_DATA=0`이면 계정만 만든다.
 
 로컬 스택은 머신마다 하나로 쓴다. project 이름 `werft`, 0장의 포트, worker label `werft.installation=local`이 기본값이다. `local.sh`는 이 값을 스스로 정하지 않고 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 compose가 해석한 그대로의 스택(`docker compose config`)을 따른다. `up`은 그 스택이 여는 포트를 점검하고 `docker compose port api 3000`이 알려 주는 주소의 `/readyz`를 기다린다. `down`은 떠 있는 스택의 egress proxy가 가진 installation id(컨테이너가 하나도 없으면 compose가 해석한 `EXECUTION_INSTALLATION_ID`)의 label이 붙은 worker 자원을 지운다. `up`과 `reset`은 환경 변수 `COMPOSE_FILE`의 파일들(없으면 `compose.yaml`) 위에 overlay를 얹는다. 옵션이 없으면 `infra/compose.real-model.yml`, `--fake-model`이면 `infra/compose.fake-model.yml`이다. 실제 모델 스택에서는 `local.sh`가 세션 비용 3 USD와 턴 시간 600초, 이 두 값을 데모 owner로 세션 규칙에 넣고 다시 읽어 맞는지 본다. 넣지 못하면 스택을 멈추고 `up`이 실패한다. 이 문서의 명령(`API=http://127.0.0.1:3000`, 3장의 `installation=local` label)은 기본값 기준이다. compose의 포트는 `infra/`에 고정돼 있어서, project만 바꾼 두 번째 스택은 `up`의 포트 점검에서 멈춘다. 다른 스택 옆에서 돌려야 하면 자기 project와 임시 포트로 뜨는 `tests/e2e/run.sh`를 쓴다(4장).
 
@@ -222,17 +222,19 @@ interrupt=$(post "/v1/sessions/$SID/interrupt" '{"target_turn_id":"3"}')
 echo "$interrupt" | jq .
 wait_for "/v1/sessions/$SID/turns/3" .status interrupted
 get "/v1/sessions/$SID/turns/3" | jq -e '.status == "interrupted"'
+wait_for "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" .status succeeded
 get "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" | jq '{status, result}'
 ```
 
-아직 시작하지 않은 turn은 409 `TURN_NOT_STARTED`, 이미 끝난 turn은 `no_op: true`인 성공 receipt다. 멈춘 turn은 `interrupted`, 세션은 `status: stopped`가 된다. worker는 남아 있어 다음 메시지를 그대로 받는다.
+아직 시작하지 않은 turn은 409 `TURN_NOT_STARTED`, 이미 끝난 turn은 `no_op: true`인 성공 receipt다. 멈춘 turn은 `interrupted`, 세션은 `status: idle`이 된다. 멈춘 사실은 그 turn의 `status`에 남으니, 멈췄는지는 세션이 아니라 turn이나 receipt로 본다. worker는 남아 있어 다음 메시지를 그대로 받는다.
 
 ### ⑦ pause
 
 pause·terminate·resume·recovery는 세션의 현재 `revision`을 `expected_revision`으로 보낸다(다르면 409 `REVISION_CONFLICT`).
 
 ```bash
-wait_for "/v1/sessions/$SID" .status stopped
+wait_for "/v1/sessions/$SID/turns/3" .status interrupted
+wait_for "/v1/sessions/$SID" .status idle
 post "/v1/sessions/$SID/pause" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state paused
 get "/v1/sessions/$SID" | jq '{status, admission_state, checkpoint_revision}'
@@ -260,24 +262,17 @@ sed -n 's/^data: *//p' /tmp/quickstart-events.txt |
 
 새 worker는 빈 HOME·workspace에서 마지막 checkpoint만으로 저장소와 Claude Code 세션을 복원한다. 마지막 줄은 turn 4의 이벤트에 turn 1이 쓴 `alpha`가 있는지 본다. turn 4의 `cat .kube/hello.txt`가 `alpha`를 돌려주면 workspace가 복원된 것이다.
 
-### ⑨ terminate → 복구 결정 → resume
+### ⑨ 실행 중 pause → resume, 그리고 terminate
 
-turn 5를 느리게 걸어 두고 실행 중에 terminate한다(⑥처럼 `running`까지만 기다린다). 결과를 알 수 없는 turn이 남으므로 세션은 복구 결정을 기다린다.
+나중에 이어 갈 생각이면 일하는 중이라도 pause를 쓴다. 돌던 turn 5가 끝난 뒤 멈추고, resume하면 같은 세션이 이어진다.
 
 ```bash
-post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q5","steps":[],"final":"never","finalDelayMs":300000}')" | jq .
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q5","steps":[],"final":"finished before the pause","finalDelayMs":8000}')" | jq .
 wait_for "/v1/sessions/$SID" .current_turn_id 5
 wait_for "/v1/sessions/$SID" .status running
-post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-get "/v1/sessions/$SID/turns/5" | jq -e '.status == "outcome_unknown"'
-
-decision=$(post "/v1/sessions/$SID/recovery-decisions" "$(jq -nc --argjson r "$(revision)" \
-  '{decision:"abandon", expected_revision:$r, reason:"slow call had no effect", target_turn_id:"5"}')")
-echo "$decision" | jq .
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-get "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" | jq .result
-get "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" | jq -e '.result.resumable == true'
+post "/v1/sessions/$SID/pause" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')" | jq .
+wait_for "/v1/sessions/$SID" .admission_state paused
+get "/v1/sessions/$SID/turns/5" | jq -e '.status == "completed"'
 
 post "/v1/sessions/$SID/resume" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state active
@@ -286,10 +281,24 @@ wait_for "/v1/sessions/$SID/turns/6" .status completed
 get "/v1/sessions/$SID/turns/6" | jq -e '.status == "completed"'
 ```
 
-- terminate는 대기 중인 입력을 취소하고 열린 권한 요청을 닫는다. 실행 중이던 turn은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`다. 멈추라는 요청 없이 실행이 사라져(worker 종료, lease 만료) turn이 `outcome_unknown`이 된 세션은 `status: failed`다. 이미 `recovery_required`인 세션을 terminate하면 복구 결정 `close`처럼 바로 `admission_state: closed`가 된다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`).
-- 복구 결정은 `abandon`(turn을 `cancelled`로), `confirm_completed`(checkpoint가 그 turn까지 덮을 때, `evidence_ref` 필수), `close`(세션을 끝냄, 되돌릴 수 없음), `start_fresh`(이전 engine 문맥을 모두 버리고 현재 pointer까지의 checkpoint를 retire하여 아무것도 복원하지 않는 새 Claude Code 세션에서 대기 중인 입력을 실행함), `retry_restore`(checkpoint 복원 실패의 원인을 고친 뒤 실패 횟수를 초기화하고 pointer를 유지해 다음 claim에서 같은 checkpoint를 다시 복원함) 중 하나다. 전체 절차는 [api-guide 7절](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/#7-outcome_unknownrecovery_required-복구-결정)을 본다. receipt `result.resumable`이 `true`면 resume할 수 있다.
-- idle 상태에서 terminate하면 복구 결정 없이 바로 `stopped`이고, 그대로 resume할 수 있다.
+세션을 끝낼 때는 terminate를 쓴다. 느린 turn 7을 걸어 두고 실행 중에 부르면 세션은 그 자리에서 `closed`가 되고 다시 이어 갈 수 없다.
 
+```bash
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q7","steps":[],"final":"never","finalDelayMs":300000}')" | jq .
+wait_for "/v1/sessions/$SID" .current_turn_id 7
+wait_for "/v1/sessions/$SID" .status running
+terminate=$(post "/v1/sessions/$SID/terminate" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r, reason:"quickstart"}')")
+echo "$terminate" | jq .
+get "/v1/sessions/$SID" | jq -e '.admission_state == "closed"'
+wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+get "/v1/sessions/$SID/turns/7" | jq -e '.status == "outcome_unknown"'
+code=$(curl -sS -o /tmp/quickstart-closed.json -w '%{http_code}' "$API/v1/sessions/$SID/messages" \
+  "${AUTH[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$(say 'after the end')")
+jq -e --arg code "$code" '$code == "409" and .error.code == "SESSION_CLOSED"' /tmp/quickstart-closed.json
+```
+
+- terminate는 대기 중인 입력을 취소하고 열린 권한 요청을 닫는다. receipt는 worker가 사라진 것을 확인한 뒤 `succeeded`가 되고, 돌던 turn은 `outcome_unknown`으로 남는다. 도구가 이미 바깥에 한 일은 되돌리지 않는다(`external_effects_reverted: false`). 차이는 [세션 닫기와 복구 결정](https://jeongjaesoon.github.io/werft/ko/sessions/close/)을 본다.
+- 끝내라는 요청 없이 결과를 알 수 없는 turn이 남거나 checkpoint를 복원하지 못하면 세션은 `recovery_required`가 되어 사람의 결정을 기다린다. 복구 결정은 `abandon`(turn을 `cancelled`로), `confirm_completed`(checkpoint가 그 turn까지 덮을 때, `evidence_ref` 필수), `close`(세션을 끝냄, 되돌릴 수 없음), `start_fresh`(이전 engine 문맥을 모두 버리고 현재 pointer까지의 checkpoint를 retire하여 아무것도 복원하지 않는 새 Claude Code 세션에서 대기 중인 입력을 실행함. 멈춘 요청은 다시 돌리지 않음), `retry_restore`(checkpoint 복원 실패의 원인을 고친 뒤 실패 횟수를 초기화하고 pointer를 유지해 다음 claim에서 같은 checkpoint를 다시 복원함) 중 하나다. 전체 절차는 [api-guide 7절](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/#7-outcome_unknownrecovery_required-복구-결정)을 본다. receipt `result.resumable`이 `true`면 resume할 수 있다.
 ### 로그 보기
 
 ```sh

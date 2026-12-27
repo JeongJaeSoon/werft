@@ -109,8 +109,8 @@ const inProvider = (node: ReactNode, locale: "ko" | "en" | "ja" = "ko") =>
       <WerftProvider
         client={client}
         locale={locale}
-        renderLink={({ id, children, ...rest }) => (
-          <a href={`/sessions/${id}`} {...rest}>
+        renderLink={({ to, id, children, ...rest }) => (
+          <a href={`/${to}/${id}`} {...rest}>
             {children}
           </a>
         )}
@@ -199,6 +199,31 @@ describe("the activity tab's record", () => {
     expect(rows[0]?.tag).toBe("세션");
     expect(rows[0]?.status).toBe("실패");
     expect(rows[1]?.under.startsWith("배포 지기 · ")).toBe(true);
+  });
+
+  test("files of an answer that did not reach Slack have a line of their own", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", {
+          unsent_files: [{ path: "out/a.csv", reason: "unchecked" }],
+        }),
+      ],
+      events: [
+        frame("e1", "2026-12-19T01:01:00.000Z", {
+          event: "assistant",
+          data: { type: "assistant", text: "만들었습니다" },
+        }),
+        frame("e2", "2026-12-19T01:02:00.000Z", {
+          event: "result",
+          data: { type: "result" },
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toEqual([
+      "Slack에 올리지 못한 파일",
+      "답함",
+      "세션 시작",
+    ]);
   });
 
   test("a run of tool calls counts its calls, one or many", () => {
@@ -295,6 +320,106 @@ describe("the activity tab's record", () => {
         });
         expect(rows.map((row) => row.what)).toContain(said[at] as string);
       }
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "mail: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했습니다",
+      "docs: 에이전트 계정으로 했습니다",
+    ],
+    [
+      "en",
+      "mail: your own account needs signing in to again, so this was done on the agent's account",
+      "docs: done on the agent's account",
+    ],
+    [
+      "ja",
+      "mail: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました",
+      "docs: エージェントのアカウントで行いました",
+    ],
+  ] as const)(
+    "%s: a turn says which server it called on another account than the person's own",
+    (locale, signIn, none) => {
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            own_accounts_unused: [
+              { server: "docs", reason: "not_connected", used: "agent" },
+              { server: "mail", reason: "sign_in_again", used: "agent" },
+            ],
+          }),
+        ],
+      });
+      const said = rows.map((row) => row.what);
+      expect(said).toContain(signIn);
+      expect(said).toContain(none);
+    },
+  );
+
+  test.each([
+    ["ko", "mail에 다시 로그인해야 합니다 · 내 계정 열기"],
+    ["en", "You need to sign in again to mail · Open my account"],
+    ["ja", "mailに再ログインが必要です · アカウントを開く"],
+  ] as const)(
+    "%s: a turn that had no account for a server links to where to sign in, and no other line does",
+    (locale, line) => {
+      const { view, rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            own_accounts_unused: [
+              { server: "docs", reason: "sign_in_again", used: "agent" },
+              { server: "mail", reason: "sign_in_again", used: "none" },
+            ],
+          }),
+        ],
+      });
+      expect(rows.map((row) => row.what)).toContain(line);
+      expect(
+        [...view.container.querySelectorAll("a")].map((link) =>
+          link.getAttribute("href"),
+        ),
+      ).toEqual(["/account/linked-accounts"]);
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "mail 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 한 번 더 부탁해 주세요 · 내 계정 열기",
+      "docs에서 이 계정으로는 할 수 없다고 했습니다. 에이전트 관리자에게 계정의 권한을 확인해 달라고 해 주세요",
+    ],
+    [
+      "en",
+      "mail couldn't be used because its connection has ended. Connect it again, then ask again · Open my account",
+      "docs said this account can't do that. Ask an agent admin to check the account's permissions",
+    ],
+    [
+      "ja",
+      "mailの連携が切れているため、使えませんでした。連携し直してから、もう一度依頼してください · アカウントを開く",
+      "docsから、このアカウントではできないと返答がありました。エージェント管理者に、アカウントの権限を確認するよう依頼してください",
+    ],
+  ] as const)(
+    "%s: a turn says which MCP server did not take its call, and links to what its reader can see to",
+    (locale, own, agents) => {
+      const { view, rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            mcp_refusals: [
+              { server: "mail", reason: "reconnect", account: "own" },
+              { server: "docs", reason: "forbidden", account: "agent" },
+            ],
+          }),
+        ],
+      });
+      const said = rows.map((row) => row.what);
+      expect(said).toContain(own);
+      expect(said).toContain(agents);
+      expect(view.container.querySelectorAll("a")).toHaveLength(1);
     },
   );
 

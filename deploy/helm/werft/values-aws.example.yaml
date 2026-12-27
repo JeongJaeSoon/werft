@@ -43,8 +43,8 @@ config:
 # it on only with a chart whose api Pod has the preStop sleep, as this one
 # does, because every scale-in takes an api Pod down); a
 # node drain takes one api and one proxy Pod at a time; both spread over zones
-# and nodes. 4 api Pods open up to 30 database connections more than 2: size
-# the database's max_connections with maxReplicas.
+# and nodes. 4 api Pods need a database that takes at least 132
+# connections (maxReplicas x 16 + 68).
 api:
   autoscaling:
     enabled: true

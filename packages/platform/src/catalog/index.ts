@@ -32,6 +32,7 @@ export {
   connectionNetworkOf,
   describeConfigError,
   GITHUB_API_BASE,
+  githubApiAddress,
   isRegisteredGitHubApp,
   type JudgeProvider,
   REMOVED_CREDENTIAL_FIELDS,

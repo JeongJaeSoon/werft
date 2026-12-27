@@ -42,12 +42,9 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 AGENT=$(scripts/local.sh demo-agent release-notes)
-# The receipt of a push request is read with a second key, not the key that opened the session.
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 AUTH=("${H[@]}")
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
@@ -108,8 +105,8 @@ curl -sS "$API/v1" "${H[@]}"
 | scope | できること |
 | --- | --- |
 | `sessions:read` | セッション・ターン・イベント・使用量・出力を読む |
-| `sessions:write` | セッションを作る、メッセージを送る、push を要求する |
-| `sessions:approve` | 権限リクエストと質問に答える（ログインした人のみ、[3 節](#3-pending-requests-で承認と質問に答える)） |
+| `sessions:write` | セッションを作る、メッセージを送る、PR の作成・コメント |
+| `sessions:approve` | PR の作成・コメント。この scope があってもキーでは権限リクエストと質問に答えられず、ログインした人だけが答えます（[3 節](#3-pending-requests-で承認と質問に答える)） |
 | `sessions:control` | interrupt、pause、resume、terminate、close |
 | `sessions:recover` | 復旧判断 |
 
@@ -148,7 +145,7 @@ SID=$(echo "$created" | jq -r .session_id)
 - `model` を入れると、エージェントのカードのモデルの代わりにそのモデルを使います。
 - 空いたワーカーがなければ、拒否せず `queued` で待ちます。
 - 別のワークスペースのエージェント、使えない非公開エージェント、まだ公開していないエージェントは、存在しないエージェントと同じく `404 NOT_FOUND` です。
-- 従来の `agent_release_id` もまだ受け付けます。このフィールドで作ったセッションの `201` 応答には `Deprecation: true` ヘッダーが付きます。今後なくなるフィールドなので、`agent_id` に移してください。両方を同時に送る、または両方とも省くと `400 BAD_REQUEST` です。公開前のプレビュー（`preview: true`）だけは、試す設定を `agent_release_id` で指定します。
+- 公開前のプレビュー（`preview: true`）だけは、`agent_id` の代わりに、試す設定の ID を `settings_id` で送ります。両方を同時に送る、または両方とも省くと `400 BAD_REQUEST` です。
 
 よくあるエラー:
 
@@ -304,7 +301,7 @@ OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSessi
 | `interrupt` | 実行中のターンを一つ切る | `target_turn_id` |
 | `pause` | セッションを止める。メッセージは受け付けない | `expected_revision` |
 | `resume` | 止めたセッションを再び動かす | `expected_revision` |
-| `terminate` | 実行をすぐに落とす | `expected_revision` |
+| `terminate` | 実行をすぐに落とし、セッションを閉じる。続きはできない | `expected_revision` |
 
 `expected_revision` には `GET /v1/sessions/{id}` の `revision` を入れます。
 
@@ -336,16 +333,20 @@ resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
+doomed=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
-DOOMED_TURN=$(echo "$doomed" | jq -r .turn_id)
-wait_for "/v1/sessions/$SID/turns/$DOOMED_TURN" .status running
-terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
+DOOMED=$(echo "$doomed" | jq -r .session_id)
+wait_for "/v1/sessions/$DOOMED/turns/1" .status running
+terminate=$(curl -sS "$API/v1/sessions/$DOOMED/terminate" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
+  --data "$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq .revision)" \
+    '{expected_revision:$revision, reason:"api guide"}')")
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
+curl -sS "$API/v1/sessions/$DOOMED" "${AUTH[@]}" | jq -e '.admission_state == "closed"'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
+curl -sS "$API/v1/sessions/$DOOMED/turns/1" "${AUTH[@]}" | jq -e '.status == "outcome_unknown"'
 ```
 */}
 
@@ -372,7 +373,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | 使うとき | 仕事を終えたセッションを閉じる | 止めるべき実行をすぐに落とす | 復旧できないセッションを終える |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 実行中のターン | 最後まで動いて保存される | すぐに終わる（`outcome_unknown` になりうる） | すでに止まったセッションに使う |
-| 結果の状態 | `closing` → `closed` | `stopping` → `stopped` | `closed` |
+| 結果の状態 | `closing` → `closed` | 要求と同時に `closed` | `closed` |
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -410,19 +411,19 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 - 閉じたセッションは開き直せません。その後のメッセージと制御は `409 SESSION_CLOSED` です。
 - 答えを待つ権限リクエストや質問があると、`close` は答えが来るまで待ちます。
-- 結果を push するには、`close` の receipt が `succeeded` になった後に要求します（[10 節](#10-セッション結果の-push-を要求する)）。
+- 結果を push するには、閉じる前にエージェントに頼みます（[10 節](#10-セッションが-push-したものと-pr)）。push はターンが動いている間だけ送られます。
 
 ## 7. outcome_unknown と RECOVERY_REQUIRED の復旧判断
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になり、そのターンは `outcome_unknown` になります。人が確かめてから、どう続けるかを決めます。
+ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になります。セッション詳細に `continues_from_save` があれば、人が送った次のメッセージ（Web、Slack、個人キー）で最後の checkpoint から続けます（[途切れた後に続ける](/sessions/lifecycle#turn-states)）。エージェントキーを使うか、この値が `null` なら、人が確かめてから、どう続けるかを決めます。
 
 | `decision` | 使うとき |
 | --- | --- |
 | `abandon` | そのターンを捨てて続ける |
 | `confirm_completed` | そのターンが最後までやったと確かめた（`evidence_ref` が必要） |
-| `start_fresh` | 前の文脈を捨てて新しく始める |
+| `start_fresh` | 前の文脈を捨てて新しく始める。止まったリクエストはやり直さないので、メッセージで送り直す |
 | `retry_restore` | 保存した状態を読み込み直す |
 | `close` | セッションを終える |
 
@@ -430,26 +431,6 @@ OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRec
 curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
 ```
-
-{/*
-```bash
-wait_for "/v1/sessions/$SID" .admission_state recovery_required
-curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
-  | jq -e '.status == "outcome_unknown"'
-decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
-    '{decision:"abandon", expected_revision:$revision, reason:"fake call had no external effect", target_turn_id:$turn}')")
-wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
-curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
-  | jq -e '.result.resumable == true'
-recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
-wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
-wait_for "/v1/sessions/$SID" .admission_state active
-```
-*/}
 
 receipt の `result.resumable` が `true` なら、`resume` でセッションを再び動かします。
 
@@ -510,42 +491,22 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 - 同じキーで別の本文を送ると `409 IDEMPOTENCY_CONFLICT` です。新しい仕事には新しいキーを使います。
 - `429` と `503` には `Retry-After` ヘッダーが付きます。その秒数だけ待ってから、同じキーと本文で送り直します。
 
-## 10. セッション結果の push を要求する
+## 10. セッションが push したものと PR
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
+OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-セッションが作ったコミットを、GitHub リポジトリの `agent/<session-id>` ブランチへ送ります。
+push は、エージェントがセッションの中で `git push` して行います。API では、何を push したかを読み、push したブランチから PR を開きます。
 
-```sh
-curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
-```
-
-{/*
 ```bash
-push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
-  -H "Idempotency-Key: $(uuidgen)" --data '{}')
-echo "$push_request" | jq -e --arg branch "agent/$SID" \
-  '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
-PUSH_ID=$(echo "$push_request" | jq -r .id)
-curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
-  | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-for _ in $(seq 1 30); do
-  pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
-  echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
-  sleep 1
-done
-curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
+curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'
+curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 ```
-*/}
 
-- 空の本文 `{}` は最新の保存状態を送ります。
-- エージェントの push ポリシーが `allow` なら、すぐに承認されます。`deny` なら `403 FORBIDDEN` です。
-- 応答の `id` で `GET …/push-requests/{id}` を読み、`state` が `pushed` か `failed` になったかを見ます。
-- `409 PUSH_REQUEST_OPEN`: 同じブランチへのリクエストがすでに開いています。
-- `409 PUSH_SOURCE_MISSING`: セッションにリポジトリがありません。
+- push させるには、メッセージでエージェントに頼みます。
+- PR は `POST …/pull-requests` に `{"head": "<ブランチ>", "title": "…"}` を送って開きます。
+- `409 PUSH_NOT_PUSHED`: このセッションがそのブランチを push した記録がありません。
 
-拒否の理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
+push が拒否される理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
 
 ## 11. セッションの出力を一覧してダウンロードする
 

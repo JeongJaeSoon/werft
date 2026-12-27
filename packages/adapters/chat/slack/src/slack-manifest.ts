@@ -1,15 +1,18 @@
 import {
+  DEFAULT_USER_LOCALE,
+  SLACK_FEATURES,
+  SLACK_SYSTEM_BOT_SCOPES,
   type SlackAppGrant,
   type SlackAppPermissions,
   slackAppCan,
   slackAppPermissions,
   slackPermissionsOf,
+  type UserLocale,
 } from "@werft-ai/contracts";
+import type { StarterQuestion } from "@werft-ai/platform";
 import { z } from "zod";
-import {
-  CODE_CHANNEL_SCOPE,
-  isCodeChannelTrial,
-} from "./slack-code-channel-trial.ts";
+import { slackAskMenuItems } from "./slack-ask-menu.ts";
+import { slackNameWithin } from "./slack-sender-name.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -23,24 +26,32 @@ export const AGENT_DESCRIPTION_FALLBACK = "Werft 에이전트";
 export const SLACK_AUTHORIZE_URL = "https://slack.com/oauth/v2/authorize";
 
 export type AgentAppManifestInput = {
-  /** Whose app it is, for what one agent's app alone asks. */
-  agentId?: string | null;
   /** The agent's name, shown as the app's. */
   name: string;
   /** The agent's slug: a bot display name allows only a-z, 0-9, `-_.`. */
   botName: string;
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
+  /** What a new direct message offers to ask; Slack shows four at most. */
+  questions?: readonly StarterQuestion[] | null | undefined;
   redirectUrl: string;
+  /** What the app's menu items are named in: Slack takes one name for each. */
+  language?: UserLocale | null | undefined;
   /**
    * The events route for this agent; its interactions route sits beside
    * it. Absent at creation: Slack checks the
    * URL with a challenge signed by a secret the app does not have yet, so
-   * Finalize adds it once the route can answer.
+   * Finalize adds it once the route can answer, and with it the menu items:
+   * Slack refuses `shortcuts` from an app without interactivity.
    */
   eventsUrl?: string | undefined;
   /** What the app is asked to hold; absent, what a new app is. */
   permissions?: SlackAppPermissions;
+  /**
+   * Whether the app shows Slack's Tasks tab, as `slackTasksTab` reads it off
+   * the app: a manifest without it turns the tab back on.
+   */
+  tasksTab?: boolean | undefined;
 };
 
 export function slackInteractionsUrlOf(eventsUrl: string): string {
@@ -54,6 +65,9 @@ export function slackInteractionsUrlOf(eventsUrl: string): string {
 const clip = (value: string, max: number) =>
   [...value].length > max ? [...value].slice(0, max).join("") : value;
 
+const asksCodeChannels = (botScopes: readonly string[]) =>
+  slackAppCan({ botScopes }, SLACK_FEATURES.code_channels);
+
 /**
  * Always the whole manifest: `apps.manifest.update` replaces the document,
  * so the update Finalize sends must carry everything creation did. The
@@ -61,8 +75,11 @@ const clip = (value: string, max: number) =>
  */
 export function buildAgentAppManifest(input: AgentAppManifestInput) {
   const name = clip(input.name.trim(), APP_NAME_MAX);
-  const { botScopes, botEvents } =
-    input.permissions ?? askedOfSlackApp({ agentId: input.agentId });
+  const { botScopes, botEvents } = input.permissions ?? slackAppPermissions({});
+  const shortcuts =
+    input.eventsUrl === undefined
+      ? undefined
+      : slackAskMenuItems(botScopes, input.language ?? DEFAULT_USER_LOCALE);
   return {
     display_information: { name },
     features: {
@@ -70,6 +87,9 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
         home_tab_enabled: true,
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: false,
+        ...(input.tasksTab === undefined
+          ? {}
+          : { agent_tasks_enabled: input.tasksTab }),
       },
       bot_user: {
         display_name: clip(input.botName, BOT_NAME_MAX),
@@ -80,10 +100,17 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           input.description.trim() || AGENT_DESCRIPTION_FALLBACK,
           AGENT_DESCRIPTION_MAX,
         ),
+        ...(input.questions?.length
+          ? {
+              suggested_prompts: input.questions.map(({ title, message }) => ({
+                title,
+                message,
+              })),
+            }
+          : {}),
       },
-      // Only beside its scope, which a send no person approved does not add.
-      ...(isCodeChannelTrial(input.agentId) &&
-      botScopes.includes(CODE_CHANNEL_SCOPE)
+      ...(shortcuts === undefined ? {} : { shortcuts }),
+      ...(asksCodeChannels(botScopes)
         ? { code_channels: { enabled: true } }
         : {}),
     },
@@ -113,6 +140,7 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
 
 // Only what the comparison reads; Slack's manifest says much more.
 const exportedManifestSchema = z.object({
+  features: z.unknown(),
   oauth_config: z
     .object({
       scopes: z
@@ -134,9 +162,10 @@ const exportedManifestSchema = z.object({
 
 /**
  * How an exported agent app manifest differs from what the app may be sent
- * without a person. `events`: an event of a feature the app already holds is
- * missing, or one no feature listens to is left over; `send` corrects the
- * events and keeps the scopes as Slack has them, so no new install is needed.
+ * without a person. `settings`: an event of a feature the app already holds is
+ * missing, one no feature listens to is left over, or something `build` puts
+ * under `features` is not there as it says; `send` corrects them and keeps the
+ * scopes as Slack has them, so no new install is needed.
  * `scopes`: a scope the app needs is not in the manifest, which only a
  * person's approval sends, or the app has user scopes an agent app never asks
  * for. `unsubscribed`: no event subscription yet, which Finalize adds.
@@ -144,11 +173,26 @@ const exportedManifestSchema = z.object({
  */
 export type AgentManifestDrift =
   | { state: "current" | "scopes" | "unsubscribed" | "unreadable" }
-  | { state: "events"; send: SlackAppPermissions };
+  | { state: "settings"; send: SlackAppPermissions };
 
+/** Whether `theirs` says all `ours` does; Slack adds fields of its own. */
+function saysAll(theirs: unknown, ours: unknown): boolean {
+  if (typeof ours !== "object" || ours === null) return theirs === ours;
+  if (typeof theirs !== "object" || theirs === null) return false;
+  if (Array.isArray(ours) && ours.length !== (theirs as unknown[]).length)
+    return false;
+  return Object.entries(ours).every(([key, value]) =>
+    saysAll((theirs as Record<string, unknown>)[key], value),
+  );
+}
+
+/** `build` makes the manifest this build would send with those permissions. */
 export function agentManifestDrift(
   exported: unknown,
-  app: SlackAppGrant = {},
+  app: SlackAppGrant,
+  build: (
+    permissions: SlackAppPermissions,
+  ) => Pick<ReturnType<typeof buildAgentAppManifest>, "features">,
 ): AgentManifestDrift {
   const parsed = exportedManifestSchema.safeParse(exported);
   if (!parsed.success) return { state: "unreadable" };
@@ -166,15 +210,14 @@ export function agentManifestDrift(
   const wanted = slackPermissionsOf((feature) =>
     slackAppCan({ botScopes: held }, feature),
   ).botEvents;
+  const kept = subscribed.filter((event) => known.has(event));
+  const send = { botScopes, botEvents: [...new Set([...wanted, ...kept])] };
   if (
     wanted.some((event) => !subscribed.includes(event)) ||
-    subscribed.some((event) => !known.has(event))
+    kept.length < subscribed.length ||
+    !saysAll(parsed.data.features, build(send).features)
   ) {
-    const kept = subscribed.filter((event) => known.has(event));
-    return {
-      state: "events",
-      send: { botScopes, botEvents: [...new Set([...wanted, ...kept])] },
-    };
+    return { state: "settings", send };
   }
   return {
     state: slackAppPermissions(app).botScopes.every((scope) =>
@@ -186,20 +229,31 @@ export function agentManifestDrift(
 }
 
 /**
- * What Slack is asked to let the app hold: what its features need, and for the
- * code channel trial's one agent that scope too. No feature needs the trial's
- * scope, so an app without it waits for no approval.
+ * What an exported manifest already asks and listens to, to send it back with
+ * other words and nothing for a person to approve. Null for one no manifest
+ * of this build replaces unasked: unreadable, with no events yet, or with
+ * user scopes.
  */
-export function askedOfSlackApp(
-  app: SlackAppGrant & { readonly agentId?: string | null | undefined },
-): SlackAppPermissions {
-  const { botScopes, botEvents } = slackAppPermissions(app);
-  return {
-    botScopes: isCodeChannelTrial(app.agentId)
-      ? [...botScopes, CODE_CHANNEL_SCOPE]
-      : botScopes,
-    botEvents,
-  };
+export function slackPermissionsHeld(
+  exported: unknown,
+): SlackAppPermissions | null {
+  const { data } = exportedManifestSchema.safeParse(exported);
+  const scopes = data?.oauth_config?.scopes;
+  const botEvents = data?.settings?.event_subscriptions?.bot_events;
+  if (scopes?.bot === undefined || botEvents === undefined) return null;
+  return scopes.user?.length ? null : { botScopes: scopes.bot, botEvents };
+}
+
+const tasksTabSchema = z.object({
+  features: z.object({
+    app_home: z.object({ agent_tasks_enabled: z.boolean() }),
+  }),
+});
+
+/** What an exported manifest sets for Slack's Tasks tab; undefined if nothing. */
+export function slackTasksTab(exported: unknown): boolean | undefined {
+  return tasksTabSchema.safeParse(exported).data?.features.app_home
+    .agent_tasks_enabled;
 }
 
 /** The console page Slack sends the installer back to. */
@@ -222,11 +276,11 @@ export function slackAuthorizeUrl(input: {
   redirectUrl: string;
   state?: string;
   /** The app to approve, for what it is asked to hold; absent, a new one. */
-  app?: Parameters<typeof askedOfSlackApp>[0];
+  app?: SlackAppGrant;
 }): string {
   const params = new URLSearchParams({
     client_id: input.clientId,
-    scope: askedOfSlackApp(input.app ?? {}).botScopes.join(","),
+    scope: slackAppPermissions(input.app ?? {}).botScopes.join(","),
     redirect_uri: input.redirectUrl,
   });
   if (input.state !== undefined) params.set("state", input.state);
@@ -238,26 +292,49 @@ export const SLACK_LINK_USER_SCOPES = ["openid", "profile"] as const;
 
 /** The link app's words in Slack, kept together for copy review. */
 export const LINK_APP_COPY = {
-  nameSuffix: " 계정 연결",
-  description: "Werft 콘솔에서 Slack 계정을 연결합니다.",
+  namePrefix: "Werft · ",
+  description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
 } as const;
 
 /**
- * The workspace's account-linking app: Sign in with Slack only, so no bot,
- * no bot scopes and no events. The workspace's name is cut, not the
- * suffix, to fit Slack's limit.
+ * The workspace's own app: people link their accounts through it, and once an
+ * admin installs it, it sends them notices. It writes and reads nothing, so
+ * it has no events and its message box in Slack is closed. The workspace's
+ * name is cut to fit Slack's limit; the bot's name, which takes no other
+ * letters, has the workspace's address instead.
  */
 export function buildLinkAppManifest(input: {
   workspaceName: string;
+  workspaceSlug: string;
   redirectUrl: string;
 }) {
-  const suffix = LINK_APP_COPY.nameSuffix;
-  const name = `${clip(input.workspaceName.trim(), APP_NAME_MAX - [...suffix].length).trim()}${suffix}`;
+  const prefix = LINK_APP_COPY.namePrefix;
   return {
-    display_information: { name, description: LINK_APP_COPY.description },
+    display_information: {
+      name: `${prefix}${slackNameWithin(input.workspaceName, APP_NAME_MAX - [...prefix].length)}`,
+      description: LINK_APP_COPY.description,
+    },
+    features: {
+      app_home: {
+        home_tab_enabled: false,
+        // The tab shows the notices; read-only closes its message box.
+        messages_tab_enabled: true,
+        messages_tab_read_only_enabled: true,
+      },
+      bot_user: {
+        display_name: clip(`Werft (${input.workspaceSlug})`, BOT_NAME_MAX),
+        always_online: false,
+      },
+    },
     oauth_config: {
-      redirect_urls: [input.redirectUrl],
-      scopes: { user: [...SLACK_LINK_USER_SCOPES] },
+      redirect_urls: [
+        input.redirectUrl,
+        slackSystemInstallRedirectUrl(input.redirectUrl),
+      ],
+      scopes: {
+        user: [...SLACK_LINK_USER_SCOPES],
+        bot: [...SLACK_SYSTEM_BOT_SCOPES],
+      },
     },
     settings: {
       org_deploy_enabled: false,
@@ -270,4 +347,30 @@ export function buildLinkAppManifest(input: {
 /** The console page Sign in with Slack returns to. */
 export function slackLinkRedirectUrl(consoleOrigin: string): string {
   return new URL("/settings/linked-accounts/slack", consoleOrigin).toString();
+}
+
+/**
+ * The console page Slack returns to once an admin approved installing the
+ * workspace's own app, on the origin its accounts link at.
+ */
+export function slackSystemInstallRedirectUrl(linkRedirectUrl: string): string {
+  return new URL(
+    "/settings/workspace/integrations/slack/callback",
+    linkRedirectUrl,
+  ).toString();
+}
+
+/** Where a workspace admin approves installing the workspace's own app. */
+export function slackSystemAuthorizeUrl(input: {
+  clientId: string;
+  redirectUrl: string;
+  state: string;
+}): string {
+  const params = new URLSearchParams({
+    client_id: input.clientId,
+    scope: SLACK_SYSTEM_BOT_SCOPES.join(","),
+    redirect_uri: input.redirectUrl,
+    state: input.state,
+  });
+  return `${SLACK_AUTHORIZE_URL}?${params.toString()}`;
 }

@@ -80,12 +80,12 @@ describe("session contracts", () => {
   test("accepts the api.md create example and rejects the legacy shape", () => {
     expect(
       createSessionRequestSchema.safeParse({
-        agent_release_id: `sha256:${"a".repeat(64)}`,
+        agent_id: crypto.randomUUID(),
         repository_id: "sample-app",
         message: "Inspect the failing unit test and propose a fix.",
       }).success,
     ).toBe(true);
-    // A session always runs an agent release.
+    // A session always runs an agent.
     expect(
       createSessionRequestSchema.safeParse({
         repository_id: "sample-app",
@@ -499,7 +499,7 @@ describe("answers, pending requests and control", () => {
     ).toBe(false);
   });
 
-  test("a context gap is visible on the detail, and start_fresh may name the unknown turn it runs again", () => {
+  test("a context gap is visible on the detail, and start_fresh may name the unknown turn it leaves behind", () => {
     // a session held back because no checkpoint covers the turns
     // that ran says which ones, and a reset stays visible afterwards.
     const base = {
@@ -582,7 +582,7 @@ describe("answers, pending requests and control", () => {
         decision: "start_fresh",
       }).success,
     ).toBe(true);
-    // A turn of unknown outcome it runs again, on a session with no
+    // A turn of unknown outcome it leaves behind, on a session with no
     // committed checkpoint.
     expect(
       recoveryDecisionRequestSchema.safeParse({

@@ -7,7 +7,6 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// By name: db:restack renumbers the migration and not this file.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_launch_plans"),

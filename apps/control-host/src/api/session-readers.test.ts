@@ -340,5 +340,5 @@ test("an admin finds a private session no person started, which they do not see,
     .items as ListAdminSessionsResponse["items"];
   expect(
     after.find((item) => item.session_id === unstarted)?.admission_state,
-  ).toBe("stopped");
+  ).toBe("closed");
 });

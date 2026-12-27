@@ -97,6 +97,7 @@ function store(
 ): LinkedAccountStore {
   return {
     installedSlackTeams: async () => [TEAM],
+    noticeSlackTeam: async () => null,
     link: async () => ({
       outcome: "linked",
       account: record,

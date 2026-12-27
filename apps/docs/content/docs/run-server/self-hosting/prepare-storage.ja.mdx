@@ -170,12 +170,12 @@ P="quota-probe-$(date +%s)-$$"; docker volume create --driver local --opt size=6
 - **`already exists` 拒否（`prepare-xfs.sh`）**: 前回残った `/var/lib/docker.xfs.img`・`/var/lib/docker.old`・`/etc/fstab.before-prepare-xfs` を確認します。`/var/lib/docker.old` は原本のため削除せず先に復元し、原本へ戻し終えた後にのみ `sudo rm -f /var/lib/docker.xfs.img /etc/fstab.before-prepare-xfs` で片付けます。
 - **`the trial XFS loop mount` 拒否**: ホストが loop デバイスまたは XFS `prjquota` に非対応です。別サーバーを使うか専用 XFS ディスクを接続します。
 - **終了コード 4（`prepare-xfs.sh`）**: Docker は停止状態のまま残ります。空の data-root で起動せず、出力された状態に従い下の巻き戻しを先に終えます。
-- **既定 retention・暗号化・allowlist エラー**: 既定 retention は scratch 削除と GC を妨げ、暗号化（`AES256`）・versioning・Object Lock のいずれかが欠けると API が起動を拒否します。allowlist endpoint が合わないと worker が checkpoint を保存できません。
+- **既定 retention・暗号化エラー**: 既定 retention は scratch 削除と GC を妨げ、暗号化（`AES256`）・versioning・Object Lock のいずれかが欠けると API が起動を拒否します。
 
 ## 元に戻す [#되돌리기]
 
 - **XFS**: 新しい XFS 上で作成したデータは `/var/lib/docker.old` にないため必要なら先にバックアップします。Docker と socket を止め、新しい XFS を unmount して `/etc/fstab` を `/etc/fstab.before-prepare-xfs` から復元し、`sudo systemctl daemon-reload` を実行します。元のディレクトリがあったサーバーでは空の mount ポイントを `sudo rmdir /var/lib/docker` で消し、`sudo mv /var/lib/docker.old /var/lib/docker` で戻してから Docker を起動します。
-- **チェックポイントバケット**: 既存の本番 bucket を削除したり hold を一括解除したりしないでください。新規作成した空の試用 bucket のみ、object version と delete marker がないことを確認して削除します。保存データがある場合は先に [バックアップと復元](/run-server/self-hosting/backup-and-restore) を行います。
+- **チェックポイントバケット**: 既存の本番 bucket を削除したり hold を一括解除したりしないでください。新規作成した空の試用 bucket のみ、object version と delete marker がないことを確認して削除します。保存データがある場合は先に [バックアップと復元](/run-server/self-hosting/backup-and-restore) を行います。単一サーバー設置をなくすときにその object を削除するには、[`reset` の後に残るものを削除する](/run-server/self-hosting/stop-and-remove#after-reset)に従います。
 
 ## 次に読む [#다음에-읽을-곳]
 

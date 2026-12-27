@@ -477,7 +477,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         body: "It is green.",
         reason: "asked",
       });
-    const script = [reply(), textReply("done"), reply(), textReply("done")];
+    const script = [reply(), reply()];
     const s = await stack(() => script.shift() ?? textReply("spent"));
     const resultOf = (tool: unknown) =>
       JSON.stringify({
@@ -503,7 +503,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     const asked = "what is the status?";
     const decided = {
       outcome: "completed",
-      text: "done",
+      text: "",
       decision: { tool: "reply", body: "It is green.", reason: "asked" },
     };
 
@@ -525,8 +525,8 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       ),
     ).toEqual(decided);
 
-    // Each turn: the call that decided, then the one that ended it.
-    expect(s.provider.requests).toHaveLength(4);
+    // Each turn: the one call that decided.
+    expect(s.provider.requests).toHaveLength(2);
     expect(inputOf(s.provider.requests[0] as never)).toEqual([
       { type: "text", text: asked },
     ]);
@@ -535,7 +535,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       source: { type: "text", media_type: "text/plain", data: resultOf(tool) },
       title: `${tool} — read again 00:00 UTC`,
     });
-    expect(inputOf(s.provider.requests[2] as never)).toEqual([
+    expect(inputOf(s.provider.requests[1] as never)).toEqual([
       { type: "text", text: asked },
       document("read_thread"),
       document("read_turns"),
@@ -622,7 +622,6 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         { body: "Ask the deploy owner.", reason: "asked who owns it" },
         "toolu_reply",
       ),
-      textReply("taken"),
       toolReply(
         "mcp__conversation__spawn_task",
         { spec: "deploy it", reason: "wants it done" },
@@ -641,7 +640,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     );
     expect(person).toEqual({
       outcome: "completed",
-      text: "taken",
+      text: "",
       decision: {
         tool: "reply",
         body: "Ask the deploy owner.",
@@ -667,6 +666,38 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(offered).not.toContain("mcp__conversation__route_to_task");
   }, 120_000);
 
+  test("a decision the control host refuses leaves the engine going, and the model decides again; one it accepts ends the turn on that call, and the session's next turn goes on from it", async () => {
+    const reply = (body: string) =>
+      toolReply("mcp__conversation__reply", { body, reason: "asked" });
+    const script = [reply("one"), reply("two"), reply("three")];
+    const s = await stack(() => script.shift() ?? textReply("spent"));
+    s.tools.decide = ({ tool, ...decision }) =>
+      tool === "reply" && "body" in decision && decision.body === "one"
+        ? { outcome: "refused", reason: "not_channel_member" }
+        : { outcome: "accepted" };
+    const topic = crypto.randomUUID();
+    const decided = (body: string) => ({
+      outcome: "completed",
+      text: "",
+      decision: { tool: "reply", body, reason: "asked" },
+    });
+
+    expect(await s.runner.run(s.turn(topic, "first?"), s.live)).toEqual(
+      decided("two") as never,
+    );
+    expect(s.provider.requests).toHaveLength(2);
+    expect(
+      await s.runner.run(
+        { ...s.turn(topic, "and then?"), topic_session: "keep" },
+        s.live,
+      ),
+    ).toEqual(decided("three") as never);
+    expect(s.provider.requests).toHaveLength(3);
+    const last = s.provider.requests.at(-1) as never;
+    expect(requestText(last)).toContain('"body":"two"');
+    expect(userTexts(last).at(-1)).toContain("and then?");
+  }, 120_000);
+
   test("the engine is told each turn ends with a decision; a turn that ends in text alone is asked once more, may then call a decision tool and nothing else, and its reply is the turn's", async () => {
     const script = [
       textReply("It is green."),
@@ -676,7 +707,6 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
         { body: "It is green.", reason: "asked about the build" },
         "toolu_asked_reply",
       ),
-      textReply("sent"),
     ];
     const s = await stack(() => script.shift() ?? textReply("spent"));
 
@@ -684,14 +714,14 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       await s.runner.run(s.turn(crypto.randomUUID(), "is it green?"), s.live),
     ).toEqual({
       outcome: "completed",
-      text: "It is green.sent",
+      text: "It is green.",
       decision: {
         tool: "reply",
         body: "It is green.",
         reason: "asked about the build",
       },
     });
-    expect(s.provider.requests).toHaveLength(4);
+    expect(s.provider.requests).toHaveLength(3);
     expect(requestText(s.provider.requests[0] as never)).toContain(
       CONVERSATION_TURN_INSTRUCTIONS,
     );

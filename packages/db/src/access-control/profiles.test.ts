@@ -91,6 +91,7 @@ async function unlink({ userId, workspaceId }: Person, loginMethodId: string) {
     userId,
     tokenHash: randomBytes(32),
     expiresAt: new Date(Date.now() + 60_000),
+    loginMethodId,
   });
   return methods.unlink({
     loginMethodId,
@@ -412,9 +413,9 @@ describe("unlinking the account that gave the photo", () => {
     const person = await newPerson("Kim");
     const { id, source } = await linked(person);
     await profiles.syncPhoto(source, photo());
-    expect((await methods.list(person.userId)).methods).toContainEqual(
-      expect.objectContaining({ id, photoSource: true }),
-    );
+    expect(
+      (await methods.list(person.userId, randomUUID())).methods,
+    ).toContainEqual(expect.objectContaining({ id, photoSource: true }));
     expect(await unlink(person, id)).toMatchObject({ outcome: "unlinked" });
     expect(await profiles.photoVersion(person.userId)).toBeNull();
     expect(await nameOf(person)).toBe("Kim");
@@ -435,9 +436,9 @@ describe("unlinking the account that gave the photo", () => {
   test("a person without a photo unlinks as before", async () => {
     const person = await newPerson();
     const { id } = await linked(person);
-    expect((await methods.list(person.userId)).methods).toContainEqual(
-      expect.objectContaining({ id, photoSource: false }),
-    );
+    expect(
+      (await methods.list(person.userId, randomUUID())).methods,
+    ).toContainEqual(expect.objectContaining({ id, photoSource: false }));
     expect(await unlink(person, id)).toMatchObject({ outcome: "unlinked" });
   });
 
@@ -446,7 +447,7 @@ describe("unlinking the account that gave the photo", () => {
     const giver = await linked(person);
     const other = await linked(person, OTHER_ISSUER);
     await profiles.syncPhoto(giver.source, photo());
-    expect((await methods.list(person.userId)).methods).toEqual(
+    expect((await methods.list(person.userId, randomUUID())).methods).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: giver.id, photoSource: true }),
         expect.objectContaining({ id: other.id, photoSource: false }),

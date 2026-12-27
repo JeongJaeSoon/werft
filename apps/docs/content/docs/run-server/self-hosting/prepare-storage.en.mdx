@@ -170,12 +170,12 @@ On a single server, `TEST_OPS_OBJECT_STORE=s3` preflight in [Single-server step 
 - **`already exists` rejection (`prepare-xfs.sh`)**: Inspect leftover `/var/lib/docker.xfs.img`, `/var/lib/docker.old`, or `/etc/fstab.before-prepare-xfs`. Never delete `/var/lib/docker.old` before restoring it; remove leftover files with `sudo rm -f /var/lib/docker.xfs.img /etc/fstab.before-prepare-xfs` only after `/var/lib/docker` is back on the original directory.
 - **`the trial XFS loop mount` rejection**: The host lacks loop device or XFS `prjquota` support. Use another host or attach a dedicated XFS disk.
 - **Exit code 4 (`prepare-xfs.sh`)**: Docker is left stopped so it does not start on an empty data-root. Follow the rollback steps below before starting Docker.
-- **Default retention, encryption, or allowlist errors**: Default retention blocks scratch deletion and GC; missing `AES256`, versioning, or Object Lock makes the API refuse to boot; a wrong allowlist endpoint blocks worker checkpoint uploads.
+- **Default retention or encryption errors**: Default retention blocks scratch deletion and GC; missing `AES256`, versioning, or Object Lock makes the API refuse to boot.
 
 ## Roll back [#되돌리기]
 
 - **XFS**: Containers and volumes created on the new XFS are not in `/var/lib/docker.old`, so back them up first if needed. Stop Docker and its socket, unmount the XFS image, restore `/etc/fstab` from `/etc/fstab.before-prepare-xfs`, and run `sudo systemctl daemon-reload`. On a host that had an original data directory, remove the empty mount point with `sudo rmdir /var/lib/docker`, move it back with `sudo mv /var/lib/docker.old /var/lib/docker`, and start Docker.
-- **Checkpoint bucket**: Never delete an existing production bucket or bulk-clear legal holds. Remove only a newly created empty test bucket after verifying no object versions or delete markers remain. If data exists, run [Backup and restore](/run-server/self-hosting/backup-and-restore) first.
+- **Checkpoint bucket**: Never delete an existing production bucket or bulk-clear legal holds. Remove only a newly created empty test bucket after verifying no object versions or delete markers remain. If data exists, run [Backup and restore](/run-server/self-hosting/backup-and-restore) first. To delete the objects of a single-server installation you are removing, follow [Delete what `reset` leaves behind](/run-server/self-hosting/stop-and-remove#after-reset).
 
 ## Next steps [#다음에-읽을-곳]
 

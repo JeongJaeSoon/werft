@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { isApiError } from "@werft-ai/client";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentSessionsQuery } from "@werft-ai/core";
+import { agentSessionsQuery, usageAgentCostsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   costWithUnknownPrice,
@@ -40,6 +40,7 @@ import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
+import { lookedUpText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useSessionRowStatus } from "../session-overview.tsx";
@@ -56,6 +57,7 @@ import {
   useSlackBindings,
   useSlackChannelNames,
 } from "./slack/queries.ts";
+import { agentUsageQuery } from "./usable-by.tsx";
 
 export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
   const { agent } = detail;
@@ -121,17 +123,22 @@ function Figures({ agentId }: { readonly agentId: string }) {
 }
 
 /**
- * The agent's cost over the last 30 days. Who may read it depends on whether
- * the viewer manages this agent, which the role alone does not tell, so the
- * server's 403 decides.
+ * The agent's cost over the last 30 days, sessions and conversations, as the
+ * agent list tells it. Who may read it depends on whether the viewer manages
+ * this agent, which the role alone does not tell, so the server decides: it
+ * leaves the agent out. The usage summary says how whole the sessions' part is.
  */
 function MonthCost({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const { since, until } = usagePeriod(30);
-  const { data, error, isError } = useQuery(
+  const { data } = useQuery(
     usageSummaryQuery(client, "agent", since, { until, agentId }),
   );
+  const costs = useQuery(usageAgentCostsQuery(client, [agentId]));
+  const micros = costs.data?.items.find(
+    (item) => item.agent_id === agentId,
+  )?.cost_micros;
   // Readers of the budget only; anyone else keeps the plain note.
   const budget = useAgentBudget(agentId).data;
   const share = budget
@@ -142,27 +149,32 @@ function MonthCost({ agentId }: { readonly agentId: string }) {
       label={t("agent.glance.cost")}
       badge={<Badge variant="gray">{t("usage.kpi.estimated")}</Badge>}
       value={
-        isError
-          ? {
-              missing: isApiError(error, "FORBIDDEN")
-                ? t("agent.glance.costWithheld")
-                : t("agents.cards.unavailable"),
-            }
-          : data &&
-            costWithUnknownPrice(
-              OPERATIONS_MESSAGES[locale],
-              data.cost_usd,
-              data.unknown_price?.call_count ?? 0,
-            )
+        costs.isPending
+          ? undefined
+          : costs.isError || micros === undefined
+            ? {
+                missing: t(
+                  costs.isError
+                    ? "agents.cards.unavailable"
+                    : "agent.glance.costWithheld",
+                ),
+              }
+            : costWithUnknownPrice(
+                OPERATIONS_MESSAGES[locale],
+                micros / 1_000_000,
+                data?.unknown_price?.call_count ?? 0,
+              )
       }
       // A partial sum must not pass for the whole spend.
       flag={
-        data && !isError && !data.cost_complete ? (
+        data && !data.cost_complete ? (
           <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
         ) : null
       }
       note={[
-        data && t("agent.glance.costNote", { count: data.session_count }),
+        data
+          ? t("agent.glance.costNote", { count: data.session_count })
+          : t("agent.glance.costOf"),
         share !== null && t("agentBudget.ofMonth", { percent: share }),
       ]
         .filter(Boolean)
@@ -327,11 +339,19 @@ function RecentSession({ session }: { readonly session: SessionSummary }) {
   );
 }
 
-/** Whose the agent is, who manages it and who may use it. */
+/**
+ * Whose the agent is, who manages it and, to those who manage it, who may use
+ * it: the permissions tab shows that to nobody else either.
+ */
 function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const manages = useManagesAgent();
   const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
+  const usage = useQuery({
+    ...agentUsageQuery(client, agent.id),
+    enabled: manages,
+  }).data;
   const names = useAgentManagerNames(agent.id);
   const members = admins?.managing_team?.member_names.length;
   return (
@@ -368,14 +388,14 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
           ...(names === ""
             ? []
             : [{ label: t("agentAdmins.title"), value: names }]),
-          // An API from before the setting says neither.
-          ...(agent.audience_limited === undefined
+          // `audience_limited` is another thing: whom a shared session reaches.
+          ...(usage === undefined
             ? []
             : [
                 {
                   label: t("agentUsage.title"),
                   value: t(
-                    agent.audience_limited
+                    usage.scope === "private"
                       ? "agentUsage.chosen"
                       : "agentUsage.workspace",
                   ),
@@ -412,7 +432,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
     home ? [home] : [],
     manages && installed,
   );
-  const homeName = channels.data?.items.find((row) => row.id === home)?.name;
+  const homeName = home && lookedUpText(t, channels.data?.items, home);
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const app = useGitHubSettings(manages && on).data;
@@ -441,7 +461,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
         ? [
             bindings &&
               t("agent.connections.channels", { count: bindings.length }),
-            homeName && `${t("slack.home")} #${homeName}`,
+            homeName && `${t("slack.home")} ${homeName}`,
           ]
         : [],
     },
