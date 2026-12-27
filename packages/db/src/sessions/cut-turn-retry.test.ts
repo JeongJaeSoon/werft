@@ -820,6 +820,20 @@ describe("a cut-off turn that left no trace of its own", () => {
       `${CUT_OFF_INPUT_LINE}\n\ngo on\n\nThe new request:\n\nthird input`,
     );
   });
+
+  test("a [Continue] of a message told of one that did is told of it too", async () => {
+    const sessionId = await tracedCut();
+    await append(sessionId, { message: "go on" });
+    const second = await nextRun(sessionId);
+    await retrySince(sql`clock_timestamp() + interval '1 hour'`);
+    await cutOff(second);
+    expect(await turnsOf(sessionId)).toHaveLength(2);
+
+    await append(sessionId, { continueTurn: 2 });
+    const message = await given(await nextRun(sessionId));
+    expect(message).toStartWith(`${LEFT_TRACE_LINE}\n\nfirst input`);
+    expect(message).toEndWith("\n\ngo on");
+  });
 });
 
 describe("an attempt whose calls may have gone out without its token", () => {
