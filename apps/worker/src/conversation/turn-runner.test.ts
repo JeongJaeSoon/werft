@@ -340,7 +340,7 @@ test("a new session's engine is told how the turn's person asks for a hide", asy
   expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
 });
 
-test("[보안] a topic's engine writes its own data under each turn in turn, to an address that is gone with its session", async () => {
+test("[보안] a topic's engine writes its own data under each turn in turn, the keys the runtime holds taken out, to an address that is gone with its session", async () => {
   const claimed = {
     ingest_url: "http://api.internal:4319",
     signals: ["logs"],
@@ -349,10 +349,13 @@ test("[보안] a topic's engine writes its own data under each turn in turn, to 
   };
   const { module, seen } = scripted([said("ok"), ended(), said("ok"), ended()]);
   const senders: string[] = [];
+  const bodies: string[] = [];
+  const bearer = crypto.randomUUID();
   const engineTelemetry = new EngineTelemetryRelay({
     fetch: async (_, init) => {
       const headers = new Headers(init.headers);
       senders.push(headers.get(CONVERSATION_LEASE_HEADERS.turnId) ?? "");
+      bodies.push(String(init.body));
       return new Response();
     },
   });
@@ -367,7 +370,7 @@ test("[보안] a topic's engine writes its own data under each turn in turn, to 
     tools: fakeConversationTools(),
     engineTelemetry,
     telemetry: createConversationTelemetry({
-      bearer: crypto.randomUUID(),
+      bearer,
       runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
       requestTimeoutMs: 1_000,
     }),
@@ -383,15 +386,24 @@ test("[보안] a topic's engine writes its own data under each turn in turn, to 
         engine_telemetry: claimed,
       }),
     );
+    const held = [bearer, turn.provider.auth.token];
     const write = () => {
       const endpoint = seen.start?.config.telemetry?.endpoint;
-      return fetch(`${endpoint}/v1/logs`, { method: "POST", body: "{}" });
+      const said = ["printed", ...held];
+      return fetch(`${endpoint}/v1/logs`, {
+        method: "POST",
+        body: JSON.stringify({ said }),
+      });
     };
     for (const one of turns) {
       await runner.run(one, live());
       expect((await write()).status).toBe(200);
     }
     expect(senders).toEqual(turns.map(({ turn_id }) => turn_id));
+    for (const body of bodies) {
+      expect(body).toContain("printed");
+      expect(held.map((one) => body.includes(one))).toEqual([false, false]);
+    }
     await sessions.drop(turn.scope.topic_id);
     expect((await write()).status).toBe(404);
   } finally {
