@@ -248,4 +248,13 @@ WHERE "login_settings"."password_login" = 'emergency_only'
     WHERE older."user_id" = m."user_id" AND older."disabled_at" IS NULL
       AND (older."created_at", older."workspace_id") < (m."created_at", m."workspace_id")
   );--> statement-breakpoint
+-- As when it moves on a running server: nobody else stays signed in by one.
+UPDATE "web_sessions" AS s SET "revoked_at" = now()
+FROM "login_settings" AS l
+WHERE l."password_login" = 'emergency_only'
+  AND s."user_id" <> l."emergency_admin_user_id"
+  AND s."revoked_at" IS NULL
+  AND (s."login_method_id" IS NULL OR s."login_method_id" IN (
+    SELECT "id" FROM "login_methods" WHERE "kind" = 'password'
+  ));--> statement-breakpoint
 RESET lock_timeout;
