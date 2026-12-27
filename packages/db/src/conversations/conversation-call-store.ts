@@ -64,9 +64,9 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
+  handedPostTaken,
   heardListen,
   openSlackRequestMark,
-  postHanded,
   recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
@@ -949,11 +949,12 @@ export function createPostgresConversationCalls(
               FOR SHARE OF b`),
           );
           if (binding === undefined) return { outcome: "no_binding" };
-          // A person's emoji gave the post to an agent: its answer is the one.
+          // An agent a person's emoji gave the post to took it up: its answer
+          // is the one. Until then this turn's own waits in the outbox.
           const handed = rowsOf(
             await tx.execute(sql`
               SELECT 1 FROM conversation_judgments j
-              WHERE j.id = ${input.judgmentId}::uuid AND ${postHanded({
+              WHERE j.id = ${input.judgmentId}::uuid AND ${handedPostTaken({
                 workspaceId: sql`j.workspace_id`,
                 teamId: sql`j.slack_team_id`,
                 channelId: sql`j.slack_channel_id`,

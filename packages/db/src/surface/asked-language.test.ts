@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { askedLanguageLine } from "./asked-language.ts";
 
+const WORKSPACE = randomUUID();
 const MINA = randomUUID();
 const JUN = randomUUID();
 const by = (userId: string, auth: object = {}) => ({
@@ -30,6 +31,8 @@ let db: Database;
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
 }, 60_000);
 afterAll(async () => {
   await client.close();
@@ -43,6 +46,7 @@ async function told(...rows: Row[]): Promise<string | null> {
   await db.insert(sessions).values({
     id: sessionId,
     ownerId: "owner",
+    workspaceId: WORKSPACE as never,
     repoUrl: "https://github.com/acme/app.git",
     branch: "main",
   });
@@ -97,6 +101,26 @@ test("what they wrote last counts, past words that do not say and what others wr
       WOKEN,
     ),
   ).toBe(askedInLine("en"));
+});
+
+test("a message deleted in Slack does not count", async () => {
+  const at = { team_id: "T0ACME", channel_id: "C0ROOM1", ts: "1700000000.1" };
+  const wrote = {
+    message: "Please go on in English from here",
+    ...by(MINA),
+    sources: { direct: [at], inherited: [] },
+  };
+  expect(await told({ ...KOREAN, ...by(MINA) }, wrote, WOKEN)).toBe(
+    askedInLine("en"),
+  );
+  await client.query(
+    `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
+     VALUES ($1, $2, $3, $4, now())`,
+    [WORKSPACE, at.team_id, at.channel_id, at.ts],
+  );
+  expect(await told({ ...KOREAN, ...by(MINA) }, wrote, WOKEN)).toBe(
+    askedInLine("ko"),
+  );
 });
 
 test("a turn that carries on after a stop is told it too, for whoever asked", async () => {

@@ -13,7 +13,8 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { dropOpenEvent, moveWait } from "./wait-store.ts";
+import { wokenTurnDone } from "./stop-holds.ts";
+import { dropOpenEvent, moveWait, reviewDealtWith } from "./wait-store.ts";
 
 // The waits that end with what they rest on: their session's start-over, a
 // deleted post, a closed Slack app.
@@ -82,10 +83,18 @@ const forgetKeptNotes = (tx: Database, which: SQL) =>
  * session's lock, as a turn arms one and a pass wakes one: a result read
  * after finds no open wait.
  */
-export const endWaitsOfRestart = (
+export async function endWaitsOfRestart(
   tx: Database,
   { sessionId, now }: { sessionId: string; now: Date },
-) => endOpenWaits(tx, waitOfSession(sessionId), "restarted", now);
+): Promise<void> {
+  const which = waitOfSession(sessionId);
+  // One armed again goes on after the last review dealt with, as a stop's does.
+  await tx.execute(sql`
+    UPDATE agent_waits SET note = NULL, baseline = ${reviewDealtWith}
+    WHERE id IN (SELECT w.id FROM agent_waits w
+      WHERE ${which} AND w.follows_reviews AND ${wokenTurnDone})`);
+  await endOpenWaits(tx, which, "restarted", now);
+}
 
 /**
  * Ends the waits armed in a thread that rest on a post Slack deleted: the

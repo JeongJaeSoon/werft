@@ -23,7 +23,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heardListen } from "./dm-rows.ts";
-import { postHanded } from "./handed-posts.ts";
+import { handedPostTaken } from "./handed-posts.ts";
 import { cardLocale, noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -115,7 +115,7 @@ export function createPostgresConversationProposals(
               )} AS locale,
               tp.muted_at IS NOT NULL AS muted,
               EXISTS (SELECT 1 FROM conversation_judgments j
-                WHERE j.turn_id = t.id AND ${postHanded({
+                WHERE j.turn_id = t.id AND ${handedPostTaken({
                   workspaceId: sql`j.workspace_id`,
                   teamId: sql`j.slack_team_id`,
                   channelId: sql`j.slack_channel_id`,
@@ -149,7 +149,8 @@ export function createPostgresConversationProposals(
           return settle("no_thread");
         }
         if (turn.muted) return settle("muted");
-        // A person gave the post to an agent since: it is someone's already.
+        // An agent a person gave the post to took it up: it is someone's
+        // already. Until then the proposal is written and its post waits.
         if (turn.handed) return settle("open_work");
         // Proposed only where the channel hears every message now, held as
         // an admin's change of it waits: one turned to mentions since the

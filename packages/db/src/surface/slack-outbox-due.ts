@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { unaskedOfHanded } from "./handed-posts.ts";
 import { slackOutbox } from "./schema.ts";
 import { channelNotWaiting } from "./slack-channel-left.ts";
 
@@ -109,8 +110,9 @@ export const nothingHoldsBack = (row: SQL) => sql`(
 /**
  * The outbox's state for the metrics: the kept rows that ended on an error of
  * their own, and how long the oldest row that may go has waited. A row held
- * for its input's post, for its channel to be approved or listened to, and a
- * model notice that is never sent do not wait to go.
+ * for its input's post, for its channel to be approved or listened to, or for
+ * another agent handed its message, and a model notice that is never sent do
+ * not wait to go.
  */
 export async function readSlackOutboxState(
   db: Database,
@@ -127,6 +129,7 @@ export async function readSlackOutboxState(
            AND o.kind <> 'channel_notice'
            AND NOT (o.kind = 'model_notice' AND o.channel_id ~ '^[UW]')
            AND o.held_for_input_id IS NULL
+           AND NOT ${unaskedOfHanded(sql.raw("o"))}
            AND ${channelNotWaiting(sql.raw("o"))}) AS seconds`),
   );
   return {

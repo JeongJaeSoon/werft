@@ -55,7 +55,6 @@ import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import { withOwnAccountReason } from "./own-accounts-read.ts";
-import { withOwnRefusals } from "./own-refusals.ts";
 import type {
   EventPage,
   ReadBy,
@@ -401,10 +400,7 @@ export function sessionReads(
     );
     return {
       ...page,
-      items: await shownTurnsOf(
-        actor,
-        items.map((item) => withOwnRefusals(item, actor)),
-      ),
+      items: await shownTurnsOf(actor, items),
     };
   }
   /**
@@ -740,10 +736,7 @@ export function sessionReads(
         throw NOT_FOUND();
       }
       const [shown] = await shownTurnsOf(actor, [
-        withOwnRefusals(
-          await withRoutine(turn, routineAgentReader(authorization, actor)),
-          actor,
-        ),
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
       ]);
       if (!shown) throw NOT_FOUND();
       return shown;

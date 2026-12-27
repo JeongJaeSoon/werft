@@ -4,8 +4,9 @@ import { callerFor } from "../access-control/policy.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
 
-// Why a turn left its asker's own MCP account unused is told to them alone,
-// whichever read gives the turn or the call's receipt.
+// Why a turn left its asker's own MCP account unused, and which of its calls
+// were refused, is told to them alone, whichever read gives the turn or the
+// call's receipt.
 
 const asker = crypto.randomUUID();
 const workspace = crypto.randomUUID();
@@ -36,6 +37,7 @@ const told = [
   { server: "mail", reason: "sign_in_again", used: "workspace" },
   { server: "tracker", reason: "sign_in_again", used: "none" },
 ];
+const refused = [{ server: "linear", reason: "reconnect" }];
 
 const turnOf = (over: object = {}) =>
   ({
@@ -44,6 +46,7 @@ const turnOf = (over: object = {}) =>
     requester: { kind: "user", id: asker },
     askedByUserId: asker,
     own_accounts_unused: told,
+    mcp_refusals: refused,
     ...over,
   }) as unknown as TurnRecord;
 
@@ -112,11 +115,14 @@ const NOT_THE_ASKER: [string, Caller][] = [
   ["another key", keyOf(null)],
 ];
 
-describe("a turn that left its asker's own accounts unused", () => {
+describe("a turn that left its asker's own accounts unused, and had calls refused", () => {
   for (const [read, of] of TURN_READS) {
     test(`${read}: its asker is told why`, async () => {
       const shown = await of(readsOf(turnOf()), person(asker));
-      expect(shown).toMatchObject({ own_accounts_unused: told });
+      expect(shown).toMatchObject({
+        own_accounts_unused: told,
+        mcp_refusals: refused,
+      });
       expect(shown).not.toHaveProperty("askedByUserId");
     });
 
@@ -126,6 +132,7 @@ describe("a turn that left its asker's own accounts unused", () => {
         const shown = await of(readsOf(turnOf()), by);
         expect(shown).toMatchObject({ turn_id: "1" });
         expect(shown).not.toHaveProperty("own_accounts_unused");
+        expect(shown).not.toHaveProperty("mcp_refusals");
         expect(shown).not.toHaveProperty("askedByUserId");
       },
     );
@@ -137,6 +144,7 @@ describe("a turn that left its asker's own accounts unused", () => {
           person(asker),
         );
         expect(shown).not.toHaveProperty("own_accounts_unused");
+        expect(shown).not.toHaveProperty("mcp_refusals");
       }
     });
   }

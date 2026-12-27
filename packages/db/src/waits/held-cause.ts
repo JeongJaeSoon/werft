@@ -32,6 +32,21 @@ export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
   END)`;
 
 /**
+ * What `is` says of `t`, the turn the wait on the row `wait` woke last in its
+ * session; null when it woke none.
+ */
+export const lastWokenTurnOf = (wait: SQL, is: SQL) => sql`(
+  SELECT ${is} FROM turns t
+  WHERE t.session_id = ${wait}.session_id
+    AND t.requester_auth ->> 'method' = 'wait'
+    AND t.requester_auth ->> 'wait_id' = ${wait}.id::text
+  ORDER BY t.sequence DESC LIMIT 1)`;
+
+/** Whether a woken turn `t` ended with its work done. */
+export const didItsWork = sql`(
+  t.status = 'completed' AND ${wokenTurnCause} IS NULL)`;
+
+/**
  * Why the woken turns of a `same_failure` hold did nothing, when the model
  * was refused to any of them: of the session's last ones up to `heldAt` and
  * since a person last wrote, as many as stop a wait. The same checks failing

@@ -1,6 +1,7 @@
 import { type PushRoot, pushRootSchema } from "@werft-ai/contracts";
 import { askedInLine, askedLanguage } from "@werft-ai/platform";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { directSourceDeletedAt } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 
@@ -15,8 +16,8 @@ type GoingOnTurn = Pick<
 /**
  * Which language to answer a turn in that goes on by itself: one a wait woke,
  * or that carries on after a stop, an update or an answer. Its message is the
- * platform's, so the latest of what the same requester wrote in the session
- * says it, where any does. Null for a turn that came with words of its own.
+ * platform's, so the latest of what the same requester wrote in the session,
+ * and Slack has not deleted since, says it, where any does. Null for a turn that came with words of its own.
  */
 export async function askedLanguageLine(
   tx: Database,
@@ -44,6 +45,10 @@ export async function askedLanguageLine(
         // Another turn's going on, or an agent's words for them, is not theirs.
         sql`${turns.requesterAuth} -> 'carried_from' IS NULL`,
         sql`coalesce(${turns.requesterAuth} -> 'via', '[]'::jsonb) = '[]'::jsonb`,
+        sql`${directSourceDeletedAt(
+          sql`${turns.sources}`,
+          sql`(SELECT s.workspace_id FROM sessions s WHERE s.id = ${turns.sessionId})`,
+        )} IS NULL`,
       ),
     )
     .orderBy(desc(turns.sequence))

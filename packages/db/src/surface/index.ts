@@ -32,7 +32,7 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
-export { postHanded } from "./handed-posts.ts";
+export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
 export { reportsTurns } from "./link-posting.ts";
 export {

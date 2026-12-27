@@ -20,9 +20,10 @@ import { createPostgresConversationProposals } from "./conversation-proposals.ts
 import { createPostgresConversationReplies } from "./conversation-replies.ts";
 import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { readSlackOutboxState } from "./slack-outbox-due.ts";
 
 // A message one agent is answering unasked, which a person hands to an agent by
-// an emoji: one answer goes up, that agent's.
+// an emoji: one answer goes up, that agent's if it took the message up.
 
 let client: PGlite;
 let db: Database;
@@ -151,8 +152,51 @@ const replies = () =>
   });
 
 const place = { workspaceId: WORKSPACE, teamId: TEAM, channelId: ROOM };
-const hand = (postTs: string, agentId: string, ts = nextTs()) =>
-  emoji().claim({ ...place, postTs, ask: "take", ts, agentId });
+const hand = (postTs: string, agentId: string, ts = nextTs(), at = place) =>
+  emoji().claim({ ...at, postTs, ask: "take", ts, agentId });
+
+type Turn = {
+  state: "running" | "decided" | "no_decision";
+  decision?: "reply" | "no_reply" | "spawn_task";
+  effect?: "opened" | "refused";
+  givenUp?: true;
+};
+
+/** The ask at `ts` reached its agent: a session took it, or a turn did. */
+async function reached(
+  agentId: string,
+  ts: string,
+  turn: Turn | "session" = "session",
+  at = place,
+) {
+  const id = crypto.randomUUID();
+  if (turn !== "session") {
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, task_effect, ended_at, given_up_at)
+       VALUES ($1, $2, $3, $4, $5, 'm2', $6, 'user', $10, $7, $8,
+         CASE WHEN $6::text <> 'running' THEN now() END,
+         CASE WHEN $9::boolean THEN now() END)`,
+      [
+        id,
+        at.workspaceId,
+        agentId,
+        CONVERSATION,
+        crypto.randomUUID(),
+        turn.state,
+        turn.decision ?? null,
+        turn.effect ?? null,
+        turn.givenUp === true,
+        crypto.randomUUID(),
+      ],
+    );
+  }
+  await client.query(
+    `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+       channel_id, ts, kind, ${turn === "session" ? "session_id" : "conversation_turn_id"})
+     VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+    [at.workspaceId, agentId, at.teamId, at.channelId, ts, id],
+  );
+}
 const answeredBy = (postTs: string, agentId: string) =>
   emoji().answeredBy({ ...place, postTs, agentId });
 const age = () =>
@@ -182,33 +226,32 @@ describe.each([
   ["another agent", OTHER],
 ] as const)("a post handed to %s", (_name, handedTo) => {
   for (const decision of ["reply", "propose_task"] as const) {
-    test(`first: a ${decision} no one asked for never goes up`, async () => {
+    test(`first: a ${decision} no one asked for waits, and never goes up once that is work`, async () => {
       const { postTs, turnId } = await decided(decision);
-      expect(await hand(postTs, handedTo)).toBe(true);
-      await replies().post(turnId);
-      expect(await send()).toBe(false);
-      await outbox().closeUnaddressed();
-      expect(await statusOf(turnId)).toEqual(
-        decision === "reply" ? ["failed"] : [],
-      );
-    });
-
-    test(`while a ${decision} waits to go: it never goes`, async () => {
-      const { postTs, turnId } = await decided(decision);
+      const ts = nextTs();
+      expect(await hand(postTs, handedTo, ts)).toBe(true);
       expect(await replies().post(turnId)).toBe("enqueued");
-      expect(await hand(postTs, handedTo)).toBe(true);
+      expect(await claim()).toEqual([]);
+      await outbox().closeUnaddressed();
+      expect(await statusOf(turnId)).toEqual(["pending"]);
+      await reached(handedTo, ts);
       expect(await claim()).toEqual([]);
       await outbox().closeUnaddressed();
       expect(await statusOf(turnId)).toEqual(["failed"]);
     });
 
-    test(`once a ${decision} is claimed, before its send begins: it does not go`, async () => {
+    test(`once a ${decision} is claimed, before its send begins: it waits, and goes when the ask came to nothing`, async () => {
       const { postTs, turnId } = await decided(decision);
       expect(await replies().post(turnId)).toBe("enqueued");
       const [row] = await claim();
       expect(await hand(postTs, handedTo)).toBe(true);
       if (row === undefined) throw new Error("nothing was claimed");
       expect(await outbox().beginSend(row)).toBe(false);
+      await outbox().closeUnaddressed();
+      await age();
+      await client.exec("UPDATE slack_outbox SET lease_expires_at = now()");
+      expect(await send()).toBe(true);
+      expect(await statusOf(turnId)).toEqual(["sent"]);
     });
   }
 
@@ -236,32 +279,66 @@ describe.each([
     expect(await answeredBy(postTs, handedTo)).toBeNull();
   });
 
-  test("an ask that became work holds the post for good; one that came to nothing gives it back", async () => {
-    const kept = await decided("reply");
+  // What became of the ask, long after it: what the answer no one asked for does.
+  test.each<[string, Turn | "session" | null, "failed" | "pending" | "sent"]>([
+    ["never reached it", null, "sent"],
+    ["is a session's", "session", "failed"],
+    ["was answered", { state: "decided", decision: "reply" }, "failed"],
+    [
+      "opened a task",
+      { state: "decided", decision: "spawn_task", effect: "opened" },
+      "failed",
+    ],
+    ["is in a turn that runs", { state: "running" }, "pending"],
+    [
+      "is to open a task",
+      { state: "decided", decision: "spawn_task" },
+      "pending",
+    ],
+    ["had no budget for its turn", { state: "no_decision" }, "sent"],
+    [
+      "was given up by a stop before it was answered",
+      { state: "decided", decision: "reply", givenUp: true },
+      "sent",
+    ],
+    [
+      "was given up by a stop before its task opened",
+      { state: "decided", decision: "spawn_task", givenUp: true },
+      "sent",
+    ],
+    [
+      "was left without a reply",
+      { state: "decided", decision: "no_reply" },
+      "sent",
+    ],
+    [
+      "asked for a task that was refused",
+      { state: "decided", decision: "spawn_task", effect: "refused" },
+      "sent",
+    ],
+  ])("the ask %s", async (_what, turn, status) => {
+    const { postTs, turnId } = await decided("reply");
+    await replies().post(turnId);
     const ts = nextTs();
-    await hand(kept.postTs, handedTo, ts);
-    await client.query(
-      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
-         channel_id, ts, kind, conversation_turn_id)
-       VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
-      [WORKSPACE, handedTo, TEAM, ROOM, ts, crypto.randomUUID()],
+    await hand(postTs, handedTo, ts);
+    if (turn !== null) await reached(handedTo, ts, turn);
+    await age();
+    await client.exec(
+      "UPDATE slack_outbox SET created_at = now() - interval '11 minutes'",
     );
-    await age();
-    await replies().post(kept.turnId);
-    expect(await send()).toBe(false);
-
-    const back = await decided("reply");
-    await hand(back.postTs, handedTo);
-    await age();
-    await replies().post(back.turnId);
-    expect(await send()).toBe(true);
-    expect(await statusOf(back.turnId)).toEqual(["sent"]);
+    const { oldestWaitSeconds } = await readSlackOutboxState(db);
+    expect(oldestWaitSeconds > 0).toBe(status === "sent");
+    await outbox().closeUnaddressed();
+    expect(await send()).toBe(status === "sent");
+    expect(await statusOf(turnId)).toEqual([status]);
   });
 });
 
-test("a proposal of a post handed on opens nothing to start", async () => {
+test("a proposal of a post an agent took up opens nothing to start", async () => {
   const { postTs, turnId } = await decided("propose_task");
-  await hand(postTs, OTHER);
+  const ts = nextTs();
+  await hand(postTs, OTHER, ts);
+  await reached(OTHER, ts);
   expect(await proposals().propose(turnId)).toBe("open_work");
   const opened = await client.query(
     "SELECT 1 FROM task_proposals WHERE turn_id = $1",
@@ -271,13 +348,22 @@ test("a proposal of a post handed on opens nothing to start", async () => {
 });
 
 test("the answer to another post, and one a person asked for, go as they would", async () => {
-  const handed = await decided("reply");
-  await hand(handed.postTs, OTHER);
+  const taken = async (postTs: string, at = place) => {
+    const ts = nextTs();
+    await hand(postTs, OTHER, ts, at);
+    await reached(OTHER, ts, "session", at);
+  };
+  await taken((await decided("reply")).postTs);
+  // Slack gives posts of other channels and teams the same time.
   const beside = await decided("reply");
+  await taken(beside.postTs, { ...place, channelId: "C0ROOM2" });
+  await taken(beside.postTs, { ...place, teamId: "T0OTHER" });
+  await taken(beside.postTs, { ...place, workspaceId: crypto.randomUUID() });
   const asked = await decided("reply", false);
-  await hand(asked.postTs, OTHER);
+  await taken(asked.postTs);
   for (const { turnId } of [beside, asked]) {
     await replies().post(turnId);
+    await outbox().closeUnaddressed();
     expect(await send()).toBe(true);
   }
 });
