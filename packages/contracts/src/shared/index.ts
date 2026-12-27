@@ -8,7 +8,6 @@ export {
   type WorkspaceEnforce,
   workspaceEnforceSchema,
 } from "./execution.ts";
-export * from "./former-name.ts";
 export * from "./ids.ts";
 export * from "./message-text.ts";
 export * from "./named-person.ts";

@@ -108,7 +108,7 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.rule.idle.recovery":
     "Closes after {days} days without activity.",
   "session.task.limits":
-    "Limits {turns} turns · {hours} h — now {used} turns · {worked}",
+    "Limits: {turns} turns · {hours} h — used so far: {used} · {worked}",
   "session.task.rule.events":
     "Closes when a pull request merges after this became a task, or closes unmerged after that with none left open.",
   "session.task.closed.completed": "This task is done.",
