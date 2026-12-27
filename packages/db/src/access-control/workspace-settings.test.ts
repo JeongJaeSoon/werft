@@ -208,7 +208,7 @@ test("only an active admin sets what channels shared with another organization m
   ]);
 });
 
-test("only an active admin turns the review on and off,beside the other settings, with a receipt naming them", async () => {
+test("only an active admin turns the review on and off, beside the other settings, with a receipt naming them", async () => {
   const setting = createPostgresPersonalMcpReviewSetting(db);
   const workspaceId = await workspace({ slack_guest_enabled: true });
   const set = (actorUserId: string, enabled: boolean, id = workspaceId) =>

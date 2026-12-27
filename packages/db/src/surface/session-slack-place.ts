@@ -380,7 +380,7 @@ function toolsIn(
     channel: { tools: channel?.sharedTools === true, files: false },
   });
   if (refused !== null) {
-    return refused.why === "workspace_off" ? "workspace_off" : "channel_off";
+    return refused === "workspace_off" ? refused : "channel_off";
   }
   const heardAt = channel?.externalSharedAt?.getTime() ?? 0;
   return now - heardAt > SLACK_CHANNEL_INTERNAL_FRESH_MS ? "stale" : "shared";

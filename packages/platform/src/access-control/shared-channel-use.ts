@@ -32,12 +32,6 @@ const SWITCH_OF = {
 } as const satisfies Record<string, keyof SharedChannelSwitches | null>;
 export type SharedChannelUse = keyof typeof SWITCH_OF;
 
-export type SharedChannelRefusal = {
-  why: "never" | "workspace_off" | "channel_off";
-  /** False while Slack has not said whether the channel is shared. */
-  confirmed: boolean;
-};
-
 /**
  * Whether sharing with another organization keeps an agent from `use` in a
  * channel: null when it does not, and the person's and the agent's own
@@ -51,15 +45,12 @@ export function sharedChannelRefusal(
     workspace: SharedChannelSwitches;
     channel: ChannelSwitches;
   },
-): SharedChannelRefusal | null {
+): "never" | "workspace_off" | "channel_off" | null {
   if (channel.sharing === "internal") return null;
-  const confirmed = channel.sharing !== null;
   const needed = SWITCH_OF[use];
-  if (needed === null) return { why: "never", confirmed };
+  if (needed === null) return "never";
   if (!channel.workspace.calls || !channel.workspace[needed]) {
-    return { why: "workspace_off", confirmed };
+    return "workspace_off";
   }
-  return needed === "calls" || channel.channel[needed]
-    ? null
-    : { why: "channel_off", confirmed };
+  return needed === "calls" || channel.channel[needed] ? null : "channel_off";
 }

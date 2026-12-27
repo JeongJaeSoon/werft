@@ -157,9 +157,9 @@ export function turnChannelSharingNow(
  * is read with the gate's read-only token, secret shapes are masked, and the
  * place read is kept before the answer is handed on. Only the agent's own
  * turn in a channel it is bound to now, where sharing does not keep it from
- * connected tools, reads at all. A refusal is logged with the turn, agent, tool, repository
- * and reason; a path, or what was read, never is. Each read and refusal is
- * counted by its tool and outcome alone.
+ * connected tools, reads at all. A refusal is logged with the turn, agent,
+ * tool, repository and reason; a path, or what was read, never is. Each read
+ * and refusal is counted by its tool and outcome alone.
  */
 export function createConversationRepositoryReads(deps: {
   gate: GitHubConversationReadGate;

@@ -59,7 +59,6 @@ export {
 } from "./service-errors.ts";
 export {
   type ChannelSwitches,
-  type SharedChannelRefusal,
   type SharedChannelSwitches,
   type SharedChannelUse,
   sharedChannelRefusal,

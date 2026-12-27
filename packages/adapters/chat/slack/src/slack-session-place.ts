@@ -27,10 +27,10 @@ export type SlackPlaceChannel = {
  * agent's own app: for every turn the session takes, whatever surface it came
  * from, and before a connected tool serves it once a channel's word has grown
  * old or was never heard. A turn asks about a shared channel only as often as
- * the audience does; a channel Slack does not answer about is unconfirmed, so
- * connected tools are refused until it does. A turn taken also has the channels' guests looked up behind
- * it; `settle` waits for them, before the turn is handed what only the
- * company may read.
+ * the audience does. A channel Slack does not answer about is unconfirmed, so
+ * connected tools are refused until it does. A turn taken also has the
+ * channels' guests looked up behind it; `settle` waits for them, before the
+ * turn is handed what only the company may read.
  */
 export function createSlackSessionPlaceObserver(deps: {
   channels(of: SessionPlaceOf): Promise<SlackPlaceChannel[]>;
