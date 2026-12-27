@@ -588,6 +588,14 @@ describe("a notice's days", () => {
       await pass(HOUR);
       expect(await run(30)).toMatchObject({ released: 0 });
       expect((await rowOf(sessionId))?.slack_notice).toBe("sent");
+      // Nor what is kept of a session that was restored.
+      await db.execute(sql`
+        UPDATE session_cleanups SET state = 'restored', restored_at = now(),
+          slack_notice = 'pending'
+        WHERE session_id = ${sessionId}::uuid`);
+      await pass(HOUR);
+      expect(await run(30)).toMatchObject({ released: 0 });
+      expect((await rowOf(sessionId))?.state).toBe("restored");
     });
 
     test("a session with no thread is told on the console's list as ever", async () => {

@@ -973,6 +973,29 @@ describe("the end", () => {
     expect(await shown()).toEqual([8]);
   });
 
+  test("[보안] an emergency stop of another agent leaves a move to be made, and the work's end to be told", async () => {
+    const stopAnother = () => inTx((tx) => cancelAgentPosts(tx, randomUUID()));
+    const id = await asked();
+    await stopAnother();
+    expect(await stateOf(id)).toBe("asked");
+    expect(await store().toOpen(10, 0)).toHaveLength(1);
+
+    await store().opened(id, CODE);
+    await store().move(id, { originPrivate: false, isPrivate: false });
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+    });
+    await endWork(link);
+    expect(await store().markEnded()).toBe(1);
+    await stopAnother();
+    expect(await store().endTold(id)).toBe("none");
+  });
+
   test("[보안] a move asked for as an emergency stop came is not made, then or later", async () => {
     const id = await asked();
     await inTx((tx) => cancelAgentPosts(tx, AGENT));
