@@ -56,7 +56,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   type FolderRow,
   folderForWriting,
-  lockFolder,
+  lockFolderOfLive,
   refusalKey,
   removedLineKey,
   revisionBody,
@@ -243,7 +243,7 @@ async function judgedTurn(
   // many requests it is refused over: what it wrote was not taken, and no
   // file's refusal says so.
   const refusedWhole = async (refused: MemoryHarvestTurnRefusal) => {
-    if (row.agentId !== null) {
+    if (row.agentId !== null && (await lockFolderOfLive(tx, row.agentId))) {
       await recordRefusalAlone(tx, {
         workspaceId,
         turn: { ...ref, agentId: row.agentId as AgentId },
@@ -778,7 +778,8 @@ export async function harvestIn(
   const turn = await judgedTurn(tx, ref, readers);
   if ("refused" in turn) return turn;
 
-  await lockFolder(tx, ref.agentId);
+  // Deleted since the turn was judged.
+  if (!(await lockFolderOfLive(tx, ref.agentId))) return { refused: "no_turn" };
   const rows = await folderForWriting(
     tx,
     turn.workspaceId,

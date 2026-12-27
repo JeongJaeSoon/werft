@@ -4,6 +4,7 @@ import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { folderOfFile } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -31,6 +32,34 @@ export async function lockFolder(tx: Database, agentId: string): Promise<void> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('memory_folder'), hashtext(${agentId}))`,
   );
+}
+
+/**
+ * `lockFolder` for a write that names files anew: false when the agent is
+ * deleted, whose deletion took all of them under the same lock.
+ */
+export async function lockFolderOfLive(
+  tx: Database,
+  agentId: string,
+): Promise<boolean> {
+  await lockFolder(tx, agentId);
+  const live = await tx.execute(
+    sql`SELECT 1 FROM agents WHERE id = ${agentId}::uuid AND deleted_at IS NULL`,
+  );
+  return rowsOf(live).length > 0;
+}
+
+/** `lockFolderOfLive` of a session's agent. Before the session is locked. */
+export async function lockFolderOfSession(
+  tx: Database,
+  sessionId: SQL | string,
+): Promise<boolean> {
+  const [of] = rowsOf<{ agent_id: string }>(
+    await tx.execute(sql`SELECT r.agent_id FROM sessions s
+      JOIN agent_releases r ON r.id = s.agent_release_id
+      WHERE s.id = ${sessionId}`),
+  );
+  return of !== undefined && (await lockFolderOfLive(tx, of.agent_id));
 }
 
 export const folderOfDocument = () => folderOfFile(sql`${memoryDocuments}`);

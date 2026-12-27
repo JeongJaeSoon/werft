@@ -48,6 +48,7 @@ import {
   folderOfDocument,
   folderRows,
   lockFolder,
+  lockFolderOfSession,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -283,10 +284,16 @@ export function createMemoryStoreWith(
 
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {
+        const names =
+          files.length > 0 &&
+          (await lockFolderOfSession(
+            tx,
+            sql`(SELECT a.session_id FROM attempts a WHERE a.id = ${attemptId})`,
+          ));
         // Empty folders are a mount too: its attempt's turns write their
         // first files.
         await markMemoryMounted(tx, attemptId, folderIds);
-        if (files.length === 0) return;
+        if (!names) return;
         await tx
           .insert(memoryMounts)
           .values(

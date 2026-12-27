@@ -148,6 +148,8 @@ This action is console-only and is not for API keys or scripts.
 - Turning on an agent that is not stopped changes nothing.
 - While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
 
+<a id="에이전트-보관" />
+
 ## Delete an agent [#archive-an-agent]
 
 Delete an agent when it is no longer needed to stop new sessions and disconnect integrations.
@@ -155,6 +157,8 @@ Delete an agent when it is no longer needed to stop new sessions and disconnect 
 Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
 Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
+
+**All of the agent's [memory](/agents/memory) is deleted with it.** That covers every folder, and memory the person deleting the agent cannot see, and none of it can be brought back. If you may use the agent again, pause it instead of deleting it. Past sessions, costs and the audit log stay.
 
 When the agent has a Slack app Werft made, the dialog offers **Delete its Slack app too**. It is off by default.
 

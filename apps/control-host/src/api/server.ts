@@ -698,7 +698,7 @@ const slackReads = {
 const access = wireAuthorization(slackReads);
 const channelReads = wireChannelReads({ ...slackReads, access }, secretKey);
 const { authorization, channelMembers: slackChannelMembers } = access;
-const agentStore = createPostgresAgentStore(db);
+const agentStore = createPostgresAgentStore(db, deletionRecords);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,

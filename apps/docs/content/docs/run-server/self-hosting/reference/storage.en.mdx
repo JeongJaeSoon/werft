@@ -247,6 +247,7 @@ An object is gzipped JSON Lines. Its key is `audit-log/<workspace id>/<table>/<U
 When you connect a SIEM:
 
 - **Limit its read access to `audit-log/`.** Read access to the whole bucket exposes checkpoints and full transcripts.
+- **Limit who can read it, too.** The copy also holds values the screen shows to the primary owner alone, such as how many memory files went when an agent was deleted. Restrict who can read the bucket to match.
 
 ```json
 {

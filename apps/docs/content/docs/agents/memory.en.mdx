@@ -54,6 +54,8 @@ A folder you cannot see is not there by name or by file count. Another person's 
 
 A deletion cannot be undone. A session that was handed the file before the deletion cannot save it again, and a restored backup does not bring it back. After a backup is restored, a file you deleted a part of may leave its folder together with the lines you kept. A session that already read the text knows it until it ends, and the text can remain in that session's records, in the folder of a session running now, and in backups.
 
+[Deleting an agent](/agents/create#archive-an-agent) deletes its memory in every folder, at once and for good. The `delete_agent` entry in the audit log keeps who deleted it, when, and how many files went, without a file's name or text. Only the primary owner is shown the number of files, so that it does not tell anyone else whether there was memory they could not see.
+
 #### Move to another folder [#move-memory]
 
 Admins can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
@@ -150,7 +152,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 ## Refused records
 
-Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
+Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned. Deleting the agent deletes them with its memory.
 
 - **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).

@@ -76,6 +76,7 @@ import {
   targetsHidden,
   withoutNames,
 } from "./receipt-agent-refs.ts";
+import { countsAllMemory, withoutMemoryCount } from "./receipt-memory-count.ts";
 import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
@@ -866,6 +867,17 @@ export function sessionReads(
         ))
           ? withoutNames(masked)
           : masked;
+      if (countsAllMemory(receipt)) {
+        return (await wouldAllow(
+          authorization,
+          actor,
+          // The primary owner's alone, as this number is.
+          "audit_retention.manage",
+          onWorkspace,
+        ))
+          ? shown
+          : withoutMemoryCount(shown);
+      }
       return receiptKeepsBudget(receipt) &&
         !(await seesBudgetAmounts(authorization, actor, agentId))
         ? withoutReceiptBudget(shown)

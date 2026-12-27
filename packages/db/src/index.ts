@@ -1,5 +1,6 @@
 import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
+  AgentStore,
   ApiConnectionRequestStore,
   DeletionRecords,
   ReadBy,
@@ -35,6 +36,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
+import { storePendingRecords } from "./deletion-records.ts";
 import {
   agentOwnConnections,
   cutAgentOwnConnections,
@@ -61,6 +63,7 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
+import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
 import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
@@ -361,6 +364,7 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export { purgeMemoryOfDeletedAgents } from "./memory/agent-purge.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
@@ -801,9 +805,37 @@ const workerSources = {
     ),
 };
 
-/** The agents, a deletion ending what each would do later on its own. */
-export const createPostgresAgentStore = (db: Database) =>
-  createAgentStoreWith(db, agentLaterWork);
+/**
+ * The agents, a deletion ending what each would do later on its own and
+ * deleting its memory. `deletions` is left out only where no agent is deleted.
+ */
+export function createPostgresAgentStore(
+  db: Database,
+  deletions: DeletionRecords = "disabled",
+): AgentStore {
+  const store = createAgentStoreWith(db, {
+    async lock(tx, agent) {
+      // Before the sessions: whoever writes an agent's memory holds this first.
+      await lockFolder(tx, agent.agentId);
+      await agentLaterWork.lock(tx, agent);
+    },
+    end: async (tx, agent) => ({
+      routineIds: await agentLaterWork.end(tx, agent),
+      memoryFiles: await purgeAgentMemory(tx, deletions, agent),
+    }),
+  });
+  return {
+    ...store,
+    async archive(input) {
+      const result = await store.archive(input);
+      if (result.outcome === "archived" && deletions !== "disabled") {
+        // One the store does not take now is written by the reconciler.
+        await storePendingRecords(db, deletions).catch(() => {});
+      }
+      return result;
+    },
+  };
+}
 
 /**
  * The change of an agent's managing team, with what each domain cuts and
