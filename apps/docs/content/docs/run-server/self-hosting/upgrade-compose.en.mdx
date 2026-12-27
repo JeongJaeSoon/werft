@@ -147,10 +147,13 @@ This release moves the roles as follows.
 
 - **A workspace admin becomes a workspace owner.** What they can do is the same. The primary owner stays.
 - **A team's leads and members all become managers of that team.** In earlier releases everyone in a team was an admin of the agents the team is responsible for, so nobody loses any work on an agent right after the upgrade. Only the team that holds agents that had no responsible team differs: its leads become team managers and the others stay team members. Team managers can now add and remove people in their own team, choose its managers and rename it. In earlier releases only a workspace admin could.
+- **Whoever is added to a team gets what the team has.** They see and use the agents the team is responsible for and the sessions shared with the team. Tell your team managers.
+- **Only workspace owners add and remove the people of a team that has a role or an exception.** A permission group given to a team in an earlier release counts. See [teams with a role or an exception](/roles-and-permissions#assigned-teams).
+- **Emails are shown to workspace owners alone.** Anyone else sees names only, in their own team and in an agent's list of managers too.
 - **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, connections, channels, API keys and who may use it. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
 - **Permission groups in the permission settings become roles.** Everyone can do what they could before. A group inside a role is merged into that role. A group given directly to a team or a person becomes a role of the same name, given to the same team or person. If the name is taken, a number is added, and a group nothing used stays as a role given to no one. You can still import permission documents exported from earlier releases.
 - **Unused setup links are deleted.** Make a new one if you need it.
-- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)). When it moves to the primary owner, the earlier person is logged out wherever they logged in with a password.
 - **Change programs that call the API.** Role values, paths, field names and error codes change. A request under an earlier name is refused with `reason_code: renamed` and the new name. Responses carry only the new names. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
 
 If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case.
@@ -159,6 +162,7 @@ If anyone would no longer manage an agent they manage now, migrate fails with th
 
 - **Team members become agent admins again.** That is the earlier release's rule. It includes the people you added as, or changed to, team members after the upgrade.
 - Every team manager becomes a lead. Who was a lead before the upgrade cannot be restored. In the earlier release a lead and a member can do the same.
+- **If you go back and upgrade again, the people you made team members become team managers again.** The second upgrade moves everyone by the same rule as the first. Make them team members once more in each team.
 - Custom roles and their assignments decide the same in the earlier release. Groups that were merged or turned into roles are not split again.
 - The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
 

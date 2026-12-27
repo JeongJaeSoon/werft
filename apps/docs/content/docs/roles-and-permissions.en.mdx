@@ -29,7 +29,7 @@ In each team a person is either a team manager (`manager`) or a team member (`me
 
 | Role | What they can do |
 | --- | --- |
-| Team manager | Adds and removes the team's people, names its managers and renames it. Is an agent manager of every agent the team is responsible for or was added to. |
+| Team manager | Adds and removes the team's people (owners only for [a team with a role or an exception](#assigned-teams)), names its managers and renames it. Is an agent manager of every agent the team is responsible for or was added to. |
 | Team member | On the agents the team is responsible for or was added to: views settings and usage, answers approval requests, stops the agent in an emergency and pauses routines. Cannot change settings or turn back on what was stopped. |
 
 Only workspace owners create and delete teams. A team that is responsible for an agent keeps at least one team manager. Removing its last team manager, or making them a team member, is refused with `409 LAST_TEAM_MANAGER`. Name another team manager first.
@@ -83,6 +83,10 @@ A personal key is also bound by the denials of the person who issued it. Grants 
 
 A custom role given to a team applies to the people on that team. Someone who joins has it from their next request, and someone who leaves loses it from their next request. Editing or deleting a role applies right away to the teams and people who have it. Deleting a role that holds a denial can allow again what it blocked.
 
+### Teams with a role or an exception [#assigned-teams]
+
+Only workspace owners add and remove the people of a team that has a custom role or an exception, whether it allows or denies. Leaving the team yourself counts too. A team manager who tries gets `403` with `reason_code: team_has_assignment` and asks an owner. Naming team managers and renaming the team stay with team managers. Once every assignment to the team is removed, its managers add and remove people again.
+
 ## When a grant and a denial overlap
 
 | Assignment | Result |
@@ -95,7 +99,7 @@ A custom role given to a team applies to the people on that team. Someone who jo
 | Allowed, but the session is not shared | The session stays hidden. |
 | Denied for the primary owner | The denial does not apply. |
 
-A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role that holds it or remove the assignment.
+A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role that holds it, remove the assignment, or take the person out of the team that has it. Only an owner can do any of these.
 
 ## Change permissions in the console
 
@@ -228,7 +232,7 @@ The team manager and team member columns apply only to the teams they are on.
 | --- | --- | --- | --- | --- | --- | --- |
 | member management | Yes | — | — | — | — | |
 | team management | Yes | — | — | — | — | |
-| Manage a team's people and name | Yes | Yes | — | — | — | A team manager does this for their own team only. |
+| Manage a team's people and name | Yes | Yes | — | — | — | A team manager does this for their own team only. Only owners add and remove the people of [a team with a role or an exception](#assigned-teams). |
 | Set a team's Slack channel | Yes | Yes | Yes | — | — | Only for a team they are on. |
 | personal key | Yes | Yes | Yes | Yes | — | Your own keys only. |
 | account linking | Yes | Yes | Yes | Yes | — | Your own account only. |
