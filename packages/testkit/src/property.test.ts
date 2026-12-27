@@ -44,13 +44,13 @@ describe("assertProperty with none of the daily job's variables set", () => {
 });
 
 describe("a property split over tests", () => {
-  const values = (share?: { nth: number; of: number }) => {
+  const values = (split: { share?: { nth: number; of: number } } = {}) => {
     const seen: number[] = [];
     assertProperty(
       fc.property(fc.integer(), (value) => {
         seen.push(value);
       }),
-      { runs: 11, examples: [[1], [2]], share },
+      { runs: 11, examples: [[1], [2]], ...split },
     );
     return seen;
   };
@@ -58,7 +58,7 @@ describe("a property split over tests", () => {
   test("runs in all of them together what one test would have run", () => {
     for (const multiplier of ["", "20"]) {
       process.env.PROPERTY_RUNS_MULTIPLIER = multiplier;
-      const parts = [1, 2, 3].map((nth) => values({ nth, of: 3 }));
+      const parts = [1, 2, 3].map((nth) => values({ share: { nth, of: 3 } }));
       expect(parts.flat()).toEqual(values());
       expect(parts.every((part) => part.length > 0)).toBe(true);
     }

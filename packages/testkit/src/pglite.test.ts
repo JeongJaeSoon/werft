@@ -473,10 +473,10 @@ describe("a migrated database used again", () => {
     [
       "an error in a transaction that PostgreSQL did not give",
       (client) =>
-        client.transaction((tx) =>
+        client.transaction(async (tx) => {
           // No JSON can be made of it.
-          expect(tx.query("SELECT $1::jsonb", [1n])).rejects.toThrow(),
-        ),
+          await expect(tx.query("SELECT $1::jsonb", [1n])).rejects.toThrow();
+        }),
     ],
   ];
 
@@ -487,7 +487,10 @@ describe("a migrated database used again", () => {
     await first.close();
     const next = await migratedPGlite();
     try {
-      expect(await answer(next, STARTED)).not.toEqual(started);
+      const nextStarted = await answer(next, STARTED);
+      // A broken database answers with something else as well, or nothing.
+      expect(nextStarted).toMatch(/^\d{4}-\d\d-\d\d /);
+      expect(nextStarted).not.toEqual(started);
     } finally {
       await next.close();
     }
