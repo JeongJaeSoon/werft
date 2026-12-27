@@ -58,6 +58,8 @@ import {
   type HandoffWorld,
   handoffSessions,
   handoffWorld,
+  hiddenNow,
+  hidingBy,
 } from "../../../testing/handoffs.ts";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -473,6 +475,32 @@ describe("someone who may not", () => {
       "agent_deleted",
     ]);
   });
+});
+
+test("an admin hides it with every session that carries it on, and nobody carries it on until it is restored", async () => {
+  const alone = await carriedOn(await carry(outsider));
+  const again = await carriedOn(await carry(outsider, { from: alone }));
+  await shares().setShare(world.asker, source, { scope: "private" });
+  const team = await carriedOn(
+    await carry(world.asker, { share_scope: "workspace" }),
+  );
+  const hiding = hidingBy(
+    db,
+    world.workspaceId,
+    await person(db, world.workspaceId, "admin"),
+  );
+  // The admin may choose among those they see: the private ones they do not.
+  expect(await hiding.shown(source)).toContain(team);
+  const hiddenId = await hiding.hide(source);
+
+  const made = [source, alone, again, team];
+  const hidden = () => Promise.all(made.map((id) => hiddenNow(db, id)));
+  expect(await hidden()).toEqual([true, true, true, true]);
+  expect((await carry(world.asker)).status).toBe(404);
+  expect((await carry(outsider, { from: alone })).status).toBe(404);
+  await hiding.restore(hiddenId);
+  expect(await hidden()).toEqual([false, false, false, false]);
+  await carriedOn(await carry(world.asker));
 });
 
 describe("whoever started it shares it with another team, which they are not in", () => {

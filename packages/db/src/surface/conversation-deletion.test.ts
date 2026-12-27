@@ -32,12 +32,14 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SESSION_TABLES_ON_PURGE } from "../sessions/cleanup-tables.ts";
+import { sessionHidingOf } from "../sessions/index.ts";
 import { EMPTIED_BY_DELETION } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  carriedOn,
   copyOf,
   HIDING_CHANNEL,
   type HidingWorld,
@@ -559,6 +561,7 @@ describe("calling a deletion off", () => {
 
   test("within its days it stays hidden with every word, and can be restored", async () => {
     const mine = await hidingThread(db, world, thread());
+    const carried = await carriedOn(db, world, mine.sessionId, world.admin);
     const id = await hidden(mine.sessionId);
     expect(await cancel(id)).toEqual({
       outcome: "wrong_state",
@@ -579,7 +582,13 @@ describe("calling a deletion off", () => {
       await count(sql`conversation_turns
         WHERE id = ${mine.turnId}::uuid AND answer_text = 'an answer'`),
     ).toBe(1);
+    expect(await sessionHidingOf(db, carried)).toBe(id);
     expect(await restore(id)).toEqual({ outcome: "done" });
+    expect(await sessionHidingOf(db, carried)).toBeNull();
+    expect(
+      await count(sql`session_carried_turns
+        WHERE session_id = ${carried}::uuid AND asked IS NOT NULL`),
+    ).toBe(2);
   });
 
   test("once its days are over, begun or not, it is refused", async () => {

@@ -1,4 +1,5 @@
 import {
+  index,
   integer,
   jsonb,
   pgTable,
@@ -32,5 +33,8 @@ export const sessionCarriedTurns = pgTable(
     // As the turn's own: a direct one that was deleted withholds the row.
     sources: jsonb().$type<(typeof turns.$inferSelect)["sources"]>(),
   },
-  (table) => [primaryKey({ columns: [table.sessionId, table.position] })],
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.position] }),
+    index("session_carried_turns_from_idx").on(table.fromSessionId),
+  ],
 );

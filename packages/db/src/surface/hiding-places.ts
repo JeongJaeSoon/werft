@@ -375,8 +375,8 @@ type HeldSession = {
 
 /**
  * Every session of the conversation but those deleted with it before: a copy
- * is one forked from any of its own, or from a copy. One that does work a
- * session handed on is what that session is.
+ * is one forked from any of its own or that carries one on, or a copy's. One
+ * that does work a session handed on is what that session is.
  */
 async function heldAt(
   db: Database,
@@ -391,9 +391,10 @@ async function heldAt(
   // A generation of copies at a time: PostgreSQL guesses a recursive read of
   // them at far above what it starts compiling a statement at.
   while (last.length > 0) {
-    const copies = await idsOf(
-      sql`SELECT id FROM sessions WHERE forked_from_session_id IN ${idsIn(last)}`,
-    );
+    const copies = await idsOf(sql`
+      SELECT id FROM sessions WHERE forked_from_session_id IN ${idsIn(last)}
+      UNION SELECT session_id FROM session_carried_turns
+        WHERE from_session_id IN ${idsIn(last)}`);
     last = copies.filter((id) => !held.has(id));
     for (const id of last) held.set(id, { id, relation: "copy" });
   }

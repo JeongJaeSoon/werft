@@ -58,7 +58,11 @@ const ROWS_PER_INSERT = 1_000;
 /** What the engine is given of the words, the last of them first. */
 const GIVEN_CHARS_MAX = 100_000;
 
-/** The session carried on, held so its share and its words stay as judged. */
+/**
+ * The session carried on, held so its share and its words stay as judged.
+ * Whether it is hidden is read once it is held: the wait may be for a hide,
+ * which a statement begun before it does not see.
+ */
 export async function lockCarried(
   tx: Database,
   ownerId: string,
@@ -67,16 +71,14 @@ export async function lockCarried(
   const [source] = await tx
     .select()
     .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.ownerId, ownerId),
-        not(sessionCleanedUp(sessions.id)),
-      ),
-    )
+    .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
     .limit(1)
     .for("share");
-  return source;
+  const [shown] = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), not(sessionCleanedUp(sessions.id))));
+  return shown && source;
 }
 
 /** The last turn before the session was last started over; null for never. */
