@@ -43,6 +43,47 @@ describe("assertProperty with none of the daily job's variables set", () => {
   });
 });
 
+describe("a property split over tests", () => {
+  const values = (share?: { nth: number; of: number }) => {
+    const seen: number[] = [];
+    assertProperty(
+      fc.property(fc.integer(), (value) => {
+        seen.push(value);
+      }),
+      { runs: 11, examples: [[1], [2]], share },
+    );
+    return seen;
+  };
+
+  test("runs in all of them together what one test would have run", () => {
+    for (const multiplier of ["", "20"]) {
+      process.env.PROPERTY_RUNS_MULTIPLIER = multiplier;
+      const parts = [1, 2, 3].map((nth) => values({ nth, of: 3 }));
+      expect(parts.flat()).toEqual(values());
+      expect(parts.every((part) => part.length > 0)).toBe(true);
+    }
+  });
+
+  test("names a failure so that it is found again", () => {
+    const failing = () =>
+      assertProperty(
+        fc.property(fc.integer({ min: 0, max: 1000 }), (n) => n < 700),
+        { share: { nth: 2, of: 2 } },
+      );
+    let message = "";
+    try {
+      failing();
+    } catch (error) {
+      message = String(error);
+    }
+    const [, seed, path] = /seed: (-?\d+), path: "([^"]+)"/.exec(message) ?? [];
+    expect(Number(path?.split(":")[0])).toBeGreaterThanOrEqual(100);
+    process.env.PROPERTY_SEED = seed;
+    process.env.PROPERTY_PATH = path;
+    expect(failing).toThrow("Counterexample: [700]");
+  });
+});
+
 describe("PROPERTY_RUNS_MULTIPLIER", () => {
   test("multiplies the generated runs, not the examples", () => {
     process.env.PROPERTY_RUNS_MULTIPLIER = "20";

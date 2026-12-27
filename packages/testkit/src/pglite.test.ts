@@ -460,6 +460,24 @@ describe("a migrated database used again", () => {
       "a library loaded since",
       (client) => client.query("SELECT to_tsvector('english', 'left')"),
     ],
+    [
+      "an engine that stopped halfway",
+      (client) =>
+        expect(
+          client.exec(
+            `CREATE FUNCTION deeper(i int) RETURNS int LANGUAGE plpgsql
+             AS 'BEGIN RETURN deeper(i + 1); END'; SELECT deeper(1)`,
+          ),
+        ).rejects.toThrow(),
+    ],
+    [
+      "an error in a transaction that PostgreSQL did not give",
+      (client) =>
+        client.transaction((tx) =>
+          // No JSON can be made of it.
+          expect(tx.query("SELECT $1::jsonb", [1n])).rejects.toThrow(),
+        ),
+    ],
   ];
 
   test.each(SPENT)("is not one closed with %s", async (_, use) => {
@@ -470,6 +488,26 @@ describe("a migrated database used again", () => {
     const next = await migratedPGlite();
     try {
       expect(await answer(next, STARTED)).not.toEqual(started);
+    } finally {
+      await next.close();
+    }
+  });
+
+  test("may be one that refused a statement or rolled back", async () => {
+    const first = await migratedPGlite();
+    const started = await answer(first, STARTED);
+    const missing = "SELECT * FROM no_such_table";
+    await expect(first.query(missing)).rejects.toThrow("no_such_table");
+    await expect(first.transaction((tx) => tx.exec(missing))).rejects.toThrow(
+      "no_such_table",
+    );
+    await expect(
+      first.transaction(() => Promise.reject(new Error("changed my mind"))),
+    ).rejects.toThrow("changed my mind");
+    await first.close();
+    const next = await migratedPGlite();
+    try {
+      expect(await answer(next, STARTED)).toEqual(started);
     } finally {
       await next.close();
     }
