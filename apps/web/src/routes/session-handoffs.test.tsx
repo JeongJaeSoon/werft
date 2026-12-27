@@ -45,9 +45,9 @@ function detail(id: string, extra: Partial<SessionDetail> = {}) {
     agent: {
       id: AGENT_ID,
       name: "배포 도우미",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: true,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: true,
     },
     durability: {
       last_transcript_persisted_at: at(0),

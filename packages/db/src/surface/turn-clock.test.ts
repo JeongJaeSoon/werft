@@ -44,6 +44,8 @@ describe("clockOfSessionTurn", () => {
   let sequence = 1;
 
   beforeAll(async () => {
+    // No turn's row id is its sequence.
+    await client.query("SELECT setval('turns_id_seq', 1000)");
     const world = await routineWorld(db);
     const releaseId = await makeFixtureRelease(db, {
       workspaceId: world.workspaceId,
@@ -70,20 +72,17 @@ describe("clockOfSessionTurn", () => {
   /** The session's next turn, asked by `kind`, and the clock it is on. */
   async function clockOf(kind: string | null, id: string | null) {
     sequence += 1;
-    const [turn] = await db
-      .insert(turns)
-      .values({
-        sessionId: place.sessionId,
-        sequence,
-        message: "what day is it",
-        status: "queued",
-        requesterKind: kind,
-        requesterId: id,
-      })
-      .returning({ id: turns.id });
+    await db.insert(turns).values({
+      sessionId: place.sessionId,
+      sequence,
+      message: "what day is it",
+      status: "queued",
+      requesterKind: kind,
+      requesterId: id,
+    });
     return clockOfSessionTurn(db, {
       sessionId: place.sessionId,
-      turnId: String(turn?.id),
+      turnId: String(sequence),
     });
   }
   const person = (kind: "user" | "slack_user", id: string) => ({
@@ -112,15 +111,30 @@ describe("clockOfSessionTurn", () => {
     );
   });
 
-  test("a key's turn, a routine that is gone and a turn not found are on no one's", async () => {
+  test("a key's turn, a routine that is gone and the agent's own with nobody's before it are on no one's; a turn that is not there is told apart", async () => {
     expect(await clockOf("api_key", randomUUID())).toBeNull();
     expect(await clockOf("routine", randomUUID())).toBeNull();
-    expect(
-      await clockOfSessionTurn(db, {
-        sessionId: place.sessionId,
-        turnId: "999999",
-      }),
-    ).toBeNull();
+    const sessionId = randomUUID();
+    await db.insert(sessions).values({
+      id: sessionId,
+      workspaceId: place.workspaceId,
+      ownerId: place.workspaceId,
+      repositoryMode: "none",
+    });
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "go on",
+      status: "queued",
+      requesterKind: "agent",
+      requesterId: place.agentId,
+    });
+    expect(await clockOfSessionTurn(db, { sessionId, turnId: "1" })).toBeNull();
+    for (const turnId of ["999999", "one"]) {
+      expect(
+        await clockOfSessionTurn(db, { sessionId: place.sessionId, turnId }),
+      ).toBe("turn_not_found");
+    }
   });
 });
 
@@ -205,7 +219,7 @@ describe("clockOfConversationTurn", () => {
     expect(await clockOf(await uncalled())).toBeNull();
   });
 
-  test("a turn not found is on no one's", async () => {
-    expect(await clockOf(randomUUID())).toBeNull();
+  test("a turn that is not there is told apart from one on no one's", async () => {
+    expect(await clockOf(randomUUID())).toBe("turn_not_found");
   });
 });

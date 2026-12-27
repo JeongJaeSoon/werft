@@ -9,15 +9,7 @@ import { INSTALLATION_CONFIG } from "./settings.ts";
 
 export * from "./settings.ts";
 
-/** The env variable migrate carries a key in from, if there is one. */
-export function installationConfigEnvOf(
-  key: InstallationConfigKey,
-): string | undefined {
-  const entry = INSTALLATION_CONFIG[key];
-  return "env" in entry ? entry.env : undefined;
-}
-
-/** The env variable a key was carried from once, and is carried from no more. */
+/** The env variable a key was read from before the console held it. */
 export function installationConfigRemovedEnvOf(
   key: InstallationConfigKey,
 ): string | undefined {

@@ -443,6 +443,26 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         : { sessionId: row.session_id, spokeUnanswered: row.spoke };
     },
 
+    async answerAgain(post) {
+      if (rowsOf(await db.execute(answeredOf(post))).length > 0) return true;
+      // Due now, `resumeAnswers` judges it again under the gate as it is then,
+      // unless the post is too old or deleted by then. What a stop or a hide
+      // gave up stays so (`giveUpAnswers`).
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_judgments j SET answer = NULL,
+            answer_due_at = now()
+          FROM conversation_inputs i
+          WHERE ${taskJudgmentsOf(post)} AND i.id = j.input_id
+            AND i.buffer_expires_at IS NOT NULL
+            AND j.target_ts = ${post.ts} AND j.turn_id IS NULL
+            AND (j.answer IS NULL OR j.answer = 'not_started')
+            AND j.answer_resume IS DISTINCT FROM 'stopped'
+          RETURNING j.id`),
+      );
+      return rows.length > 0;
+    },
+
     async answeredUnasked(post) {
       return rowsOf(await db.execute(answeredOf(post))).length > 0;
     },

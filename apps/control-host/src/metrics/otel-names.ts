@@ -199,6 +199,10 @@ export const OTEL_METRICS = {
     name: "werft.model_call.days_unlike",
     unit: "{read}",
   },
+  api_db_connection_wait_seconds: {
+    name: "werft.api.db_connection.wait",
+    unit: "s",
+  },
   malicious_packages_blocked_total: {
     name: "werft.malicious_packages.blocked",
     unit: "{package}",

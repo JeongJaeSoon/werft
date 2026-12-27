@@ -49,7 +49,7 @@ export function createMentionRequesterCheck(
     const token = await deps.botToken(workspaceId, app.id);
     if (token === null) return { outcome: "channel_stopped" };
     const detail = await deps.agentDetails.get(workspaceId, agentId);
-    const releaseId = detail?.active_release?.id;
+    const releaseId = detail?.active_settings?.id;
 
     const refusalOf = async (
       slackUserId: string,
