@@ -114,6 +114,7 @@ const REFUSABLE_CAPABILITIES = [
   "classifier_park",
   "repository_instructions",
   "agent_memory",
+  "agent_memory_folders",
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",
@@ -126,6 +127,7 @@ const REFUSABLE_CAPABILITIES = [
   "session_shell_environment",
   "file_check",
   "attached_environment",
+  "grant_folder",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

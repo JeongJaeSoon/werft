@@ -53,7 +53,7 @@ import {
 import { useSlowPending } from "../slow-pending.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 
 /**
  * What a reader can do to a session from these blocks: `control` is every
@@ -981,11 +981,7 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
-                    inputNames: {
-                      tool: t("session.input.tool"),
-                      change: t("session.input.change"),
-                      reason: t("session.input.reason"),
-                    },
+                    inputNames: inputNamesOf(t),
                     expires: expiresFor(request),
                     expired: expiredFor(request),
                     waited,

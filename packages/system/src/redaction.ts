@@ -45,6 +45,10 @@ const MESSAGE_BODY_KEY =
   /^(?:messages?|inputs?|outputs?)$|(?:^|[_-])(?:body|content|prompt|transcript)s?$/i;
 const MESSAGE_BODY_CAMEL = /[a-z0-9](?:Body|Content|Prompt|Transcript)s?$/;
 
+// The rules that find a value by where it stands: a header, a URL's login.
+const FOUND_BY_PLACE =
+  /^(?:bearer-|bracketed-value$|curl-auth-|url-|sidekiq-sensitive-url$)/;
+
 export type LogFields = Readonly<Record<string, unknown>>;
 
 /**
@@ -54,6 +58,38 @@ export type LogFields = Readonly<Record<string, unknown>>;
  */
 export function maskSecretShapes(text: string): string {
   return replaceSecrets(text, findSecrets(text, "shapes"), () => REDACTED);
+}
+
+/**
+ * How many credential-shaped values the strings anywhere in `value` hold, as
+ * `maskSecretShapes` takes them. What only a name or a place says is a secret
+ * (`token: …`, `Bearer …`, a URL's login) is not counted: ordinary words are
+ * masked by those too. A text that could not be checked counts as one, since
+ * it is hidden whole.
+ */
+export function countSecretShapes(value: unknown): number {
+  if (typeof value === "string") {
+    let count = 0;
+    let end = 0;
+    try {
+      for (const item of findSecrets(value, "shapes")
+        .filter(({ rule }) => !FOUND_BY_PLACE.test(rule))
+        .sort((a, b) => a.start - b.start)) {
+        // Several rules may find one value.
+        if (item.start >= end) count += 1;
+        end = Math.max(end, item.end);
+      }
+    } catch (error) {
+      if (!(error instanceof SecretFilterError)) throw error;
+      return 1;
+    }
+    return count;
+  }
+  if (value === null || typeof value !== "object") return 0;
+  return Object.values(value).reduce<number>(
+    (sum, entry) => sum + countSecretShapes(entry),
+    0,
+  );
 }
 
 /**

@@ -34,9 +34,12 @@ export type TerminateSessionInput = {
 
 /**
  * The caller, judged again under the write's locks: `not_found` when they no
- * longer see the session, `actor_inactive` when they may no longer do this.
+ * longer see the session, `view_only` when they may only view it now
+ * (`shareAccess`), `actor_inactive` when they may no longer do this.
  */
-type CallerRefused = { outcome: "not_found" | "actor_inactive" };
+type CallerRefused = {
+  outcome: "not_found" | "actor_inactive" | "view_only";
+};
 
 export type TerminateSessionResult =
   | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }

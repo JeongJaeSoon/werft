@@ -80,6 +80,47 @@ describe("session events and approvals hide secrets", () => {
     expect(stored).toContain("tool-1");
     expect(stored).toContain("could not be checked for secrets");
     expect(stored).not.toContain("a a a");
+    expect(frame.maskedSecrets).toBe(1);
+  });
+
+  test("a frame says how many credential shapes its content held, and nothing of near misses, of names alone or of content no event shows", () => {
+    const all = fakeSecrets();
+    for (const { shape, value, nearMisses } of all) {
+      expect([shape, toolResultFrame(`a ${value}`).maskedSecrets]).toEqual([
+        shape,
+        1,
+      ]);
+      expect([
+        shape,
+        Object.keys(toolResultFrame(nearMisses.join(" "))),
+      ]).toEqual([shape, ["envelope", "events"]]);
+    }
+    const [first, second] = all.filter(({ shape }) => shape !== "private_key");
+    expect(
+      toolResultFrame(`${first?.value} ${second?.value} ${first?.value}`)
+        .maskedSecrets,
+    ).toBe(3);
+    expect(
+      toolResultFrame(`password: ${crypto.randomUUID()}`).maskedSecrets,
+    ).toBeUndefined();
+    const said = (native: Record<string, unknown>) =>
+      frameFromNativeMessage(
+        {
+          message: { content: [{ type: "text", text: first?.value }] },
+          ...native,
+        } as unknown as Parameters<typeof frameFromNativeMessage>[0],
+        "correlation-r",
+        "said",
+      ).maskedSecrets;
+    expect(said({ type: "assistant" })).toBe(1);
+    // What a person wrote, a failed request and any other kind show none.
+    for (const unshown of [
+      { type: "user" },
+      { type: "assistant", error: "rate_limit" },
+      { type: "of_no_known_kind" },
+    ]) {
+      expect(said(unshown)).toBeUndefined();
+    }
   });
 
   test("a field named for a token is hidden unless it holds a count, and a plain word such as output: hides nothing", () => {

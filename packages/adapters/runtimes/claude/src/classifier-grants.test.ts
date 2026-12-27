@@ -1,6 +1,49 @@
 import { describe, expect, test } from "bun:test";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { CARRIED, ClassifierGrants } from "./classifier-grants.ts";
+import { CARRIED, ClassifierGrants, ELSEWHERE } from "./classifier-grants.ts";
+
+/** A call made at the top of the workspace, where the allows here are for. */
+const HERE = (folder: string | null | undefined) => folder === ".";
+const THERE = (folder: string | null | undefined) => folder === "there";
+
+describe("allows of one call, given for two folders", () => {
+  const input = { command: "ls" };
+  const inputHash = approvalInputHash("Bash", input);
+
+  function both() {
+    const grants = new ClassifierGrants();
+    grants.carry(
+      {
+        refusedCallAllows: [
+          { inputHash, folder: "." },
+          { inputHash, folder: "there" },
+        ],
+      },
+      { midAnswer: false },
+    );
+    return { grants, key: grants.keyOf("Bash", input, undefined) as string };
+  }
+
+  test("each is handed to the call made in its own folder, once", () => {
+    const { grants, key } = both();
+    expect(grants.reserve(key, "toolu_1", THERE)).toBe(true);
+    expect(grants.take("toolu_1", key)).toBe(CARRIED);
+    grants.confirmed(key);
+    expect(grants.reserve(key, "toolu_2", HERE)).toBe(true);
+    expect(grants.take("toolu_2", key)).toBe(CARRIED);
+    grants.confirmed(key);
+    expect(grants.reserve(key, "toolu_3", HERE)).toBe(false);
+  });
+
+  test("a call made in neither goes to a person, and spends neither", () => {
+    const { grants, key } = both();
+    expect(grants.reserve(key, "toolu_1", () => false)).toBe(true);
+    expect(grants.take("toolu_1", key)).toBe(ELSEWHERE);
+    expect(grants.refusalOf(key)).toBeUndefined();
+    expect(grants.reserve(key, "toolu_2", HERE)).toBe(true);
+    expect(grants.take("toolu_2", key)).toBe(CARRIED);
+  });
+});
 
 describe("a grant handed to a call", () => {
   function reserved() {
@@ -9,8 +52,8 @@ describe("a grant handed to a call", () => {
     const changed = grants.keyOf("Bash", { command: "ls -a" }, undefined);
     if (allowed === null || changed === null) throw new Error("no key");
     const approval = { localId: "local", inputHash: "a".repeat(64) };
-    grants.allow(allowed, approval);
-    expect(grants.reserve(allowed, "toolu_1")).toBe(true);
+    grants.allow(allowed, approval, ".");
+    expect(grants.reserve(allowed, "toolu_1", HERE)).toBe(true);
     return { grants, allowed, changed, approval };
   }
 
@@ -28,13 +71,12 @@ describe("a grant handed to a call", () => {
 
 describe("an allow carried from a parked turn", () => {
   const INPUT = { command: "ls" };
+  const inputHash = approvalInputHash("Bash", INPUT);
+  const ALLOWS = [{ inputHash, folder: "." }];
 
   function carried() {
     const grants = new ClassifierGrants();
-    grants.carry(
-      { refusedCallAllows: [approvalInputHash("Bash", INPUT)] },
-      { midAnswer: false },
-    );
+    grants.carry({ refusedCallAllows: ALLOWS }, { midAnswer: false });
     const key = grants.keyOf("Bash", INPUT, undefined);
     if (key === null) throw new Error("no key");
     return { grants, key };
@@ -42,10 +84,10 @@ describe("an allow carried from a parked turn", () => {
 
   test("is handed to the main thread's next call with those arguments, once, and is the host's to answer", () => {
     const { grants, key } = carried();
-    expect(grants.reserve(key, "toolu_1")).toBe(true);
-    expect(grants.reserve(key, "toolu_2")).toBe(false);
+    expect(grants.reserve(key, "toolu_1", HERE)).toBe(true);
+    expect(grants.reserve(key, "toolu_2", HERE)).toBe(false);
     expect(grants.take("toolu_1", key)).toBe(CARRIED);
-    expect(grants.reserve(key, "toolu_3")).toBe(false);
+    expect(grants.reserve(key, "toolu_3", HERE)).toBe(false);
   });
 
   test("is not handed to a call with other arguments, another tool's, or a subagent's", () => {
@@ -56,14 +98,14 @@ describe("an allow carried from a parked turn", () => {
       grants.keyOf("Bash", INPUT, "agent-1"),
     ]) {
       if (other === null) throw new Error("no key");
-      expect(grants.reserve(other, "toolu_1")).toBe(false);
+      expect(grants.reserve(other, "toolu_1", HERE)).toBe(false);
     }
   });
 
   test("ends with its turn, spent or not", () => {
     const { grants, key } = carried();
     grants.turnEnded({ unprompted: false });
-    expect(grants.reserve(key, "toolu_1")).toBe(false);
+    expect(grants.reserve(key, "toolu_1", HERE)).toBe(false);
   });
 
   test("a carried refusal is of the same tool and arguments", () => {
@@ -86,12 +128,9 @@ describe("an allow carried from a parked turn", () => {
     const { grants, key } = carried();
     const subagents = grants.keyOf("Bash", INPUT, "agent-1") as string;
     grants.refuseByPeople(subagents, "No answer arrived in time");
-    grants.carry(
-      { refusedCallAllows: [approvalInputHash("Bash", INPUT)] },
-      { midAnswer: true },
-    );
+    grants.carry({ refusedCallAllows: ALLOWS }, { midAnswer: true });
     expect(grants.refusalOf(key)).toBeUndefined();
-    expect(grants.reserve(key, "toolu_1")).toBe(true);
+    expect(grants.reserve(key, "toolu_1", HERE)).toBe(true);
     // Until the host says the allow counts, the refusal stands.
     expect(grants.refusalOf(subagents)).toBeDefined();
     grants.confirmed(key);
@@ -105,13 +144,13 @@ describe("an allow carried from a parked turn", () => {
     grants.refuseByPeople(key, "No answer arrived in time");
     grants.carry(
       {
-        refusedCallAllows: [approvalInputHash("Bash", INPUT)],
+        refusedCallAllows: ALLOWS,
         refusedCalls: [{ inputHash: "b".repeat(64) }],
       },
       { midAnswer: false },
     );
     expect(grants.refusalOf(key)).toBeUndefined();
-    expect(grants.reserve(key, "toolu_1")).toBe(true);
+    expect(grants.reserve(key, "toolu_1", HERE)).toBe(true);
   });
 
   test.each([
@@ -135,7 +174,6 @@ describe("an allow carried from a parked turn", () => {
     "the model is told how a carried refusal came (%s), and to say why and ask instead of repeating it",
     (outcome, said) => {
       const grants = new ClassifierGrants();
-      const inputHash = approvalInputHash("Bash", INPUT);
       grants.carry(
         { refusedCalls: [{ inputHash, outcome }] },
         { midAnswer: false },

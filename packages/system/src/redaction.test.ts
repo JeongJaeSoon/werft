@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/testkit/secret-shapes";
 
 import {
+  countSecretShapes,
   maskSecretShapes,
   REDACTED,
   redactValue,
@@ -326,6 +327,28 @@ describe("masking", () => {
     expect(unsaid(sanitizeText(`sent ${token} now`), token)).toBe(
       `sent ${REDACTED} now`,
     );
+  });
+
+  test("counting takes each credential shape once wherever it is held, and what a name or a place alone calls secret not at all", () => {
+    const all = secretShapes();
+    for (const { shape, value, nearMisses } of all) {
+      expect([shape, countSecretShapes(`a ${value} b`)]).toEqual([shape, 1]);
+      expect([shape, countSecretShapes(nearMisses)]).toEqual([shape, 0]);
+    }
+    const values = all.map(({ value }) => value);
+    expect(countSecretShapes(values.join(" "))).toBe(values.length);
+    expect(countSecretShapes({ a: [values[0]], b: { c: values[1] } })).toBe(2);
+    const word = crypto.randomUUID();
+    expect(
+      countSecretShapes([
+        { token: word, password: word },
+        `password: ${word} Bearer ${word}`,
+        `https://me:${word}@example.invalid/`,
+        7,
+        null,
+        undefined,
+      ]),
+    ).toBe(0);
   });
 
   test("an eyJ word that is not three dotted parts stays", () => {

@@ -1,17 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  AgentId,
-  AttemptId,
-  SessionId,
-  WorkspaceId,
-} from "@werft-ai/contracts";
+import type { WorkspaceId } from "@werft-ai/contracts";
 import {
-  createMemoryService,
   type DeletionRecordStore,
   deletionRecordKey,
   type MemoryHandedFile,
-  type MemoryService,
   type MemoryTurnRef,
   type Principal,
 } from "@werft-ai/platform";
@@ -22,13 +15,12 @@ import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentOf, memoryScenes } from "../testing/memory-scenes.ts";
-import { teamPerson } from "../testing/people.ts";
 import {
-  makeFixtureRelease,
-  SESSION_PIN_SQL_COLUMNS,
-  sessionPinSqlValues,
-} from "../testing/spec-pins.ts";
+  agentOf,
+  memoryScenes,
+  type TeamMemory,
+  teamMemory,
+} from "../testing/memory-scenes.ts";
 
 /**
  * Real PostgreSQL: a NUL its text type cannot hold, and a savepoint per file
@@ -40,20 +32,18 @@ integration("a memory harvest on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: Database;
-  let memory: MemoryService;
-  let asker: string;
+  let memory: TeamMemory;
   const workspaceId = randomUUID() as WorkspaceId;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "memory_store" });
     pool = new Pool({ connectionString: database.url, max: 2 });
     db = drizzle(pool, { schema }) as unknown as Database;
-    memory = createMemoryService(createPostgresMemoryStore(db, "disabled"));
+    memory = teamMemory(db, createPostgresMemoryStore(db, "disabled"));
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId}`],
     );
-    asker = await teamPerson(db, workspaceId);
   }, 60_000);
 
   afterAll(async () => {
@@ -61,35 +51,15 @@ integration("a memory harvest on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  async function readWriteTurn() {
-    const releaseId = await makeFixtureRelease(db, { workspaceId });
-    const { rows } = await pool.query<{ agent_id: string }>(
-      "SELECT agent_id FROM agent_releases WHERE id = $1",
-      [releaseId],
-    );
-    const agentId = rows[0]?.agent_id as AgentId;
-    await pool.query(
-      "UPDATE agents SET memory_access = 'read_write' WHERE id = $1",
-      [agentId],
-    );
-    const sessionId = randomUUID() as SessionId;
-    await pool.query(
-      `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
-      [sessionId, workspaceId, releaseId],
-    );
-    const attemptId = `att_${randomUUID()}` as AttemptId;
-    await pool.query(
-      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
-      [attemptId, sessionId],
-    );
-    // Handed the agent's folder, empty as it is: its turn may hand files in.
-    await memory.recordMount(attemptId, []);
-    await pool.query(
-      "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, 1, 'hi', 'completed', 'read_write', $2, 'user', $3)",
-      [sessionId, attemptId, asker],
-    );
-    return { agentId, sessionId, attemptId, turn: 1 };
-  }
+  const newAgent = () =>
+    agentOf({
+      memory,
+      db,
+      workspaceId,
+      query: (text, params) =>
+        pool.query<Record<string, unknown>>(text, params),
+    });
+  const readWriteTurn = async () => (await (await newAgent()).session()).turn();
 
   const pathsOf = async (agentId: string) =>
     (
@@ -194,27 +164,13 @@ integration("a memory harvest on PostgreSQL", () => {
   });
 
   test("three sessions' hand-ins of one file, landing at once and each sent again after the others landed, write no revision more and are answered as they were", async () => {
-    const first = await readWriteTurn();
-    const { rows } = await pool.query<{ agent_release_id: string }>(
-      "SELECT agent_release_id FROM sessions WHERE id = $1",
-      [first.sessionId],
-    );
-    // Three more sessions of the agent, each with its attempt handed the folder.
-    const sessions: { sessionId: SessionId; attemptId: AttemptId }[] = [];
-    for (let at = 0; at < 3; at++) {
-      const sessionId = randomUUID() as SessionId;
-      await pool.query(
-        `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
-        [sessionId, workspaceId, rows[0]?.agent_release_id],
-      );
-      const attemptId = `att_${randomUUID()}` as AttemptId;
-      await pool.query(
-        "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
-        [attemptId, sessionId],
-      );
-      await memory.recordMount(attemptId, []);
-      sessions.push({ sessionId, attemptId });
-    }
+    const agent = await newAgent();
+    const first = await (await agent.session()).turn();
+    const sessions = [
+      await agent.session(),
+      await agent.session(),
+      await agent.session(),
+    ];
     const revisionsOf = async (path: string) =>
       (
         await pool.query<{ revision: number; body: string }>(
@@ -249,12 +205,8 @@ integration("a memory harvest on PostgreSQL", () => {
       const path = `todo-${round}.md`;
       const handed: { turn: MemoryTurnRef; file: MemoryHandedFile }[] = [];
       for (const [at, session] of sessions.entries()) {
-        await pool.query(
-          "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3, 'user', $4)",
-          [session.sessionId, round + 1, session.attemptId, asker],
-        );
         handed.push({
-          turn: { ...session, agentId: first.agentId, turn: round + 1 },
+          turn: await session.turn(),
           file: { path, body: bodies[at] as string, baseRevision: 1 },
         });
       }
@@ -318,13 +270,7 @@ integration("a memory harvest on PostgreSQL", () => {
 
     /** A file, and its deletion stopped where its record is stored and unanswered. */
     async function deleting() {
-      const agent = await agentOf({
-        memory,
-        db,
-        workspaceId,
-        query: (text, params) =>
-          pool.query<Record<string, unknown>>(text, params),
-      });
+      const agent = await newAgent();
       const session = await agent.session();
       await memory.harvest(await session.turn(), [put("gone.md", "- one\n")]);
       const objects = new Map<string, string>();
@@ -340,7 +286,8 @@ integration("a memory harvest on PostgreSQL", () => {
         list: async () => [...objects.keys()],
         read: async (key) => objects.get(key) as string,
       };
-      const deletion = createMemoryService(
+      const deletion = teamMemory(
+        besideDb,
         createPostgresMemoryStore(besideDb, store),
       )
         .harvest(await session.turn(), [put("gone.md", null, 1)])

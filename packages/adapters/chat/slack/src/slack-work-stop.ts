@@ -39,6 +39,8 @@ export function workStopNotice(
   switch (stopped.outcome) {
     case "not_permitted":
       return { message: "stopNotPermitted" };
+    case "view_only":
+      return { message: "workViewOnly" };
     case "restricted":
       return { message: "restrictedByAdmin" };
     case "closed":
@@ -87,6 +89,7 @@ export function createWorkPress(
     if (said !== null) await notice(pressed, said);
     switch (stopped.outcome) {
       case "not_permitted":
+      case "view_only":
       case "restricted":
         return `refused:${stopped.outcome}`;
       case "closed":

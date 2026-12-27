@@ -6,7 +6,12 @@ import {
   sessionEventSchema,
 } from "@werft-ai/contracts";
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
-import { maskForReader, maskOrWithhold, redactValue } from "@werft-ai/system";
+import {
+  countSecretShapes,
+  maskForReader,
+  maskOrWithhold,
+  redactValue,
+} from "@werft-ai/system";
 
 import type {
   AgentFrame,
@@ -37,10 +42,33 @@ export function frameFromNativeMessage(
     schema_version: "sdk-envelope/v1",
     sdk_version: CLAUDE_AGENT_SDK_VERSION,
   };
+  const events = projectPublicEvents(
+    envelope,
+    cursor,
+    toolDescriptions,
+    notRun,
+  );
+  const masked = countSecretShapes(shownContent(message));
   return {
     envelope,
-    events: projectPublicEvents(envelope, cursor, toolDescriptions, notRun),
+    events,
+    ...(masked === 0 ? {} : { maskedSecrets: masked }),
   };
+}
+
+/**
+ * The content blocks `projectPublicEvents` shows. The engine's other copies
+ * of them would count the same value again.
+ */
+function shownContent(message: NativeSdkMessage): unknown[] {
+  const content = record(message.message)?.content;
+  if (!Array.isArray(content)) return [];
+  if (message.type === "assistant") {
+    return typeof message.error === "string" ? [] : content;
+  }
+  return message.type === "user"
+    ? content.filter((block) => record(block)?.type === "tool_result")
+    : [];
 }
 
 export function isEngineInit(message: NativeSdkMessage): boolean {

@@ -13928,6 +13928,29 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     expect(turn).toEqual({ requesterId: fixture.ownerId, threadTs: POST });
   });
 });
+/** The session's first turn was handed the folder of someone in no thread. */
+async function handFolderOfAnother(fixture: Fixture, sessionId: string) {
+  const userId = randomUUID();
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    displayName: "another",
+  });
+  const id = randomUUID();
+  await db.insert(schema.memoryFolders).values({
+    id,
+    workspaceId: fixture.workspaceId,
+    agentId: fixture.agentId,
+    kind: "person",
+    key: `person:${userId}`,
+    userId,
+  });
+  await db
+    .update(turns)
+    .set({ memoryFolderIds: [id] })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+}
+
 describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   useDatabase(engine);
   // These are of the stop word: a reply of work going on waits for no M1
@@ -14177,6 +14200,39 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       ]);
     },
   );
+
+  test("a requester who may not see a memory folder the work read is told to ask in a new thread, and still stops the work", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    await member(fixture, "U0MEMBER");
+    await handFolderOfAnother(fixture, session.id);
+    await deliver(
+      fixture,
+      post(at(1), { text: `<@${BOT_USER}> and the docs` }),
+    );
+    await drain(view.handle);
+    expect(await turnStatesOf(session.id)).toHaveLength(2);
+    expect(view.notices.splice(0)).toMatchObject([
+      { reason: "share_view_only", notice: { message: "workViewOnly" } },
+    ]);
+    // Starting it over goes on with it; anyone else does not stop it either.
+    for (const [ts, extra] of [
+      [at(2), { text: `<@${BOT_USER}> !restart` }],
+      [at(3), { user: "U0MEMBER", text: "stop" }],
+    ] as const) {
+      await deliver(fixture, post(ts, extra), { stopWord: true });
+      await drain(view.handle);
+      expect(view.notices.splice(0)).toMatchObject([
+        { notice: { message: "workViewOnly" } },
+      ]);
+    }
+    expect(await interruptsOf(session.id)).toEqual([]);
+    const [after] = await sessionsOf(fixture);
+    expect(after?.contextRestartRequestedAt).toBeNull();
+    await deliver(fixture, post(at(4), { text: "stop" }));
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toHaveLength(1);
+    expect(view.notices).toEqual([]);
+  });
 
   test("a member outside the agent's team who may use it stops it too, and may not mute it", async () => {
     const { fixture, view, session, post } = await workingThread();
@@ -18181,6 +18237,22 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test("a mention of stopped work by a requester who may not see a memory folder it read resumes nothing: they are told alone to ask in a new thread, each time they ask", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await handFolderOfAnother(fixture, sessionId);
+      await stopSession(db, sessionId);
+      for (const n of [1, 2]) {
+        await deliver(fixture, call(n, "and the next step"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+      }
+      expect((await rowOf(sessionId)).admission).toBe("stopped");
+      expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+      expect(await told(fixture)).toEqual([
+        alone(LINES.workViewOnly),
+        alone(LINES.workViewOnly),
+      ]);
+    });
+
     test("a mention of paused work resumes nothing, whoever may control it: they are told alone that a mention does not lift it", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "pause");
@@ -18190,6 +18262,32 @@ describe.each(ENGINES)(
       expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
       expect(await told(fixture)).toEqual([alone(LINES.workPaused)]);
     });
+
+    test.each([null, "emergency_stopped"] as const)(
+      "a mention of paused work (%p) by a requester who may not see a memory folder it read: they are told alone to ask in a new thread, and a reply that calls no one has the thread's line as before",
+      async (pauseReason) => {
+        const { fixture, handle, sessionId } = await workThread();
+        await handFolderOfAnother(fixture, sessionId);
+        await db
+          .update(sessions)
+          .set({ admissionState: "paused", pauseReason })
+          .where(eq(sessions.id, sessionId));
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await told(fixture)).toEqual([alone(LINES.workViewOnly)]);
+        await deliver(fixture, reply(2, "thanks"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect((await told(fixture)).slice(1)).toEqual([
+          inThread(
+            pauseReason === null
+              ? LINES.workPaused
+              : LINES.workPausedEmergencyStop,
+          ),
+        ]);
+      },
+    );
 
     test("a mention of work parked for a person's answer is kept as its turn: the session stays paused, and they are told alone it was kept and the answer goes first", async () => {
       const { fixture, handle, sessionId } = await workThread();
@@ -20354,6 +20452,33 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     const [session] = await sessionsOf(at.fixture);
     expect(session?.admissionState).toBe("paused");
   });
+
+  test.each([
+    ["paused", {}, "workPaused"],
+    ["stopped", {}, "workStopped"],
+    ["recovery_required", {}, "needsPersonRecovery"],
+    ["active", cut("worker_gone"), "statusCutOff"],
+  ] as const)(
+    "%s work tells a requester how it goes on, and one who may not see a memory folder it read to ask in a new thread",
+    async (admissionState, first, message) => {
+      const at = await work({ ...cut("completed"), ...first });
+      await db
+        .update(sessions)
+        .set({ admissionState })
+        .where(eq(sessions.id, at.sessionId));
+      const status = (said: typeof message | "workViewOnly") => ({
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: said },
+      });
+      expect(await asked(at, at.sessionId)).toEqual([status(message)]);
+      await handFolderOfAnother(at.fixture, at.sessionId);
+      expect(await asked(at, at.sessionId, { ts: "100.000910" })).toEqual([
+        status(message),
+        status("workViewOnly"),
+      ]);
+    },
+  );
 
   test("someone linked who may not read the work gets no status, only that they can't see it", async () => {
     const at = await work({

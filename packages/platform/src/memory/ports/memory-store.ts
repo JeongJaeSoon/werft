@@ -12,10 +12,12 @@ import type {
 import type { Principal } from "../../access-control/index.ts";
 import type { MemoryHarvestRefusal } from "../document-machine.ts";
 import type { MemoryFileVerdict } from "../harvest-checks.ts";
+import type { HeldMemoryFolder } from "../memory-folders.ts";
 
-/** A file of the folder as a session gets it: its current, clean revision. */
+/** A file of a folder as a session gets it: its current, clean revision. */
 export type MemoryFile = {
   documentId: MemoryDocumentId;
+  folderId: string;
   path: string;
   revision: number;
   bodySha256: string;
@@ -40,6 +42,8 @@ export type MemoryTurnRef = {
  * changed more than the folder holds.
  */
 export type MemoryUnreadFile = {
+  /** The directory its worker names it under; null for none. */
+  directory: string | null;
   path: string;
   bytes: number;
   bodySha256: string;
@@ -52,12 +56,15 @@ export type MemoryUnreadFile = {
  * is the content checks' on that body; null for a deletion.
  */
 export type CheckedMemoryFile = {
+  /** The directory its worker names it under; null for none. */
+  directory: string | null;
   path: string;
   baseRevision: number | null;
   body: string | null;
   verdict: MemoryFileVerdict | null;
 };
 
+/** `path` is as the worker named the file, its directory included. */
 export type MemoryHarvestFileResult =
   | {
       path: string;
@@ -154,13 +161,14 @@ export type MemorySessionAgent = {
 };
 
 export interface MemoryStore {
-  folder(workspaceId: WorkspaceId, agentId: AgentId): Promise<MemoryFile[]>;
+  /** The files of the folders of these ids. */
+  files(folderIds: readonly string[]): Promise<MemoryFile[]>;
   /** Null for a session with no agent or workspace: it has no folder. */
   sessionAgent(sessionId: SessionId): Promise<MemorySessionAgent | null>;
-  /** How the agent's folder reaches the turn the session's next attempt takes. */
-  nextAccess(sessionId: SessionId): Promise<MemoryAccess>;
-  /** How the agent's folder reaches a conversation turn of it: never to write. */
-  conversationAccess(turnId: ConversationTurnId): Promise<MemoryAccess>;
+  /** The folders the turn the session's next attempt takes may read. */
+  nextFolders(sessionId: SessionId): Promise<HeldMemoryFolder[]>;
+  /** The folders a conversation turn may read: it writes none. */
+  conversationFolders(turnId: ConversationTurnId): Promise<HeldMemoryFolder[]>;
   /**
    * Writes what a turn handed in, in one transaction, after reading the
    * turn's row again. Each of `unread` is recorded as refused.
@@ -170,9 +178,10 @@ export interface MemoryStore {
     files: readonly CheckedMemoryFile[],
     unread: readonly MemoryUnreadFile[],
   ): Promise<MemoryHarvestResult>;
-  /** Which revision of each file an attempt's folder was mounted with. */
+  /** Which folders an attempt was handed, and which revision of each file. */
   recordMount(
     attemptId: AttemptId,
+    folderIds: readonly string[],
     files: readonly MemoryFile[],
   ): Promise<void>;
   /**
@@ -182,7 +191,8 @@ export interface MemoryStore {
   recordDropped(sessionId: SessionId, dropped: MemoryDropped): Promise<void>;
   /**
    * Hands what the session keeps of them to the attempt mounting its folder,
-   * until a turn of that attempt is finalized.
+   * until a turn of that attempt is finalized; nothing while a turn that
+   * wrote another folder than the next one does may have left some of them.
    */
   handDropped(
     sessionId: SessionId,

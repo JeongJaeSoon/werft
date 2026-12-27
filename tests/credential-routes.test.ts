@@ -28,6 +28,7 @@ import {
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { ClaudeSdkRuntime, runtimeEnvironment } from "@werft-ai/runtime-claude";
+import { mint } from "@werft-ai/system/wire-values";
 import {
   type FakeAnthropicServer,
   type RecordedRequest,
@@ -2136,7 +2137,7 @@ describe("WebFetch on an address the proxy reads request by request", () => {
           settingSources: [],
           tools: ["WebFetch", "Bash"],
           // The proxy asks about an address only for a call with a trace ID.
-          egressTraceId: `egress-trace-${crypto.randomUUID()}`,
+          egressTraceId: mint("egressTraceId"),
           trustedCaBundle: authorities,
           combinedCaBundle: authorities,
           skipWebFetchPreflight: true,

@@ -69,6 +69,25 @@ describe("a pending request's stored payload as the prompt a surface shows", () 
     });
   });
 
+  test.each([
+    ["payments", { folder: "payments" }],
+    [null, { folder: null }],
+    [undefined, {}],
+    ["/workspace/payments", {}],
+    [7, {}],
+  ])(
+    "a permission stored with the folder %p is drawn with %p",
+    async (folder, context) => {
+      const prompt = await promptOf({
+        kind: "permission",
+        tool: "Bash",
+        input: {},
+        folder,
+      });
+      expect(prompt?.kind === "permission" && prompt.context).toEqual(context);
+    },
+  );
+
   test("a question carries its questions", async () => {
     const question = {
       question_id: "q0",

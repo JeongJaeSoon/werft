@@ -12,7 +12,10 @@ import type {
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
-import { workspaceStopHolds } from "../access-control/index.ts";
+import {
+  sessionsOnlyViewedBy,
+  workspaceStopHolds,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   codeChannelHidingOf,
@@ -244,6 +247,11 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         ...stopped,
         emergencyStopHolds: await emergencyStopHolds(db, sessionId),
       };
+    },
+
+    async viewsOnly(sessionId, userId) {
+      const viewer = { userId, apiKeyId: null };
+      return (await sessionsOnlyViewedBy(db, [sessionId], viewer)).size > 0;
     },
 
     async hiddenByAdmin({ installationId, channelId, threadTs }) {
