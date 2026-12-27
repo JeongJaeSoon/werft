@@ -17,11 +17,14 @@ import { join } from "node:path";
 import { startFakePackageRegistry } from "@werft-ai/testkit/fakes/package-registry";
 import { CredentialRelay } from "./credential-relay.ts";
 import {
+  installedUv,
   PACKAGE_DIRECTORIES,
   PACKAGE_MANAGER_FILES,
   packageManagerFiles,
+  packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
 import { sweepWorkerScratch } from "./workspace.ts";
@@ -73,6 +76,49 @@ describe("packageManagerFiles", () => {
     expect(files.pip).toBe(
       "[global]\nindex-url = http://127.0.0.1:41000/packages/pypi/simple/\nbreak-system-packages = true\n",
     );
+  });
+
+  test("Yarn 2 and later read npm through the relay, which is no TLS address", () => {
+    expect(Bun.YAML.parse(files.yarn)).toEqual({
+      npmRegistryServer: "http://127.0.0.1:41000/packages/npm",
+      unsafeHttpWhitelist: ["127.0.0.1"],
+    });
+  });
+
+  test("cargo replaces crates.io by the relay's sparse index", () => {
+    expect(Bun.TOML.parse(files.cargo)).toEqual({
+      source: {
+        "crates-io": { "replace-with": "werft" },
+        werft: {
+          registry: "sparse+http://127.0.0.1:41000/packages/crates/",
+        },
+      },
+    });
+  });
+
+  test("Maven mirrors Central alone, and Gradle sends both of Central's names to the relay", () => {
+    expect(files.maven).toContain("<mirrorOf>central</mirrorOf>");
+    expect(files.maven).toContain(
+      "<url>http://127.0.0.1:41000/packages/maven/</url>",
+    );
+    expect(files.gradle).toContain(
+      'def route = "http://127.0.0.1:41000/packages/maven/"',
+    );
+    expect(files.gradle).toContain(
+      String.raw`'^https?://(repo\\.maven\\.apache\\.org|repo1\\.maven\\.org)/maven2/?$'`,
+    );
+  });
+
+  test("Java programs are told the session's home, a repository's own Maven options kept", () => {
+    const shell = Bun.spawnSync(
+      ["sh", "-c", `${files.mavenrc}printf %s "$MAVEN_OPTS"`],
+      { env: { HOME, MAVEN_OPTS: "-Xmx1g" } },
+    );
+    expect(shell.stdout.toString()).toBe("-Xmx1g -Duser.home=/home/worker");
+    expect(packageManagerVariables(HOME, RELAY)).toEqual({
+      GRADLE_USER_HOME: "/home/worker/.gradle",
+      MVNW_REPOURL: "http://127.0.0.1:41000/packages/maven",
+    });
   });
 
   test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {
@@ -178,13 +224,89 @@ describe("the files and directories under HOME", () => {
   test("replaces each file under HOME, an earlier address gone, readable by the worker alone", async () => {
     await writePackageManagerConfig(home, "http://127.0.0.1:40999");
     await writePackageManagerConfig(home, RELAY);
-    for (const relative of Object.values(PACKAGE_MANAGER_FILES)) {
+    const { mavenrc, ...addressed } = PACKAGE_MANAGER_FILES;
+    expect((await stat(join(home, mavenrc))).mode & 0o777).toBe(0o600);
+    for (const relative of Object.values(addressed)) {
       const path = join(home, relative);
       const written = await readFile(path, "utf8");
       expect(written).toContain(RELAY);
       expect(written).not.toContain("40999");
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     }
+  });
+});
+
+describe("uv's configuration", () => {
+  let home: string;
+  const file = () => join(home, ".config/uv/uv.toml");
+  const there = () => Bun.file(file()).exists();
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "uv-configuration-"));
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  test("sends PyPI's index and files to the relay, for no uv yet and for one that reads it", async () => {
+    for (const installed of [null, "0.13.13", "0.14.0", "1.0.0"]) {
+      await rm(file(), { force: true });
+      await uvConfiguration(home, installed).write(RELAY);
+      expect(Bun.TOML.parse(await readFile(file(), "utf8"))).toEqual({
+        "preview-features": ["proxy-index"],
+        "proxy-index": [
+          {
+            name: "werft",
+            url: `${RELAY}/packages/pypi/simple/`,
+            "artifact-base-url": `${RELAY}/packages/pypi-files/packages/`,
+            "proxy-for": "https://pypi.org/simple",
+          },
+        ],
+      });
+    }
+  });
+
+  test("is gone while the uv in the session is one that would stop at it", async () => {
+    const uv = uvConfiguration(home, "0.13.12");
+    await uv.write(RELAY);
+    expect(await there()).toBe(false);
+    await uv.downloaded("uv-0.13.13-py3-none-manylinux_2_17_x86_64.whl");
+    expect(await there()).toBe(true);
+    // Written again as a repository is attached: what came in still counts.
+    await uv.write(RELAY);
+    expect(await there()).toBe(true);
+    await uv.downloaded("uv-0.9.30.tar.gz");
+    expect(await there()).toBe(false);
+    await uv.write(RELAY);
+    expect(await there()).toBe(false);
+  });
+
+  test("no other file changes it", async () => {
+    const uv = uvConfiguration(home, null);
+    await uv.write(RELAY);
+    for (const name of [
+      "uv-0.9.30-py3-none-any.whl.metadata",
+      "uv_build-0.9.30-py3-none-any.whl",
+      "uvicorn-0.9.30-py3-none-any.whl",
+      "uv-extra-0.9.30.tar.gz",
+    ]) {
+      await uv.downloaded(name);
+      expect([name, await there()]).toEqual([name, true]);
+    }
+  });
+
+  test("the image's uv is the one its PATH finds", async () => {
+    const bin = join(home, "bin");
+    expect(await installedUv(bin)).toBeNull();
+    expect(await installedUv(undefined)).toBeNull();
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "uv"),
+      "#!/bin/sh\necho 'uv 0.8.1 (abc 2026)'\n",
+      {
+        mode: 0o755,
+      },
+    );
+    expect(await installedUv(bin)).toBe("0.8.1");
   });
 });
 
@@ -227,6 +349,31 @@ describe("the relay's packages route", () => {
     );
     // The proxy fits npm's document to Bun by it.
     expect(first?.headers.get("user-agent")).toBe("Bun/1");
+  });
+
+  test("names a PyPI file it passes on before its bytes, and nothing else", async () => {
+    const pypi = startFakePackageRegistry({
+      "/packages/pypi-files/packages/aa/uv-1.0.0.tar.gz": { body: "uv" },
+      "/packages/npm/uv-1.0.0.tar.gz": { body: "other" },
+    });
+    const named: string[] = [];
+    const told = new CredentialRelay(
+      `http://127.0.0.1:${pypi.port}`,
+      async (name) => void named.push(name),
+    );
+    try {
+      const origin = told.packagesOriginFor(fixture());
+      const file = `${origin}/packages/pypi-files/packages/aa/uv-1.0.0.tar.gz`;
+      await fetch(file, { method: "HEAD" });
+      await fetch(`${origin}/packages/npm/uv-1.0.0.tar.gz`);
+      await fetch(`${origin}/packages/pypi-files/packages/aa/uv-2.0.0.tar.gz`);
+      expect(named).toEqual([]);
+      await fetch(file);
+      expect(named).toEqual(["uv-1.0.0.tar.gz"]);
+    } finally {
+      told.stop();
+      pypi.stop();
+    }
   });
 
   test("takes no method but GET and HEAD, and no path outside the route", async () => {

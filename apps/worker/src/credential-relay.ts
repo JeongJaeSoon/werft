@@ -36,7 +36,11 @@ export class CredentialRelay {
   private tokens: Partial<Record<Route, string>> = {};
   private stopped = false;
 
-  constructor(private readonly credentialUrl: string) {}
+  constructor(
+    private readonly credentialUrl: string,
+    /** Told the name of each PyPI file before its bytes are passed on. */
+    private readonly pypiFile: (name: string) => Promise<void> = async () => {},
+  ) {}
 
   originFor = (token: string): string => this.open("repository", token);
 
@@ -101,6 +105,13 @@ export class CredentialRelay {
       for (const name of RESPONSE_HEADERS) {
         const value = response.headers.get(name);
         if (value !== null) answer.set(name, value);
+      }
+      if (
+        response.ok &&
+        request.method === "GET" &&
+        pathname.startsWith("/packages/pypi-files/")
+      ) {
+        await this.pypiFile(pathname.slice(pathname.lastIndexOf("/") + 1));
       }
       return new Response(response.body, {
         status: response.status,
