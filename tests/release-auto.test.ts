@@ -1923,8 +1923,11 @@ jq -r "$q" "${directory}/$f"
       const reuse = ci.jobs.changes?.steps.find((s) => s.name === reusedStep) as
         | { if?: string }
         | undefined;
-      // The same condition that drops k8s-smoke from the push's plan.
-      expect(reuse?.if).toBe("steps.reuse.outputs.k8s == 'true'");
+      // The condition that drops both jobs from the push's plan, where it had
+      // both: a run that reused k8s-smoke alone is no proof of the levels.
+      expect(reuse?.if).toBe(
+        "steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'",
+      );
       expect(JSON.stringify(ci.jobs.changes)).toContain(
         "steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s",
       );

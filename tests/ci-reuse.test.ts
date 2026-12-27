@@ -132,6 +132,7 @@ function run(env: Record<string, string> = {}, at = sha.merge) {
       TESTS: "true",
       HELM: "true",
       K8S: "true",
+      K8S_LEVELS: "true",
       UI_PACK: "true",
       DOCS_ONLY: "false",
       DOMAINS: JSON.stringify(domains),
@@ -249,21 +250,23 @@ describe("ci-reuse.sh", () => {
     });
   });
 
-  test("the PR run's k8s-smoke is reused when both its jobs ran", () => {
+  test("the PR run's k8s-smoke is reused when it ran each job the push plans", () => {
     const smoke = ["k8s-smoke", "k8s-smoke-levels"].map((name) =>
       job(name, "deploy/kind/smoke.sh"),
     );
-    for (const [jobs, k8s] of [
-      [smoke, "true"],
-      [smoke.slice(0, 1), "false"],
-      [smoke.slice(1), "false"],
+    for (const [jobs, levels, k8s] of [
+      [smoke, "true", "true"],
+      [smoke.slice(0, 1), "true", "false"],
+      [smoke.slice(1), "true", "false"],
+      [smoke.slice(0, 1), "false", "true"],
+      [smoke.slice(1), "false", "false"],
     ] as const) {
       answer({
         pulls: pr(),
         runs: runs(),
         jobs: { jobs: [...fullJobs(), ...jobs] },
       });
-      expect(run().outputs.k8s).toBe(k8s);
+      expect(run({ K8S_LEVELS: levels }).outputs.k8s).toBe(k8s);
     }
   });
 

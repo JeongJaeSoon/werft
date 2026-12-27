@@ -1001,15 +1001,19 @@ test("heavy results bind named jobs to the plan and selection", () => {
   });
 });
 
-test.each(heavyConsumers)(
-  "integration holds %s to the plan: a planned run must succeed, an omitted one must skip",
-  (job) => {
-    const flag = planKey[job];
+test.each([
+  ...heavyConsumers.map((job) => [job, planKey[job]] as const),
+  // One job of two parts, each by its own plan.
+  ["k8s-smoke", "k8s_levels"] as const,
+])(
+  "integration holds %s to the plan (%s): a planned run must succeed, an omitted one must skip",
+  (job, flag) => {
     const needs = (plan: string, result: string | null | undefined) => ({
       changes: {
         result: "success",
         outputs: {
           k8s: "false",
+          k8s_levels: "false",
           ui_pack: "false",
           compose_scenes: "false",
           otel: "false",
@@ -1846,13 +1850,20 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       "workspace-quota",
       "web-snapshots",
       "web-e2e",
+      "k8s-smoke-levels",
+      "k8s-smoke",
+      "compose-scenes",
+      "otel-ingest",
       "conformance (claude_agent_sdk)",
       "e2e-like x",
     ]),
   ).toEqual(
     [
+      "compose-scenes",
       "conformance",
       "e2e",
+      "k8s-smoke",
+      "otel-ingest",
       "quickstart",
       "web-e2e",
       "web-snapshots",
@@ -2011,9 +2022,12 @@ esac
   }
   const suites = [
     "conformance",
+    "k8s-smoke",
     "e2e",
     "quickstart",
     "workspace-quota",
+    "compose-scenes",
+    "otel-ingest",
     "web-e2e",
     "web-snapshots",
   ];
@@ -2043,6 +2057,15 @@ esac
         "Workspace suite against a quota-capable daemon",
       ),
     ],
+    "k8s-smoke": ["k8s-smoke", "k8s-smoke-levels"].map((name) =>
+      passed(name, "deploy/kind/smoke.sh"),
+    ),
+    "compose-scenes": [
+      passed("compose-scenes", "Scenes against the compose stack"),
+    ],
+    "otel-ingest": [
+      passed("otel-ingest", "Trace ingest against the compose stack"),
+    ],
     "web-e2e": [passed("web-e2e", "Scenes in the browser")],
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
   };
@@ -2062,6 +2085,7 @@ esac
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
     expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
     expect(r.out).toContain("web-snapshots: passed in ci.yml run 5");
+    expect(r.out).toContain("k8s-smoke: passed in ci.yml run 5");
     const some = dispatchWith({ workflow_runs: [run] }, [
       ...(rows.conformance ?? []),
       ...(rows.quickstart ?? []),
@@ -2074,6 +2098,13 @@ esac
   });
 
   test("a job missing, or a lookup that fails, runs it", () => {
+    // An ordinary main push runs k8s-smoke without its levels.
+    expect(
+      dispatchWith(
+        { workflow_runs: [run] },
+        all.filter(({ name }) => name !== "k8s-smoke-levels"),
+      ).calls,
+    ).toContain(started("k8s-smoke"));
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
     ).toContain(started("web-snapshots"));
