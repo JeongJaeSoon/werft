@@ -29,6 +29,11 @@ import {
   ORIGIN,
 } from "../testing/code-channel-handoffs.ts";
 import {
+  followUpComesDue,
+  followUpPass,
+  followUpSet,
+} from "../testing/follow-up-pass.ts";
+import {
   threadWaitArmed,
   threadWaitChecksFinish,
 } from "../testing/thread-wait-pass.ts";
@@ -174,6 +179,19 @@ const WAYS: Record<string, Way> = {
     async asks({ threadTs }) {
       await threadWaitArmed(c.w, { topicId: await topicOf(threadTs) });
       expect(await threadWaitChecksFinish(c.w)).toMatchObject({ queued: 1 });
+      return found;
+    },
+    kept: "refused",
+    alone: [],
+    inThread: [WORDS.codeChannelWokenHeld],
+  },
+  "a reminder that is due": {
+    async asks({ threadTs }) {
+      const { id } = await followUpSet(c.w, {
+        topicId: await topicOf(threadTs),
+      });
+      await followUpComesDue(c.w, id);
+      await followUpPass(c.w);
       return found;
     },
     kept: "refused",

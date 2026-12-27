@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import { SLACK_UNHEARD_REASON_VALUES } from "../surface/slack/slack-audience.ts";
+import { TASK_INTERPRETATION_TEXT_MAX } from "./task.ts";
 
 // A follow-up: a line an agent sets in a turn to look at its thread again
 // later. When its time comes it wakes a turn of the agent's own in that
@@ -13,7 +13,7 @@ export {
   type FollowUpEndReason,
   type FollowUpHoldReason,
   type FollowUpState,
-} from "./follow-up-states.ts";
+} from "../conversations/follow-up-states.ts";
 
 /** Why a turn may not set a follow-up where it is. */
 export const FOLLOW_UP_SET_REFUSAL_VALUES = [
@@ -30,13 +30,21 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   // A person cancelled the follow-up that woke the turn: their cancel ends
   // the chain.
   "cancelled_by_person",
+  // Someone else asked for the thread's open one: it is neither replaced nor
+  // cancelled for this person.
+  "set_by_another",
   // Asked past `FOLLOW_UP_LATEST_MINUTES`.
   "too_far",
+  // A woken turn's own next one, sooner than `FOLLOW_UP_WOKEN_EARLIEST_MINUTES`.
+  "too_soon",
 ] as const;
 export type FollowUpSetRefusal = (typeof FOLLOW_UP_SET_REFUSAL_VALUES)[number];
 
 /** The earliest a follow-up wakes, in minutes from when it is set. */
 export const FOLLOW_UP_EARLIEST_MINUTES = 1;
+
+/** The earliest a turn a follow-up woke may set the next one, in minutes. */
+export const FOLLOW_UP_WOKEN_EARLIEST_MINUTES = 60;
 
 /** The farthest ahead a follow-up is set: 365 days, in minutes. */
 export const FOLLOW_UP_LATEST_MINUTES = 365 * 24 * 60;

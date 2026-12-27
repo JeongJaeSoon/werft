@@ -175,7 +175,7 @@ function setup(
     workspace: noWorkspace,
     ...(options.port === false ? {} : { memory: options.memory ?? memory }),
   });
-  return { gateway, worker, seen, scopes, harvests, warned };
+  return { gateway, worker, run, seen, scopes, harvests, warned };
 }
 
 describe("the agent's memory folder through the worker host", () => {
@@ -1117,6 +1117,28 @@ describe("the agent's memory folder through the worker host", () => {
       chmodSync(join(home, ".memory"), 0o700);
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a turn's clock note", () => {
+  test("goes apart from the turn's words, each turn its own, and none where the server sent none", async () => {
+    const { gateway, worker, run, seen } = setup({ agentMemory: true });
+    gateway.enqueue("/lint:fix now", { clockNote: "It is now Saturday." });
+    gateway.enqueue("two", { clockNote: "It is now Sunday." });
+    gateway.enqueue("three");
+    await worker.runLoop();
+
+    expect(run.inputs.map(({ note }) => note)).toEqual([
+      "It is now Saturday.",
+      "It is now Sunday.",
+      undefined,
+    ]);
+    // Never joined to them: a skill's name stays at the head.
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input /lint:fix now",
+      "input two",
+      "input three",
+    ]);
   });
 });
 

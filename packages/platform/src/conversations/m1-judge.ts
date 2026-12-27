@@ -183,13 +183,13 @@ export function m1System(
                   "An [open proposal] line, when there is one, is a task the agent proposed in this thread, waiting for a person to start it.",
                 ]
               : []),
-            `With "speak", also say what the [now] message is: "answer" only when the message itself holds something the agent asked its writer for, such as the name, the choice or the yes or no; never for thanks, for "later" or for where its writer is${engaged ? '; "start" only when there is an [open proposal] line and it clearly tells the agent to go ahead with that task' : ""}; "other" for anything else. When you are not sure, "other".`,
+            `With "speak", also say what the [now] message is: "answer" only when the message itself holds something the agent asked its writer for, such as the name, the choice or the yes or no; never for thanks, for "later" or for where its writer is${engaged ? '; "start" only when there is an [open proposal] line and it clearly tells the agent to go ahead with that task, never when it puts the task off or turns it down' : ""}; "other" for anything else. When you are not sure, "other".`,
             `Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": ${engaged ? '"answer", "start" or "other"' : '"answer" or "other"'} with "speak", null with "quiet", "summary": the line or null}.`,
           ]
         : engaged
           ? [
               "An [open proposal] line, when there is one, is a task the agent proposed in this thread, waiting for a person to start it.",
-              'With "speak" and an [open proposal] line, also say whether the [now] message tells the agent to go ahead with that task: "start" only when it clearly does, "other" for anything else, a question, a doubt or a talk between people included. When you are not sure, "other".',
+              'With "speak" and an [open proposal] line, also say whether the [now] message tells the agent to go ahead with that task: "start" only when it clearly does, "other" for anything else, a question, a doubt, a word that puts the task off or turns it down ("later", "let\'s not") or a talk between people included. When you are not sure, "other".',
               'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": "start" or "other" with "speak" and an [open proposal] line, null otherwise, "summary": the line or null}.',
             ]
           : [
