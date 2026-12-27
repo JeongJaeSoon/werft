@@ -10,14 +10,14 @@ outcome: "接続の飽和、遅い文、ロック待ちを切り分けます"
 <a id="무엇을-하게-되나" />
 ## 作業内容
 
-このページでは、DB 運用者が Werft のロール別接続予算と実際の接続数を比較し、遅い SQL 文とロック待ちを切り分けて原因を特定する手順を説明します。
+Werft のロール別接続予算と実際に開いている接続を比べ、遅い SQL 文とロック待ちを切り分けて原因を探します。
 
 <a id="준비물" />
 ## 準備
 
 - PostgreSQL の運用者接続権限と DB ログ閲覧権限
-- [DB 接続契約](/run-server/self-hosting/reference/database)のロール別接続予算と timeout の確認
-- 管理 DB のインスタンス再起動と拡張（`EXTENSION`）作成は別途の運用承認範囲であることを事前確認
+- [DB 接続契約](/run-server/self-hosting/reference/database)で確認したロール別接続予算と timeout
+- 管理 DB のインスタンスを再起動する、または拡張（`EXTENSION`）を作成するときに必要な運用承認
 
 <a id="단계" />
 ## 手順
@@ -27,7 +27,7 @@ outcome: "接続の飽和、遅い文、ロック待ちを切り分けます"
 
 API の pool 待機時間が延びたときは、まずロール別の実接続数を予算と比較し、プラットフォーム接続に適用されているセッション timeout を確認します。
 
-1. DB に接続してロール別の接続数を取得します。Compose では status と project label で特定した DB コンテナへ `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>` で接続し、Helm では運用者の DB クライアントを使います。
+1. DB に接続してロール別の接続数を取得します。Compose では、status と project label で特定した DB コンテナへ `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>` で接続します。Helm では運用者の DB クライアントを使います。
 
 ```sql
 SELECT application_name, state, count(*)
@@ -36,7 +36,7 @@ SELECT application_name, state, count(*)
  GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-2. プラットフォーム接続に実際に掛かっているセッション設定（`statement_timeout`、`idle_in_transaction_session_timeout`）を API コンテナのプールから直接読み取ります。セッション設定は接続単位で掛かるため、運用者 `psql` で `SHOW` を実行してもサーバー既定値しか見えずプラットフォーム設定の証明にはなりません。
+2. プラットフォーム接続に実際に掛かっているセッション設定（`statement_timeout`、`idle_in_transaction_session_timeout`）を API コンテナのプールから直接読み取ります。セッション設定は接続ごとに掛かります。運用者の `psql` で `SHOW` を実行すると、サーバー既定値しか見えません。
 
 ```bash
 API_CONTAINER='<this-installation-api-container-id>'
@@ -96,7 +96,7 @@ Helm chart は DB を作成しないため、サーバーパラメータも変�
 | `log_lock_waits` | `on` |
 | `shared_preload_libraries` | 既存値に `pg_stat_statements` を追加 |
 
-2. プラットフォーム DB で `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を 1 回実行します。拡張作成権限（RDS では `rds_superuser`）が必要であり、権限のない環境で migration が失敗しないよう migration では拡張を作成しません。
+2. プラットフォーム DB で `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を 1 回実行します。拡張を作成する権限（RDS では `rds_superuser`）が必要です。権限のない環境で失敗しないよう、migration は拡張を作成しません。
 3. DB ログの保存先（RDS は CloudWatch Logs の `postgresql` ログ）で `duration:` と `still waiting` を検索し、上の `pg_stat_statements` クエリで累積時間を比較します。
 
 <a id="확인" />
