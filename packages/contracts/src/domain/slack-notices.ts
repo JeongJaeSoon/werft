@@ -160,7 +160,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
-    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
+    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거절을 눌러 주세요",
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:

@@ -723,7 +723,7 @@ describe("Slack interactions", () => {
     // The presser reads English; the card was posted in Japanese.
     expect(update.blocks[0]?.elements.map((e) => e.text)).toEqual([
       // Decided in Slack, so the line names no "Web".
-      `:white_check_mark: *許可済み* · <@${LINKED}>`,
+      `✅ *許可済み* · <@${LINKED}>`,
       "コマンド実行: ls",
       "<https://console.example/sessions/x|Webで開く>",
     ]);

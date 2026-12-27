@@ -4,23 +4,10 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import { SLACK_PROMPT_MESSAGES, type SlackPrompt } from "./slack-prompts.ts";
-import type { SlackPromptResult } from "./slack-settled-result.ts";
-
-/** What the line of a settled request is, by how it was settled. */
-export const SLACK_SETTLED_TELLS = {
-  allowed: "request.granted",
-  allowedSession: "request.granted",
-  answered: "request.granted",
-  approved: "request.granted",
-  denied: "request.refused",
-  rejected: "request.refused",
-  expired: "request.over",
-  waitEnded: "request.over",
-  closed: "request.over",
-  stopped: "request.over",
-  workspaceStopped: "request.over",
-  notPushed: "request.over",
-} as const satisfies Record<SlackPromptResult, SlackNoticeName>;
+import {
+  SLACK_SETTLED_TELLS,
+  type SlackPromptResult,
+} from "./slack-settled-result.ts";
 
 /** Whose words a request's card is: a question is the agent's own. */
 export const slackPromptSays = (

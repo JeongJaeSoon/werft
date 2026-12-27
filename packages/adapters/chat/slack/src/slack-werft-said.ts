@@ -5,6 +5,10 @@ import {
 } from "@werft-ai/contracts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 
+/** `text` opened with the notice's sign, for a card that draws its own blocks. */
+export const slackSigned = (tells: SlackNoticeName, text: string) =>
+  `${SLACK_NOTICE_SIGNS[slackNoticeShown(tells).sign]} ${text}`;
+
 /**
  * Escaped mrkdwn Werft says, as the notice it is: opened with its sign, in one
  * grey line, or as a message when it is a person's turn. The guard reads it

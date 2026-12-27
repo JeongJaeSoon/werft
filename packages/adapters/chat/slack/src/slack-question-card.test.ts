@@ -34,14 +34,19 @@ const ask = (
 type Block = {
   type: string;
   text?: { type: string; text: string };
-  elements?: { text: { text: string }; action_id: string }[];
+  elements?: { text: string | { text: string }; action_id: string }[];
 };
+const wordsOf = (text: string | { text: string }) =>
+  typeof text === "string" ? text : text.text;
 const shown = (blocks: unknown[]) =>
   (blocks as Block[]).map((block) =>
-    block.type === "actions"
-      ? (block.elements ?? []).map((element) => element.text.text)
-      : block.text?.text,
+    block.elements === undefined
+      ? block.text?.text
+      : block.elements.map((element) => wordsOf(element.text)),
   );
+const ANSWER_HERE = ["버튼을 누르거나 이 스레드에 답을 적어 주세요"];
+const EXPIRES =
+  "답하지 않으면 <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>에 만료돼요";
 
 describe("a question that waits", () => {
   test("says first whom it asks and what, then the rest, then its choices", () => {
@@ -50,9 +55,11 @@ describe("a question that waits", () => {
       "<@U0KIM> 님, 세 번 모두 실패한 웹훅은 버릴까요, 모아 둘까요?",
       "모아 두면 *나중에* 다시 보낼 수 있어요.",
       ["버리기", "모아 두기"],
+      ANSWER_HERE,
+      [EXPIRES],
     ]);
     // To be read before it is answered: Slack folds none of it.
-    expect(blocks.slice(0, -1)).toMatchObject([
+    expect(blocks.slice(0, -3)).toMatchObject([
       { expand: true },
       { expand: true },
     ]);
@@ -76,10 +83,24 @@ describe("a question that waits", () => {
 
   test("lists the choices no button can hold", () => {
     const { blocks } = ask([question({ multi_select: true })]);
-    expect(shown(blocks).slice(-2)).toEqual([
+    expect(shown(blocks).slice(-4)).toEqual([
       "• 버리기\n• 모아 두기",
       ["답하기"],
+      ANSWER_HERE,
+      [EXPIRES],
     ]);
+  });
+
+  test("links the web beside when it expires, and asks for no answer here where it has no button", () => {
+    const linkUrl = "https://werft.example/sessions/x";
+    const { blocks } = ask([question({ options: [] })], { linkUrl });
+    expect(shown(blocks).at(-1)).toEqual([
+      `${EXPIRES} · <${linkUrl}|웹에서 열기>`,
+    ]);
+    const tooMany = shown(ask(Array(11).fill(question()), { linkUrl }).blocks);
+    expect(tooMany).toContainEqual(["웹에서 열기"]);
+    expect(tooMany).not.toContainEqual(ANSWER_HERE);
+    expect(tooMany.at(-1)).toEqual([`${EXPIRES} · <${linkUrl}|웹에서 열기>`]);
   });
 
   test("[보안] its words go through the guard", () => {
@@ -136,36 +157,57 @@ describe("a question that is over", () => {
   const keep = { selected_option_ids: ["keep"], typed: false };
   const AT = "<!date^1798160700^{time}|01:05 UTC>";
 
+  /** The grey line it ends with; its text ends with the same, less the sign. */
+  const lineOf = ({ text, blocks }: ReturnType<typeof settled>) => {
+    const line = (
+      blocks.at(-1) as { type: "context"; elements: [{ text: string }] }
+    ).elements[0].text;
+    expect(text).toEndWith(`\n${line.slice(line.indexOf(" ") + 1)}`);
+    return line;
+  };
+
   test("keeps its words, and says who decided what and when in place of the buttons", () => {
-    const { blocks, foot } = settled(keep);
-    expect(blocks).toEqual(ask([question()]).blocks.slice(0, -1));
-    expect(foot).toBe(`정서윤 님이 ‘모아 두기’로 정함 · ${AT}`);
-    expect(settled(keep, { deciderName: null }).foot).toBe(
-      `‘모아 두기’로 정함 · ${AT}`,
+    const card = settled(keep);
+    expect(card.blocks.slice(0, -1)).toEqual(
+      ask([question()]).blocks.slice(0, -3),
+    );
+    expect(lineOf(card)).toBe(`✅ <@U0JUNG> 님이 ‘모아 두기’로 정함 · ${AT}`);
+    expect(lineOf(settled(keep, { deciderSlackUserId: null }))).toBe(
+      `✅ 정서윤 님이 ‘모아 두기’로 정함 · ${AT}`,
+    );
+  });
+
+  test("mentions no one where the thread may not know the name", () => {
+    expect(lineOf(settled(keep, { deciderName: null }))).toBe(
+      `✅ ‘모아 두기’로 정함 · ${AT}`,
     );
   });
 
   test("tells of an answer in words that there was one, never the words", () => {
     const typed = { selected_option_ids: [], typed: true };
-    expect(settled(typed).foot).toBe(`정서윤 님이 글로 답함 · ${AT}`);
-    expect(settled(typed, { locale: "en" }).foot).toStartWith(
-      "정서윤 answered in words · ",
+    expect(lineOf(settled(typed))).toBe(`✅ <@U0JUNG> 님이 글로 답함 · ${AT}`);
+    expect(lineOf(settled(typed, { locale: "en" }))).toStartWith(
+      "✅ <@U0JUNG> answered in words · ",
     );
   });
 
   test("puts what was chosen under each of several questions", () => {
-    const { blocks, foot } = settled(keep, {}, [
+    const card = settled(keep, {}, [
       question(),
       question({ question_id: "q1", prompt: "언제요?" }),
     ]);
-    expect(JSON.stringify(blocks).split("‘모아 두기’로 정함")).toHaveLength(3);
-    expect(foot).toBe(`정서윤 님이 답함 · ${AT}`);
+    expect(
+      JSON.stringify(card.blocks).split("‘모아 두기’로 정함"),
+    ).toHaveLength(3);
+    expect(lineOf(card)).toBe(`✅ <@U0JUNG> 님이 답함 · ${AT}`);
   });
 
   test("says how it ended when nobody answered, and a name is never markup", () => {
-    expect(settled(null).foot).toBe("만료됨");
-    expect(settled(keep, { deciderName: "<!here>" }).foot).toStartWith(
-      "&lt;!here&gt; 님이",
-    );
+    expect(lineOf(settled(null))).toBe("🛑 만료됨");
+    expect(
+      lineOf(
+        settled(keep, { deciderSlackUserId: null, deciderName: "<!here>" }),
+      ),
+    ).toStartWith("✅ &lt;!here&gt; 님이");
   });
 });

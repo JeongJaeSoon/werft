@@ -397,12 +397,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         cardGuard(pressed, posted.conversationScope),
       );
       if (card === null) return;
-      const { text, blocks, foot } = card;
       await deps.slack.updateMessage(pressed.botToken, {
         channelId: pressed.channelId,
         ts,
-        text,
-        blocks: withSlackAiLabel(blocks, posted.locale, undefined, foot),
+        ...card,
       });
     } catch (error) {
       deps.logger.warn("Slack card update failed", {

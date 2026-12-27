@@ -17,10 +17,15 @@ import {
   mention,
   plain,
   SLACK_PROMPT_MESSAGES,
+  slackPromptMeta,
   slackPromptValue,
 } from "./slack-prompts.ts";
 import { slackTextSections } from "./slack-sections.ts";
-import { slackSettledResult } from "./slack-settled-result.ts";
+import {
+  SLACK_SETTLED_TELLS,
+  slackSettledResult,
+} from "./slack-settled-result.ts";
+import { slackSigned } from "./slack-werft-said.ts";
 
 // A question as the agent asks it in the thread: its own words, first of all
 // whom it asks and what, with the choices as buttons under them. A reply in
@@ -109,11 +114,17 @@ const fits = (blocks: unknown[][]) => blocks.flat().length <= SAID_BLOCKS_MAX;
 
 /** The card of a question that waits. */
 export function slackQuestionCard(
-  prompt: Asked & { sessionId: string; requestId: string; linkUrl?: string },
+  prompt: Asked & {
+    sessionId: string;
+    requestId: string;
+    expiresAt: string;
+    link: string | null;
+  },
 ): { text: string; blocks: unknown[] } {
   const copy = SLACK_PROMPT_MESSAGES[prompt.locale];
   const { questions } = prompt;
   const said = asked(prompt);
+  const meta = slackPromptMeta(prompt.expiresAt, prompt.link, prompt.locale);
   if (!drawable(questions) || !fits(said.blocks)) {
     const [first] = asked({
       ...prompt,
@@ -124,10 +135,11 @@ export function slackQuestionCard(
       blocks: [
         ...(first ?? []).slice(0, SAID_BLOCKS_MAX),
         { type: "section", text: plain(copy.answerOnWeb) },
-        ...consoleLink(copy.link, prompt.linkUrl).map((element) => ({
+        ...consoleLink(copy.link, prompt.link ?? undefined).map((element) => ({
           type: "actions",
           elements: [element],
         })),
+        meta,
       ],
     };
   }
@@ -152,7 +164,12 @@ export function slackQuestionCard(
         ];
   return {
     text: said.text,
-    blocks: [...said.blocks.flat(), { type: "actions", elements }],
+    blocks: [
+      ...said.blocks.flat(),
+      { type: "actions", elements },
+      { type: "context", elements: [plain(copy.answerHere)] },
+      meta,
+    ],
   };
 }
 
@@ -197,14 +214,14 @@ function chosen(display: QuestionDisplay, question: PendingQuestion): string[] {
 }
 
 /**
- * A question once it is over: the same words with no buttons, and for
- * Werft's line who answered it, with what and when. Words a person typed are
- * theirs, and the thread is only told that they were.
+ * A question once it is over: the same words with no buttons, and under them
+ * a grey line of who answered it, with what and when, or how it ended. Words
+ * a person typed are theirs, and the thread is only told that they were.
  */
 export function slackSettledQuestion(
   card: SurfacePromptCard & { display: QuestionDisplay },
   guard: SlackTextGuard | undefined,
-): { text: string; blocks: unknown[]; foot: string } | null {
+): { text: string; blocks: unknown[] } | null {
   const { display, locale } = card;
   const result = slackSettledResult(display);
   if (result === null) return null;
@@ -221,9 +238,15 @@ export function slackSettledQuestion(
     named: SlackWerftWord,
     answer?: string,
   ) => {
+    // Named only where the reader may know the name; Slack tells no one of a
+    // mention an edit adds.
     const name = card.deciderName ?? null;
-    return slackWerftWord(locale, name === null ? unnamed : named, {
-      ...(name === null ? {} : { name: escapeMrkdwn(name) }),
+    const by =
+      name === null
+        ? null
+        : mention(card.deciderSlackUserId ?? "") || escapeMrkdwn(name);
+    return slackWerftWord(locale, by === null ? unnamed : named, {
+      ...(by === null ? {} : { name: by }),
       ...(answer === undefined ? {} : { answer }),
     });
   };
@@ -255,9 +278,21 @@ export function slackSettledQuestion(
       },
     ];
   });
+  const line = [ended, ...at].join(" · ");
   return {
-    text: said.text,
-    blocks: blocks.slice(0, SAID_BLOCKS_MAX),
-    foot: [ended, ...at].join(" · "),
+    text: `${said.text}\n${line}`,
+    blocks: [
+      ...blocks.slice(0, SAID_BLOCKS_MAX),
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: slackSigned(SLACK_SETTLED_TELLS[result], line),
+            verbatim: true,
+          },
+        ],
+      },
+    ],
   };
 }

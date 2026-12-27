@@ -5464,7 +5464,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     const [update] = updated();
     expect(update?.ts).toBe(card.ts);
     expect(lines(update?.blocks ?? [])).toEqual([
-      `:white_check_mark: *웹에서 허용됨* · <@${PERSON}> | 명령 실행: npm test | <${CONSOLE}/sessions/${(await cardRow()).sessionId}|웹에서 열기>`,
+      `✅ *웹에서 허용됨* · <@${PERSON}> | 명령 실행: npm test | <${CONSOLE}/sessions/${(await cardRow()).sessionId}|웹에서 열기>`,
     ]);
     expect(JSON.stringify(update?.blocks)).not.toContain("permission.allow");
     expect(update?.text).toStartWith(`*웹에서 허용됨* · <@${PERSON}>`);
@@ -5504,7 +5504,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(lines(update?.blocks ?? [])).toEqual([
       `<@${PERSON}> 님, README 한국어 PR을 어떤 방식으로 진행할까요?`,
       expect.stringMatching(
-        /^Werft · ‘main에서 새 브랜치 \(Recommended\)’로 정함 · <!date\^/,
+        /^✅ ‘main에서 새 브랜치 \(Recommended\)’로 정함 · <!date\^/,
       ),
     ]);
     expect(JSON.stringify(update)).not.toContain("secret plan");
@@ -5522,7 +5522,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       await settler({ only: { channelId: CHANNEL, messageTs: card.ts } }),
     ).toMatchObject({ sent: 1 });
     expect(lines(updated()[0]?.blocks ?? [])[0]).toStartWith(
-      `:no_entry_sign: *거부됨* · <@${PERSON}>`,
+      `🚫 *거절됨* · <@${PERSON}>`,
     );
     await outboxPass();
     // Pressed again after it settled: drawn the same, so nothing is sent.
@@ -5597,9 +5597,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       .update(pendingRequests)
       .set({ expiresAt: new Date(Date.now() - 1000) });
     await outboxPass();
-    expect(lines(updated()[0]?.blocks ?? [])[0]).toStartWith(
-      ":hourglass: *만료됨* |",
-    );
+    expect(lines(updated()[0]?.blocks ?? [])[0]).toStartWith("🛑 *만료됨* |");
     expect(first.card.ts).toBe(updated()[0]?.ts ?? "");
   });
 
@@ -5692,7 +5690,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await outboxPass();
     const old = updated().find((update) => update.ts === "200.000200");
     expect(lines(old?.blocks ?? [])).toEqual([
-      `:white_circle: *Handled* | <${CONSOLE}/x|Open on the web>`,
+      `✅ *Handled* | <${CONSOLE}/x|Open on the web>`,
     ]);
   });
 
@@ -5933,9 +5931,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(updated().map(({ ts, blocks }) => [ts, lines(blocks)])).toEqual([
       [
         String(card.ts),
-        [
-          `:white_circle: *처리됐어요* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`,
-        ],
+        [`✅ *처리됐어요* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`],
       ],
     ]);
     expect(JSON.stringify(slack.updates)).not.toContain("npm test");

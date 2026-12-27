@@ -161,7 +161,7 @@
         "blocks": [
           {
             "text": {
-              "text": "<@U0ASKER> *A tool needs your permission*",
+              "text": "👉 <@U0ASKER> *A tool needs your permission*",
               "type": "mrkdwn"
             },
             "type": "section"
@@ -207,7 +207,7 @@
                 "style": "primary",
                 "text": {
                   "emoji": false,
-                  "text": "Allow: Run a command",
+                  "text": "Allow",
                   "type": "plain_text"
                 },
                 "type": "button",

@@ -325,7 +325,7 @@ describe("Werft's line of it", () => {
     ["reconnecting:2", `연결이 끊겨 다시 시도하는 중 · ${UPDATED}`, true],
     ["fresh:2", `새 문맥에서 다시 하는 중 · ${UPDATED}`, true],
     ["needs_input:2:question", `답 기다림 · ${UPDATED}`, true],
-    ["needs_input:2:permission~1", `승인 기다림 · ${UPDATED}`, true],
+    ["needs_input:2:permission~1", `승인 대기 · ${UPDATED}`, true],
     ["waiting:2:pr_checks", `PR 검사 기다림 · ${UPDATED}`, true],
     ["waiting:2:pr_review", `검토 기다림 · ${UPDATED}`, true],
     ["waiting:2:pr_merged", `PR 병합 기다림 · ${UPDATED}`, true],
