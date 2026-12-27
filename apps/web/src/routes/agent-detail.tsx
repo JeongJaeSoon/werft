@@ -208,8 +208,8 @@ function AgentView({
     });
   }, [tab]);
   // The history it opens is where the keyboard goes next, not this link.
-  const toHistory = (label: ReactNode) => (
-    <TextLink asChild underline="always">
+  const toHistory = (label: ReactNode, inWords = true) => (
+    <TextLink asChild underline={inWords ? "always" : "hover"}>
       <Link
         to="/agents/$id"
         params={{ id: agent.id }}
@@ -248,7 +248,7 @@ function AgentView({
           take space). */}
       <div
         ref={tabRow}
-        className="overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]"
+        className="overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:*:mx-4"
       >
         <TabsList variant="line" aria-label={t("agent.tabs.label")}>
           {AGENT_TABS.map((name) => (
@@ -366,6 +366,7 @@ function AgentView({
                     />
                   ),
                 }),
+                false,
               )}
             </>
           ) : null}

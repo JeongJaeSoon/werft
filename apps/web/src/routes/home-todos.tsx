@@ -90,11 +90,20 @@ export function useAgentCosts() {
 /**
  * The longest wait and how many sessions have waited long. Both stay unknown
  * unless one page holds every waiting session and every list answered: a
- * partial read would name the wrong request.
+ * partial read would name the wrong request. With `agentId`, that agent's alone.
  */
-export function useWaits(now: number, live = true) {
+export function useWaits(now: number, live = true, agentId?: string) {
   const { client } = useWerft();
-  const waiting = useQuery(waitingSessionsQuery(client));
+  const waiting = useQuery({
+    ...waitingSessionsQuery(client),
+    select: (page) =>
+      agentId === undefined
+        ? page
+        : {
+            ...page,
+            items: page.items.filter((item) => item.agent?.id === agentId),
+          },
+  });
   // A failed refetch keeps the old page in data, so it must have succeeded.
   const complete = waiting.isSuccess && waiting.data.next_cursor === null;
   return useQueries({

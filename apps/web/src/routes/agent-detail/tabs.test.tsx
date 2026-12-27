@@ -18,6 +18,7 @@ import {
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
+import { workSession } from "../../test-support/fake-work.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../usage.tsx";
 
@@ -734,8 +735,8 @@ describe("에이전트 상세 탭", () => {
       const glance = await screen.findByRole("list", { name: "에이전트 현황" });
       await waitFor(() =>
         expect(figureTexts(glance).slice(0, 2)).toEqual([
-          ["진행 중", "1", "지금 실행 중인 세션"],
-          ["대기", "2", "답을 기다리는 세션"],
+          ["진행 중", "1"],
+          ["답변 대기", "2"],
         ]),
       );
       expect(
@@ -771,7 +772,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance).slice(0, 2)).toEqual([
         ["진행 중", "—", "불러오지 못함"],
-        ["대기", "—", "불러오지 못함"],
+        ["답변 대기", "—", "불러오지 못함"],
       ]),
     );
     // The dash is not read out; the reason under it is.
@@ -961,7 +962,7 @@ describe("에이전트 상세 탭", () => {
       await waitFor(() =>
         expect(termsOf(people)).toEqual([
           ["담당 팀", "재무 (3명)"],
-          ["에이전트 관리자", "이민호, 정서윤 외 1명"],
+          ["에이전트 관리자", "민호이민호서윤정서윤외 1명"],
           ["쓸 수 있는 사람", text],
         ]),
       );
@@ -1253,6 +1254,115 @@ describe("에이전트 상세 탭", () => {
     expect(history.location.pathname).toBe(DETAIL);
   });
 
+  test("답변 대기는 이 에이전트의 세션에서 가장 오래 기다린 시간만 적고, 다른 에이전트의 것은 넣지 않는다", async () => {
+    const ago = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString();
+    const others = workSession("다른 에이전트의 일", "needs_input");
+    const own = workSession("이 에이전트의 일", "needs_input");
+    const mine = {
+      ...own,
+      agent: own.agent && { ...own.agent, id: AGENT_ID },
+    };
+    const requests = (hours: number) => () =>
+      json(200, {
+        answerable: true,
+        items: [
+          {
+            kind: "permission",
+            request_id: `req-${hours}`,
+            turn_id: "turn-1",
+            attempt_id: "attempt-1",
+            created_at: ago(hours),
+            expires_at: ago(-1),
+            tool: "Bash",
+            input: { command: "ls" },
+          },
+        ],
+      });
+    renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      "GET /v1/sessions?status=needs_input": () =>
+        json(200, {
+          items: [mine, others],
+          next_cursor: null,
+        }),
+      [`GET /v1/sessions/${mine.id}/pending-requests`]: requests(3.5),
+      [`GET /v1/sessions/${others.id}/pending-requests`]: requests(9.5),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(0, 1)),
+    });
+    const glance = await screen.findByRole("list", { name: "에이전트 현황" });
+    await waitFor(() =>
+      expect(figureTexts(glance)[1]).toEqual([
+        "답변 대기",
+        "1",
+        "가장 오래 3시간",
+      ]),
+    );
+  });
+
+  const characterRow = async () =>
+    (await screen.findByText("캐릭터")).closest("li") as HTMLElement;
+  const kindIn = (row: HTMLElement) =>
+    row.querySelector<HTMLElement>("[data-kind]")?.dataset.kind;
+
+  test("바꿀 수 없는 사람에게 캐릭터는 그림만 보인다", async () => {
+    const server = agentServer();
+    const character = { kind: "crab", color: "red" };
+    renderAt(`${DETAIL}?tab=settings`, {
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...server.detail(),
+          agent: { ...server.detail().agent, character },
+        }),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const row = await characterRow();
+    expect(kindIn(row)).toBe("crab");
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  test("다른 캐릭터를 누르면 캐릭터만 보내고 그림이 바뀐다", async () => {
+    const sent: unknown[] = [];
+    const server = agentServer();
+    let agent = {
+      ...server.detail().agent,
+      character: { kind: "boat", color: "red" },
+    };
+    const routes = {
+      ...server.routes,
+      [`GET ${PATH}`]: () => json(200, { ...server.detail(), agent }),
+      [`PATCH ${PATH}`]: async (request: Request) => {
+        const body = await request.json();
+        sent.push(body);
+        agent = { ...agent, ...body };
+        return json(200, {
+          ...server.detail(),
+          agent,
+          settings_save: {
+            status: "unchanged",
+            reason: null,
+            settings_id: null,
+            version_id: null,
+          },
+        });
+      },
+    };
+    renderAt(`${DETAIL}?tab=settings`, { ...meOk, ...routes });
+    const row = await characterRow();
+    expect(kindIn(row)).toBe("boat");
+    const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: "다른 캐릭터" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(Object.keys(sent[0] as object)).toEqual(["character"]);
+    expect(agent.character.kind).not.toBe("boat");
+    await waitFor(async () =>
+      expect(kindIn(await characterRow())).toBe(agent.character.kind),
+    );
+  });
+
   test("식별자를 복사하고, 실패하면 직접 복사하라고 한다", async () => {
     renderAt(`${DETAIL}?tab=card`, { ...meOk, ...agentServer().routes });
     const section = await screen.findByRole("region", { name: "기본" });
@@ -1271,7 +1381,7 @@ describe("에이전트 상세 탭", () => {
     try {
       const failed = "복사하지 못했습니다. 직접 선택해 복사하세요.";
       const button = within(section).getByRole("button", {
-        name: "식별자 복사",
+        name: "복사",
       });
       button.click();
       await within(section).findByText(failed);

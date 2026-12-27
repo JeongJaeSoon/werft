@@ -393,7 +393,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
     expect(await screen.findByText(/^보기만 할 수 있습니다\./)).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "이름 바꾸기", hidden: true }),
+      screen.queryByRole("button", { name: "이름 변경", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
     await screen.findByRole("tabpanel");
@@ -420,7 +420,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       });
       expect(
         await screen.findByRole("button", {
-          name: "이름 바꾸기",
+          name: "이름 변경",
           hidden: true,
         }),
       ).toBeDefined();
@@ -452,7 +452,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     });
     expect(
       await screen.findByRole("button", {
-        name: "이름 바꾸기",
+        name: "이름 변경",
         hidden: true,
       }),
     ).toBeDefined();

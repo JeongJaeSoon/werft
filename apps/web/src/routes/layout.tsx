@@ -352,6 +352,13 @@ function usePhoneHead(
     enabled: false,
   });
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
+  const managedId = AGENT_PATH.exec(pathname)?.[1];
+  const managed = useQuery({
+    ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
+    enabled: false,
+  });
+  if (managed.data && !managed.isError)
+    return { title: managed.data.agent.name, own: true, back: "/agents" };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that

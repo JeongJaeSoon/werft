@@ -1291,7 +1291,8 @@ describe("설정 탭의 개인 대화 설정", () => {
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.getAttribute("aria-disabled") === null).toBe(true);
-    expect(row.textContent).toContain("켜짐");
+    // The switch says it: no word beside it.
+    expect(within(row).queryByText("켜짐")).toBeNull();
     expect(row.textContent).toContain(
       "켜면 이 에이전트를 쓸 수 있는 사람이 에이전트와 1:1로 대화할 수 있습니다. 웹 콘솔과 Slack DM에 함께 적용됩니다.",
     );
@@ -1308,7 +1309,6 @@ describe("설정 탭의 개인 대화 설정", () => {
           .getAttribute("aria-checked"),
       ).toBe("false"),
     );
-    expect(row.textContent).toContain("꺼짐");
     expect(
       await within(row).findByText("개인 대화 설정을 저장했습니다."),
     ).toBeDefined();
@@ -1377,7 +1377,6 @@ describe("설정 탭의 개인 대화 설정", () => {
           .getAttribute("aria-checked"),
       ).toBe("false"),
     );
-    expect(reread.textContent).toContain("꺼짐");
   });
 
   test("an older server that leaves the setting out reads as on", async () => {
@@ -1401,7 +1400,6 @@ describe("설정 탭의 개인 대화 설정", () => {
       name: "개인 대화",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(row.textContent).toContain("켜짐");
   });
 
   test("a second press while a save is in flight sends nothing more", async () => {
@@ -1457,7 +1455,6 @@ describe("설정 탭의 개인 대화 설정", () => {
         .getByRole("switch", { name: "개인 대화" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(row.textContent).toContain("켜짐");
     expect(row.textContent).not.toContain("개인 대화 설정을 저장했습니다.");
   });
 });

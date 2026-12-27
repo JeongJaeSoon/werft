@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
@@ -104,7 +105,7 @@ describe("SettingRow", () => {
           title="DM 받기"
           description="에이전트가 DM으로도 답합니다."
           status="꺼짐"
-          control={<Switch />}
+          control={<Switch disabled />}
         />
       </RowList>,
     );
@@ -150,6 +151,21 @@ describe("SettingRow", () => {
     const status = getByText("꺼짐");
     expect(classes(status)).toEqual(["hidden", "sm:contents"]);
     expect(status.nextElementSibling === getByRole("switch")).toBe(true);
+  });
+
+  test("누를 수 있는 스위치 옆에는 상태 글자가 없고, 바꿀 수 없으면 글자로 남는다", () => {
+    const row = (control: ReactNode) => (
+      <RowList variant="joined">
+        <SettingRow title="DM 받기" status="꺼짐" control={control} />
+      </RowList>
+    );
+    const { queryByText, rerender } = render(row(<Switch />));
+    expect(queryByText("꺼짐")).toBeNull();
+    rerender(row(<Switch disabled />));
+    expect(queryByText("꺼짐")).not.toBeNull();
+    // What another control's words say, the control does not.
+    rerender(row(<NativeSelect />));
+    expect(queryByText("꺼짐")).not.toBeNull();
   });
 
   test("설명이 없으면 컨트롤이 두 줄에 걸치지 않는다", () => {
