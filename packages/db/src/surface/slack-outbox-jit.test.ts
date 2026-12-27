@@ -84,7 +84,7 @@ test.each<[string, () => Promise<unknown> | undefined]>([
 );
 
 function largest() {
-  const [first] = sent.toSorted((a, b) => b.text.length - a.text.length);
+  const [first] = [...sent].sort((a, b) => b.text.length - a.text.length);
   if (!first) throw new Error("no statement");
   return first;
 }

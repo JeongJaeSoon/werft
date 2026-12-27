@@ -38,7 +38,19 @@ integration("an outbox pass over a backlog on PostgreSQL", () => {
   /** The plan of every statement the pool ran, as `auto_explain` tells it. */
   const plans: string[] = [];
   const asked: { query: string; params: unknown[] }[] = [];
-  const compiled = () => plans.filter((plan) => /^\s*JIT:/m.test(plan));
+  const JIT = /^\s*JIT:/m;
+  const compiled = () => plans.filter((plan) => JIT.test(plan));
+  const logger = {
+    logQuery: (query: string, params: unknown[]) =>
+      void asked.push({ query, params }),
+  };
+  const largest = () => {
+    const [first] = [...asked].sort((a, b) => b.query.length - a.query.length);
+    if (!first) throw new Error("no statement");
+    return first;
+  };
+  const planOf = (rows: { "QUERY PLAN": string }[]) =>
+    rows.map((row) => row["QUERY PLAN"]).join("\n");
   let database: TempDatabase;
   let pool: Pool;
   let db: Database;
@@ -77,12 +89,7 @@ integration("an outbox pass over a backlog on PostgreSQL", () => {
         if (message) plans.push(message);
       });
     });
-    db = drizzle(pool, {
-      schema,
-      logger: {
-        logQuery: (query, params) => void asked.push({ query, params }),
-      },
-    }) as unknown as Database;
+    db = drizzle(pool, { schema, logger }) as unknown as Database;
   }, 60_000);
 
   afterAll(async () => {
@@ -91,21 +98,63 @@ integration("an outbox pass over a backlog on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
+  test("compiles nothing on a connection that ran the statement before and keeps its plan", async () => {
+    const client = await pool.connect();
+    try {
+      const store = createPostgresSlackOutboxStore(
+        drizzle(client, { schema, logger }) as unknown as Database,
+      );
+      for (let run = 0; run < 7; run += 1) {
+        expect(await store.closeUnaddressed()).toEqual([]);
+      }
+      expect(plans.length).toBeGreaterThan(0);
+      expect(compiled()).toEqual([]);
+
+      // The store's statements are unnamed, so no plan of theirs stays. One
+      // kept here was made with JIT on, and is marked to be compiled.
+      const { query, params } = largest();
+      const given = params.map((value) => {
+        if (value === null) return "NULL";
+        if (value instanceof Date) return `'${value.toISOString()}'`;
+        if (typeof value === "object") throw new Error("no literal for it");
+        return client.escapeLiteral(String(value));
+      });
+      const execute = `EXECUTE closing${given.length ? `(${given.join(", ")})` : ""}`;
+      await client.query("SET plan_cache_mode = force_generic_plan");
+      await client.query(`PREPARE closing AS ${query}`);
+      const { rows } = await client.query<{ "QUERY PLAN": string }>(
+        `EXPLAIN ${execute}`,
+      );
+      expect(planOf(rows)).toMatch(JIT);
+
+      plans.length = 0;
+      await client.query("BEGIN");
+      await client.query("SET LOCAL jit = off");
+      await client.query(execute);
+      await client.query("COMMIT");
+      const kept = await client.query<{ generic_plans: string }>(
+        "SELECT generic_plans FROM pg_prepared_statements WHERE name = 'closing'",
+      );
+      expect(Number(kept.rows[0]?.generic_plans)).toBe(2);
+      expect(plans.length).toBeGreaterThan(0);
+      expect(compiled()).toEqual([]);
+    } finally {
+      client.release(true);
+      plans.length = 0;
+    }
+  }, 60_000);
+
   test("compiles no statement, ends in time and sends the posts", async () => {
     // The pass's largest statement on a connection as it is would be compiled,
     // so that none was below says something.
     expect(await createPostgresSlackOutboxStore(db).closeUnaddressed()).toEqual(
       [],
     );
-    const [largest] = asked.toSorted((a, b) => b.query.length - a.query.length);
-    if (!largest) throw new Error("no statement");
     const { rows } = await pool.query<{ "QUERY PLAN": string }>(
-      `EXPLAIN ${largest.query}`,
-      largest.params,
+      `EXPLAIN ${largest().query}`,
+      largest().params,
     );
-    expect(rows.map((row) => row["QUERY PLAN"]).join("\n")).toMatch(
-      /^\s*JIT:/m,
-    );
+    expect(planOf(rows)).toMatch(JIT);
     plans.length = 0;
 
     const api = createSlackBotApi({ apiUrl: slack.url });
