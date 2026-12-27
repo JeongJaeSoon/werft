@@ -653,13 +653,21 @@ describe("a release that sends no worker away", () => {
       sessionId: due.sessionId,
       pointerRevision: 0,
       unsavedTurn: null,
-      repository: true,
+      pushable: true,
     };
     expect(await polled(due)).toEqual([{ ...stretch, tooLarge: false }]);
+    // A push is refused for the same size, and there is none with no repository.
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: "workspace_too_large" })
+      .where(eq(sessions.id, due.sessionId));
+    expect(await polled(due)).toEqual([
+      { ...stretch, tooLarge: true, pushable: false },
+    ]);
     await db
       .update(sessions)
       .set({
-        checkpointPendingReason: "workspace_too_large",
+        checkpointPendingReason: "publish_failed",
         repositoryMode: "none",
         repositoryId: null,
         repoUrl: null,
@@ -667,7 +675,7 @@ describe("a release that sends no worker away", () => {
       })
       .where(eq(sessions.id, due.sessionId));
     expect(await polled(due)).toEqual([
-      { ...stretch, tooLarge: true, repository: false },
+      { ...stretch, tooLarge: false, pushable: false },
     ]);
   });
 

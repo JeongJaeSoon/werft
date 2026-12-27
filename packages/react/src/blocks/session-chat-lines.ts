@@ -1,3 +1,4 @@
+import type { TurnSummary } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import type { ChatItem } from "./session-chat.tsx";
 import type { SaveGoneOnFrom } from "./session-from-save.tsx";
@@ -23,6 +24,27 @@ export function groupTools<T extends ChatLine>(
     }
   }
   return out;
+}
+
+/**
+ * The lines with a message its sender wrote once said once: a turn the
+ * platform ran again has the message of the turn it repeats, when that one is
+ * there to be read.
+ */
+export function withoutRepeats<
+  Line extends { kind: string; turn?: TurnSummary },
+>(lines: readonly Line[]): Line[] {
+  const shown = new Set(
+    lines.flatMap((line) =>
+      line.kind === "user" && line.turn ? [line.turn.turn_id] : [],
+    ),
+  );
+  return lines.filter(
+    ({ kind, turn }) =>
+      kind !== "user" ||
+      turn?.runs_again_turn_id === undefined ||
+      !shown.has(turn.runs_again_turn_id),
+  );
 }
 
 /**
@@ -69,5 +91,5 @@ export function withRestarts(
     out.push(line);
   }
   place(() => true);
-  return out;
+  return withoutRepeats(out);
 }

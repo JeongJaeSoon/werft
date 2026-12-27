@@ -1,5 +1,6 @@
 import {
   CUT_OFF_TURN_REASONS,
+  checkpointBlockReasonSchema,
   type EndingCause,
   parseSessionId,
   type UnconfirmedWork,
@@ -208,6 +209,21 @@ export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
 /** And what was confirmed as done. */
 export const confirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter((item) => item.outcome === "done");
+
+/**
+ * Whether a push to GitHub can keep what a session cannot save: not without
+ * a repository, and not what is too large, which the push's own check
+ * refuses too.
+ */
+export const pushKeepsWork = (
+  session: Pick<
+    typeof sessions.$inferSelect,
+    "repositoryMode" | "checkpointPendingReason"
+  >,
+): boolean =>
+  session.repositoryMode === "repository" &&
+  session.checkpointPendingReason !==
+    checkpointBlockReasonSchema.enum.workspace_too_large;
 
 /** What an ending whose person was told tells of. */
 export const causeOf = (ending: {
@@ -431,6 +447,8 @@ export function createPostgresEndingNoticeStore(
           savedAt: sessionEndings.savedAt,
           work: sessionEndings.work,
           handedByAgentId: sessions.handedByAgentId,
+          repositoryMode: sessions.repositoryMode,
+          checkpointPendingReason: sessions.checkpointPendingReason,
           toldAt,
         })
         .from(sessionEndingNotices)
@@ -468,6 +486,8 @@ export function createPostgresEndingNoticeStore(
           goneAt,
           savedAt,
           handedByAgentId,
+          repositoryMode,
+          checkpointPendingReason,
           agentId: ofAgent,
           ...row
         }) => {
@@ -476,6 +496,10 @@ export function createPostgresEndingNoticeStore(
           return {
             ...row,
             cause: causeOf({ goneAt, savedAt, work, handedByAgentId }),
+            pushable: pushKeepsWork({
+              repositoryMode,
+              checkpointPendingReason,
+            }),
             sessionId: unseen ? null : parseSessionId(row.sessionId),
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,

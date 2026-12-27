@@ -68,6 +68,8 @@ export type UnseenEndingNotice = {
   endedAt: Date;
   /** For an admin who cannot see the session; else empty. */
   workKinds: UnconfirmedWorkKind[];
+  /** Whether a push to GitHub can keep what the session cannot save. */
+  pushable: boolean;
   toldAt: Date;
 };
 

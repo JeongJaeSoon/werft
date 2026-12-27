@@ -1868,8 +1868,14 @@ describe("a turn its worker ended on a request that expired", () => {
           as: "requester",
           session: { title: "Fix the build" },
           workKinds: [],
+          pushable: true,
         },
       ]);
+      await db
+        .update(sessions)
+        .set({ checkpointPendingReason: "workspace_too_large" })
+        .where(eq(sessions.id, s.sessionId));
+      expect(await inbox(w, w.requester)).toMatchObject([{ pushable: false }]);
       // It says nothing was cut off, so the session lists no such work.
       expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
       await db.update(sessions).set(ends).where(eq(sessions.id, s.sessionId));

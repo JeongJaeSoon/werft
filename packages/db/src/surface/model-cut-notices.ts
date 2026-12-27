@@ -425,7 +425,7 @@ export async function tellNotSaved(
   input: FailingSaves & {
     sessionId: string;
     tooLarge: boolean;
-    repository: boolean;
+    pushable: boolean;
   },
 ): Promise<void> {
   const { sessionId } = input;
@@ -452,7 +452,7 @@ export async function tellNotSaved(
   if (told !== undefined) return;
   await enqueueThreadNotice(tx, sessionId, {
     throughMute: true,
-    text: (locale) => notSavedNoticeText(locale, input.repository),
+    text: (locale) => notSavedNoticeText(locale, input.pushable),
     dedupeKey,
   });
 }
@@ -465,7 +465,7 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string },
+  input: FailingSaves & { sessionId: string; pushable: boolean },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -480,7 +480,7 @@ export async function tellSavesFailing(
   if (told === undefined) {
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
-      text: savesFailingNoticeText,
+      text: (locale) => savesFailingNoticeText(locale, input.pushable),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;

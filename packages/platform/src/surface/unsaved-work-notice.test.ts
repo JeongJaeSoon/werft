@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { slackDateTime, UNSAVED_LEFT_FOR } from "@werft-ai/contracts";
-import { unsavedWorkNoticeText } from "./unsaved-work-notice.ts";
+import {
+  notSavedNoticeText,
+  savesFailingNoticeText,
+  unsavedWorkNoticeText,
+} from "./unsaved-work-notice.ts";
 
 const SAVED_AT = new Date("2026-12-27T03:00:00.000Z");
 
@@ -24,6 +28,16 @@ const COPY = {
     lastWork: "the last of it could not be saved",
   },
 } as const;
+
+test.each(["ko", "ja", "en"] as const)(
+  "in %s, a push to GitHub is advised only where one can keep the work",
+  (locale) => {
+    for (const text of [notSavedNoticeText, savesFailingNoticeText]) {
+      expect(text(locale, true)).toContain("GitHub");
+      expect(text(locale, false)).not.toContain("GitHub");
+    }
+  },
+);
 
 test.each(["ko", "ja", "en"] as const)(
   "in %s, each way a worker leaves names its reason and where the work goes on",

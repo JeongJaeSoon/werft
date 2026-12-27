@@ -200,6 +200,9 @@ export function createEndingNoticeService({
         cause: row.cause,
         ended_at: row.endedAt.toISOString(),
         work_kinds: row.workKinds,
+        ...(row.cause === "saves_failing" && row.session !== null
+          ? { pushable: row.pushable }
+          : {}),
         told_at: row.toldAt.toISOString(),
       }));
     },

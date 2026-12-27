@@ -19,6 +19,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import {
   createPostgresEgressForwardBinding,
+  createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -316,6 +317,20 @@ describe("a cut-off turn that left no trace", () => {
     expect(await turnsOf(run.sessionId)).toEqual([
       { ...first, status: FAILED },
       retryOf(1, "queued"),
+    ]);
+    // The public turn says so, for a screen to show the message once.
+    const said = await Promise.all(
+      ["1", "2"].map((turnId) =>
+        createPostgresSessionReader(db).getTurn(
+          owner.ownerId,
+          run.sessionId,
+          turnId,
+        ),
+      ),
+    );
+    expect(said.map((turn) => turn?.runs_again_turn_id)).toEqual([
+      undefined,
+      "1",
     ]);
     const session = await sessionOf(run.sessionId);
     expect(session.status).toBe("queued");

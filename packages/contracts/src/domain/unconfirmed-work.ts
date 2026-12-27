@@ -68,6 +68,8 @@ type EndingNotice = {
   /** When it was cut off, as its reader is shown a time. */
   endedAt: string;
   kinds: readonly UnconfirmedWorkKind[];
+  /** False when no push can keep what `saves_failing` tells of. */
+  pushable?: boolean | undefined;
 };
 
 /** What opens the place on GitHub where a person can see for themselves. */
@@ -281,7 +283,16 @@ const COPY: Record<
  */
 export function endingNoticeText(
   locale: UserLocale,
-  { cause, as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
+  {
+    cause,
+    as,
+    agentName,
+    session,
+    sessionId,
+    endedAt,
+    kinds,
+    pushable = true,
+  }: EndingNotice,
 ): string {
   const copy = COPY[locale];
   const to = as === "requester" ? "requester" : "admin";
@@ -320,7 +331,7 @@ export function endingNoticeText(
   const next =
     cause === "cut_off"
       ? `\n${copy.goesOn}`
-      : cause === "saves_failing"
+      : cause === "saves_failing" && pushable
         ? ` ${copy.keepChanges}`
         : "";
   return `${said(opening[to])}\n${then}${next}`;

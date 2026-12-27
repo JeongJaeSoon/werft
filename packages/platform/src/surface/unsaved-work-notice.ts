@@ -28,21 +28,21 @@ export function notSavedDedupeKey(
   return `checkpoint-not-saved:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
 }
 
-const NOT_SAVED_COPY: Record<UserLocale, (repository: boolean) => string> = {
-  ko: (repository) =>
-    `작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 ${repository ? "GitHub에 올리거나 " : ""}여기에 보내 달라고 말해 주세요.`,
-  ja: (repository) =>
-    `現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐ${repository ? "GitHubにプッシュするか、" : ""}ここに投稿するよう伝えてください。`,
-  en: (repository) =>
-    `I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to ${repository ? "push it to GitHub or " : ""}post it here now.`,
+const NOT_SAVED_COPY: Record<UserLocale, (pushable: boolean) => string> = {
+  ko: (pushable) =>
+    `작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 ${pushable ? "GitHub에 올리거나 " : ""}여기에 보내 달라고 말해 주세요.`,
+  ja: (pushable) =>
+    `現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐ${pushable ? "GitHubにプッシュするか、" : ""}ここに投稿するよう伝えてください。`,
+  en: (pushable) =>
+    `I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to ${pushable ? "push it to GitHub or " : ""}post it here now.`,
 };
 
 /** What the thread hears while its worker stays and keeps trying to save. */
 export function notSavedNoticeText(
   locale: UserLocale | null | undefined,
-  repository: boolean,
+  pushable: boolean,
 ): string {
-  return NOT_SAVED_COPY[locale ?? DEFAULT_USER_LOCALE](repository);
+  return NOT_SAVED_COPY[locale ?? DEFAULT_USER_LOCALE](pushable);
 }
 
 /** One post per stretch of failing saves (`FailingSaves`). */
@@ -55,17 +55,24 @@ export function savesFailingDedupeKey(
   return `checkpoint-failing:${workspaceId}:${sessionId}:${stretchOf(stretch)}:${sessionLinkId}`;
 }
 
-const FAILING_COPY: Record<UserLocale, string> = {
-  ko: `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko} 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.`,
-  ja: `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。`,
-  en: `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en} If there are changes you need to keep, ask me to push them to GitHub now.`,
+const FAILING_COPY: Record<UserLocale, (pushable: boolean) => string> = {
+  ko: (pushable) =>
+    `이 작업에서 바꾼 것을 저장하지 못하고 있어요. ${SAVES_FAILING_OUTCOME.ko}${pushable ? " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요." : ""}`,
+  ja: (pushable) =>
+    `この作業で変更した内容を保存できていません。${SAVES_FAILING_OUTCOME.ja}${pushable ? "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。" : ""}`,
+  en: (pushable) =>
+    `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en}${pushable ? " If there are changes you need to keep, ask me to push them to GitHub now." : ""}`,
 };
 
-/** What the thread hears before anything is lost. */
+/**
+ * What the thread hears before anything is lost. A push is named only where
+ * one can keep the work: `pushable`.
+ */
 export function savesFailingNoticeText(
   locale: UserLocale | null | undefined,
+  pushable: boolean,
 ): string {
-  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE];
+  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE](pushable);
 }
 
 /** One post per turn the work was given up through. */

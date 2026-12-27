@@ -873,6 +873,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
           sessionId: ending.session_id,
           endedAt: new Date(ending.ended_at).toLocaleString(locale),
           kinds: ending.work_kinds,
+          pushable: ending.pushable,
         })}
       </p>
       {ending.session === null || ending.session_id === null ? (

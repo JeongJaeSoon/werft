@@ -29,7 +29,7 @@ import {
   contextCoverage,
   contextGap,
 } from "./context-gap.ts";
-import { savesStillFail } from "./ending-rows.ts";
+import { pushKeepsWork, savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
 import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { askersOf } from "./session-endings.ts";
@@ -115,13 +115,13 @@ export async function unsavedAtPoll(
       sessionId: session.id,
       pointerRevision: session.checkpointRevision,
       unsavedTurn: session.unsavedTurnSequence,
+      pushable: pushKeepsWork(session),
     };
     if (!leaves) {
       await notices.tellNotSaved(tx, {
         ...stretch,
         tooLarge:
           pending === checkpointBlockReasonSchema.enum.workspace_too_large,
-        repository: session.repositoryMode === "repository",
       });
       return null;
     }

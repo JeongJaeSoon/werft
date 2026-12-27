@@ -2134,6 +2134,40 @@ test("a pull request found after its turn failed is a line with a link to it", (
   view.unmount();
 });
 
+test("a message whose turn the platform ran again is one bubble, unless the turn it repeats is not there", () => {
+  const again = (turnId: string, of: string): TurnSummary => ({
+    ...turn(turnId, "표 만들어줘", null),
+    runs_again_turn_id: of,
+  });
+  const bubbles = (turns: TurnSummary[]) => {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat state="open" turns={turns} events={[]} />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const said = view.queryAllByText("표 만들어줘").length;
+    view.unmount();
+    return said;
+  };
+  const first: TurnSummary = {
+    ...turn("1", "표 만들어줘", null),
+    status: "failed",
+    terminal_reason: "worker_gone",
+  };
+  expect(bubbles([first, again("2", "1")])).toBe(1);
+  expect(bubbles([first, again("2", "1"), again("3", "2")])).toBe(1);
+  // The same words sent by hand are another message.
+  expect(bubbles([first, turn("2", "표 만들어줘", null)])).toBe(2);
+  // An older page not read yet.
+  expect(bubbles([again("2", "1")])).toBe(1);
+});
+
 test("where a session went on from its last save is one line, over the first message after it, and the cut it left is not told again", () => {
   const cut = (turnId: string, message: string): TurnSummary => ({
     ...turn(turnId, message, null),
