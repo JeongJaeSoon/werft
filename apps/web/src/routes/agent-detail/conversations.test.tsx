@@ -1043,7 +1043,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     });
   });
 
-  test("a listed turn an older server withholds when opened says whose it is and shows no text", async () => {
+  test("a listed turn whose words are withheld when opened says whose it is and shows no text", async () => {
     serve(
       [turn(1, { place: "dm" })],
       detail(1, {

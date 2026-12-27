@@ -451,4 +451,26 @@ describe("what the list of conversation turns says was asked", () => {
     expect(opened.turn.decision_reason).toBe(THOUGHT);
     expect(opened.answer?.body).toBe(ANSWER);
   });
+
+  test("[보안] a turn's own read says no more of what was said than the list does", async () => {
+    const told = async (name: Name, who: keyof typeof cookies) => {
+      const raw = await get(`/${turnIds[name]}`, cookies[who]);
+      readConversationTurnResponseSchema.parse(JSON.parse(raw));
+      return [ASKED[name], THOUGHT, ANSWER].filter((said) =>
+        raw.includes(said),
+      );
+    };
+    const all = (name: Name) => [ASKED[name], THOUGHT, ANSWER];
+    expect(await told("turned", "outsider")).toEqual([]);
+    expect(await told("turned", "member")).toEqual(all("turned"));
+    try {
+      for (away of AWAY) {
+        expect(await told("turned", "outsider")).toEqual([]);
+        expect(await told("public", "member")).toEqual([]);
+        expect(await told("dm", "dmPerson")).toEqual(all("dm"));
+      }
+    } finally {
+      away = null;
+    }
+  });
 });

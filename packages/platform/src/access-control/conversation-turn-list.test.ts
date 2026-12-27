@@ -42,6 +42,8 @@ const auditPostTexts: ThreadPostTexts = {
 /** Slack could say nothing of any channel. */
 const unnamed: ConversationChannels = async (_caller, places) =>
   places.map(() => null);
+const allOpen: ConversationChannels = async (_caller, places) =>
+  places.map(() => ({ name: "deploys", is_private: false }));
 
 function service(allow = true, exists = true, guest = false) {
   const authorized: unknown[] = [];
@@ -568,12 +570,14 @@ describe("which turns are there, by who reads them", () => {
     expect(await placesOf("admin")).toEqual([[open[0], false]]);
   });
 
-  test("[보안] of a private channel the reader is not in, neither its name nor its id is told, in the list or by id", async () => {
+  test("[보안] of a private channel the reader is not in, neither its name, its id nor what was said is told, in the list or by id", async () => {
     // Slack made it private since; no binding says so yet.
-    const { list, turn } = world(async ({ viewerUserId }) => ({
-      name: viewerUserId === USERS.channelMember ? "secret-ops" : null,
-      is_private: true,
-    }));
+    const { list, turn, textReads, slackAsked } = world(
+      async ({ viewerUserId }) => ({
+        name: viewerUserId === USERS.channelMember ? "secret-ops" : null,
+        is_private: true,
+      }),
+    );
     const read = async (who: Who) => [
       (await list.listConversationTurns(caller(who), AGENT, { limit: 50 }))
         .items[0],
@@ -592,15 +596,31 @@ describe("which turns are there, by who reads them", () => {
         ...place,
         asked: { body: null, body_state: "withheld" },
       });
+      const said = { body: null, body_state: "withheld" };
       expect(opened).toMatchObject({
-        turn: place,
-        messages: [{ body: "SECRET MESSAGE", slack: null }],
+        turn: { ...place, decision_reason: null, withheld: true },
+        messages: [{ ...said, slack: null }],
+        answer: said,
+        proposal: null,
+        repository_reads: null,
       });
+      expect(opened).not.toHaveProperty("channel_reads");
     }
-    for (const seen of await read("channelMember")) {
+    expect(slackAsked).toEqual([]);
+    expect(textReads).toEqual([
+      { inputIds: [], turnId: null },
+      { inputIds: [], turnId: null },
+    ]);
+    const [listed, opened] = await read("channelMember");
+    for (const seen of [listed, opened]) {
       expect(JSON.stringify(seen)).toContain("secret-ops");
       expect(JSON.stringify(seen)).toContain("C0PUBLIC");
+      expect(JSON.stringify(seen)).toContain("SECRET MESSAGE");
     }
+    expect(opened).toMatchObject({
+      turn: { decision_reason: "배포 절차를 물어 답함", withheld: false },
+      answer: { body: "SECRET ANSWER", body_state: null },
+    });
   });
 
   test("a channel Slack can say nothing of keeps its thread, and has neither a name nor what was asked", async () => {
@@ -612,7 +632,18 @@ describe("which turns are there, by who reads them", () => {
       }),
       () => Promise.reject(new Error("Slack is away")),
     ]) {
-      const { items } = await world(named).list.listConversationTurns(
+      const { list, turn } = world(named);
+      for (const who of ["admin", "agentAdmin", "channelMember"] as const) {
+        const opened = await list.readConversationTurn(
+          caller(who),
+          AGENT,
+          turn(PUBLIC).id,
+        );
+        expect(opened.turn.slack_thread?.channel_id).toBe("C0PUBLIC");
+        expect(opened.messages[0]?.slack).not.toBeNull();
+        expect(JSON.stringify(opened)).not.toMatch(/SECRET|배포/);
+      }
+      const { items } = await list.listConversationTurns(
         caller("admin"),
         AGENT,
         { limit: 50 },
@@ -818,7 +849,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       },
       postTexts: { texts: async () => slack },
       auditPostTexts,
-      channels: unnamed,
+      channels: allOpen,
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
   }
 
@@ -912,7 +943,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           },
         },
         auditPostTexts,
-        channels: unnamed,
+        channels: allOpen,
       }).readConversationTurn(caller("admin"), AGENT, row.item.id);
     const link = {
       slack: {

@@ -156,7 +156,6 @@ export function createConversationTurnListService(deps: {
     }
   }
 
-  // `withheld` stays for a console older than this server.
   const shown = (row: StoredConversationTurn): ConversationTurnItem => ({
     ...row.item,
     withheld: false,
@@ -229,6 +228,8 @@ export function createConversationTurnListService(deps: {
         kind: "conversation",
         id: row.conversationId,
       });
+      const [channel = null] = await channelsOf(caller, agentId, [row]);
+      if (!tells(row, channel)) return withheldView(row, channel);
       const view = await opened(row, async ({ ts, sentAt }) =>
         row.thread === null
           ? undefined
@@ -243,20 +244,9 @@ export function createConversationTurnListService(deps: {
               })
             ).get(ts),
       );
-      const [channel = null] = await channelsOf(caller, agentId, [row]);
       return {
         ...view,
         turn: inChannel(view.turn, channel),
-        // Each link names its channel.
-        ...(unseen(channel)
-          ? {
-              slack_only: view.slack_only && { slack: null },
-              messages: view.messages.map((message) => ({
-                ...message,
-                slack: null,
-              })),
-            }
-          : {}),
         channel_reads: await store.channelReads(
           row.item.id,
           await conversationViewerFor(authorization, caller, [agentId]),
@@ -453,6 +443,40 @@ export function createConversationTurnListService(deps: {
     return (row: StoredConversationTurnAsked) =>
       async ({ ts }: { ts: string; sentAt?: string }) =>
         row.thread === null ? undefined : read.get(keyOf(row.thread))?.get(ts);
+  }
+
+  /** A turn the reader is not told the words of: what its line in the list has. */
+  function withheldView(
+    row: StoredConversationTurnDetail,
+    channel: SlackStartChannel | null,
+  ): ReadConversationTurnResponse {
+    const said = { body: null, body_state: "withheld" as const };
+    // Each link names its channel.
+    const linkTold = (post: Parameters<typeof linkOf>[0]) =>
+      unseen(channel) ? null : linkOf(post);
+    const { message, slackOnly } = row;
+    return {
+      turn: {
+        ...inChannel(shown(row), channel),
+        decision_reason: null,
+        withheld: true,
+      },
+      slack_only: slackOnly && { slack: linkTold(slackOnly.post) },
+      messages: message
+        ? [
+            {
+              id: message.id,
+              source: message.source,
+              sent_at: message.sentAt,
+              ...said,
+              slack: linkTold(message.post),
+            },
+          ]
+        : [],
+      answer: hasAnswer(row) ? said : null,
+      proposal: null,
+      repository_reads: null,
+    };
   }
 
   // The turn with what was said. `slack` reads a post of its thread now.

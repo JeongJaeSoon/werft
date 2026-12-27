@@ -105,7 +105,9 @@ const turns = () =>
     store: schema.createPostgresConversationTurnListStore(db),
     postTexts: { texts: async () => new Map() },
     auditPostTexts: { texts: async () => new Map() },
-    channels: async (_caller, places) => places.map(() => null),
+    // Slack hides nothing of it here: what the bindings say is looked at.
+    channels: async (_caller, places) =>
+      places.map(() => ({ name: "deploys", is_private: false })),
   });
 
 /** Whether the path shows `who` what was said in the channel. */
