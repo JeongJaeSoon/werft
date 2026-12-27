@@ -32,6 +32,7 @@ import {
   AlertActions,
   AlertDescription,
   Button,
+  cn,
   EmptyState,
   Page,
   SearchInput,
@@ -74,6 +75,7 @@ import { SelectFilter } from "../components/select-filter.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { ToastProvider } from "../components/toast.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -284,16 +286,7 @@ export function SessionTabs({
   const waiting = requests.data?.length || undefined;
   const kept = useCleanupCounts();
   const expiring = kept && kept.notified + kept.deleted + kept.purging;
-  const row = useRef<HTMLDivElement>(null);
-  const counted = Boolean(counts);
-  // A phone's row is wider than the page, and its last tab is a screen of its
-  // own; the counts widen the tabs once more when they arrive.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes or the counts arrive
-  useEffect(() => {
-    row.current
-      ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
-      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [value, counted]);
+  const row = useActiveTabInView(value, counts ? "counted" : "");
   const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
@@ -311,9 +304,7 @@ export function SessionTabs({
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        // Slides sideways with no bar; y stays hidden so the underline's 1px
-        // overhang does not scroll.
-        className="w-auto justify-start gap-4.5 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:max-w-none max-md:scroll-px-4 max-md:px-4 md:w-full"
+        className={cn(TAB_ROW, "gap-4.5")}
       >
         {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger

@@ -8,7 +8,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
   EmptyState,
-  formatTimestamp,
+  formatTableDateTime,
   Page,
   RowAction,
   RowList,
@@ -158,7 +158,7 @@ function Seats() {
   const notify = useNotify();
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const number = new Intl.NumberFormat(locale);
-  const at = (iso: string) => formatTimestamp(iso, locale);
+  const at = (iso: string) => formatTableDateTime(iso, locale);
   const count = (value: number) => number.format(value);
   const list = useQuery(responseServersQuery(client));
   const rules: ScreenWriteRules = {

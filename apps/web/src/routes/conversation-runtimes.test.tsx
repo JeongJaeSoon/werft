@@ -6,7 +6,7 @@ import {
   revokeConversationRuntimeTokenResponseSchema,
 } from "@werft-ai/contracts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "@werft-ai/react/components";
-import { formatTimestamp } from "@werft-ai/ui";
+import { formatTableDateTime } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   conversationRuntimesEn,
@@ -109,7 +109,7 @@ function tokenServer(
 const list = () => screen.findByRole("list", { name: "응답 서버 목록" });
 const rows = async () =>
   within(await list()).getAllByRole("listitem") as HTMLElement[];
-const at = (iso: string) => formatTimestamp(iso, "ko");
+const at = (iso: string) => formatTableDateTime(iso, "ko");
 const calls = (
   api: { calls: { method: string; path: string }[] },
   method: string,

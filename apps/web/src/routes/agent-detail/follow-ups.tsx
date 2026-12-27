@@ -169,7 +169,8 @@ function WatchTable({
       align={["start", "start", "start", "start", "start", "action"]}
       narrowAt={640}
       narrowColumns={turnOff ? "minmax(0,1fr) max-content" : "minmax(0,1fr)"}
-      framed
+      // No frame, so the rows start and end on the page's edges.
+      className="[--werft-row-padding-x:--spacing(0)]"
     >
       <GridTableHeader>
         <GridTableColumnHeader>

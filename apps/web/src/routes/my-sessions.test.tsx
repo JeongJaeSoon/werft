@@ -192,6 +192,27 @@ describe("my sessions (/my-sessions)", () => {
     ).toEqual([`/sessions/${watched.id}`, undefined]);
   });
 
+  test("the open tab is slid into view again once the counts have widened the tabs", async () => {
+    const seen: string[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.getAttribute("role") === "tab") seen.push(String(tabs()));
+    };
+    try {
+      renderAt("/my-sessions?tab=watching", {
+        ...server(five()).routes,
+        "GET /v1/watches": watchServer([wait()]),
+      });
+      await waitFor(() =>
+        expect(seen.at(-1)).toBe(
+          "전체 5,답변 대기 1,진행 중 2,끝남 2,지켜보는 일 1",
+        ),
+      );
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("the follow-ups section lists open ones, folds the ended, and an opened wait says what came in", async () => {
     renderAt("/my-sessions?tab=watching", {
       ...server(five()).routes,

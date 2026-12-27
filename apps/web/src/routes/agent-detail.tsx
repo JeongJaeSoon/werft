@@ -47,6 +47,11 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import {
+  activeTabOf,
+  TAB_ROW,
+  useActiveTabInView,
+} from "../components/tab-row.ts";
 import { withNodes } from "../components/with-nodes.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
@@ -190,23 +195,12 @@ function AgentView({
     tabIndex: name === tab ? 0 : -1,
     className: PANEL,
   });
-  const tabRow = useRef<HTMLDivElement>(null);
+  const tabRow = useActiveTabInView(tab);
   const activeTab = {
     get current() {
-      return (
-        tabRow.current?.querySelector<HTMLElement>(
-          '[role="tab"][data-state="active"]',
-        ) ?? null
-      );
+      return activeTabOf(tabRow.current);
     },
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes
-  useEffect(() => {
-    activeTab.current?.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-    });
-  }, [tab]);
   // The history it opens is where the keyboard goes next, not this link.
   const toHistory = (label: ReactNode, inWords = true) => (
     <TextLink asChild underline={inWords ? "always" : "hover"}>
@@ -243,21 +237,18 @@ function AgentView({
       className="min-w-0 gap-[var(--werft-space-block)]"
     >
       <LandOnHash />
-      {/* overflow-y-hidden: the active underline overhangs the row by 1px, and
-          overflow-x alone makes y `auto` (a vertical scrollbar where scrollbars
-          take space). */}
-      <div
+      <TabsList
         ref={tabRow}
-        className="overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:*:mx-4"
+        variant="line"
+        aria-label={t("agent.tabs.label")}
+        className={TAB_ROW}
       >
-        <TabsList variant="line" aria-label={t("agent.tabs.label")}>
-          {AGENT_TABS.map((name) => (
-            <TabsTrigger key={name} value={name}>
-              {t(`agent.tabs.${name}`)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
+        {AGENT_TABS.map((name) => (
+          <TabsTrigger key={name} value={name}>
+            {t(`agent.tabs.${name}`)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
       <TabsContent {...tabPanel("overview")}>
         <OverviewTab detail={detail} />
       </TabsContent>

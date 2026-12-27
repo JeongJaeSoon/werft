@@ -58,6 +58,7 @@ import {
 import { isPlainClick } from "../components/row-link.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { StoppedWait } from "../components/stopped-wait.tsx";
+import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { LATE } from "../components/wait-time.ts";
 import { stoppedWhy, type Watch } from "../components/watched-wait.tsx";
 import { allWatchesQuery } from "../components/watches.tsx";
@@ -138,6 +139,7 @@ export function MySessionsScreen() {
   const watches = useQuery(allWatchesQuery(client, {}, "open"));
   const marks = useSessionMarks(watches.data?.items);
   const counts = tabCounts(started.data, watches.data?.open_count);
+  const tabRow = useActiveTabInView(tab, Object.values(counts).join());
   const sessions = useListedSessions({ ...STARTED, ...TAB_FILTER[tab] });
   const stale = sessions.isPlaceholderData;
   const total = counts[tab];
@@ -184,7 +186,8 @@ export function MySessionsScreen() {
             <TabsList
               variant="line"
               aria-label={t("sessionList.filter.label")}
-              className="w-auto justify-start gap-4.5 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
+              ref={tabRow}
+              className={cn(TAB_ROW, "gap-4.5")}
             >
               {TABS.filter(
                 // A tab with nothing in it is left out; the open one stays.
