@@ -513,7 +513,7 @@ export function buildSdkOptions(
     untold.set(input.tool_use_id, BLOCKED);
     // The call a person's allow went to was refused anyway: that allow is
     // spent, and the refusal stands without asking again.
-    if (grants.dropReserved(input.tool_use_id)) return {};
+    const spent = grants.dropReserved(input.tool_use_id);
     const tool = input.tool_name;
     const toolInput = recordOf(input.tool_input);
     // A judged refusal goes back to the model with its reason, and the
@@ -527,11 +527,13 @@ export function buildSdkOptions(
         input: toolInput,
         decision: "deny",
         basis: "hook_deny",
+        classifierBlocked: true,
       });
       return {};
     }
     const key = grants.keyOf(tool, toolInput, input.agent_id);
     if (
+      spent ||
       key === null ||
       grants.refusalOf(key) !== undefined ||
       !permittedTools.has(tool)

@@ -192,10 +192,18 @@ async function runAuto(
   const scripted = scriptedServer(steps);
   server = scripted.fake;
   const asked: PermissionRequest[] = [];
-  const runtime = new ClaudeSdkRuntime({
-    endpoints: [server.url],
-    models: [MODEL],
-  }).start(
+  /** The calls recorded as blocked by auto mode's check, nobody asked. */
+  const marked: unknown[] = [];
+  const runtime = new ClaudeSdkRuntime(
+    { endpoints: [server.url], models: [MODEL] },
+    undefined,
+    undefined,
+    {
+      observe: ({ classifierBlocked, toolUseId }) => {
+        if (classifierBlocked === true) marked.push(toolUseId);
+      },
+    },
+  ).start(
     {
       ...autoConfig(server.url, home, workspace, steps.length + 3),
       mode: "new",
@@ -218,7 +226,7 @@ async function runAuto(
   const effects = await readFile(join(workspace, "effects.txt"), "utf8").catch(
     () => "",
   );
-  return { ...scripted, asked, effects: effects.length };
+  return { ...scripted, asked, marked, effects: effects.length };
 }
 
 const ALLOWED: PermissionDecision = {
@@ -397,7 +405,7 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
 }, 120_000);
 
 test("only the third refusal in a row goes to a person: as the denial limit's ask, which no grant or session allow may answer, marked refused; denied, the same call is refused with nobody asked", async () => {
-  const { asked } = await runAuto(
+  const { asked, marked } = await runAuto(
     [
       [
         {
@@ -435,6 +443,8 @@ test("only the third refusal in a row goes to a person: as the denial limit's as
       request.held ?? false,
     ]),
   ).toEqual([["toolu_three", "blocked", true]]);
+  // Each block is recorded in one place: the card's is its request.
+  expect(marked).toEqual(["toolu_one", "toolu_two"]);
 }, 120_000);
 
 test("a person is told the folder the engine's shell stands in, whether the refusal or the denial limit asks", async () => {

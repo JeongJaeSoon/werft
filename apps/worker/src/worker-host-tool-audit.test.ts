@@ -138,6 +138,38 @@ describe("tool decisions through the worker host", () => {
     expect(JSON.stringify(decisions)).not.toContain("/work");
   });
 
+  test.each([
+    ["marked for a claim that says its server takes the mark", true],
+    ["as any refusal under any other", false],
+  ] as const)(
+    "a call auto mode blocked is reported %s",
+    async (_, takesMark) => {
+      const { gateway, launched, run, worker } = setup(
+        takesMark ? { classifier_blocked: true } : {},
+      );
+      run.onSend = (sent) => {
+        launched.observer?.observe({
+          toolUseId: "toolu_1",
+          parentToolUseId: undefined,
+          tool: "Bash",
+          input: { command: "npm publish" },
+          decision: "deny",
+          basis: "hook_deny",
+          classifierBlocked: true,
+        });
+        turnOf(run, sent, "c1");
+      };
+      gateway.enqueue("go");
+      await worker.runLoop();
+      const reports = gateway.batches.flatMap(
+        (batch) => batch.tool_decisions ?? [],
+      );
+      expect(
+        reports.map((report) => [report?.basis, report?.classifier_blocked]),
+      ).toEqual([["hook_deny", takesMark ? true : undefined]]);
+    },
+  );
+
   // The first call's allow is a parked one the claim carried, kept for the
   // session; the second call is covered by it.
   test.each([

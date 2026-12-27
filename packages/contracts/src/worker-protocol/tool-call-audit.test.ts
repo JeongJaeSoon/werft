@@ -68,6 +68,19 @@ describe("tool call audit contract", () => {
     expect(toolDecisionReportSchema.safeParse(hashOnly).success).toBe(false);
   });
 
+  test("only a hook_deny may be said to be auto mode's block", () => {
+    const taken = TOOL_AUDIT_BASIS_VALUES.filter(
+      (basis) =>
+        toolDecisionReportSchema.safeParse({
+          ...report,
+          basis,
+          decision: TOOL_AUDIT_BASIS_VERDICT[basis],
+          classifier_blocked: true,
+        }).success,
+    );
+    expect(taken).toEqual(["hook_deny"]);
+  });
+
   test("a report has no field for input text", () => {
     expect(
       toolDecisionReportSchema.safeParse({ ...report, input: { cmd: "ls" } })

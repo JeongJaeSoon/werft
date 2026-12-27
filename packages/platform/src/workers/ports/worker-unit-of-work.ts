@@ -614,8 +614,11 @@ export type ToolAuditOutcome = {
   duplicates: number;
   conflicts: number;
   unverified: number;
-  /** Of `inserted`, the calls refused as none the agent is permitted. */
-  notPermitted: number;
+  /**
+   * Of `inserted`, the calls refused as none the agent is permitted, and
+   * those auto mode blocked with no person asked.
+   */
+  refused: number;
 };
 
 export type CommitEventsInput = {
