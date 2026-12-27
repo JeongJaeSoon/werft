@@ -192,9 +192,33 @@ beforeAll(async () => {
       .set({ name: which })
       .where(eq(schema.agents.id, agent[which]));
   }
+  await db.insert(schema.agentAdmins).values(
+    // Nobody waits on an admin who left.
+    [person.keeper, person.left].map((userId) => ({
+      workspaceId: ws,
+      agentId: agent.mine,
+      userId,
+    })),
+  );
+  // Of the team that holds unassigned agents only the leads administer, so
+  // the asker is inside `other` and no admin of it.
+  const teamId = randomUUID();
+  await db.insert(schema.memberTeams).values({
+    id: teamId,
+    workspaceId: ws,
+    name: "Unassigned agents",
+    holdsUnassigned: true,
+  });
+  await db.insert(schema.memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId: ws,
+    teamId,
+    userId: person.asker,
+  });
   await db
-    .insert(schema.agentAdmins)
-    .values({ workspaceId: ws, agentId: agent.mine, userId: person.keeper });
+    .update(schema.agents)
+    .set({ managingTeamId: teamId })
+    .where(eq(schema.agents.id, agent.other));
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
     id: installationId,
@@ -609,6 +633,41 @@ describe("the overview", () => {
       ...mine,
       ["team changed", "managing_team_changed"],
     ]);
+  });
+
+  test("someone inside an agent without administering it is told nothing of it", async () => {
+    expect(await store().read(readerOf("asker"), since)).toMatchObject({
+      day: { finished: 0, failed: 0, replies: 0, running: 0, queued: 0 },
+      agents: [],
+      long_waits: { sessions: 0 },
+      stopped_routines: [],
+    });
+  });
+
+  test("an archived agent is not listed, nor its stopped routines", async () => {
+    const other = eq(schema.agents.id, agent.other);
+    const [before] = await db.select().from(schema.agents).where(other);
+    await db.update(schema.agents).set({ status: "archived" }).where(other);
+    try {
+      const read = await store().read(readerOf("owner"), since);
+      expect(read.agents.map((row) => row.agent.name)).toEqual(["mine"]);
+      expect(read.stopped_routines).toHaveLength(3);
+    } finally {
+      await db
+        .update(schema.agents)
+        .set({ status: before?.status })
+        .where(other);
+    }
+  });
+
+  test("a guest is told nobody's name with the replies", async () => {
+    const owner = readerOf("owner");
+    const guest = { publicIn: [], dms: false };
+    const { people } = await store().replies(
+      { ...owner, viewer: { ...owner.viewer, guest } },
+      { since, agentId: null, cursor: undefined, limit: 100 },
+    );
+    expect(people).toEqual([]);
   });
 
   test("a session put away is counted nowhere", async () => {

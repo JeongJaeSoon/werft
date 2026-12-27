@@ -195,12 +195,14 @@ export function createOverviewStoreWith(
   ) {
     if (agentIds.length === 0) return [];
     const agentId = sql`${agents}.id`;
-    const userId = sql`${memberships}.user_id`;
+    // Its own name: `liveMember` reads memberships too, and would take the
+    // table's for its own row.
+    const userId = sql`person.user_id`;
     return rowsOf<{ agent_id: string; user_id: string }>(
       await tx.execute(sql`
-        SELECT ${agents.id}::text AS agent_id, ${memberships.userId}::text AS user_id
-        FROM ${agents} JOIN ${memberships}
-          ON ${memberships.workspaceId} = ${agents.workspaceId}
+        SELECT ${agents.id}::text AS agent_id, ${userId}::text AS user_id
+        FROM ${agents} JOIN ${memberships} person
+          ON person.workspace_id = ${agents.workspaceId}
         WHERE ${agents.workspaceId} = ${workspaceId}::uuid
           AND ${agents.id} IN (${sql.join(
             agentIds.map((id) => sql`${id}::uuid`),
