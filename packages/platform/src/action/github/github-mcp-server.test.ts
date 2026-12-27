@@ -155,6 +155,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     reviews: [] as Array<{ commitId: string; body: string | undefined }>,
   };
   const api: GitHubApi = {
+    history: {} as GitHubApi["history"],
     maxBodyLength: 65_536,
     getRepository: unused,
     itemState: unused,

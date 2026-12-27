@@ -47,6 +47,8 @@ export class CredentialRelay {
   constructor(
     private readonly credentialUrl: string,
     warn?: RelayWarn,
+    /** Told the name of each PyPI file before its bytes are passed on. */
+    private readonly pypiFile: (name: string) => Promise<void> = async () => {},
   ) {
     this.failed = relayFailed("credential", warn);
   }
@@ -118,6 +120,13 @@ export class CredentialRelay {
       for (const name of RESPONSE_HEADERS) {
         const value = response.headers.get(name);
         if (value !== null) answer.set(name, value);
+      }
+      if (
+        response.ok &&
+        request.method === "GET" &&
+        pathname.startsWith("/packages/pypi-files/")
+      ) {
+        await this.pypiFile(pathname.slice(pathname.lastIndexOf("/") + 1));
       }
       return new Response(
         relayedBody(response.body, request.signal, this.failed),

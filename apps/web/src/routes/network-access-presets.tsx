@@ -3,7 +3,7 @@ import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   EgressDestination,
   EgressEntryMethod,
-  EgressPresetId,
+  EgressPreset,
 } from "@werft-ai/contracts";
 import { EGRESS_PRESETS } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -46,7 +46,7 @@ import { FormDialog } from "./settings-entries.tsx";
 /** A row brought in from an address set: nothing is saved until [Save]. */
 export type PendingRow = {
   readonly key: string;
-  readonly preset: EgressPresetId;
+  readonly preset: EgressPreset["id"];
   readonly host: string;
   readonly port: number;
   /** Null: the whole workspace. */
@@ -59,15 +59,10 @@ export type PendingRow = {
 type Agent = { readonly id: string; readonly name: string };
 
 const PRESET_TEXT = {
-  npm: "networkAccess.preset.npm",
-  pypi: "networkAccess.preset.pypi",
-  go: "networkAccess.preset.go",
-  crates: "networkAccess.preset.crates",
-  maven: "networkAccess.preset.maven",
   github_content: "networkAccess.preset.github_content",
-} as const satisfies Record<EgressPresetId, MessageKey>;
+} as const satisfies Record<EgressPreset["id"], MessageKey>;
 
-const presetName = (id: EgressPresetId) =>
+const presetName = (id: EgressPreset["id"]) =>
   EGRESS_PRESETS.find((preset) => preset.id === id)?.name ?? id;
 
 const address = (row: { host: string; port: number }) =>
@@ -78,7 +73,7 @@ const address = (row: { host: string; port: number }) =>
  * entry is read-only (the platform address-set test holds it), so each row starts there.
  */
 export function presetRows(
-  ids: readonly EgressPresetId[],
+  ids: readonly EgressPreset["id"][],
   agentId: string | null,
 ): PendingRow[] {
   return EGRESS_PRESETS.filter((preset) => ids.includes(preset.id)).flatMap(
@@ -140,7 +135,7 @@ export function ImportPresets({
   readonly onImport: (rows: PendingRow[]) => void;
 }) {
   const { t } = useI18n();
-  const [picked, setPicked] = useState<EgressPresetId[]>([]);
+  const [picked, setPicked] = useState<EgressPreset["id"][]>([]);
   const ids = useId();
   return (
     <FormDialog

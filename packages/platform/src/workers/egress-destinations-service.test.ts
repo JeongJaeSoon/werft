@@ -12,6 +12,7 @@ import {
   egressHostOf,
   redirectHostOverlaps,
 } from "./egress-destinations-service.ts";
+import { PUBLIC_PACKAGE_HOSTS } from "./package-registries.ts";
 
 describe("egressHostOf", () => {
   test("a name is kept in lower case ASCII without its trailing dot", () => {
@@ -213,12 +214,28 @@ describe("the address sets the console brings in", () => {
     }
   });
 
-  test("a set no release names is refused by the request", () => {
-    expect(
+  test("a set no release names is refused by the request, and one an earlier release had is taken", () => {
+    const taken = (preset: string) =>
       createEgressDestinationRequestSchema.safeParse({
         host: "registry.npmjs.org",
-        preset: "left-pad",
-      }).success,
-    ).toBe(false);
+        preset,
+      }).success;
+    expect(taken("left-pad")).toBe(false);
+    expect(["npm", "pypi", "go", "crates", "maven"].map(taken)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  test("no set holds a package registry: those come through the packages route", () => {
+    const hosts = EGRESS_PRESETS.flatMap((preset) =>
+      preset.entries.map((entry): string => entry.host),
+    );
+    expect(hosts.filter((host) => PUBLIC_PACKAGE_HOSTS.includes(host))).toEqual(
+      [],
+    );
   });
 });

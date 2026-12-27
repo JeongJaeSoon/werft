@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   agedReadOf,
+  crateIndexPath,
+  crateListing,
   GO_LIST_LOOKUPS,
+  gemListing,
   goEncode,
   goInfoOf,
   goRetracted,
@@ -11,13 +14,9 @@ import {
   goRetractionsOf,
   goVersionsToCheck,
   infoDigest,
-  infoTimesOf,
+  isPackageFile,
   unjudgedPackagePath,
-  withholdYoungInfo,
-  withholdYoungList,
 } from "./package-age-registries.ts";
-
-const CUTOFF = Date.parse("2026-11-26T00:00:00Z");
 
 describe("an encoded path", () => {
   const PLAIN = [
@@ -82,15 +81,20 @@ describe("unjudgedPackagePath", () => {
       ["rubygems", "/Info/mixpanel-ruby/"],
       ["go", "/github.com/aws/smithy-go/@V/list"],
       ["go", "/github.com/aws/smithy-go/@LATEST"],
+      ["go", "/some/github.com/aws/smithy-go/@v/v1.28.13.zip"],
       // On PyPI any path agedReadOf cannot read waits.
       ["pypi", "/simple/"],
       ["pypi", "/pypi/requests/json"],
       ["pypi-files", "/packages/ab/cd/requests-latest.tar.gz"],
+      ["crates", "/se/rd/other"],
+      ["crates-files", "/crates/serde/serde-1.0.0.crate"],
+      ["maven", "/org/example/lib/1.0/other-1.0.jar"],
     ] as const) {
-      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+      expect({
         path,
-        unjudged: true,
-      });
+        unjudged: unjudgedPackagePath(registry, path, true),
+        read: agedReadOf(registry, path),
+      }).toEqual({ path, unjudged: true, read: null });
     }
     for (const [registry, path] of [
       ["rubygems", "/versions"],
@@ -98,11 +102,20 @@ describe("unjudgedPackagePath", () => {
       ["go", "/sumdb/sum.golang.org/supported"],
       ["npm", "/-/v1/search"],
     ] as const) {
-      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+      expect({
         path,
-        unjudged: false,
-      });
+        unjudged: unjudgedPackagePath(registry, path, true),
+      }).toEqual({ path, unjudged: false });
     }
+  });
+
+  test("with no wait, PyPI's pages that serve no file are told from its files", () => {
+    expect(unjudgedPackagePath("pypi", "/pypi/requests/json", false)).toBe(
+      false,
+    );
+    expect(
+      unjudgedPackagePath("pypi-files", "/packages/a/x-latest.zip", false),
+    ).toBe(true);
   });
 });
 
@@ -141,6 +154,33 @@ describe("agedReadOf", () => {
       name: "aws-sdk-s3",
       version: "1.2.0",
     });
+    for (const [file, name, version] of [
+      ["demo-3d-1.2.0", "demo-3d", "1.2.0"],
+      ["demo-1.2.0.pre1", "demo", "1.2.0.pre1"],
+    ]) {
+      expect(agedReadOf("rubygems", `/gems/${file}.gem`)).toMatchObject({
+        kind: "download",
+        name,
+        version,
+      });
+    }
+    for (const [file, ...readings] of [
+      ["demo-2-1.2.0", ["demo", "2-1.2.0"], ["demo-2", "1.2.0"]],
+      ["demo-2-next-1.0", ["demo", "2-next-1.0"], ["demo-2-next", "1.0"]],
+      [
+        "demo-1.2.0-arm64-darwin-20",
+        ["demo", "1.2.0-arm64-darwin-20"],
+        ["demo-1.2.0-arm64-darwin", "20"],
+      ],
+    ] as const) {
+      expect(agedReadOf("rubygems", `/gems/${file}.gem`)).toMatchObject({
+        kind: "gem",
+        readings: readings.map(([name, version]) => ({ name, version })),
+      });
+    }
+    expect(
+      agedReadOf("rubygems", `/gems/demo${"-1".repeat(9)}.gem`),
+    ).toBeNull();
     for (const other of [
       "/versions",
       "/gems/rack.gem",
@@ -226,34 +266,121 @@ describe("agedReadOf", () => {
   });
 });
 
+describe("crates.io", () => {
+  test("a crate's index path is by the length of its name, and names it", () => {
+    for (const [name, path] of [
+      ["a", "/1/a"],
+      ["Cc", "/2/cc"],
+      ["syn", "/3/s/syn"],
+      ["serde_json", "/se/rd/serde_json"],
+    ] as const) {
+      expect(crateIndexPath(name)).toBe(path);
+      expect(agedReadOf("crates", path)).toEqual({
+        registry: "crates",
+        kind: "listing",
+        name: name.toLowerCase(),
+      });
+    }
+    expect(
+      agedReadOf("crates-files", "/crates/serde_json/1.0.0+a/download"),
+    ).toEqual({
+      registry: "crates",
+      kind: "download",
+      name: "serde_json",
+      version: "1.0.0+a",
+    });
+  });
+
+  test("its lines are its versions, with their times and hashes", () => {
+    const line = (vers: string, more = {}) =>
+      JSON.stringify({ name: "demo", vers, cksum: "0".repeat(64), ...more });
+    const old = line("1.0.0", { pubtime: "2026-11-01T00:00:00Z" });
+    const listing = crateListing(`${old}\n${line("1.1.0")}\n`);
+    const hashes = [`sha256:${"0".repeat(64)}`];
+    expect(listing?.releases).toEqual(
+      new Map([
+        ["1.0.0", { at: Date.parse("2026-11-01T00:00:00Z"), hashes }],
+        ["1.1.0", { at: undefined, hashes }],
+      ]),
+    );
+    expect(listing?.without(new Set(["1.1.0"]))).toBe(`${old}\n`);
+    expect(crateListing("<html>")).toBeNull();
+    expect(crateListing('{"name":"demo"}\n')).toBeNull();
+  });
+});
+
+describe("Maven Central", () => {
+  test("a path names its artifact and version, a metadata file its artifact", () => {
+    for (const file of ["lib-1.0.jar", "lib-1.0-sources.jar", "lib-1.0.pom"]) {
+      expect(agedReadOf("maven", `/org/example/lib/1.0/${file}`)).toEqual({
+        registry: "maven",
+        kind: "download",
+        name: "org.example:lib",
+        version: "1.0",
+      });
+    }
+    for (const file of ["maven-metadata.xml", "maven-metadata.xml.sha1"]) {
+      expect(agedReadOf("maven", `/org/example/lib/${file}`)).toEqual({
+        registry: "maven",
+        kind: "listing",
+        name: "org.example:lib",
+      });
+    }
+    for (const other of [
+      "/org/example/lib/1.0/lib-1.1.jar",
+      "/lib/1.0/lib-1.0.jar",
+      "/org/example/lib/",
+    ]) {
+      expect(agedReadOf("maven", other)).toBeNull();
+    }
+  });
+});
+
+test("isPackageFile tells the package from what describes it", () => {
+  for (const [registry, path, is] of [
+    ["go", "/m/@v/v1.0.0.zip", true],
+    ["go", "/m/@v/v1.0.0.mod", false],
+    ["pypi", "/packages/a/x-1.0.tar.gz", true],
+    ["pypi", "/packages/a/x-1.0-py3-none-any.whl.metadata", false],
+    ["maven", "/o/a/1/a-1.jar", true],
+    ["maven", "/o/a/1/a-1.pom", false],
+    ["maven", "/o/a/1/a-1.jar.sha1", false],
+    ["npm", "/a/-/a-1.0.0.tgz", true],
+  ] as const) {
+    expect({ path, is: isPackageFile(registry, path) }).toEqual({ path, is });
+  }
+});
+
 describe("RubyGems /info", () => {
   const info = [
     "---",
-    "1.0.0 |checksum:aa,created_at:2026-11-01T00:00:00Z",
+    `1.0.0 |checksum:${"a".repeat(64)},created_at:2026-11-01T00:00:00Z`,
     "1.1.0 racc:~> 1.4|checksum:bb,ruby:>= 3.2,created_at:2026-11-30T00:00:00Z",
     "0.9.0 |checksum:cc",
     "",
   ].join("\n");
 
-  test("times are read per line key; a line without one has none", () => {
-    expect(infoTimesOf(info)).toEqual(
+  test("its lines are its versions, with their times and hashes; a line without a time has none", () => {
+    expect(gemListing(info)?.releases).toEqual(
       new Map([
-        ["1.0.0", Date.parse("2026-11-01T00:00:00Z")],
-        ["1.1.0", Date.parse("2026-11-30T00:00:00Z")],
+        [
+          "1.0.0",
+          {
+            at: Date.parse("2026-11-01T00:00:00Z"),
+            hashes: [`sha256:${"a".repeat(64)}`],
+          },
+        ],
+        ["1.1.0", { at: Date.parse("2026-11-30T00:00:00Z"), hashes: [] }],
+        ["0.9.0", { at: undefined, hashes: [] }],
       ]),
     );
-    expect(infoTimesOf("not an index")).toBeNull();
+    expect(gemListing("not an index")).toBeNull();
   });
 
-  test("young lines and lines without a time are left out", () => {
-    const filtered = withholdYoungInfo(info, CUTOFF);
-    expect(filtered?.body).toBe(
-      "---\n1.0.0 |checksum:aa,created_at:2026-11-01T00:00:00Z\n",
+  test("without some versions it is its other lines as they were", () => {
+    expect(gemListing(info)?.without(new Set(["1.1.0", "0.9.0"]))).toBe(
+      `---\n1.0.0 |checksum:${"a".repeat(64)},created_at:2026-11-01T00:00:00Z\n`,
     );
-    expect(filtered?.held).toEqual([
-      { version: "1.1.0", publishedAt: "2026-11-30T00:00:00.000Z" },
-      { version: "0.9.0", publishedAt: "unknown" },
-    ]);
   });
 
   test("the digest is spelled as rubygems.org spells it", () => {
@@ -283,19 +410,6 @@ describe("Go", () => {
     expect(checked).toHaveLength(GO_LIST_LOOKUPS);
     expect(checked[0]).toBe("v1.29.0");
     expect(checked.at(-1)).toBe(`v1.${30 - GO_LIST_LOOKUPS}.0`);
-  });
-
-  test("a list leaves out versions known to be young and keeps the unknown", () => {
-    const times = new Map([
-      ["v1.0.0", Date.parse("2026-11-01T00:00:00Z")],
-      ["v1.2.0", Date.parse("2026-11-30T00:00:00Z")],
-    ]);
-    expect(
-      withholdYoungList(["v1.0.0", "v1.1.0", "v1.2.0"], times, CUTOFF),
-    ).toEqual({
-      body: "v1.0.0\nv1.1.0\n",
-      held: [{ version: "v1.2.0", publishedAt: "2026-11-30T00:00:00.000Z" }],
-    });
   });
 });
 
