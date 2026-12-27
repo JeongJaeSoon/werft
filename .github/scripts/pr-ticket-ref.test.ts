@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { hasTicketRef, isBotAuthor } from "./pr-ticket-ref.ts";
+import {
+  hasTicketRef,
+  isBotAuthor,
+  isProduct,
+  problems,
+} from "./pr-ticket-ref.ts";
 
 describe("hasTicketRef", () => {
   test.each(["Fixes 94S-3090", "Part of 94S-1", "refs 94s-22"])(
@@ -49,13 +54,89 @@ describe("isBotAuthor", () => {
   });
 });
 
+describe("isProduct", () => {
+  test.each([
+    "apps/web/src/main.tsx",
+    "packages/db/migrations/20261227000000_x.sql",
+    "packages/client/package.json",
+    "deploy/helm/werft/values.yaml",
+    "infra/compose.yml",
+    "apps/worker/Dockerfile",
+  ])("%s is", (path) => expect(isProduct(path)).toBe(true));
+
+  test.each([
+    "apps/docs/content/docs/index.mdx",
+    "apps/web/src/main.test.tsx",
+    "packages/ui/README.md",
+    "packages/testkit/src/index.ts",
+    "packages/db/src/testing/seed.ts",
+    "packages/adapters/chat/slack/src/__fixtures__/a.json",
+    "tests/images.test.ts",
+    "scripts/changed.ts",
+    ".github/workflows/ci.yml",
+    "CHANGELOG.md",
+  ])("%s is not", (path) => expect(isProduct(path)).toBe(false));
+});
+
+describe("problems", () => {
+  const product = "packages/core/src/index.ts";
+  const ticket = "Fixes 94S-1";
+
+  test("a product change needs a fragment or a stated reason for none", () => {
+    expect(problems(ticket, ["docs/README.md"])).toEqual([]);
+    expect(problems(ticket, [product, "changelog.d/94S-1.md"])).toEqual([]);
+    for (const line of [
+      "변경 기록: 없음 (안에서만 쓰는 이름을 바꿈)",
+      "변경 기록:없음(리팩터링)\r",
+    ]) {
+      expect(problems(`${ticket}\n${line}\n`, [product])).toEqual([]);
+    }
+  });
+
+  test.each([
+    "",
+    "변경 기록:",
+    "변경 기록: 없음",
+    "변경 기록: 없음 ()",
+    "변경 기록: 없음 ( )",
+    "변경 기록: <!-- 없음 (까닭) -->",
+    "이 PR의 변경 기록: 없음 (까닭)",
+  ])("%j does not say there is nothing to write", (line) => {
+    const found = problems(`${ticket}\n${line}\n`, [
+      product,
+      "changelog.d/README.md",
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(product);
+  });
+
+  test("the ticket is asked for whatever changed", () => {
+    expect(problems("", ["docs/README.md"])[0]).toContain("Fixes 94S-123");
+    expect(problems("", [product])).toHaveLength(2);
+  });
+});
+
 describe("CLI", () => {
-  const run = (env: Record<string, string>) =>
-    Bun.spawnSync([process.execPath, `${import.meta.dir}/pr-ticket-ref.ts`], {
-      env: { PATH: process.env.PATH ?? "", ...env },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+  const run = (env: Record<string, string>, ...changed: string[]) =>
+    Bun.spawnSync(
+      [process.execPath, `${import.meta.dir}/pr-ticket-ref.ts`, ...changed],
+      {
+        env: { PATH: process.env.PATH ?? "", GH_REPO: "o/r", ...env },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+
+  test("a product change without a fragment fails", () => {
+    const result = run({ PR_BODY: "Fixes 94S-1" }, "packages/core/a.ts");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("changelog.d/");
+  });
+
+  test("the release pull request needs neither, and a fork's branch of that name does", () => {
+    expect(run({ PR_HEAD: "o/r:release/next" }).exitCode).toBe(0);
+    expect(run({ PR_HEAD: "fork/r:release/next" }).exitCode).toBe(1);
+  });
 
   test("exits 1 with an error when the body names no ticket", () => {
     const result = run({

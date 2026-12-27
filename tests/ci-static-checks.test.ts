@@ -198,18 +198,20 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
       .map(([id]) => id),
   ).toEqual(["baseline-ratchet"]);
   const ratchet = workflow.jobs["baseline-ratchet"];
-  // No need and no other condition: nothing skips it on a pull request.
+  // No need and no other condition: nothing skips it on a pull request, and
+  // the release check after it runs whatever the ratchet says.
   expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
   expect(ratchet?.needs).toBeUndefined();
   expect(ratchet?.steps.map((step) => step.if)).toEqual([
     undefined,
     undefined,
     undefined,
+    "!cancelled()",
   ]);
   // The merge's two parents.
   expect(ratchet?.steps[0]?.with).toEqual({ "fetch-depth": 2 });
-  expect(ratchet?.steps.at(-1)?.run).toBe(command);
-  expect(ratchet?.steps.at(-1)?.env).toEqual({
+  expect(ratchet?.steps[2]?.run).toBe(command);
+  expect(ratchet?.steps[2]?.env).toEqual({
     HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
     PR_NUMBER: `\${{ github.event.pull_request.number }}`,
     GH_REPO: `\${{ github.repository }}`,
@@ -220,6 +222,14 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     contents: "read",
     "pull-requests": "read",
   });
+});
+
+test("the release pull request holds the bundle to the release gate's totals", () => {
+  const steps = workflow.jobs.static?.steps ?? [];
+  const bundle = steps.find(
+    (step) => step.run === "bun .github/scripts/bundle-size.ts",
+  );
+  expect(bundle?.if).toEndWith("&& github.head_ref == 'release/next'");
 });
 
 test("the typecheck runs every package that has a typecheck script, plus root and the test imports", async () => {

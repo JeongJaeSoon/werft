@@ -62,18 +62,7 @@ const LATEST_WINS: Record<string, string> = {
     "every run deploys the site its tags and manual runs call for, not its own ref",
 };
 
-// Serial groups of one release. Jobs share one only when they release the same
-// commit or the same tag, so no release waits behind another and none can
-// replace another's waiting job.
-const PER_RELEASE: Record<string, string> = {
-  "images-promote-${{ github.sha }}":
-    "vX and sha-<12> are written for one commit; its tags promote one at a time",
-  "images-release-${{ github.ref_name }}": "a pushed tag's own GitHub Release",
-  "images-release-${{ needs.release-detect.outputs.tag }}":
-    "the GitHub Release of the tag a main run releases",
-};
-
-const NAMED = [LATEST_WINS, PER_RELEASE].flatMap((list) => Object.keys(list));
+const NAMED = Object.keys(LATEST_WINS);
 
 const groupsOf = ({ file, workflow }: (typeof workflows)[number]) => [
   ...(workflow.concurrency ? [{ where: file, ...workflow.concurrency }] : []),
@@ -146,27 +135,14 @@ describe("images.yml release groups", () => {
     Object.entries(jobs)
       .filter(([, job]) => job.concurrency?.group === name)
       .map(([job]) => job);
-  const tagPush =
-    "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')";
 
-  test("a release waits only behind its own commit or tag", () => {
-    const promote = "images-promote-${{ github.sha }}";
-    expect(inGroup(promote)).toEqual(["promote", "promote-release"]);
-    // github.ref_name is the tag only in a run a tag push started.
-    expect(inGroup("images-release-${{ github.ref_name }}")).toEqual([
-      "release",
-    ]);
-    expect(jobs.release?.if).toBe(tagPush);
+  test("no job of a release waits behind another release, but the Latest mark's", () => {
+    // Two runs never publish one version: only one of them makes its tag.
     expect(
-      inGroup("images-release-${{ needs.release-detect.outputs.tag }}"),
-    ).toEqual(["release-publish"]);
-    // No job is left in a group every release shares, but the Latest mark's.
-    const literal = Object.entries(jobs)
-      .filter(
-        ([, job]) => job.concurrency && !job.concurrency.group.includes("{{"),
-      )
-      .map(([name]) => name);
-    expect(literal).toEqual(["latest", "latest-release"]);
+      Object.entries(jobs)
+        .filter(([, job]) => job.concurrency)
+        .map(([name]) => name),
+    ).toEqual(["latest-release"]);
   });
 
   test("the shared group only marks Latest, from every release and no version of its own", () => {
@@ -193,11 +169,9 @@ describe("images.yml release groups", () => {
   });
 
   test("a release's own jobs leave the Latest mark alone", () => {
-    for (const group of Object.keys(PER_RELEASE)) {
-      for (const name of inGroup(group)) {
-        const runs = (jobs[name]?.steps ?? []).map((step) => step.run ?? "");
-        expect(runs.join("\n")).not.toContain("release-latest.sh");
-      }
+    for (const name of ["promote-release", "release-publish"]) {
+      const runs = (jobs[name]?.steps ?? []).map((step) => step.run ?? "");
+      expect(runs.join("\n")).not.toContain("release-latest.sh");
     }
     const publish = readFileSync(
       join(dir, "..", "scripts", "release-publish.sh"),
@@ -397,9 +371,13 @@ function evaluate(source: string, context: Record<string, unknown>): unknown {
 }
 
 describe("every workflow a pull request starts", () => {
-  const onPullRequest = workflows.filter(
-    ({ workflow }) => "pull_request" in workflow.on,
-  );
+  // release-pr.yml starts on an edit of the release pull request's text, and
+  // no push of a pull request starts it.
+  const onPullRequest = workflows.filter(({ workflow }) => {
+    if (!("pull_request" in workflow.on)) return false;
+    const pr = workflow.on.pull_request as { types?: string[] } | null;
+    return pr?.types?.includes("synchronize") ?? true;
+  });
   /** The group and cancel-in-progress of one run of a workflow. */
   const run = (
     { workflow, file }: (typeof workflows)[number],
