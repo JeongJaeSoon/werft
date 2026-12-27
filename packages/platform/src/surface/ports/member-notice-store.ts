@@ -122,6 +122,8 @@ export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** Why a notice was not sent, or not known to be. */
 export type MemberNoticeSkip =
   | "not_a_member"
+  /** A new admin's, to a person who is no admin any more. */
+  | "not_an_admin"
   | "not_linked"
   | "account_changed";
 

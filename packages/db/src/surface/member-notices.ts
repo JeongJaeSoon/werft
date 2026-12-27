@@ -350,6 +350,7 @@ export function createPostgresMemberNoticeStore(
               notice: MemberNotice;
               locale: UserLocale | null;
               connected: boolean;
+              admin: boolean;
             }
           >(
             await tx.execute(sql`
@@ -362,6 +363,10 @@ export function createPostgresMemberNoticeStore(
                          ELSE n.facts END) AS notice,
                      (a.state = 'created' AND i.status = 'verified'
                        AND i.connected_at <= n.created_at) IS TRUE AS connected,
+                     EXISTS (
+                       SELECT 1 FROM memberships m
+                       WHERE m.workspace_id = n.workspace_id
+                         AND m.user_id = n.user_id AND m.role = 'admin') AS admin,
                      ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
@@ -382,6 +387,10 @@ export function createPostgresMemberNoticeStore(
           }
           const skip =
             unreachable(row) ??
+            // For who is an admin as it is sent, not as it was queued.
+            (row.notice.kind === "admin_added" && !row.admin
+              ? "not_an_admin"
+              : null) ??
             (row.linked_id === row.slack_user_id ? null : "account_changed");
           if (skip !== null) {
             await close(row.id, "skipped", skip);

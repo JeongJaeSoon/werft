@@ -490,6 +490,56 @@ test("a person is told once, and of no admin made before they were one", async (
   expect(await inConsole(lee, new Date(Date.now() + 60_000))).toEqual([]);
 });
 
+describe("a new admin's notice goes only to people who are admins when it is sent", () => {
+  test.each([
+    ["an admin still", {}, null],
+    ["a member by then", { role: "member" as const }, "not_an_admin"],
+    ["suspended by then", { disabledAt: new Date() }, "not_a_member"],
+  ])("%s", async (_label, change, errorCode) => {
+    await ownApp();
+    const park = await someone("Park", "admin");
+    const lee = await someone("Lee", "admin");
+    const kim = await someone("Kim", "member");
+    // An admin elsewhere, which counts for nothing here.
+    const elsewhere = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: elsewhere, slug: `ws-${elsewhere}`, name: "Globex" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: lee.id, role: "admin" });
+    expect(await changeRole(park, kim, "admin")).toBe("changed");
+    await createPostgresMemberNoticeStore(db).collect(50);
+    if (errorCode !== null) {
+      await db
+        .update(memberships)
+        .set(change)
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, lee.id),
+          ),
+        );
+    }
+    expect((await inSlack()).map(([to]) => to)).toEqual(
+      errorCode === null ? ["Kim", "Lee"] : ["Kim"],
+    );
+    const [kept] = await db
+      .select({
+        status: slackMemberNotices.status,
+        errorCode: slackMemberNotices.errorCode,
+        facts: slackMemberNotices.facts,
+      })
+      .from(slackMemberNotices)
+      .where(eq(slackMemberNotices.userId, lee.id));
+    expect(kept).toEqual({
+      status: errorCode === null ? "sent" : "skipped",
+      errorCode,
+      facts: {},
+    });
+  });
+});
+
 test("another workspace's admins are told nothing", async () => {
   const park = await someone("Park", "admin");
   const kim = await someone("Kim", "member");
