@@ -1,0 +1,3 @@
+### migration 기록을 파일 하나로 합친 릴리스
+
+`vPREVIOUS` 다음 판의 migrate Job은 `v0.6.21`까지 올린 DB만 받는다. **`v0.6.20` 이하에서는 `v0.6.21`로 먼저 올린다.** 건너뛰면 Job이 `Refusing to migrate, nothing was changed`를 적으며 실패하고, DB와 돌던 release는 그대로다. `v0.6.21`에서 올린 설치는 `v0.6.21`로 되돌릴 수 있지만, 이 판으로 새로 설치한 DB에서는 `v0.6.21` 이하의 Pod가 준비되지 않는다. 멈춘 까닭마다 할 일은 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)을 본다.
