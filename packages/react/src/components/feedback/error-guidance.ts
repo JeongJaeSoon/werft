@@ -115,10 +115,10 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "이 세션이 이 브랜치를 push하지 않았습니다 — 먼저 git push로 올리세요.",
   PULL_REQUEST_MISSING:
     "이 세션이 연 PR 중에 그 번호가 없습니다 — PR을 먼저 여세요.",
-  PULL_REQUEST_MERGED: "머지된 PR은 닫거나 다시 열 수 없습니다.",
+  PULL_REQUEST_MERGED: "병합된 PR은 닫거나 다시 열 수 없습니다.",
   PULL_REQUEST_MERGE_BLOCKED:
-    "GitHub가 지금은 머지하지 않습니다 — 필수 check, 리뷰, 대화 해결을 확인하세요.",
-  PULL_REQUEST_CLOSED: "닫힌 PR은 머지할 수 없습니다 — 먼저 다시 여세요.",
+    "GitHub가 지금은 병합하지 않습니다 — 필수 check, 리뷰, 대화 해결을 확인하세요.",
+  PULL_REQUEST_CLOSED: "닫힌 PR은 병합할 수 없습니다 — 먼저 다시 여세요.",
   GITHUB_REFUSED:
     "플랫폼이 이 GitHub 작업을 막았습니다 — 에이전트의 GitHub 설정을 확인하세요.",
   GITHUB_APP_CONFLICT:

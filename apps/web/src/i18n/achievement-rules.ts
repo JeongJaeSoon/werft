@@ -30,7 +30,7 @@ export const achievementRulesKo = {
   "achievementRules.judge.when": "판정 시점",
   "achievementRules.judge.whenHint": "근거가 없는 세션은 판정하지 않습니다.",
   "achievementRules.judge.onEvidence":
-    "근거가 생기거나 바뀔 때 (PR 열림·머지, 리뷰 제출, out/ 파일)",
+    "근거가 생기거나 바뀔 때 (PR 열림·병합, 리뷰 제출, out/ 파일)",
   "achievementRules.judge.turns": "턴 수",
   "achievementRules.judge.everyTurns": "턴마다",
   "achievementRules.judge.onIdle": "세션이 멈출 때 (대기·일시 정지·종료)",
@@ -82,7 +82,7 @@ export const achievementRulesKo = {
   "achievementRules.evidence.out_file": "out/ 파일",
   "achievementRules.evidence.conversation": "대화",
   "achievementRules.fields.pull_request":
-    "공통 + 저장소·번호·상태·머지 시각·변경 줄 수",
+    "공통 + 저장소·번호·상태·병합 시각·변경 줄 수",
   "achievementRules.fields.code_review": "공통 + 저장소·번호·event·commit",
   "achievementRules.fields.document": "공통 + 경로·크기",
   "achievementRules.fields.custom": "공통 (제목·링크·근거)",
@@ -111,7 +111,7 @@ export const achievementRulesKo = {
   "achievementRules.edit.definition": "성과 정의",
   "achievementRules.edit.length": "{count} / {max}자",
   "achievementRules.edit.prDefinitionHint":
-    'Luna는 PR 제목·저장소·상태·변경 규모만 봅니다. PR 본문과 대화는 보내지 않습니다. "머지된 PR만"처럼 상태 조건도 여기에 씁니다.',
+    'Luna는 PR 제목·저장소·상태·변경 규모만 봅니다. PR 본문과 대화는 보내지 않습니다. "병합된 PR만"처럼 상태 조건도 여기에 씁니다.',
   "achievementRules.edit.judge": "판정 방식",
   "achievementRules.edit.always":
     "바로 인정 — 근거가 생기면 조건 없이 셉니다. 비용 없음",

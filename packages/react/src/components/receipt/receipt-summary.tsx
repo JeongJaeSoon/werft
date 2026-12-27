@@ -89,7 +89,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   comment_pull_request: "PR 코멘트",
   close_pull_request: "PR 닫기",
   reopen_pull_request: "PR 다시 열기",
-  merge_pull_request: "PR 머지",
+  merge_pull_request: "PR 병합",
   call_mcp: "원격 MCP 호출",
   create_achievement_category: "성과 구분 만들기",
   update_achievement_category: "성과 구분 변경",

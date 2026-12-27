@@ -113,7 +113,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     armed: {
       pr_checks: "{pr}의 CI가 끝나면 이어서 할게요. {until}까지 기다려요.",
       pr_review: "{pr}의 리뷰가 오면 이어서 할게요. {until}까지 기다려요.",
-      pr_merged: "{pr}의 머지가 끝나면 이어서 할게요. {until}까지 기다려요.",
+      pr_merged: "{pr}의 병합이 끝나면 이어서 할게요. {until}까지 기다려요.",
       slack_reply:
         "이 스레드에 답글이 오면 이어서 할게요. {until}까지 기다려요.",
     },
@@ -155,7 +155,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         pr_review:
           "{until}까지 {pr}의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         pr_merged:
-          "{until}까지 {pr}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+          "{until}까지 {pr}의 병합이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         slack_reply:
           "{until}까지 이 스레드에 답글이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
       },
@@ -179,8 +179,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     needsPerson: {
       checks: "{pr}의 CI가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
       review: "{pr}에 리뷰가 왔어요. 여기에 글을 쓰면 이어서 해요.",
-      merged: "{pr}의 머지가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
-      closed: "{pr}: 머지하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
+      merged: "{pr}의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
+      closed: "{pr}: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
       push_failed:
         "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
     },
@@ -189,13 +189,13 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       ended: {
         pr_checks: "{pr}의 CI 기다리기가 끝났어요.",
         pr_review: "{pr}의 리뷰 기다리기가 끝났어요.",
-        pr_merged: "{pr}의 머지 기다리기가 끝났어요.",
+        pr_merged: "{pr}의 병합 기다리기가 끝났어요.",
         slack_reply: "답글 기다리기가 끝났어요.",
       },
       turned_off: {
         pr_checks: "{pr}의 CI 기다리기를 껐어요.",
         pr_review: "{pr}의 리뷰 기다리기를 껐어요.",
-        pr_merged: "{pr}의 머지 기다리기를 껐어요.",
+        pr_merged: "{pr}의 병합 기다리기를 껐어요.",
         slack_reply: "답글 기다리기를 껐어요.",
       },
     },
