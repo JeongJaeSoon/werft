@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -159,6 +159,7 @@ describe("topic turn fragments", () => {
     );
   const ref = () => ({ workspaceId, agentId, conversationId, topicId });
 
+  afterEach(() => client.close());
   beforeEach(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;
