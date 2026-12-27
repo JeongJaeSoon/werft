@@ -801,6 +801,7 @@ domains:
       - tests/docs-self-hosting-facts.
       - tests/docs-self-hosting-urls.
       - tests/docs-sent-logs.
+      - tests/docs-session-state.
       - tests/docs-site-links.
       - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
