@@ -77,6 +77,10 @@ describe("readiness held back for the first judgment", () => {
     expect(first.problems()).toEqual([]);
     expect(first.pending()).toBe("installation_hosts");
     expect(seen.asks).toBe(asked);
+    // The watch's beat asks through it from then on.
+    await first.ask();
+    expect(seen.asks).toBe(asked + 1);
+    expect(first.pending()).toBeNull();
     expect(seen.said).toEqual([]);
   });
 
