@@ -937,6 +937,10 @@ describe("the fleet reads the sessions the list shows", () => {
       everywhere("Nightly ledger sweep"),
     );
     expect(await told(key, "ledger")).toEqual(withheld);
+    // Not to a key either whose maker is told it signed in.
+    expect(
+      await told({ ...viewerOf(requester), apiKeyId: randomUUID() }, "ledger"),
+    ).toEqual(withheld);
     for (const sessionId of [opened, fork]) {
       await db
         .insert(sessionShares)

@@ -17,7 +17,9 @@ export type TitleReader = { db: Database; viewer: TitleViewer } | "posted";
  * Whether the title of the outer statement's `session` row is the name of the
  * routine that opened it, and `viewer` may not know of that routine: only a
  * person signed in who is inside its agent may (`agent.read`). A person's
- * rename, which wrote the title in a status event, is theirs and is shown.
+ * rename is theirs and is shown: its time is on the row, or, for one an API
+ * from before that column wrote, the title is in a status event. A session
+ * with neither reads as never renamed.
  */
 export function routineTitleWithheld(
   db: Database,
@@ -32,6 +34,7 @@ export function routineTitleWithheld(
           WHERE title_release.id = ${s}.agent_release_id
             AND ${insideAgent(db, sql`${s}.workspace_id`, viewer.userId, sql`title_release.agent_id`)})`;
   return sql<boolean>`(${s}.requester_kind IS NOT DISTINCT FROM 'routine'
+    AND ${s}.title_renamed_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM events title_event
       WHERE title_event.session_id = ${s}.id AND title_event.type = 'status'
         AND title_event.payload ? 'title')

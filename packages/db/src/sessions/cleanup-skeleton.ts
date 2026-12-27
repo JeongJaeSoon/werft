@@ -138,6 +138,7 @@ export const SESSION_SKELETON = {
   owner_id: "keep",
   title: NULLED,
   title_source: "keep",
+  title_renamed_at: "keep",
   repository_mode: "keep",
   repo_url: "keep",
   branch: "keep",

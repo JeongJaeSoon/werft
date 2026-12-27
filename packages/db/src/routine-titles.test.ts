@@ -17,6 +17,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  archiveSessionEvents,
   auditTargetNames,
   createPostgresAchievementJudgments,
   createPostgresConversationHiding,
@@ -26,7 +27,9 @@ import {
   createPostgresModelCallStore,
   createPostgresPendingRequests,
   createPostgresSessionCleanupAdmin,
+  createPostgresSessionControl,
   createPostgresSessionFleet,
+  createPostgresSessionReader,
   createPostgresStoppedWaitStore,
   createPostgresTimelineStore,
   createPostgresUsageReader,
@@ -571,9 +574,113 @@ describe("a routine's name as its session's title", () => {
     expect({
       alone: await titles([]),
       beside: await titles([viewerOf(outsider)]),
+      among: await titles([viewerOf(insider), viewerOf(outsider)]),
     }).toEqual({
       alone: [TITLES.routine, TITLES.routine],
       beside: [null, null],
+      among: [null, null],
     });
+  });
+
+  // Last, for its sessions are in reads above.
+  test("[보안] a person's title is still told and found once the session's events are archived, and a routine's still is not", async () => {
+    const agentReleaseId = await makeFixtureRelease(db, { workspaceId: ws });
+    const idle = new Date(Date.now() - 400 * DAY);
+    const session = async (title: string) => {
+      const id = randomUUID() as SessionId;
+      await db.insert(sessions).values({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: outsider,
+        agentReleaseId,
+        ...sessionPinColumns(),
+        status: "idle",
+        title,
+        requesterKind: "routine",
+        requesterId: randomUUID(),
+        createdAt: idle,
+        lastTurnAt: idle,
+      });
+      await db.insert(events).values({
+        sessionId: id,
+        type: "status",
+        payload: { status: "idle" },
+      });
+      return id;
+    };
+    // Never renamed, or renamed and archived by a release that kept no time
+    // of it: the rows of the two are alike, and neither title is told.
+    const unsaid = await session("Archive sweep unsaid");
+    const byPerson = await session("Archive sweep");
+    // As an API from before the row held the time wrote a rename.
+    const byOlderApi = await session("Archive books older");
+    await db.insert(events).values({
+      sessionId: byOlderApi,
+      type: "status",
+      payload: { status: "idle", title: "Archive books older" },
+    });
+    await createPostgresSessionControl(db).renameAtomic({
+      principal: {
+        ownerId: ws,
+        actor: {
+          principal: { kind: "user", id: outsider },
+          userId: outsider,
+          workspaceId: ws,
+          apiKeyId: null,
+        },
+      },
+      sessionId: byPerson,
+      title: "Archive books",
+      now: new Date(),
+    });
+    const reader = createPostgresSessionReader(db);
+    const seen = async (userId: UserId) => {
+      const viewer = viewerOf(userId);
+      const { items } = await reader.listSessions(
+        ws,
+        { limit: 100, q: "archive" },
+        viewer,
+      );
+      const titles: (string | null | undefined)[] = [];
+      for (const id of [unsaid, byPerson, byOlderApi]) {
+        titles.push((await reader.getSession(ws, id, viewer))?.title);
+      }
+      return { titles, found: items.map(({ id }) => id).sort() };
+    };
+    const before = await seen(outsider);
+    expect(before).toEqual({
+      titles: [null, "Archive books", "Archive books older"],
+      found: [byPerson, byOlderApi].sort(),
+    });
+
+    // What reads events by id has passed them all.
+    await client.exec(`
+      INSERT INTO tool_call_progress (id, applied_through) VALUES (1, 9000000000)
+        ON CONFLICT (id) DO UPDATE SET applied_through = excluded.applied_through;
+      INSERT INTO neutral_field_progress (id, filled_through, history_through) VALUES (1, 9000000000, 0)
+        ON CONFLICT (id) DO UPDATE SET filled_through = excluded.filled_through`);
+    const objects = new Map<string, Uint8Array>();
+    const archived = await archiveSessionEvents(
+      db,
+      {
+        async putImmutable(key, body) {
+          objects.set(key, body.slice());
+          return { outcome: "created", version: "v1" };
+        },
+        async hold() {},
+        get: async (key) => objects.get(key),
+      },
+      { afterDays: 180, dryRun: false, batchSize: 10 },
+    );
+    expect(archived).toMatchObject({ sessions: 3, failed: 0 });
+    expect(await seen(outsider)).toEqual(before);
+    expect((await seen(insider)).titles).toEqual([
+      "Archive sweep unsaid",
+      "Archive books",
+      "Archive books older",
+    ]);
   });
 });

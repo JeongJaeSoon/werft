@@ -432,6 +432,16 @@ async function commitChunk(
         `Session ${sessionId} no longer holds event ${chunk.throughId}`,
       );
     }
+    // Whether a person renamed a routine's session is read from these rows
+    // where the session's own does not say (`routineTitleWithheld`).
+    await tx.execute(sql`
+      UPDATE ${sessions} SET title_renamed_at = renamed.at
+      FROM (SELECT max(e.created_at) AS at FROM ${events} e
+        WHERE e.session_id = ${sessionId}
+          AND e.id >= ${chunk.fromId} AND e.id <= ${chunk.throughId}
+          AND e.type = 'status' AND e.payload ? 'title') renamed
+      WHERE id = ${sessionId} AND requester_kind = 'routine'
+        AND title_renamed_at IS NULL AND renamed.at IS NOT NULL`);
     const deleted = rowsOf<{ id: string }>(
       await tx.execute(sql`
         DELETE FROM ${events}

@@ -179,6 +179,11 @@ describe("session titles (94S-804)", () => {
     expect(renamed.title).toBe("Better name");
     expect(renamed.revision).toBe(before.revision);
     expect((await service().getSession(OWNER, id)).title).toBe("Better name");
+    const [row] = await db
+      .select({ renamedAt: sessions.titleRenamedAt })
+      .from(sessions)
+      .where(eq(sessions.id, id));
+    expect(row?.renamedAt).toBeInstanceOf(Date);
 
     const after = await statusEvents(id);
     expect(after).toHaveLength(eventsBefore + 1);
