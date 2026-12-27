@@ -3,6 +3,7 @@ import {
   CREDENTIAL_REFUSAL_REASONS,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
+  PROXY_TOKEN_REFUSED,
   TURN_STOPPED,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -87,6 +88,16 @@ export function refusedOf(
 ): Refused {
   const unanswerable = unanswerableOf(response.status, body);
   if (unanswerable) return { kind: "refused", status: 503, unanswerable };
+  if (response.status === 401 && hasReasonCode(body, PROXY_TOKEN_REFUSED)) {
+    logger.error("Egress authorizer refused this proxy's bearer", {
+      status: 401,
+    });
+    return {
+      kind: "refused",
+      status: 503,
+      unreachable: { reasonCode: PROXY_TOKEN_REFUSED },
+    };
+  }
   const status = [401, 403, 409].includes(response.status)
     ? response.status
     : 503;

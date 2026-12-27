@@ -728,7 +728,12 @@ export async function startEgressProxy(
             : `${address} is this proxy's own`,
       });
       if (address === null) {
-        reply(socket, 503, "this proxy's own addresses could not be read");
+        reply(
+          socket,
+          503,
+          "this proxy's own addresses could not be read",
+          "retry-after: 1\r\n",
+        );
       } else {
         reply(socket, 403, "egress denied: the destination is this proxy");
       }

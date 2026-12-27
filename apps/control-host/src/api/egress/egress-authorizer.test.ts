@@ -3154,6 +3154,7 @@ describe("a decision the store could not give", () => {
       authorizerError({
         code: "UNAUTHORIZED",
         message: "Egress authorizer token required",
+        details: { reason_code: "proxy_token_refused" },
       }),
     );
     const malformed = await post(EGRESS_AUTHORIZER_PATH, bearer);

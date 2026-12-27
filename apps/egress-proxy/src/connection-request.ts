@@ -82,7 +82,7 @@ export type ConnectionRequests = (
 const unread: UnlistedReply = {
   kind: "reply",
   status: 503,
-  message: "egress denied: the connection could not be checked",
+  message: "the connection could not be checked, so the request was not sent",
   head: "retry-after: 1\r\n",
 };
 

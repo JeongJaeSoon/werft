@@ -39,6 +39,7 @@ import {
 } from "./credential.ts";
 import {
   MCP_SERVER_UNAUTHORIZED,
+  NOT_DECIDED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
@@ -3408,7 +3409,36 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("an authorizer's 400 or 404, or a 200 that cannot be read, stays a refusal under its own log line", async () => {
+    test("an authorizer's 401 to this proxy's own bearer is no refusal of the worker's token: ask again", async () => {
+      const up = upstream(() => new Response("ok"));
+      const lines: string[] = [];
+      const auth = authorizer(() =>
+        Response.json(
+          {
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Egress authorizer token required",
+              retryable: false,
+              details: { reason_code: "proxy_token_refused" },
+            },
+          },
+          { status: 401 },
+        ),
+      );
+      const server = proxy(auth.url, up.port, { logger: listening(lines) });
+      const response = await messages(server.port);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toBe(
+        "egress authorization unavailable; retry in a few seconds\n",
+      );
+      expect(lines.join("\n")).toContain(
+        '"message":"Egress authorizer refused this proxy\'s bearer"',
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an authorizer's 400 or 404, or a 200 that cannot be read, is no refusal and no outage: said so, under its own log line", async () => {
       const up = upstream(() => new Response("ok"));
       for (const answer of [
         () => new Response("bad", { status: 400 }),
@@ -3421,7 +3451,7 @@ describe("startCredentialProxy", () => {
         const response = await messages(server.port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).toBeNull();
-        expect(await response.text()).toBe("egress token refused\n");
+        expect(await response.text()).toBe(`${NOT_DECIDED}\n`);
         const logged = lines.join("\n");
         expect(logged).toContain(
           '"message":"Egress authorizer answered something unusable"',
@@ -3443,7 +3473,7 @@ describe("startCredentialProxy", () => {
       }
     });
 
-    test("an authorizer's redirect is not followed and stays a refusal, logged apart from both refusals and outages", async () => {
+    test("an authorizer's redirect is not followed, and is logged apart from both refusals and outages", async () => {
       const up = upstream(() => new Response("ok"));
       const lines: string[] = [];
       const auth = authorizer(
@@ -3457,7 +3487,7 @@ describe("startCredentialProxy", () => {
       const response = await messages(server.port);
       expect(response.status).toBe(503);
       expect(response.headers.get("retry-after")).toBeNull();
-      expect(await response.text()).toBe("egress token refused\n");
+      expect(await response.text()).toBe(`${NOT_DECIDED}\n`);
       expect(auth.asked).toHaveLength(1);
       const logged = lines.join("\n");
       expect(logged).toContain('"message":"Egress authorizer redirected"');
@@ -3540,7 +3570,9 @@ describe("startCredentialProxy", () => {
           ? "outage"
           : text.includes("egress token refused")
             ? "refused"
-            : text,
+            : text.includes(NOT_DECIDED)
+              ? "not decided"
+              : text,
       };
     }
     const anOutage = { status: 503, retryAfter: "1", said: "outage" };
@@ -3562,7 +3594,7 @@ describe("startCredentialProxy", () => {
         refused_connection: anOutage,
         fault: anOutage,
         forbidden: { status: 403, retryAfter: null, said: "refused" },
-        not_json: { status: 503, retryAfter: null, said: "refused" },
+        not_json: { status: 503, retryAfter: null, said: "not decided" },
       };
       const seen: Record<string, Record<string, unknown>> = {};
       for (const route of Object.keys(ROUTES)) {
@@ -6591,7 +6623,9 @@ describe("startCredentialProxy", () => {
         self = () => {
           throw new Error("unreadable");
         };
-        expect((await call(server.port, TOOLS_CALL)).status).toBe(503);
+        const unread = await call(server.port, TOOLS_CALL);
+        expect(unread.status).toBe(503);
+        expect(unread.headers.get("retry-after")).toBe("1");
         expect(lines.join("\n")).toContain(
           "this proxy's own addresses could not be read",
         );

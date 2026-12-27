@@ -44,6 +44,7 @@ import {
   EGRESS_EXCHANGES_AT_ONCE,
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
+  NOT_DECIDED,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -634,6 +635,7 @@ export function startCredentialProxy(
       selfAddresses,
       logger,
       reply,
+      retryLater,
     });
 
   function send(
@@ -1599,6 +1601,9 @@ export function startCredentialProxy(
           if (answer.packagesOff !== undefined) {
             return packagesOffReply(answer.packagesOff, route.registry);
           }
+          if (answer.status === 503) {
+            return reply(503, NOT_DECIDED, route.purpose);
+          }
           const said = answer.said ?? credentialRefused(null);
           return reply(answer.status, said, route.purpose);
         };
@@ -1684,7 +1689,7 @@ export function startCredentialProxy(
             purpose: route.purpose,
             exchange_id: exchangeId,
           });
-          return reply(503, "egress token refused", route.purpose);
+          return reply(503, NOT_DECIDED, route.purpose);
         }
         turnLine.learned(
           place,
