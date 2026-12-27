@@ -25,6 +25,7 @@ import {
   type FOLLOW_UP_WAKING,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
+import { createTopicSessionsMoved } from "../api/api-metrics.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
 import { wireConversationHandoffs } from "./handoffs.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
@@ -112,8 +113,6 @@ export function wireConversationReads(
       > &
         SlackTimeZoneDeps["logger"] &
         ScheduledWorkDeps["logger"];
-      /** Told of each turn that starts anew as another runtime has its session. */
-      topicSessionMoved?: () => void;
       /** `FOLLOW_UP_WAKING`; a test sets its own. */
       waking?: typeof FOLLOW_UP_WAKING;
     },
@@ -133,7 +132,10 @@ export function wireConversationReads(
   const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
   const timeZoneOf = slackTimeZoneOf(deps);
+  const topicSessionsMoved = createTopicSessionsMoved();
   return {
+    /** The turns `topicSessionChecks` started anew as another runtime has their topic's session. */
+    topicSessionsMoved,
     followUpTool: createFollowUpTool({
       store,
       followUps: createPostgresToldFollowUps(deps.db),
@@ -164,9 +166,7 @@ export function wireConversationReads(
       contexts,
       turns: store,
       ledger: createPostgresTopicSessionLedger(deps.db),
-      ...(deps.topicSessionMoved === undefined
-        ? {}
-        : { moved: deps.topicSessionMoved }),
+      moved: topicSessionsMoved.add,
       repositoryReads: repositories.readable,
       instructions: async ({ scope }) => {
         const agent = await activeAgentCard(

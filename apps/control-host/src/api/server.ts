@@ -1709,7 +1709,6 @@ const conversationReads = wireConversationReads({
   channels: channelReads,
   agents,
   identities: slackIdentityStore,
-  topicSessionMoved: () => counters.topicSessionsMoved.add(),
 });
 const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({
@@ -1866,7 +1865,7 @@ const workers = createWorkerGateway({
 });
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
-const counters = apiCounters(logger);
+const counters = apiCounters(logger, conversationReads);
 const packageSecurity = wirePackageSecurity({
   db,
   logger,

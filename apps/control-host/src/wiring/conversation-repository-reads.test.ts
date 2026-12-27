@@ -363,19 +363,14 @@ describe("wireConversationReads", () => {
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
-    let moved = 0;
     // An API process each time: what one kept of the session, the next reads.
-    const checks = () =>
+    const api = () =>
       wireConversationReads({
         db,
         catalog: PRESS_CATALOG,
         store: { previousTurn: () => Promise.resolve(last) },
         logger: { warn() {} },
-        topicSessionMoved: () => {
-          moved += 1;
-        },
-      } as unknown as Parameters<typeof wireConversationReads>[0])
-        .topicSessionChecks;
+      } as unknown as Parameters<typeof wireConversationReads>[0]);
     const conversations = schema.createPostgresConversationStore(db);
     const place = { teamId: "T1", channelId: "C1" };
     const conversation = await conversations.findOrCreateConversation({
@@ -398,7 +393,8 @@ describe("wireConversationReads", () => {
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
       const runtimeId = conversationRuntimeIdSchema.parse(runtime);
       await turnTaken(db, { turn_id: turnId, scope }, runtimeId, new Date());
-      const out = await checks().handOut(
+      const { topicSessionChecks, topicSessionsMoved } = api();
+      const out = await topicSessionChecks.handOut(
         {
           turn_id: turnId,
           scope,
@@ -419,6 +415,7 @@ describe("wireConversationReads", () => {
       return {
         started: out.fresh_input.text,
         notice: out.instructions_notice,
+        moved: topicSessionsMoved.family().samples[0]?.value,
       };
     };
 
@@ -457,10 +454,11 @@ describe("wireConversationReads", () => {
       .update(schema.agents)
       .set({ name: "docs keeper" })
       .where(eq(schema.agents.id, agentId));
-    expect((await told()).notice).toContain('Your name is "docs keeper".');
-    expect(moved).toBe(0);
-    await told(crypto.randomUUID());
-    expect(moved).toBe(1);
+    expect(await told()).toMatchObject({
+      notice: expect.stringContaining('Your name is "docs keeper".'),
+      moved: 0,
+    });
+    expect((await told(crypto.randomUUID())).moved).toBe(1);
 
     expect(
       await schema.activeAgentCard(db, crypto.randomUUID(), agentId),

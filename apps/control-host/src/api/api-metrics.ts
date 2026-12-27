@@ -202,13 +202,16 @@ export function countingFront(
 }
 
 /** The counters only this api process holds, served together on /metrics. */
-export function apiCounters(logger: Pick<StructuredLogger, "info">) {
+export function apiCounters(
+  logger: Pick<StructuredLogger, "info">,
+  /** Counted where a turn is handed out. */
+  { topicSessionsMoved }: { topicSessionsMoved: Pick<Counter, "family"> },
+) {
   const slackEventResponses = createSlackEventResponses();
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
   const modelCallRecordsDropped = createModelCallRecordsDropped();
   const modelCallDaysUnlike = createModelCallDaysUnlike();
   const packagesBlocked = createPackagesBlocked();
-  const topicSessionsMoved = createTopicSessionsMoved();
   const families = () =>
     [
       slackEventResponses,
@@ -220,7 +223,6 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
     ].map((counter) => counter.family());
   return {
     packagesBlocked,
-    topicSessionsMoved,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,

@@ -11,6 +11,7 @@ import {
   countingFront,
   createEgressAuthorizerRefusals,
   createSlackEventResponses,
+  createTopicSessionsMoved,
   EGRESS_AUTHORIZER_REFUSALS_METRIC,
   EGRESS_AUTHORIZER_REFUSED_EVENT,
   MODEL_CALL_DAYS_UNLIKE_METRIC,
@@ -186,7 +187,8 @@ describe("the egress authorizer listener's refusals", () => {
   });
 
   test("the guarded listener counts what the handler behind the guard answers, and /metrics serves every counter", async () => {
-    const counters = apiCounters(logger);
+    const topicSessionsMoved = createTopicSessionsMoved();
+    const counters = apiCounters(logger, { topicSessionsMoved });
     const listener = countingFront(
       ambiguousPathGuard({ info: () => undefined }),
       counters.authorizerRefusals,
@@ -198,7 +200,7 @@ describe("the egress authorizer listener's refusals", () => {
     counters.modelCallRecordsDropped.add(3);
     counters.modelCallDaysUnlike.add();
     counters.packagesBlocked.add();
-    counters.topicSessionsMoved.add();
+    topicSessionsMoved.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
