@@ -273,7 +273,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once for a mention still waiting a while after that: no button, it
   // waits on; and once when it is taken after it.
   mentionLate: "답이 늦어지고 있어요. 차례가 오면 이 스레드에 이어서 답할게요",
-  mentionResumed: "기다려 주셔서 고마워요. 이제 이어서 답할게요",
   // A mention's turn its writer never queued: ended, with nothing to try
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
@@ -732,7 +731,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
-    mentionResumed: "お待たせしました。続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -1111,7 +1109,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
-    mentionResumed: "Thanks for waiting. Picking this up now.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",

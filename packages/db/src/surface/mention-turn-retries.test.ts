@@ -35,7 +35,6 @@ import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
   createPostgresMentionTurnRetries,
   MENTION_LATE_NOTICE_KEY_PREFIX,
-  MENTION_RESUMED_NOTICE_KEY_PREFIX,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
   MENTION_WAIT_NOTICE_KEY_PREFIX,
 } from "./mention-turn-retries.ts";
@@ -1706,64 +1705,15 @@ test("one late line per thread: two mentions of it name the earlier one, and non
   expect(await latePast()).toEqual([earlier.turn]);
 });
 
-test("a try a runtime holds whose mention was told it runs late is named for the resumed line, once, while nothing of it went out", async () => {
-  const taken = await tryOf({
-    ageMs: 300_000,
-    state: "leased",
-    line: MENTION_LATE_NOTICE_KEY_PREFIX,
-  });
-  // Only told it waits: taken soon enough to say nothing more.
-  await tryOf({
-    ageMs: 300_000,
-    state: "leased",
-    line: MENTION_WAIT_NOTICE_KEY_PREFIX,
-  });
-  // Still in its queue.
-  await tryOf({ ageMs: 300_000, line: MENTION_LATE_NOTICE_KEY_PREFIX });
-  const resumed = await tryOf({
-    ageMs: 300_000,
-    state: "leased",
-    line: MENTION_LATE_NOTICE_KEY_PREFIX,
-  });
-  await lineOf(
-    resumed.turn,
-    `${MENTION_RESUMED_NOTICE_KEY_PREFIX}${resumed.input}`,
-  );
-  // Its answer is written already: the answer says it was picked up.
-  const answered = await tryOf({
-    ageMs: 300_000,
-    state: "leased",
-    line: MENTION_LATE_NOTICE_KEY_PREFIX,
-  });
-  await lineOf(answered.turn, conversationReplyDedupeKey(answered.turn));
-  // Decided to say nothing: no line of it goes out, yet it was picked up.
-  const silent = await tryOf({
-    ageMs: 300_000,
-    state: "leased",
-    line: MENTION_LATE_NOTICE_KEY_PREFIX,
-  });
-  await client.query(
-    `UPDATE conversation_turns
-       SET state = 'decided', decision = 'no_reply', ended_at = now()
-     WHERE id = $1`,
-    [silent.turn],
-  );
-
-  expect(await retriesOf().takenAfterLate(10)).toEqual([taken.turn]);
-});
-
-test("the late line is told of a try in its queue and the resumed line of one a runtime holds, each once, grey and in the person's words, keyed as lines about the try", async () => {
+test("the late line is told of a try in its queue, once, grey and in the person's words, keyed as a line about the try", async () => {
   const topic = await threadOf();
   const retries = retriesOf();
   const queued = await tryOf({ ageMs: 300_000, topic });
   const leased = await tryOf({ ageMs: 300_000, topic, state: "leased" });
 
   expect(await retries.tell(leased.turn, "late")).toBe("silent");
-  expect(await retries.tell(queued.turn, "resumed")).toBe("silent");
   expect(await retries.tell(queued.turn, "late")).toBe("enqueued");
   expect(await retries.tell(queued.turn, "late")).toBe("duplicate");
-  expect(await retries.tell(leased.turn, "resumed")).toBe("enqueued");
-  expect(await retries.tell(leased.turn, "resumed")).toBe("duplicate");
   const { rows } = await client.query<{
     key: string;
     look: string;
@@ -1779,15 +1729,9 @@ test("the late line is told of a try in its queue and the resumed line of one a 
       look: "notice",
       text: words.mentionLate,
     },
-    {
-      key: `${MENTION_RESUMED_NOTICE_KEY_PREFIX}${leased.input}`,
-      look: "notice",
-      text: words.mentionResumed,
-    },
   ]);
-  // Neither is something of the try: one that ends with no decision is tried again.
+  // Nothing of the try: one that ends with no decision is tried again.
   expect((await retries.attemptOf(queued.turn))?.wentOut).toBe(false);
-  expect((await retries.attemptOf(leased.turn))?.wentOut).toBe(false);
 });
 
 test("the console reads the mentions still in their queue past the late line's time: how many, and when the oldest came in, counted from its first try", async () => {
@@ -1888,61 +1832,4 @@ test("how long a mention has waited is read by the database's clock, for the lat
     .select(mentionsWaitingLate())
     .from(sql`(SELECT 1) AS one`);
   expect(counted?.mentionsWaiting).toBe(1);
-});
-
-/** A try a runtime holds whose input was told it runs late, `ageMs` old. */
-const lateTry = (topic: string, ageMs: number) =>
-  tryOf({
-    ageMs,
-    topic,
-    state: "leased",
-    line: MENTION_LATE_NOTICE_KEY_PREFIX,
-  });
-const resumedLines = async () => {
-  const { rows } = await client.query<{ key: string }>(
-    "SELECT dedupe_key AS key FROM slack_outbox WHERE dedupe_key LIKE $1",
-    [`${MENTION_RESUMED_NOTICE_KEY_PREFIX}%`],
-  );
-  return rows.map((row) => row.key);
-};
-
-test("the picked-up line is read again as it is written: a try named for it whose answer went out since, or whose decision or task effect was recorded, is told nothing", async () => {
-  const topic = await threadOf();
-  const retries = retriesOf();
-  const answered = await lateTry(topic, 500_000);
-  const decided = await lateTry(topic, 400_000);
-  const acted = await lateTry(topic, 300_000);
-  const still = await lateTry(topic, 200_000);
-  expect(await retries.takenAfterLate(10)).toEqual([
-    answered.turn,
-    decided.turn,
-    acted.turn,
-    still.turn,
-  ]);
-
-  // After the pass named them.
-  await lineOf(answered.turn, conversationReplyDedupeKey(answered.turn));
-  await client.query(
-    `UPDATE conversation_turns
-       SET state = 'decided', decision = 'no_reply', ended_at = now()
-     WHERE id = $1`,
-    [decided.turn],
-  );
-  await client.query(
-    `UPDATE conversation_turns
-       SET state = 'decided', decision = 'spawn_task', task_effect = 'opened',
-         ended_at = now()
-     WHERE id = $1`,
-    [acted.turn],
-  );
-
-  expect(await retries.tell(answered.turn, "resumed")).toBe("silent");
-  expect(await retries.tell(decided.turn, "resumed")).toBe("silent");
-  expect(await retries.tell(acted.turn, "resumed")).toBe("silent");
-  expect(await resumedLines()).toEqual([]);
-  expect(await retries.tell(still.turn, "resumed")).toBe("enqueued");
-  expect(await retries.tell(still.turn, "resumed")).toBe("duplicate");
-  expect(await resumedLines()).toEqual([
-    `${MENTION_RESUMED_NOTICE_KEY_PREFIX}${still.input}`,
-  ]);
 });

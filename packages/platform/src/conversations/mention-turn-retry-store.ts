@@ -150,9 +150,9 @@ export type MentionTurnAttempt = {
  * A thread line of a mention's try: `waiting` once per input, as a try still
  * waits for its cell, unless `retrying` came first; `late` once per input,
  * as a try still waits past the late line's time, unless `retrying` came
- * first; `resumed` once per input, as a try whose input was told `late` is
- * taken by a runtime before its answer; `retrying` once per input, as it is tried again;
- * `failed` once its last try ended with no decision; `budget`, the account's
+ * first; `retrying` once per input, as it is tried again. These three are one
+ * post: the next takes over the words of the one that is up. Then the last
+ * lines, each its own post: `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives,
  * `provider_refused`, a call its provider refused for the connection's key or
  * its model, and `expired`, no runtime there for its whole wait, each with no
@@ -165,7 +165,6 @@ export type MentionTurnAttempt = {
 export type MentionTurnLine =
   | "waiting"
   | "late"
-  | "resumed"
   | "retrying"
   | "failed"
   | "budget"
@@ -207,11 +206,10 @@ export interface MentionTurnRetryStore {
    */
   latePast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
   /**
-   * Up to `limit` mention or DM tries a runtime holds now whose input was
-   * told `late`, with no `resumed` line and no answer of the try written yet,
-   * oldest first. `tell` reads the same again as it writes the line.
+   * Takes down the line saying the turn's input waits, whichever it is by
+   * now, once no try of it is to come: its answer or its last line is there.
    */
-  takenAfterLate(limit: number): Promise<ConversationTurnId[]>;
+  takeLinesDown(turnId: ConversationTurnId): Promise<void>;
   /**
    * Closes the ended try's calls still out, so its topic's next call can go.
    * What each reserved stays held until its report, which is cost alone.

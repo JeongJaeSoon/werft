@@ -95,10 +95,6 @@ export type SessionThreadNotices = {
       reason: ReleaseUnappliedReason;
     },
   ): Promise<number>;
-  enqueueWorkerImageReplacedNotices(
-    tx: Database,
-    input: { sessionId: string; generation: number },
-  ): Promise<number>;
   /**
    * The admins of the agent hear in a direct message that its sessions ran
    * at the standard level for want of a highest one; not the thread, where

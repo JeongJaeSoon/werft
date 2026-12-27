@@ -48,8 +48,6 @@ import {
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
   unsavedWorkNoticeText,
-  workerImageReplacedDedupeKey,
-  workerImageReplacedNoticeText,
   workspaceReplacedDedupeKey,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -169,24 +167,6 @@ export function enqueueReleaseUnappliedNotices(
         workspaceId,
         input.sessionId,
         input.releaseId,
-        linkId,
-      ),
-  });
-}
-
-/** The thread hears that the session's launch moved off a retracted image. */
-export function enqueueWorkerImageReplacedNotices(
-  tx: Database,
-  input: { sessionId: string; generation: number },
-): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
-    tells: "session.image_replaced",
-    text: workerImageReplacedNoticeText,
-    dedupeKey: (workspaceId, linkId) =>
-      workerImageReplacedDedupeKey(
-        workspaceId,
-        input.sessionId,
-        input.generation,
         linkId,
       ),
   });
@@ -577,7 +557,6 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   writeModelCut,
   enqueueRuntimeRetiredNotices,
   enqueueReleaseUnappliedNotices,
-  enqueueWorkerImageReplacedNotices,
   enqueueIsolationLoweredDms,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,

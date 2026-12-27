@@ -110,7 +110,6 @@ export * from "./surface/unsaved-work-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
-export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/isolation-lowered-notice.ts";
 export * from "./surface/address-requests-cancelled-notice.ts";
 export * from "./surface/repository-docker-notice.ts";

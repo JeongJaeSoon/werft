@@ -245,7 +245,6 @@ export const SLACK_NOTICE_KINDS = {
   mentionUnfinished: log("not_done"),
   mentionWaiting: going("waiting"),
   mentionLate: going("waiting"),
-  mentionResumed: going("waiting"),
   mentionMuted: log("note"),
   botTalkWaitsForPerson: turn("stopped"),
 
@@ -532,7 +531,6 @@ export const SLACK_NOTICE_KINDS = {
   "session.seat_stopped": log("stopped"),
   "session.settings_kept": log("not_done"),
   "session.runtime_retired": turn("stopped"),
-  "session.image_replaced": log("note"),
   "repository.base_refused": turn("stopped"),
   "repository.setup_stopped": log("not_done"),
   "repository.docker_on": dm("turn", "note"),

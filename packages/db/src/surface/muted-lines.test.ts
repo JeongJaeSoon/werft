@@ -155,7 +155,6 @@ const ko = SLACK_NOTICE_MESSAGES.ko;
 test.each<[MentionTurnLine, "queued" | "leased", keyof typeof ko]>([
   ["waiting", "queued", "mentionWaiting"],
   ["late", "queued", "mentionLate"],
-  ["resumed", "leased", "mentionResumed"],
   ["retrying", "queued", "mentionRetrying"],
 ])(
   "a %s line goes to a thread, and none to a muted one",
@@ -227,21 +226,61 @@ async function removals() {
 
 const waitKey = (input: string) => `${MENTION_WAIT_NOTICE_KEY_PREFIX}${input}`;
 
-test("a mention that cannot be answered now takes its waiting line's post down, once; another mention's line in the thread stays", async () => {
+test("a mention that waits no more has its waiting line's post taken down, once; another mention's line in the thread stays", async () => {
   await lineRow(waitKey(INPUT), "sent");
   await lineRow(waitKey(randomUUID()), "sent");
-  await retries().tell(TURN, "expired");
-  await retries().tell(TURN, "expired");
-  expect(await removals()).toEqual([
-    { key: "conversation_reply", removes: null },
-    { key: "removal", removes: "100.000300" },
-  ]);
+  await retries().takeLinesDown(TURN);
+  await retries().takeLinesDown(TURN);
+  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
 });
 
-test("a mention with no line on its wait is told once", async () => {
-  await retries().tell(TURN, "expired");
-  expect(await removals()).toEqual([
-    { key: "conversation_reply", removes: null },
+test("a thread has one line on a mention's wait: running late and being tried again change its words, and what takes it down takes that post", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  const taken = () =>
+    client.exec(
+      `UPDATE slack_outbox SET status = 'sent', slack_ts = '100.000300',
+         claim_token = NULL, lease_expires_at = NULL, next_attempt_at = NULL
+       WHERE kind = 'progress';
+       DELETE FROM slack_outbox_rate_blocks`,
+    );
+  await retries().tell(TURN, "late");
+  expect(await sends()).toEqual([
+    { text: en.mentionLate, edits: "100.000300" },
+  ]);
+  await taken();
+  await retries().tell(TURN, "retrying");
+  expect(await sends()).toEqual([
+    { text: en.mentionRetrying, edits: "100.000300" },
+  ]);
+  await taken();
+  await retries().takeLinesDown(TURN);
+  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
+});
+
+test("words written before their line is taken down never come after it", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  await retries().tell(TURN, "late");
+  await retries().takeLinesDown(TURN);
+  expect(await removals()).toEqual([{ key: "removal", removes: "100.000300" }]);
+  await client.exec(
+    `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
+       lease_expires_at = NULL WHERE status = 'pending'`,
+  );
+  expect(await removals()).toEqual([]);
+});
+
+test("the late line of a mention whose waiting line Slack never took is a post of its own", async () => {
+  await lineRow(waitKey(INPUT), "failed");
+  await retries().tell(TURN, "late");
+  expect(await sends()).toEqual([{ text: en.mentionLate, edits: null }]);
+});
+
+test("a line a mute closed says nothing more, muted or not", async () => {
+  await lineRow(waitKey(INPUT), "sent");
+  await mute();
+  await retries().tell(TURN, "late");
+  expect(await sends()).toEqual([
+    { text: ko.mentionMuted, edits: "100.000300" },
   ]);
 });
 
@@ -256,6 +295,7 @@ const removalStatus = async () =>
 test("a line not yet in Slack goes first: its removal waits for the post, and the caller is told all the same", async () => {
   await lineRow(waitKey(INPUT), "pending");
   await retries().tell(TURN, "expired");
+  await retries().takeLinesDown(TURN);
   expect(await removals()).toEqual([
     { key: "conversation_reply", removes: null },
     { key: "conversation_reply", removes: null },
@@ -266,6 +306,7 @@ test("a line not yet in Slack goes first: its removal waits for the post, and th
 test("a line Slack never took has no post to delete, and the caller is told all the same", async () => {
   await lineRow(waitKey(INPUT), "pending");
   await retries().tell(TURN, "expired");
+  await retries().takeLinesDown(TURN);
   await client.query(
     "UPDATE slack_outbox SET status = 'failed' WHERE dedupe_key = $1",
     [waitKey(INPUT)],
