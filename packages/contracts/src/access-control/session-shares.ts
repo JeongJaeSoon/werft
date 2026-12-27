@@ -243,7 +243,7 @@ export const adminClosePullRequestsResponseSchema = z
           number: z.number().int().positive(),
           state: z.enum(["closed", "merged", "open"]).meta({
             description:
-              "`open` when it could not be closed. Send the request again to try those.",
+              "`open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again.",
           }),
           emergency_stopped: z.literal(true).optional().meta({
             description:

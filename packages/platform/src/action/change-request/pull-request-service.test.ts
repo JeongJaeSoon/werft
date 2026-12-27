@@ -1449,4 +1449,41 @@ describe("an admin's close of a frozen session", () => {
     expect(released.calls).toEqual(["read 7"]);
     expect(released.receipts).toEqual([]);
   });
+
+  test("answers for every one it was asked to close when the session is released on the way", async () => {
+    const at = (number: number) => `https://github.com/acme/app/pull/${number}`;
+    const all = [7, 8, 9, 10];
+    for (const [urls, left] of [
+      [undefined, [8, 9, 10]],
+      [
+        [at(7), at(8), at(10)],
+        [8, 10],
+      ],
+    ] as const) {
+      // Frozen when asked, and as the first one is written.
+      let asked = 0;
+      const world = opened({ frozen: () => ++asked <= 2, authorization });
+      for (const number of all.slice(1)) world.opened({ number });
+      world.saved.splice(
+        0,
+        world.saved.length,
+        ...all.map((number) => ({ ...RECORDED, number, url: at(number) })),
+      );
+      expect(
+        await world.service.closeForAdmin(actor, SESSION, "left", urls),
+      ).toEqual({
+        pull_requests: [
+          { number: 7, state: "closed", url: at(7) },
+          ...left.map((number) => ({
+            number,
+            state: "open" as const,
+            url: at(number),
+          })),
+        ],
+      });
+      // GitHub is asked nothing of the ones after the release.
+      expect(world.calls).toEqual(["read 7", "update 7 closed", "read 8"]);
+      expect(world.receipts).toHaveLength(1);
+    }
+  });
 });

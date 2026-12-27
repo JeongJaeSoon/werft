@@ -7416,7 +7416,7 @@
                     "merged",
                     "open"
                   ],
-                  "description": "`open` when it could not be closed. Send the request again to try those."
+                  "description": "`open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again."
                 },
                 "emergency_stopped": {
                   "description": "An emergency stop holds the session, so it was left open. Close it on GitHub, or send the request again once the stop is lifted.",

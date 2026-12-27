@@ -84,9 +84,14 @@ export function createAdminClose({
         "This session has no pull request at one of those addresses, so nothing was closed",
       );
     }
+    let released = false;
     for (const pullRequest of [...recorded].reverse()) {
       if (urls?.includes(pullRequest.url) === false) continue;
       const { number, url, head, base, repository_id } = pullRequest;
+      if (released) {
+        closed.push({ number, state: "open", url });
+        continue;
+      }
       const receipt = {
         ownerId: actor.ownerId,
         sessionId,
@@ -120,10 +125,12 @@ export function createAdminClose({
           (await failed("no_pull_request"));
         const open = pr.mergedAt === null && pr.state === "open";
         // Read again just before the write: a requester enabled meanwhile
-        // keeps this pull request and the rest.
+        // keeps this pull request and the rest, answered without asking
+        // GitHub, as the session is no longer the admin's to act in.
         if (open && !(await store.isFrozenSession(actor.ownerId, sessionId))) {
+          released = true;
           closed.push({ number, state: "open", url });
-          break;
+          continue;
         }
         const state = open
           ? (await forge.updatePullRequest(number, { state: "closed" })).state

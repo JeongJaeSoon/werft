@@ -11264,7 +11264,7 @@ export interface components {
             pull_requests: {
                 number: number;
                 /**
-                 * @description `open` when it could not be closed. Send the request again to try those.
+                 * @description `open` when this request did not close it: it could not, or the session was no longer frozen by then, and GitHub may not have been asked about it. `retryable` says whether to send the request again.
                  * @enum {string}
                  */
                 state: "closed" | "merged" | "open";
