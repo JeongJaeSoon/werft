@@ -128,7 +128,7 @@ await inTurn(10, async (side) => {
   const stack = stacks[side];
   const id = await start(
     stack,
-    scripted(`gone-${short()}`, [bash("sleep 90")], "done"),
+    scripted(`gone-${short()}`, [bash("ls")], "done", 60_000),
   );
   await until(
     `${id} runs`,

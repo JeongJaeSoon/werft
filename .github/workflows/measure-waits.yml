@@ -13,23 +13,27 @@ concurrency:
 
 env:
   BEFORE_SHA: 10aa96e403
-  AFTER_SHA: f51891839c
+  AFTER_SHA: 193deca2ee
 
 jobs:
   measure:
-    name: measure (runner ${{ matrix.runner }})
+    name: ${{ matrix.what }} (runner ${{ matrix.runner }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        what: [waits, console, pooler]
         runner: [1, 2]
+        exclude:
+          - { what: pooler, runner: 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/bun-setup
       - uses: ./.github/actions/headless-browser
+        if: matrix.what == 'console'
       - run: scripts/bun-install.sh --frozen-lockfile
       - uses: ./.github/actions/image-cache
       - name: Both versions, each on a stack of its own
@@ -52,23 +56,27 @@ jobs:
           done
           nproc; free -g | head -2
       - name: Waits
-        id: waits
+        if: matrix.what == 'waits'
         run: bun measure/waits.ts
-      - name: Seed 50,000 sessions
-        if: "!cancelled()"
+      - name: One session to copy, then 50,000 of it, in both at once
+        if: matrix.what != 'waits'
         run: |
+          bun measure/template.ts
+          pids=()
           for side in before after; do
             project="$(jq -r .project "$RUNNER_TEMP/$side.json")"
             postgres="$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=postgres)"
             docker exec -i "$postgres" psql -U postgres -d sessions -v ON_ERROR_STOP=1 \
               -v sessions=50000 -v agents=100 -v members=210 -v teams=24 \
-              -v team_members=100 -v keys=10 <scripts/verify/seed-scale.sql
+              -v team_members=100 -v keys=10 <scripts/verify/seed-scale.sql &
+            pids+=($!)
           done
+          for pid in "${pids[@]}"; do wait "$pid"; done
       - name: Console
-        if: "!cancelled()"
-        run: bun measure/console.ts
+        if: matrix.what == 'console'
+        run: bun measure/screens.ts
       - name: PgBouncer
-        if: "!cancelled()"
+        if: matrix.what == 'pooler'
         run: |
           sudo apt-get update -q >/dev/null
           sudo apt-get install -y -q pgbouncer >/dev/null
@@ -77,6 +85,6 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: measure-waits-${{ matrix.runner }}
+          name: measure-${{ matrix.what }}-${{ matrix.runner }}
           path: ${{ runner.temp }}/results
           if-no-files-found: ignore

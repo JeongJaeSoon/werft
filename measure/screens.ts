@@ -14,6 +14,9 @@ import {
   table,
 } from "./lib.ts";
 
+const CAP = 40_000;
+const ROUNDS = 8;
+const temp = process.env.RUNNER_TEMP!;
 const screens: [string, string][] = [
   ["home", "/"],
   ["session list", "/sessions"],
@@ -23,15 +26,14 @@ const browser = await chromium.launch({
   executablePath: process.env.WEB_E2E_BROWSER!,
 });
 const samples: Sample[] = [];
+const refused: string[] = [];
 const paths = new Map<string, Partial<Record<Side, string>>>();
 const plain = (path: string) =>
   path
     .replace(/[0-9a-f-]{36}/g, ":id")
-    .replace(/(since|until|cursor)=[^&]+/g, "$1=…");
+    .replace(/(since|until|cursor|ids)=[^&]+/g, "$1=…");
 
-type Seen = { context: BrowserContext; page: Page };
-
-async function newVisitor(side: Side): Promise<Seen> {
+async function newVisitor(side: Side): Promise<BrowserContext> {
   const [name, ...rest] = stacks[side].cookie.split("=");
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
@@ -48,98 +50,92 @@ async function newVisitor(side: Side): Promise<Seen> {
       sameSite: "Lax",
     },
   ]);
-  await context.addInitScript(() => {
-    const w = window as any;
-    new MutationObserver(() => {
-      w.__last = performance.now();
-    }).observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-  });
-  return { context, page: await context.newPage() };
+  return context;
 }
 
-async function visit(
-  side: Side,
-  screen: string,
-  path: string,
-  { page }: Seen,
-  again: boolean,
-) {
-  const open = new Set<unknown>();
-  let slowest = 0;
-  const asked = (request: any) => {
-    if (request.url().includes("/v1/")) open.add(request);
-  };
-  const failed = (request: any) => open.delete(request);
-  const answered = (response: any) => {
-    const request = response.request();
-    open.delete(request);
-    const url = new URL(response.url());
-    if (
-      !url.pathname.startsWith("/v1/") ||
-      /events|stream/.test(url.pathname)
-    )
-      return;
-    if (response.status() >= 400)
-      console.log("not ok", side, response.status(), url.pathname);
-    if (request.method() === "GET") {
-      const key = plain(url.pathname + url.search);
-      paths.set(key, { ...paths.get(key), [side]: url.pathname + url.search });
+/** Nothing an earlier screen asked for still runs in either database. */
+async function quiet() {
+  for (const side of SIDES) {
+    for (let i = 0; i < 60; i++) {
+      const busy = await query(
+        stacks[side],
+        "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND now() - query_start > interval '200 ms'",
+      );
+      if (busy === "0") break;
+      await Bun.sleep(500);
     }
-    const t = request.timing();
-    if (t.responseStart >= 0)
-      slowest = Math.max(slowest, t.responseStart - t.requestStart);
+  }
+}
+
+/**
+ * Filled: every read the screen asked for has had its first good answer, and
+ * no placeholder is left. A read asked again later does not count.
+ */
+async function visit(side: Side, screen: string, path: string, page: Page) {
+  const waiting = new Map<string, number>();
+  const answered = new Set<string>();
+  let slowest = { ms: 0, key: "" };
+  let began = 0;
+  const now = () => performance.now() - began;
+  const keyOf = (url: string) => {
+    const { pathname, search } = new URL(url);
+    return pathname.startsWith("/v1/") && !/events|stream/.test(pathname)
+      ? pathname + search
+      : null;
   };
-  page.on("request", asked);
-  page.on("requestfailed", failed);
-  page.on("response", answered);
-  if (again) await page.reload({ waitUntil: "commit" });
-  else
-    await page.goto(`${stacks[side].api}${path}`, { waitUntil: "commit" });
-  const began = Date.now();
-  let settled = 0;
-  for (;;) {
-    await page.waitForTimeout(200);
-    const state = await page
-      .evaluate(() => ({
-        last: (window as any).__last as number | undefined,
-        now: performance.now(),
-        loading: [
+  page.on("request", (request) => {
+    const key = request.method() === "GET" ? keyOf(request.url()) : null;
+    if (key !== null && !answered.has(key) && !waiting.has(key))
+      waiting.set(key, now());
+  });
+  page.on("response", (response) => {
+    const key = keyOf(response.url());
+    if (key === null) return;
+    if (response.status() >= 400) {
+      refused.push(`${side}: ${response.status()} ${plain(key)}`);
+      return;
+    }
+    const from = waiting.get(key);
+    if (from === undefined) return;
+    waiting.delete(key);
+    answered.add(key);
+    paths.set(plain(key), { ...paths.get(plain(key)), [side]: key });
+    if (now() - from > slowest.ms) slowest = { ms: now() - from, key };
+  });
+  began = performance.now();
+  await page.goto(`${stacks[side].api}${path}`, { waitUntil: "commit" });
+  let filled = 0;
+  while (now() < CAP) {
+    await page.waitForTimeout(50);
+    const loading = await page
+      .evaluate(() =>
+        [
           ...document.querySelectorAll(
             '[data-slot="skeleton"], .animate-pulse, [aria-busy="true"]',
           ),
-        ].filter(
-          (el) =>
-            el.checkVisibility() && el.getBoundingClientRect().width > 24,
-        ).length,
-      }))
-      .catch(() => null);
-    if (!state?.last) continue;
-    settled = state.last;
-    if (
-      state.now - state.last > 1500 &&
-      open.size === 0 &&
-      state.loading === 0
-    )
-      break;
-    if (Date.now() - began > 20_000) {
-      console.log("no quiet", side, screen, open.size, state.loading);
-      break;
+        ].some(
+          (el) => el.checkVisibility() && el.getBoundingClientRect().width > 24,
+        ),
+      )
+      .catch(() => true);
+    if (loading || waiting.size > 0 || answered.size === 0) filled = 0;
+    else {
+      filled ||= now();
+      if (now() - filled > 700) break;
     }
   }
-  page.off("request", asked);
-  page.off("requestfailed", failed);
-  page.off("response", answered);
-  const mode = again ? "again" : "first";
-  samples.push({ side, what: `${screen}, ${mode} visit: settled`, ms: settled });
-  samples.push({
+  if (!filled)
+    console.log("not filled", side, screen, [...waiting.keys()].map(plain));
+  const ms = filled || CAP;
+  console.log(
     side,
-    what: `${screen}, ${mode} visit: slowest API answer`,
-    ms: slowest,
-  });
+    screen,
+    Math.round(ms),
+    Math.round(slowest.ms),
+    plain(slowest.key),
+  );
+  samples.push({ side, what: `${screen}: filled`, ms });
+  samples.push({ side, what: `${screen}: slowest answer`, ms: slowest.ms });
 }
 
 for (const side of SIDES) {
@@ -149,21 +145,25 @@ for (const side of SIDES) {
   );
   await say(`- ${side}: ${rows}`);
 }
-await inTurn(10, async (side, round) => {
+await inTurn(ROUNDS, async (side, round) => {
   for (const [screen, path] of screens) {
-    const seen = await newVisitor(side);
-    await visit(side, screen, path, seen, false);
-    await visit(side, screen, path, seen, true);
+    await quiet();
+    const context = await newVisitor(side);
+    const page = await context.newPage();
+    await visit(side, screen, path, page);
     if (round === 0) {
-      await seen.page.screenshot({
-        path: `${process.env.RUNNER_TEMP}/results/${side}-${screen.replace(" ", "-")}.png`,
+      await page.screenshot({
+        path: `${temp}/results/${side}-${screen.replace(" ", "-")}.png`,
       });
     }
-    await seen.context.close();
+    await context.close();
   }
 });
 await browser.close();
-await table("Console at 50,000 sessions, ms", samples);
+await quiet();
+await table(`Console at 50,000 sessions, ms (cut at ${CAP})`, samples);
+for (const what of new Set(refused))
+  await say(`- ${what}: ${refused.filter((one) => one === what).length} times`);
 
 const reads: Sample[] = [];
 for (const [key, path] of paths) {
@@ -171,7 +171,7 @@ for (const [key, path] of paths) {
     console.log("one side only", key);
     continue;
   }
-  await inTurn(9, async (side, round) => {
+  await inTurn(6, async (side, round) => {
     const began = performance.now();
     const response = await fetch(`${stacks[side].api}${path[side]}`, {
       headers: { cookie: stacks[side].cookie },
@@ -191,9 +191,9 @@ const before = (what: string) => {
 };
 const slow = [...new Set(reads.map((r) => r.what))]
   .sort((a, b) => before(b) - before(a))
-  .slice(0, 15);
+  .slice(0, 12);
 await table(
-  "The 15 slowest reads of those screens, one at a time, ms",
+  "The 12 slowest reads of those screens, one at a time, ms",
   slow.flatMap((what) => reads.filter((r) => r.what === what)),
 );
 await keep("console", { samples, reads });
