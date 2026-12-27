@@ -48,8 +48,8 @@ export const loginMethodsKo = {
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
   "loginMethods.reason.unconfirmed":
     "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
-  "loginMethods.reason.emergencyAdmin":
-    "비상 어드민의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 어드민으로 지정하세요.",
+  "loginMethods.reason.emergencyLogin":
+    "비밀번호 로그인이 꺼져 있는 동안 비밀번호로 들어올 수 있는 유일한 사람이라 비밀번호를 해제할 수 없습니다.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
   "loginMethods.none.detail":
     "프라이머리 오너가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
@@ -126,8 +126,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "This is the only way you can sign in, so it cannot be disconnected.",
   "loginMethods.reason.unconfirmed":
     "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
-  "loginMethods.reason.emergencyAdmin":
-    "The emergency admin keeps their password. Name another admin as emergency admin first.",
+  "loginMethods.reason.emergencyLogin":
+    "Password login is off and you are the one person who can still use a password, so it cannot be removed.",
   "loginMethods.none.title": "No company login is turned on",
   "loginMethods.none.detail":
     "When the primary owner turns on a company login, it appears in this list and you can connect it here.",
@@ -205,8 +205,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
   "loginMethods.reason.unconfirmed":
     "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
-  "loginMethods.reason.emergencyAdmin":
-    "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
+  "loginMethods.reason.emergencyLogin":
+    "パスワードログインがオフの間、パスワードでログインできるのは自分だけなので、パスワードを解除できません。",
   "loginMethods.none.title": "有効な会社ログインがありません",
   "loginMethods.none.detail":
     "プライマリーオーナーが会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",

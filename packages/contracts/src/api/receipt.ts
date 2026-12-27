@@ -335,9 +335,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "unlink_login_method",
   // A person changing their own display name; the name before and after.
   "rename_self",
-  // Who may sign in with a password, and the emergency admin. User ids and
-  // counts only.
+  // Who may sign in with a password. Counts only.
   "set_password_login",
+  // Of earlier releases, which named an emergency admin apart.
   "set_emergency_admin",
   // How long a sign-in and each kind of API key may live at most, for the
   // whole installation: every kind's days before and after.

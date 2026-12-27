@@ -51,7 +51,11 @@ import {
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
-import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import {
+  emergencyLoginOf,
+  keepsAdminSignIn,
+  lockLoginSettings,
+} from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
@@ -160,7 +164,7 @@ async function setAccess(
     accessRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: naming another emergency admin waits for this,
+    // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
     // Lock order: user, then membership, then web session. The user rows
@@ -283,20 +287,15 @@ async function setAccess(
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };
     }
-    // Whichever scope: either would leave nobody to sign in with a password
-    // once passwords are closed.
-    if (disabled && settings.emergencyAdminUserId === userId) {
-      return { outcome: "emergency_admin" };
-    }
-    // Nor does a membership come back on that their sign-in would land on
-    // in place of the admin's one.
+    // No membership comes back on that the sign-in of whoever alone has a
+    // password's would land on in place of the admin's one.
     if (
       !disabled &&
       scope === "membership" &&
-      settings.emergencyAdminUserId === userId &&
+      emergencyLoginOf(settings) === userId &&
       !(await keepsAdminSignIn(tx, userId, { workspaceId, role: target.role }))
     ) {
-      return { outcome: "emergency_admin" };
+      return { outcome: "emergency_login" };
     }
     // Read after the row locks: naming someone holds those rows to its commit.
     // Suspending the account reaches every workspace that names it.
@@ -309,6 +308,10 @@ async function setAccess(
       ))
     ) {
       return { outcome: "primary_owner" };
+    }
+    // Whichever scope: either would leave nobody who signs in with a password.
+    if (disabled && emergencyLoginOf(settings) === userId) {
+      return { outcome: "emergency_login" };
     }
 
     if (scope === "membership") {

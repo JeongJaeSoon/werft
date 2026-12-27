@@ -73,8 +73,6 @@ test("every login-method write is refused to an admin who is no longer the prima
   const writes = {
     setPasswordLogin: () =>
       settings.setPasswordLogin({ value: "emergency_only", audit }),
-    setEmergencyAdmin: () =>
-      settings.setEmergencyAdmin({ userId: former, audit }),
     create: () =>
       providers.create({ id, displayName: "IdP", endpoints, audit }),
     update: () => providers.update({ id, ifMatch: 1, changes: {}, audit }),

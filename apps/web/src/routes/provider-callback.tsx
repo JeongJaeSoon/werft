@@ -316,6 +316,7 @@ export function ProviderCallbackScreen() {
       if (answer.outcome === "reauthenticated") {
         const { action } = answer;
         if (action.kind === "transfer_primary_owner") return backToTransfer();
+        if (action.kind === "create_password") return backToLoginMethods();
         return navigate({
           to: "/sessions/hidden/$id",
           params: { id: action.hidden_id },

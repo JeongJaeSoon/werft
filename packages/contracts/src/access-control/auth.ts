@@ -211,6 +211,10 @@ export const provenActionSchema = z.discriminatedUnion("kind", [
       ...conversationDeletionSchema.shape,
     })
     .strict(),
+  /** The first password of an account that has none. */
+  z
+    .object({ kind: z.literal("create_password") })
+    .strict(),
 ]);
 /**
  * What a person without a password signs in again at their provider to do.
@@ -224,8 +228,20 @@ export const reauthActionSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 export const startReauthRequestSchema = z
-  .object({ action: reauthActionSchema })
-  .strict();
+  .object({
+    action: reauthActionSchema,
+    /** With `create_password` alone, which sets it. No answer repeats it. */
+    new_password: passwordSchema.optional(),
+  })
+  .strict()
+  .refine(
+    ({ action, new_password }) =>
+      (action.kind === "create_password") === (new_password !== undefined),
+    {
+      message: "create_password, and nothing else, takes new_password",
+      path: ["new_password"],
+    },
+  );
 /**
  * `details.reason_code` of a refused reauthentication. The first is the
  * start's, the second is either's, the others the callback's.
@@ -292,7 +308,7 @@ export const loginProviderButtonSchema = z
 /** How a person can sign in on this installation; the login page offers these. */
 export const loginMethodsResponseSchema = z
   .object({
-    /** `emergency_only`: the form is for the emergency admin alone. */
+    /** `emergency_only`: the form is for the primary owner alone. */
     password: passwordLoginSchema,
     /** Only the providers that are turned on. */
     providers: z.array(loginProviderButtonSchema),

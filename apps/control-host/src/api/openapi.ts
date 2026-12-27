@@ -2414,15 +2414,10 @@ const INSTALLATION_CONFIG_EXAMPLE = {
 };
 const LOGIN_PROVIDER_MANAGERS = `${SETTINGS_MANAGERS} Changing sign-in methods takes the workspace's primary owner (\`login_method.manage\`).`;
 const KEPT_ADMIN_NOTE =
-  "The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).";
+  "The person is the primary owner (`details.reason_code: primary_owner`: transfer primary owner first), or, on an installation upgraded with password sign-in closed, the one who still signs in with a password until the primary owner has one (`emergency_login`).";
 const LOGIN_SETTINGS_EXAMPLE = {
   password_login: "on",
-  emergency_admin: {
-    user_id: "019a0000-0000-7000-8000-0000000000c1",
-    email: "owner@example.com",
-    display_name: "Owner",
-    eligible: true,
-  },
+  emergency_login: { ready: true },
   enabled_providers: 1,
 };
 const LOGIN_PROVIDER_EXAMPLE = {
@@ -2816,7 +2811,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "How a person can sign in on this installation",
     description:
-      "Whether password sign-in is open to everyone (`on`) or to the emergency admin alone (`emergency_only`), and the sign-in providers that are turned on (id and button label only). The login page offers these.",
+      "Whether password sign-in is open to everyone (`on`) or to the primary owner alone (`emergency_only`), and the sign-in providers that are turned on (id and button label only). The login page offers these.",
     auth: "public",
     success: { status: 200, schema: "LoginMethodsResponse" },
     errors: [503],
@@ -2852,7 +2847,7 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 413, 429, 503],
     errorNotes: {
       UNAUTHORIZED:
-        "Unknown email, wrong password, or a user with no live workspace membership. While password sign-in is closed, also anyone but the emergency admin, right password or not: the answer does not tell which.",
+        "Unknown email, wrong password, or a user with no live workspace membership. While password sign-in is closed, also anyone but the primary owner, right password or not: the answer does not tell which.",
       RATE_LIMITED:
         "Five failed logins for this email, or 20 failed password checks from one client network (an IPv4 address or an IPv6 /64), within 15 minutes lock that email or network until the window ends (`Retry-After` is the time left); a locked network gets the same answer whatever email it sends. Or too many logins are being checked at once (`Retry-After: 1`).",
     },
@@ -2930,7 +2925,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "Finish sign-in with a provider; sets the session cookie",
     description:
-      'Posts what the provider returned to the redirect URI: `code`, `state`, `iss` when it sent one, and the `provider_id` from the redirect path. The flow cookie must open, match `state` and `provider_id`, be no older than ten minutes, and the provider must still be on with the settings the flow started under. The first matching rule then decides: an account already linked to the provider\'s (issuer, subject) signs in as its user; an address the provider vouches for (`email_verified` true) that already has an account is linked to that account, which signs in and gets a `link_login_method` receipt, the emergency admin included, unless the account is turned off or in no workspace (401), or already has another account of this issuer (409 LOGIN_LINK_REQUIRED, nothing joined), and what is linked this way is not confirmed (`confirmed` is false in GET /v1/auth/me/login-methods); otherwise a live invite for that address, or the provider\'s JIT setting, creates the account. Anything else answers 401 without saying why or whether an account exists; only a flow the browser did not bring back is told apart (see 401). In a sign-in, invite or link flow a provider that reports `email_verified` false answers 401, and so does one that reports no address or no `email_verified` true while the provider requires a verified email (`require_verified_email`); a provider test answers `outcome: "tested"` with `test.passed: false` and `test.reason` instead. An account outside the provider\'s allowed domains answers 403. Calls to providers share a concurrency limit, past which this answers 429. A flow started for an invite ends differently: the invite it was started with, if still live, makes the account with the invite\'s address and role whatever address the provider reports; an (issuer, subject) some user already has answers 409 ALREADY_EXISTS, an account that already has the invite\'s address is linked and signs in by the same rule as above only when the provider vouches for that same address, and otherwise answers 409 LOGIN_LINK_REQUIRED; none of these spends the invite, and only the link makes a session. A flow started from POST /v1/auth/me/login-methods/{provider_id}/link/start ends only in the session it was started from: it adds the (issuer, subject) to that session\'s user, makes no new session, and answers `outcome: "linked"`; an (issuer, subject) a user already has, or a second account of the same issuer for this user, answers 409 ALREADY_EXISTS. A flow started from POST /v1/auth/me/reauth/start also ends only in its own session. The `auth_time` of the id_token must fall within the time the flow took, and the account must be the one the session was signed in with. The action the flow was started for is then done in this request, and the answer is `outcome: "reauthenticated"` with that action. For `link_login_method` nothing is done yet: the response sets a new flow cookie and answers `outcome: "link_started"` with the `authorization_url` of the provider being connected, to send the browser to next. That flow then ends as one from link/start. A provider that sends no `auth_time` does not stop a link, but what is linked is then not confirmed: `confirmed` is false in GET /v1/auth/me/login-methods, it signs the person in, and it cannot be used to sign in again for any other action. No new session is made.',
+      'Posts what the provider returned to the redirect URI: `code`, `state`, `iss` when it sent one, and the `provider_id` from the redirect path. The flow cookie must open, match `state` and `provider_id`, be no older than ten minutes, and the provider must still be on with the settings the flow started under. The first matching rule then decides: an account already linked to the provider\'s (issuer, subject) signs in as its user; an address the provider vouches for (`email_verified` true) that already has an account is linked to that account, which signs in and gets a `link_login_method` receipt, the primary owner included, unless the account is turned off or in no workspace (401), or already has another account of this issuer (409 LOGIN_LINK_REQUIRED, nothing joined), and what is linked this way is not confirmed (`confirmed` is false in GET /v1/auth/me/login-methods); otherwise a live invite for that address, or the provider\'s JIT setting, creates the account. Anything else answers 401 without saying why or whether an account exists; only a flow the browser did not bring back is told apart (see 401). In a sign-in, invite or link flow a provider that reports `email_verified` false answers 401, and so does one that reports no address or no `email_verified` true while the provider requires a verified email (`require_verified_email`); a provider test answers `outcome: "tested"` with `test.passed: false` and `test.reason` instead. An account outside the provider\'s allowed domains answers 403. Calls to providers share a concurrency limit, past which this answers 429. A flow started for an invite ends differently: the invite it was started with, if still live, makes the account with the invite\'s address and role whatever address the provider reports; an (issuer, subject) some user already has answers 409 ALREADY_EXISTS, an account that already has the invite\'s address is linked and signs in by the same rule as above only when the provider vouches for that same address, and otherwise answers 409 LOGIN_LINK_REQUIRED; none of these spends the invite, and only the link makes a session. A flow started from POST /v1/auth/me/login-methods/{provider_id}/link/start ends only in the session it was started from: it adds the (issuer, subject) to that session\'s user, makes no new session, and answers `outcome: "linked"`; an (issuer, subject) a user already has, or a second account of the same issuer for this user, answers 409 ALREADY_EXISTS. A flow started from POST /v1/auth/me/reauth/start also ends only in its own session. The `auth_time` of the id_token must fall within the time the flow took, and the account must be the one the session was signed in with. The action the flow was started for is then done in this request, and the answer is `outcome: "reauthenticated"` with that action. For `link_login_method` nothing is done yet: the response sets a new flow cookie and answers `outcome: "link_started"` with the `authorization_url` of the provider being connected, to send the browser to next. That flow then ends as one from link/start. A provider that sends no `auth_time` does not stop a link, but what is linked is then not confirmed: `confirmed` is false in GET /v1/auth/me/login-methods, it signs the person in, and it cannot be used to sign in again for any other action. No new session is made.',
     auth: "public",
     csrf: "always",
     body: "ProviderLoginCallbackRequest",
@@ -2966,7 +2961,7 @@ export const API_ROUTE_DECLARATIONS = [
       ALREADY_EXISTS:
         "An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.",
       REVISION_CONFLICT:
-        "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active admin of the workspace (`details.reason_code: not_eligible`).",
+        "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active admin of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).",
       REQUEST_STALE:
         "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.",
     },
@@ -2987,7 +2982,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "Set a new password with a one-time reset link",
     description:
-      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an admin issued answers 401 like a spent one, whoever it is for. A link from the operator's recovery command is taken either way, for an admin with or without a password, and in the same transaction makes that admin the emergency admin. A link an admin issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live admin of the link's workspace, or the user has since become someone that issuer could not issue a link for (an admin of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an admin again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
+      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an admin issued answers 401 like a spent one, whoever it is for. A link from the operator's recovery command is taken either way, for an admin with or without a password; while password sign-in is closed it is for the primary owner alone. A link an admin issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live admin of the link's workspace, or the user has since become someone that issuer could not issue a link for (an admin of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an admin again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
     auth: "public",
     body: "PasswordResetRequest",
     success: { status: 200, schema: "PasswordResetResponse" },
@@ -3028,7 +3023,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Hand the primary owner role to another admin (primary owner only)",
     description:
-      "Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: transfer_primary_owner` instead, and the role moves when the person has signed in again. If the provider does not report the sign-in time, the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.",
+      "Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: transfer_primary_owner` instead, and the role moves when the person has signed in again. While password sign-in is closed, the one who can still sign in with a password is the primary owner: it moves with the role in the same transaction, only to someone who has a password, and your password sessions end. If the provider does not report the sign-in time, the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.",
     auth: "session",
     body: "TransferPrimaryOwnerRequest",
     requestExample: {
@@ -3042,7 +3037,7 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "You are not the workspace's primary owner, or the current password is wrong.",
       REVISION_CONFLICT:
-        "The other person is not an active admin of this workspace (`details.reason_code: not_eligible`).",
+        "The other person is not an active admin of this workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`).",
     },
     idempotent: false,
   },
@@ -5008,25 +5003,15 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/login-settings",
     operationId: "getLoginSettings",
     tag: "Auth",
-    summary: "Who may sign in with a password, and the emergency admin",
-    description: `${LOGIN_PROVIDER_MANAGERS} \`password_login\` is \`on\` (everyone with a password) or \`emergency_only\` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; \`eligible: false\` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. \`emergency_admin_candidates\` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. \`caller_has_provider_account\` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (\`locks_out_actor\`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.`,
+    summary: "Who may sign in with a password",
+    description: `${LOGIN_PROVIDER_MANAGERS} \`password_login\` is \`on\` (everyone with a password) or \`emergency_only\` (the primary owner alone; everyone else comes in through a provider). \`emergency_login.ready\` says whether the primary owner has a password to do so with; without one, PATCH refuses to close password sign-in. It is also \`false\` on an installation upgraded with password sign-in closed whose primary owner had no password: whoever could sign in with one then still can, until the primary owner sets one (POST /v1/auth/me/reauth/start, \`create_password\`).`,
     auth: "session",
     success: {
       status: 200,
       schema: "LoginSettingsResponse",
       description:
-        "The password switch, the emergency admin, how many providers are on, who can be named emergency admin, and whether the caller could come back through a provider.",
-      example: {
-        settings: LOGIN_SETTINGS_EXAMPLE,
-        emergency_admin_candidates: [
-          {
-            user_id: LOGIN_SETTINGS_EXAMPLE.emergency_admin.user_id,
-            email: LOGIN_SETTINGS_EXAMPLE.emergency_admin.email,
-            display_name: LOGIN_SETTINGS_EXAMPLE.emergency_admin.display_name,
-          },
-        ],
-        caller_has_provider_account: true,
-      },
+        "The password switch, whether the primary owner has a password, and how many providers are on.",
+      example: { settings: LOGIN_SETTINGS_EXAMPLE },
     },
     errors: [401, 403, 503],
   },
@@ -5035,8 +5020,8 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/login-settings",
     operationId: "updateLoginSettings",
     tag: "Auth",
-    summary: "Close or open password sign-in, or name the emergency admin",
-    description: `${LOGIN_PROVIDER_MANAGERS} One change a request: \`password_login\` or \`emergency_admin_user_id\`, each one transaction and one receipt. Closing passwords (\`emergency_only\`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with \`sessions_revoked: 0\` and leaves no receipt.`,
+    summary: "Close or open password sign-in",
+    description: `${LOGIN_PROVIDER_MANAGERS} One transaction and one receipt. Closing password sign-in (\`emergency_only\`) ends, in that transaction, every password session but the primary owner's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Transferring the primary owner role while it is closed moves this sign-in with the role. A value that is already set answers 200 with \`sessions_revoked: 0\` and leaves no receipt.`,
     auth: "session",
     body: "UpdateLoginSettingsRequest",
     requestExample: { password_login: "emergency_only" },
@@ -5057,7 +5042,7 @@ export const API_ROUTE_DECLARATIONS = [
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {
       REVISION_CONFLICT:
-        "`details.reason_code` says why. Closing passwords: `no_provider` (no provider is on), `no_emergency_admin` (none is named, or the one named can no longer sign in with a password), `locks_out_actor` (the caller is not the emergency admin and has no account of a provider that is on; GET answers this ahead as `caller_has_provider_account: false`). Naming the emergency admin: `not_eligible` (not an admin who is on and has a password), `locks_out_actor` (passwords are closed, and the caller is the one being replaced with no provider account to come back with).",
+        "`details.reason_code` says why closing was refused: `no_provider` (no provider is on), `no_password` (the primary owner has no password; set one first with POST /v1/auth/me/reauth/start, `create_password`).",
     },
     idempotent: false,
   },
@@ -5696,7 +5681,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Begin signing in again to confirm one action; answers the provider's URL to open",
     description:
-      'For an account without a password, to do something a session alone may not. Sets the flow cookie, bound to this user, this session and this action. The provider is the one the session was signed in with, and it is asked to sign the person in again (`prompt=login`, `max_age=0`; Google is sent `max_age=0` alone). The browser comes back to the redirect URI, and POST /v1/auth/oidc/callback checks the sign-in, does the action and answers `outcome: "reauthenticated"`. `link_login_method` links one more way to sign in: like a link by password, it starts only from a session made within the last ten minutes, and the callback answers `outcome: "link_started"` with the next URL to open. Starting again replaces the earlier flow of the same browser.',
+      'For an account without a password, to do something a session alone may not. Sets the flow cookie, bound to this user, this session and this action. The provider is the one the session was signed in with, and it is asked to sign the person in again (`prompt=login`, `max_age=0`; Google is sent `max_age=0` alone). The browser comes back to the redirect URI, and POST /v1/auth/oidc/callback checks the sign-in, does the action and answers `outcome: "reauthenticated"`. `link_login_method` links one more way to sign in: like a link by password, it starts only from a session made within the last ten minutes, and the callback answers `outcome: "link_started"` with the next URL to open. `create_password` gives the account its first password: send it as `new_password`, and it is set when the person has signed in again. Starting again replaces the earlier flow of the same browser.',
     auth: "session",
     body: "StartReauthRequest",
     requestExample: {
@@ -5723,7 +5708,7 @@ export const API_ROUTE_DECLARATIONS = [
       NOT_FOUND:
         "The provider the session was signed in with is gone or turned off.",
       REVISION_CONFLICT:
-        "The account has a password, which confirms the action instead (`details.reason_code: password_required`).",
+        "The account has a password, which confirms the action instead (`details.reason_code: password_required`), or which `create_password` would have made (`has_password`).",
       BACKEND_UNAVAILABLE:
         "`CONSOLE_ORIGIN` is not set, the provider has no client ID or client secret, or its authorization endpoint is plain http outside a local stack.",
     },
@@ -5756,7 +5741,7 @@ export const API_ROUTE_DECLARATIONS = [
         "The caller is not a cookie session, the session is older than ten minutes (`details.reason_code: session_too_old`), or it was signed in with an unconfirmed way and asks to remove another (`details.reason_code: method_unconfirmed`).",
       NOT_FOUND: "The user has no way to sign in with this id.",
       REVISION_CONFLICT:
-        "It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the emergency admin. Or it is the emergency admin's password (`details.reason_code: emergency_admin`): name another admin first.",
+        "It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the primary owner. Or password sign-in is closed and this is the password that still signs in (`details.reason_code: emergency_login`): open password sign-in or transfer the primary owner role first.",
     },
     idempotent: false,
   },
@@ -8344,14 +8329,12 @@ export const API_ROUTE_DECLARATIONS = [
     success: { status: 200, schema: "AcceptInviteResponse" },
     errors: [400, 401, 403, 409, 410, 413, 429, 503],
     errorCodes: {
-      409: ["INVITE_USED", "REVISION_CONFLICT"],
+      409: ["INVITE_USED"],
       410: ["INVITE_EXPIRED"],
     },
     errorNotes: {
       FORBIDDEN:
-        "Also while password sign-in is closed (`details.reason_code: password_login_closed`): the invite is not spent, and is accepted through a sign-in provider instead (POST /v1/auth/providers/{id}/invite/start). The answer is the same whoever the invite is for, the emergency admin included, and whatever password was sent.",
-      REVISION_CONFLICT:
-        "The account is the emergency admin and the invite would turn back on a membership older than the one they sign in through as an admin, in a role other than admin (`details.reason_code: emergency_admin`). The invite is not spent.",
+        "Also while password sign-in is closed (`details.reason_code: password_login_closed`): the invite is not spent, and is accepted through a sign-in provider instead (POST /v1/auth/providers/{id}/invite/start). The answer is the same whoever the invite is for, the primary owner included, and whatever password was sent.",
       RATE_LIMITED: `${TOKEN_REQUESTS_LIMITED} An existing account's password is also counted against its login failure window and the network's (see POST /v1/auth/login).`,
     },
     idempotent: false,
@@ -8376,7 +8359,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Change a member's role",
     description:
-      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `change_member_role` receipt when the role changes.",
+      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`) or whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `change_member_role` receipt when the role changes.",
     auth: "session",
     body: "UpdateMemberRequest",
     success: { status: 200, schema: "MemberView" },
@@ -8449,7 +8432,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Admins may end them from `GET /v1/admin/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Admins may end them from `GET /v1/admin/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -8488,7 +8471,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Suspend an account",
     description:
-      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin or the primary owner of any workspace answers 409 (`details.reason_code` names which). Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
+      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the primary owner of any workspace, or whoever else still signs in with a password while that is closed, answers 409 (`details.reason_code` names which). Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -13549,7 +13532,8 @@ export const API_ROUTE_DECLARATIONS = [
           {
             action: "agent.create",
             roles: ["owner", "member"],
-            agent_admin: false,
+            agent_manager: false,
+            team_member: false,
             scope: null,
             primary_owner: false,
             outside_share: false,

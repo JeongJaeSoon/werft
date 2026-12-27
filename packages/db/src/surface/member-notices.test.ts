@@ -261,6 +261,12 @@ test("an owner the operator set is told, and the one before them; an upgrade tel
   const set = await setPrimaryOwnerAsOperator(db, {
     email,
     receiptId: randomUUID(),
+    link: {
+      id: randomUUID(),
+      tokenHash: randomBytes(32),
+      ttlMs: 60_000,
+      receiptId: randomUUID(),
+    },
   });
   expect(set.outcome).toBe("set");
   const sent = await sendAll();

@@ -58,7 +58,7 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
-import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
 import { newAdminResult } from "./new-admins.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
@@ -320,7 +320,7 @@ async function acceptInviteOnce(
       .where(eq(users.email, invite.email))
       .for("update");
     // While passwords are closed an invite is taken through a provider, by
-    // everyone. The emergency admin's password is for signing in; an answer
+    // everyone. The primary owner's password is for signing in; an answer
     // that set them apart here would tell an invite's holder who they are.
     if (settings.passwordLogin !== "on") {
       return { outcome: "password_closed" };
@@ -380,20 +380,6 @@ async function acceptInviteOnce(
       membership && membership.disabledAt === null
         ? (membership.role as MembershipRole)
         : (invite.role as MembershipRole);
-    // A membership the invite turns back on is as old as it was: for the
-    // emergency admin it must not take the sign-in from the admin's one. A
-    // new membership is the newest, and takes nobody's.
-    if (
-      membership &&
-      membership.disabledAt !== null &&
-      settings.emergencyAdminUserId === userId &&
-      !(await keepsAdminSignIn(tx, userId, {
-        workspaceId: invite.workspaceId,
-        role,
-      }))
-    ) {
-      return { outcome: "emergency_admin" };
-    }
     if (!membership) {
       await tx
         .insert(memberships)
@@ -465,7 +451,7 @@ async function changeMemberRole(
     roleRefusal,
   );
   return decided(async (tx) => {
-    // Ahead of the user rows: naming another emergency admin waits for this,
+    // Ahead of the user rows: handing the workspace over waits for this,
     // and this sees who it named.
     const settings = await lockLoginSettings(tx, "share");
     // Both people's user rows first, as setAccess takes them: re-checked
@@ -531,13 +517,12 @@ async function changeMemberRole(
     if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
       return { outcome: "last_admin" };
     }
-    // Only an admin is the emergency admin.
-    if (settings.emergencyAdminUserId === userId) {
-      return { outcome: "emergency_admin" };
-    }
     // They are an admin and the role differs, so this would demote them.
     if (await isPrimaryOwner(tx, userId, actor.workspaceId)) {
       return { outcome: "primary_owner" };
+    }
+    if (emergencyLoginOf(settings) === userId) {
+      return { outcome: "emergency_login" };
     }
     await tx
       .update(memberships)

@@ -587,11 +587,11 @@ describe("PATCH /v1/members/{user_id}", () => {
     expect((await errorOf(response)).code).toBe("LAST_ADMIN");
   });
 
-  test("the emergency admin cannot be demoted, and the refusal says why", async () => {
+  test("whoever alone signs in with a password cannot be demoted, and the refusal says why", async () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
-          changeMemberRole: async () => ({ outcome: "emergency_admin" }),
+          changeMemberRole: async () => ({ outcome: "emergency_login" }),
         }),
       }),
       { role: "member" },
@@ -599,7 +599,7 @@ describe("PATCH /v1/members/{user_id}", () => {
     expect(response.status).toBe(409);
     expect(await errorOf(response)).toMatchObject({
       code: "REVISION_CONFLICT",
-      details: { reason_code: "emergency_admin" },
+      details: { reason_code: "emergency_login" },
     });
   });
 
@@ -800,12 +800,12 @@ describe.each([
       expect((await errorOf(self)).code).toBe("SELF_PROTECTED");
     });
 
-    test("the emergency admin cannot be disabled, and the refusal says why", async () => {
-      const response = await post(answering({ outcome: "emergency_admin" }));
+    test("whoever alone signs in with a password cannot be disabled, and the refusal says why", async () => {
+      const response = await post(answering({ outcome: "emergency_login" }));
       expect(response.status).toBe(409);
       expect(await errorOf(response)).toMatchObject({
         code: "REVISION_CONFLICT",
-        details: { reason_code: "emergency_admin" },
+        details: { reason_code: "emergency_login" },
       });
     });
   }

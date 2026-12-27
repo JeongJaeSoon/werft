@@ -894,14 +894,14 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     return userId;
   }
 
-  test("the emergency admin is not turned off, and that refusal is the one row", async () => {
-    // The bootstrap admin is the emergency admin.
+  test("the primary owner is not turned off, and that refusal is the one row", async () => {
+    // The bootstrap admin is the primary owner.
     await anotherAdmin("third-admin@example.com");
     const otherCookie = await login("third-admin@example.com");
     const refused = await access("disable", ownerId, otherCookie);
     expect(refused.status).toBe(409);
     expect(await decisionsOf(refused)).toEqual([
-      { outcome: "deny", reason: "emergency_admin" },
+      { outcome: "deny", reason: "primary_owner" },
     ]);
   });
 
@@ -1041,12 +1041,12 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         { outcome: "deny", reason: "self_protected" },
       ],
       [
-        // The bootstrap admin is the emergency admin.
+        // The bootstrap admin is the primary owner.
         await managing("PATCH", `/v1/members/${ownerId}`, otherAdminCookie, {
           role: "member",
         }),
         409,
-        { outcome: "deny", reason: "emergency_admin" },
+        { outcome: "deny", reason: "primary_owner" },
       ],
       [
         await managing("POST", "/v1/invites", ownerCookie, {

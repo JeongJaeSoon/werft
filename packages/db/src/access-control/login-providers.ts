@@ -808,11 +808,12 @@ export function createPostgresLoginProviderAdminStore(
 
     disable(input) {
       return db.transaction(async (tx) => {
-        await holdPrimaryOwner(tx, input.audit);
-        // For update, and ahead of the provider row: two providers going off at
-        // once, or one going off as passwords are closed, queue here and the
-        // later one counts what is left.
+        // For update, and ahead of every row but this: two providers going
+        // off at once, or one going off as passwords are closed, queue here
+        // and the later one counts what is left. A handover of the workspace
+        // takes it first too.
         const settings = await lockLoginSettings(tx, "update");
+        await holdPrimaryOwner(tx, input.audit);
         const row = await lockedProvider(tx, input.id);
         if (!row) return { outcome: "not_found" as const };
         if (!row.enabled) {

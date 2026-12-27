@@ -27,7 +27,7 @@ let db: Database;
 let workspaceId: string;
 let password: string;
 let issuer: string;
-/** The emergency admin, another admin and a member. */
+/** Two owners and a member; whoever issues is the primary owner. */
 let targets: string[];
 
 beforeEach(async () => {
@@ -44,7 +44,11 @@ beforeEach(async () => {
   }
   password = randomUUID();
   await db.update(users).set({ passwordHash: password });
-  await db.update(loginSettings).set({ emergencyAdminUserId: targets[0] });
+  await db
+    .update(workspaces)
+    .set({ primaryOwnerUserId: issuer })
+    .where(eq(workspaces.id, workspaceId));
+  await db.update(loginSettings).set({ emergencyLoginUserId: issuer });
 }, 60_000);
 
 afterEach(async () => {
@@ -132,24 +136,22 @@ describe("while password sign-in is closed", () => {
 
   test("the operator's link sets a password", async () => {
     await passwordLogin("emergency_only");
-    for (const userId of targets.slice(0, 2)) {
-      const [user] = await db
-        .select({ email: users.email })
-        .from(users)
-        .where(eq(users.id, userId));
-      const tokenHash = randomBytes(32);
-      expect(
-        await issueOperatorPasswordReset(db, {
-          id: randomUUID(),
-          email: user?.email ?? "",
-          tokenHash,
-          ttlMs: 60_000,
-          receiptId: randomUUID(),
-        }),
-      ).toMatchObject({ outcome: "issued", userId });
-      const changed = randomUUID();
-      expect(await use(tokenHash, changed)).not.toBeNull();
-      expect((await passwordOf(userId)) === changed).toBe(true);
-    }
+    const [user] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, issuer));
+    const tokenHash = randomBytes(32);
+    expect(
+      await issueOperatorPasswordReset(db, {
+        id: randomUUID(),
+        email: user?.email ?? "",
+        tokenHash,
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+      }),
+    ).toMatchObject({ outcome: "issued", userId: issuer });
+    const changed = randomUUID();
+    expect(await use(tokenHash, changed)).not.toBeNull();
+    expect((await passwordOf(issuer)) === changed).toBe(true);
   });
 });

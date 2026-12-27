@@ -323,7 +323,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // and the settings document that exports and imports them.
   "installation.settings.manage",
   // How people sign in: login providers, closing password sign-in and the
-  // emergency admin. The primary owner's alone.
+  // emergency login. The primary owner's alone.
   "login_method.manage",
   // Turning on the cleanup of unused sessions and its period: it deletes what
   // an audit would read, so it is the primary owner's alone.

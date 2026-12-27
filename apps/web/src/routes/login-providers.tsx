@@ -730,7 +730,7 @@ function ProviderSettings({
   }, [readAt, busy]);
   const locked = on ? t("loginProviders.lockedWhileOn") : undefined;
   // The server keeps the last provider on while passwords are closed: with
-  // it off, nobody but the emergency admin could sign in.
+  // it off, nobody but the primary owner could sign in.
   const lastWhileClosed =
     access.data?.settings.password_login === "emergency_only" &&
     access.data.settings.enabled_providers <= 1;

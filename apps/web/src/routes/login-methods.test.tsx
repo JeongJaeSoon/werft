@@ -450,9 +450,9 @@ describe("sign-in methods", () => {
     ],
     [
       apiError(409, "REVISION_CONFLICT", "refused", false, {
-        reason_code: "emergency_admin",
+        reason_code: "emergency_login",
       }),
-      text["loginMethods.reason.emergencyAdmin"],
+      text["loginMethods.reason.emergencyLogin"],
     ],
     [
       apiError(403, "FORBIDDEN", "refused", false, {

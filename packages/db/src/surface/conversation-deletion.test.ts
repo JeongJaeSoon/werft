@@ -611,6 +611,12 @@ test.each([
       setPrimaryOwnerAsOperator(db, {
         email: `${to}@example.invalid`,
         receiptId: randomUUID(),
+        link: {
+          id: randomUUID(),
+          tokenHash: randomBytes(32),
+          ttlMs: 60_000,
+          receiptId: randomUUID(),
+        },
       }),
   ],
 ] as const)(

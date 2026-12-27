@@ -1467,7 +1467,7 @@ describe("primary owner transfer", () => {
       loginSettings: {
         read: async () => ({
           passwordLogin,
-          emergencyAdmin: null,
+          emergencyLogin: { userId: null, email: null, ready: false },
           enabledProviders: 1,
         }),
       },
@@ -2112,15 +2112,14 @@ describe("login lockout", () => {
   });
 
   test("while passwords are closed to a person, a right password and a wrong one do the same work and end the same way", async () => {
-    let emergencyAdmin = "someone else";
+    let stillSignsIn = "someone else";
     const closed: Pick<LoginSettingsStore, "read"> = {
       read: async () => ({
         passwordLogin: "emergency_only",
-        emergencyAdmin: {
-          userId: emergencyAdmin,
-          email: "admin@example.com",
-          displayName: "Admin",
-          eligible: true,
+        emergencyLogin: {
+          userId: stillSignsIn,
+          email: "owner@example.com",
+          ready: true,
         },
         enabledProviders: 1,
       }),
@@ -2165,10 +2164,10 @@ describe("login lockout", () => {
     ]);
     expect(right).toEqual(await tries(WRONG));
 
-    // The emergency admin's password is looked at, and gets them in.
+    // The primary owner's password is looked at, and gets them in.
     const h = harness({ loginSettings: closed });
     await h.bootstrap();
-    emergencyAdmin = h.identity.users[0]?.id ?? "";
+    stillSignsIn = h.identity.users[0]?.id ?? "";
     expect((await h.login("owner@example.com", WRONG)).status).toBe(401);
     expect((await h.login()).status).toBe(200);
   });

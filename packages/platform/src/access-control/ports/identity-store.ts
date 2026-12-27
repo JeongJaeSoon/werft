@@ -121,14 +121,16 @@ export type TransferPrimaryOwnerInput = {
 
 /**
  * `not_primary_owner`: the sender no longer is one. `not_live_admin`: the
- * recipient is not a live admin of this workspace.
+ * recipient is not a live admin of this workspace. `no_password`: passwords
+ * are closed, so only an admin who has one can take the role on.
  */
 export type TransferPrimaryOwnerResult = {
   outcome:
     | "transferred"
     | "not_primary_owner"
     | ReauthRefusal
-    | "not_live_admin";
+    | "not_live_admin"
+    | "no_password";
 };
 
 export type ConsumePasswordResetInput = {
@@ -463,8 +465,8 @@ export type RevokeInviteResult =
 export type ChangeRoleResult =
   | { outcome: "changed" | "unchanged"; member: MemberRecord }
   | { outcome: "not_found" | "last_admin" | "actor_inactive" }
-  /** The emergency admin stays an admin; name another one first. */
-  | { outcome: "emergency_admin" }
+  /** Whoever alone signs in with a password while that is closed stays an admin. */
+  | { outcome: "emergency_login" }
   /** The primary owner stays a live admin; the role moves off them first. */
   | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
@@ -484,7 +486,7 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   actor_inactive: "role",
   self_protected: "self_protected",
   last_admin: "last_admin",
-  emergency_admin: "emergency_admin",
+  emergency_login: "emergency_login",
   primary_owner: "primary_owner",
 });
 
@@ -537,9 +539,7 @@ export type AcceptInviteResult =
   /** The account changed between the peek and the write; ask again. */
   | { outcome: "account_changed" }
   /** Passwords are closed to this account: the invite is taken through a provider. */
-  | { outcome: "password_closed" }
-  /** It would move the emergency admin's sign-in off their owner's membership. */
-  | { outcome: "emergency_admin" };
+  | { outcome: "password_closed" };
 
 /**
  * Each write keeps its `decision` in its own transaction, as `inviteRefusal`,

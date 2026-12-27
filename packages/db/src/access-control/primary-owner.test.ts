@@ -402,6 +402,12 @@ describe("set-primary-owner", () => {
     setPrimaryOwnerAsOperator(db, {
       email: `${userId}@example.invalid`,
       receiptId: randomUUID(),
+      link: {
+        id: randomUUID(),
+        tokenHash: randomBytes(32),
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+      },
     });
   const records = async () =>
     db
@@ -422,6 +428,7 @@ describe("set-primary-owner", () => {
       userId: next,
       workspaceId,
       previousUserId: owner,
+      passwordLinkExpiresAt: null,
     });
     expect(await named()).toBe(next);
     expect(await records()).toEqual([

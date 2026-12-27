@@ -69,6 +69,8 @@ export type LoginFlow = {
     userId: string;
     sessionId: string;
     action: ReauthAction;
+    /** Of the password `create_password` sets: the person typed it before. */
+    passwordHash?: string;
     confirmationId: string;
   };
 };
@@ -117,9 +119,14 @@ function linkOf(value: unknown): boolean {
 }
 
 function reauthOf(value: unknown): boolean {
+  if (!textsOf(value, ["userId", "sessionId", "confirmationId"])) return false;
+  const { action, passwordHash } = value as Record<string, unknown>;
+  const parsed = reauthActionSchema.safeParse(action);
   return (
-    textsOf(value, ["userId", "sessionId", "confirmationId"]) &&
-    reauthActionSchema.safeParse((value as { action?: unknown }).action).success
+    parsed.success &&
+    (parsed.data.kind === "create_password"
+      ? textsOf(value, ["passwordHash"])
+      : passwordHash === undefined)
   );
 }
 

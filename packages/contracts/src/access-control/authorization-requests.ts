@@ -371,11 +371,13 @@ export const AUTHORIZATION_REASON_VALUES = [
   "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
-  // admin stays; the emergency admin stays an enabled admin; the primary
-  // owner stays one too; a key holds no scope its issuer lacks.
+  // admin stays; so do the primary owner, and whoever alone signs in with a
+  // password while that is closed; a key holds no scope its issuer lacks.
+  // `emergency_admin` is what the rows of earlier releases call the latter.
   "self_protected",
   "last_admin",
   "emergency_admin",
+  "emergency_login",
   "primary_owner",
   "scope_not_grantable",
   // Access decisions.

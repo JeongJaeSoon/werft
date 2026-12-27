@@ -93,7 +93,7 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
   session_too_old: "loginMethods.reason.stale",
   last_login_method: "loginMethods.reason.last",
   method_unconfirmed: "loginMethods.reason.unconfirmed",
-  emergency_admin: "loginMethods.reason.emergencyAdmin",
+  emergency_login: "loginMethods.reason.emergencyLogin",
 };
 
 /** A refused change: the server's reason first. */

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type ConversationDeleteReason,
   conversationDeletionParamsSchema,
@@ -28,6 +29,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { hashPassword } from "../../auth.ts";
 import type { ProviderLogin } from "../../provider-login.ts";
 import { requireParams, storageMapped } from "../errors.ts";
 import { reauthenticate } from "./current-password.ts";
@@ -56,7 +58,10 @@ interface ReauthDeps {
   identity: Pick<IdentityStore, "transferPrimaryOwner">;
   scheduleDeletion?: ScheduleDeletion;
   authorization?: AuthorizationPolicy;
-  loginMethods?: Pick<LoginMethodStore, "reauthMethod" | "sessionIsFresh">;
+  loginMethods?: Pick<
+    LoginMethodStore,
+    "createPassword" | "reauthMethod" | "sessionIsFresh"
+  >;
   providers?: Pick<ProviderLogin, "startReauth">;
   logger?: StructuredLogger;
 }
@@ -95,6 +100,7 @@ export async function requireReauthActionPermitted(
       });
       return;
     // Their own account, from their own session.
+    case "create_password":
     case "link_login_method":
       return;
     default:
@@ -109,11 +115,16 @@ function unhandled(left: never): never {
 
 /** Does what the person proved themselves for; throws when it is not done. */
 export async function runReauthAction(
-  deps: Pick<ReauthDeps, "identity" | "scheduleDeletion" | "logger">,
+  deps: Pick<
+    ReauthDeps,
+    "identity" | "loginMethods" | "scheduleDeletion" | "logger"
+  >,
   input: {
     who: { userId: string; workspaceId: string };
     caller: Caller;
     action: ProvenAction;
+    /** With `create_password`: what is set. */
+    passwordHash?: string | undefined;
     proof: ReauthProof;
     requestId: string;
   },
@@ -145,6 +156,13 @@ export async function runReauthAction(
         case "already_used":
         case "method_unconfirmed":
           throw reauthRefused(deps.logger, who, outcome);
+        case "no_password":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "While password sign-in is closed the primary owner is the one who can still sign in with a password, so the next one needs a password first",
+            undefined,
+            { reason_code: outcome },
+          );
         case "not_live_admin":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
@@ -159,6 +177,31 @@ export async function runReauthAction(
         workspace_id: who.workspaceId,
         user_id: action.user_id,
         previous_user_id: who.userId,
+      });
+      return;
+    }
+    case "create_password": {
+      const { loginMethods } = deps;
+      const { passwordHash } = input;
+      if (!loginMethods) throw providerOff();
+      if (!passwordHash) throw new Error("no password to create");
+      const { outcome } = await storageMapped(() =>
+        loginMethods.createPassword({
+          userId: who.userId,
+          workspaceId: who.workspaceId,
+          passwordHash,
+          newLoginMethodId: randomUUID(),
+          proof,
+          requestId,
+        }),
+      );
+      if (outcome === "has_password") throw hasPassword();
+      if (outcome !== "created") {
+        throw reauthRefused(deps.logger, who, outcome);
+      }
+      deps.logger?.info("Password created", {
+        workspace_id: who.workspaceId,
+        user_id: who.userId,
       });
       return;
     }
@@ -180,6 +223,14 @@ export async function runReauthAction(
       return unhandled(kind);
   }
 }
+
+const hasPassword = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "This account already has a password",
+    undefined,
+    { reason_code: "has_password" },
+  );
 
 export function reauthRefused(
   logger: StructuredLogger | undefined,
@@ -235,7 +286,10 @@ export function registerReauthRoutes(
 ) {
   apiRoute(router, "startReauth", async (context) => {
     const session = ownSession(context);
-    const { action } = await parseJsonBody(context, startReauthRequestSchema);
+    const { action, new_password: password } = await parseJsonBody(
+      context,
+      startReauthRequestSchema,
+    );
     await requireReauthActionPermitted(
       deps.authorization,
       context.get("caller"),
@@ -253,6 +307,7 @@ export function registerReauthRoutes(
       }),
     );
     if (method?.kind === "password") {
+      if (action.kind === "create_password") throw hasPassword();
       throw new SessionServiceError(
         "REVISION_CONFLICT",
         "This account has a password; enter it instead of signing in again",
@@ -267,12 +322,18 @@ export function registerReauthRoutes(
       throw reauthRefused(deps.logger, session, "method_unconfirmed");
     }
     const { providerId } = method;
+    // Hashed here, so the browser carries no password through the provider.
+    const passwordHash =
+      password === undefined
+        ? undefined
+        : await deps.passwords.hashing(() => hashPassword(password));
     const flow = await providerStep(deps.logger, providerId, () =>
       providers.startReauth({
         providerId,
         userId: session.userId,
         sessionId: session.sessionId,
         action,
+        ...(passwordHash && { passwordHash }),
       }),
     );
     setLoginFlowCookie(context, flow.cookieValue);

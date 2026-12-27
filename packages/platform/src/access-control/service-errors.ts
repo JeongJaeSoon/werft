@@ -47,13 +47,13 @@ export const PRIMARY_OWNER = () =>
     { reason_code: "primary_owner" },
   );
 
-/** The emergency admin stays a live admin with a password. */
-export const EMERGENCY_ADMIN = () =>
+/** Whoever alone signs in with a password while that is closed keeps doing so. */
+export const EMERGENCY_LOGIN = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
-    "This person is the emergency admin; name another admin first",
+    "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
     undefined,
-    { reason_code: "emergency_admin" },
+    { reason_code: "emergency_login" },
   );
 
 export const ACTOR_INACTIVE = () =>

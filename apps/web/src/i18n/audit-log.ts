@@ -98,6 +98,7 @@ export const auditLogKo = {
   "auditLog.refusal.self_protected": "자기 자신에게는 할 수 없음",
   "auditLog.refusal.last_admin": "마지막 어드민",
   "auditLog.refusal.emergency_admin": "비상 어드민",
+  "auditLog.refusal.emergency_login": "비상 로그인",
   "auditLog.refusal.primary_owner": "프라이머리 오너",
   "auditLog.refusal.scope_not_grantable": "자기에게 없는 권한을 키에 주려 함",
   "auditLog.refusal.access_policy_denied": "접근 규칙이 막음",
@@ -254,6 +255,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.self_protected": "Not possible on yourself",
   "auditLog.refusal.last_admin": "The last admin",
   "auditLog.refusal.emergency_admin": "The emergency admin",
+  "auditLog.refusal.emergency_login": "The emergency login",
   "auditLog.refusal.primary_owner": "The primary owner",
   "auditLog.refusal.scope_not_grantable":
     "The key would get a permission its maker lacks",
@@ -411,6 +413,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.self_protected": "自分自身には実行できない操作",
   "auditLog.refusal.last_admin": "最後の管理者",
   "auditLog.refusal.emergency_admin": "緊急用の管理者",
+  "auditLog.refusal.emergency_login": "緊急ログイン",
   "auditLog.refusal.primary_owner": "プライマリーオーナー",
   "auditLog.refusal.scope_not_grantable":
     "自分にない権限をキーに付与しようとした",

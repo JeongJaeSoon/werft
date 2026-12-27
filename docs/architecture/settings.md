@@ -91,7 +91,6 @@
 | `operator_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `org_admin_key_max_days` | `login_settings` | `installation.settings.manage` | `next_call` | `set_credential_lifetimes` | ○ |
 | `password_login` | `login_settings` | `login_method.manage` | `now` | `set_password_login` | × `this_installation` |
-| `emergency_admin` | `login_settings` | `login_method.manage` | `now` | `set_emergency_admin` | × `people_agents` |
 | `slack_events_address` | `slack_settings` | `installation.settings.manage` | `now` | `update_slack_settings` | × `this_installation` |
 | `pending_request_ttl_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `storage_limit_bytes` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |

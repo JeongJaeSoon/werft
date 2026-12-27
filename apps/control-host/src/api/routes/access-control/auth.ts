@@ -862,12 +862,13 @@ export function registerPublicAuthRoutes(
     context: Context,
     answer: Answer & {
       action: ReauthAction;
+      passwordHash?: string | undefined;
       confirmationId: string;
       timed: boolean;
     },
     session: ResolvedWebSession,
   ) => {
-    const { identity, action, confirmationId, timed } = answer;
+    const { identity, action, passwordHash, confirmationId, timed } = answer;
     const requestId = context.get("requestId");
     const caller = callerOf(session, requestId);
     // Asked again: the power may have gone while they signed in.
@@ -898,6 +899,7 @@ export function registerPublicAuthRoutes(
       who: session,
       caller,
       action,
+      passwordHash,
       proof,
       requestId,
     });
@@ -1208,12 +1210,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         { reason_code: "last_login_method" },
       );
     }
-    if (result.outcome === "emergency_admin") {
+    if (result.outcome === "emergency_login") {
       throw new SessionServiceError(
         "REVISION_CONFLICT",
-        "The emergency admin keeps their password; name another admin first",
+        "While password sign-in is closed, you are the one who can still sign in with a password; open password sign-in first",
         undefined,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       );
     }
     deps.logger?.info("Login method unlinked", {

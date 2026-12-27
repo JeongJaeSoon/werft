@@ -27,8 +27,6 @@ import {
   FieldLabel,
   formatTimestamp,
   Input,
-  NativeSelect,
-  NativeSelectOption,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -36,12 +34,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import {
-  refusalText,
-  useMe,
-  useRole,
-  useWithheldReason,
-} from "../auth/guard.tsx";
+import { refusalText, useRole, useWithheldReason } from "../auth/guard.tsx";
 import {
   API_KEY_APPLY_GRACE_DAYS,
   CREDENTIAL_LIFETIME_DAYS,
@@ -97,35 +90,24 @@ function refusal(
   t: Translate,
   error: ApiError,
   role: string | undefined,
-  closing: boolean,
 ): string {
   const reason = reasonCode(error);
   if (error.code === "REVISION_CONFLICT") {
     if (reason === "no_provider")
       return t("loginProviders.access.reason.noProvider");
-    // Named when the page was read, or the button would have said so.
-    if (reason === "no_emergency_admin")
-      return t("loginProviders.access.reason.lapsed");
-    if (reason === "locks_out_actor")
-      return t(
-        closing
-          ? "loginProviders.access.reason.locksOut"
-          : "loginProviders.access.error.locksOut",
-      );
-    if (reason === "not_eligible")
-      return t("loginProviders.emergency.error.notEligible");
+    if (reason === "no_password")
+      return t("loginProviders.access.reason.unready");
   }
   return refusalText(t, error, "login_method.manage", role);
 }
 
-type Editing = "close" | "open" | "admin" | null;
-/** One change a request, as the server takes them. */
-type Change =
-  | { readonly password_login: "on" | "emergency_only" }
-  | { readonly emergency_admin_user_id: string };
+type Editing = "close" | "open" | null;
+/** The one thing the server lets this page change. */
+type Change = { readonly password_login: "on" | "emergency_only" };
 
 /**
- * Who may sign in with a password, and the emergency admin who always may.
+ * Who may sign in with a password, and whether the primary owner, who
+ * always may, is ready to.
  * What the server would refuse for a reason the page can see is withheld
  * with that reason; the rest it refuses in the dialog.
  */
@@ -134,18 +116,11 @@ export function PasswordLoginSettings() {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
-  const me = useMe();
   const withheld = useWithheldReason("login_method.manage");
   const read = useQuery(loginSettingsQuery(client));
   const [editing, setEditing] = useState<Editing>(null);
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const lockedOutId = useId();
-  const readCount = () =>
-    queryClient.getQueryState(loginSettingsKey(client))?.dataUpdateCount ?? 0;
-  // How many reads had answered when the server last refused.
-  const [refusedAtRead, setRefusedAtRead] = useState(0);
   // Closing and opening are apart: "Open" in the row above, "Close" in the
   // danger zone. The button pressed is withheld or gone once the read
   // answers, so the keyboard goes on to the other one, once: a later read
@@ -167,42 +142,26 @@ export function PasswordLoginSettings() {
     mutationFn: (body) => unwrap(client.PATCH("/v1/login-settings", { body })),
     onSuccess: (answer, body) => {
       setEditing(null);
-      if ("password_login" in body)
-        focusTo.current =
-          body.password_login === "emergency_only" ? "open" : "close";
+      const closed = body.password_login === "emergency_only";
+      focusTo.current = closed ? "open" : "close";
       setOutcome({
         kind: "notice",
-        text: !("password_login" in body)
-          ? t("loginProviders.emergency.done", {
-              name: answer.settings.emergency_admin?.display_name ?? "",
+        text: closed
+          ? t("loginProviders.access.done.closed", {
+              count: answer.sessions_revoked,
             })
-          : body.password_login === "emergency_only"
-            ? t("loginProviders.access.done.closed", {
-                count: answer.sessions_revoked,
-              })
-            : t("loginProviders.access.done.opened"),
+          : t("loginProviders.access.done.opened"),
       });
     },
-    onError: (error, body) => {
-      setRefusedAtRead(readCount());
-      setDialogError(
-        refusal(
-          t,
-          error,
-          role,
-          "password_login" in body && body.password_login === "emergency_only",
-        ),
-      );
-    },
-    // A refusal is often news: a provider went off, another owner was named.
+    onError: (error) => setDialogError(refusal(t, error, role)),
+    // A refusal is often news: a provider went off, a password was removed.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: loginSettingsKey(client) }),
   });
 
-  const open = (next: Editing, button?: HTMLElement) => {
+  const open = (next: Editing) => {
     setDialogError(null);
     if (next !== null) setOutcome(null);
-    if (button) setOpener(button);
     setEditing(next);
   };
 
@@ -213,51 +172,20 @@ export function PasswordLoginSettings() {
       <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
     );
 
-  const { settings, emergency_admin_candidates: candidates } = read.data;
-  const admin = settings.emergency_admin;
+  const { settings } = read.data;
+  const { ready } = settings.emergency_login;
   const closed = settings.password_login === "emergency_only";
-  const actionLabels = [
-    t("loginProviders.access.open"),
-    t("loginProviders.emergency.change"),
-  ];
-  const others = candidates.filter((other) => other.user_id !== admin?.user_id);
   const closeReason =
     settings.enabled_providers === 0
       ? t("loginProviders.access.reason.noProvider")
-      : admin === null
-        ? t("loginProviders.access.reason.noAdmin")
-        : admin.eligible
-          ? undefined
-          : t("loginProviders.access.reason.lapsed");
+      : ready
+        ? undefined
+        : t("loginProviders.access.reason.unready");
   const failure = dialogError ? (
     <Alert variant="red" role="alert">
       <AlertDescription>{dialogError}</AlertDescription>
     </Alert>
   ) : null;
-  // The server's rule: the emergency admin keeps a password; anyone else
-  // closing passwords needs a provider account to come back with.
-  const lockedOutText = t("loginProviders.access.reason.locksOut");
-  // A refusal holds until the read that follows it answers for itself: a
-  // provider account linked, or the caller named, since then lifts it.
-  const refusedLockedOut = dialogError === lockedOutText;
-  // Read so a read that changed nothing still renders anew.
-  void read.dataUpdatedAt;
-  const refusalOutdated = refusedLockedOut && readCount() > refusedAtRead;
-  const lockedOut =
-    (refusedLockedOut && !refusalOutdated) ||
-    (admin?.user_id !== me?.user?.id && !read.data.caller_has_provider_account);
-  const closeNotice = lockedOut ? (
-    <Alert
-      variant="red"
-      id={lockedOutId}
-      role={refusedLockedOut ? "alert" : undefined}
-    >
-      <AlertDescription>{lockedOutText}</AlertDescription>
-    </Alert>
-  ) : refusalOutdated ? null : (
-    failure
-  );
-
   return (
     <div className={SECTIONS}>
       <OutcomeLine outcome={outcome} live />
@@ -278,9 +206,8 @@ export function PasswordLoginSettings() {
                     name={t("loginProviders.access.open.name")}
                     reason={withheld}
                     busy={change.isPending}
-                    alike={actionLabels}
                     buttonRef={openRef}
-                    onClick={(button) => open("open", button)}
+                    onClick={() => open("open")}
                   />
                 ) : null
               }
@@ -288,36 +215,13 @@ export function PasswordLoginSettings() {
             <SettingRow
               title={t("loginProviders.emergency.title")}
               meta={
-                admin ? (
-                  <>
-                    <span title={admin.email}>{admin.display_name}</span>
-                    {admin.eligible ? null : (
-                      <>
-                        {" "}
-                        <Badge variant="amber">
-                          {t("loginProviders.emergency.lapsed")}
-                        </Badge>
-                      </>
-                    )}
-                  </>
+                ready ? (
+                  t("loginProviders.emergency.ready")
                 ) : (
-                  t("loginProviders.emergency.none")
+                  <Badge variant="amber">
+                    {t("loginProviders.emergency.missing")}
+                  </Badge>
                 )
-              }
-              actions={
-                <Action
-                  label={t("loginProviders.emergency.change")}
-                  name={t("loginProviders.emergency.change.name")}
-                  reason={
-                    withheld ??
-                    (others.length === 0
-                      ? t("loginProviders.emergency.reason.noCandidate")
-                      : undefined)
-                  }
-                  busy={change.isPending}
-                  alike={actionLabels}
-                  onClick={(button) => open("admin", button)}
-                />
               }
             />
           </>
@@ -341,22 +245,14 @@ export function PasswordLoginSettings() {
         open={editing === "close"}
         onOpenChange={(next) => open(next ? "close" : null)}
         title={t("loginProviders.access.closeTitle")}
-        consequence={
-          admin?.user_id === me?.user?.id
-            ? t("loginProviders.access.closeConsequence.self")
-            : t("loginProviders.access.closeConsequence.other", {
-                name: admin?.display_name ?? "",
-              })
-        }
+        consequence={t("loginProviders.access.closeConsequence")}
         confirmLabel={t("loginProviders.access.close")}
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={change.isPending}
-        confirmDisabled={lockedOut}
-        confirmDescribedBy={lockedOut ? lockedOutId : undefined}
         onConfirm={() => change.mutate({ password_login: "emergency_only" })}
       >
-        {closeNotice}
+        {failure}
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "open"}
@@ -370,38 +266,6 @@ export function PasswordLoginSettings() {
       >
         {failure}
       </ConfirmDialog>
-      <FormDialog
-        open={editing === "admin"}
-        onOpenChange={(next) => open(next ? "admin" : null)}
-        opener={opener}
-        pending={change.isPending}
-        title={t("loginProviders.emergency.change.name")}
-        description={
-          closed
-            ? `${t("loginProviders.emergency.changeDescription")} ${t("loginProviders.emergency.changeClosed")}`
-            : t("loginProviders.emergency.changeDescription")
-        }
-        error={dialogError}
-        submitLabel={t("settings.save")}
-        pendingLabel={t("settings.saving")}
-        onSubmit={(form) => {
-          setDialogError(null);
-          change.mutate({
-            emergency_admin_user_id: String(form.get("user_id")),
-          });
-        }}
-      >
-        <Field>
-          <FieldLabel>{t("loginProviders.emergency.field")}</FieldLabel>
-          <NativeSelect name="user_id" required>
-            {others.map((other) => (
-              <NativeSelectOption key={other.user_id} value={other.user_id}>
-                {other.display_name} ({other.email})
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      </FormDialog>
     </div>
   );
 }

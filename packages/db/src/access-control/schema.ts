@@ -428,10 +428,11 @@ export const loginSettings = pgTable(
       .notNull()
       .default("on"),
     /**
-     * The one owner who still signs in with a password under
-     * `emergency_only`. Replaced, never cleared, once set.
+     * Who still signs in with a password under `emergency_only`: the primary
+     * owner, or whoever an upgrade found named while they had no password.
+     * While passwords are open it says nothing.
      */
-    emergencyAdminUserId: uuid("emergency_admin_user_id").references(
+    emergencyLoginUserId: uuid("emergency_admin_user_id").references(
       () => users.id,
     ),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -462,7 +463,7 @@ export const loginSettings = pgTable(
     // Passwords cannot be closed to everyone.
     check(
       "login_settings_emergency_admin_check",
-      sql`${table.passwordLogin} = 'on' OR ${table.emergencyAdminUserId} IS NOT NULL`,
+      sql`${table.passwordLogin} = 'on' OR ${table.emergencyLoginUserId} IS NOT NULL`,
     ),
   ],
 );

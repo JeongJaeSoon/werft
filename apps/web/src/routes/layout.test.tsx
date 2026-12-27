@@ -1460,9 +1460,7 @@ describe("focus after a page change", () => {
         providers: [GOOGLE],
       }));
       await screen.findByRole("region", { name: "SSO 로그인" });
-      expect(
-        screen.getByRole("button", { name: "비상 어드민 로그인" }),
-      ).toBeDefined();
+      expect(screen.getByRole("button", { name: "비상 로그인" })).toBeDefined();
       expect(screen.queryByRole("textbox", { name: "이메일" }) === null).toBe(
         true,
       );

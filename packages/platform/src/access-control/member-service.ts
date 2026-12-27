@@ -13,7 +13,7 @@ import type {
 } from "./ports/member-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
-  EMERGENCY_ADMIN,
+  EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
   SessionServiceError,
@@ -26,7 +26,7 @@ const REFUSALS = {
       "LAST_ADMIN",
       "The workspace must keep at least one live admin",
     ),
-  emergency_admin: EMERGENCY_ADMIN,
+  emergency_login: EMERGENCY_LOGIN,
   primary_owner: PRIMARY_OWNER,
   elsewhere: () =>
     new SessionServiceError(

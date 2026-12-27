@@ -313,8 +313,7 @@ function TransferRow({
   });
   const refusal = (error: ApiError) => {
     if (error.code === "FORBIDDEN") return t("workspace.transfer.wrong");
-    if (error.code === "REVISION_CONFLICT")
-      return t("workspace.transfer.notEligible");
+    if (error.code === "REVISION_CONFLICT") return t(transferRefusalKey(error));
     return refusalText(t, error, "workspace.manage", role);
   };
   const error = transfer.error

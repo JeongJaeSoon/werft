@@ -1359,6 +1359,7 @@ const NOTICE_FOR: Record<
   primary_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
+  emergency_login: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",

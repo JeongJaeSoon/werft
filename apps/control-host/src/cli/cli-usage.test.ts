@@ -15,17 +15,20 @@ const USAGE = {
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
        bun run apps/control-host/src/cli/login-recovery.ts reset-password --email <owner's address>
-  status           the providers, whether passwords are open to everyone, and the emergency admin
+  status           the providers, whether passwords are open to everyone, and who signs in with one
+                   while they are closed
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
-  reset-password   prints a one-time token for a live owner (60 minutes). Setting a password with it
-                   (POST /v1/auth/password-reset {"token","password"}) makes that owner the
-                   emergency admin; a token nobody uses changes nothing
+  reset-password   prints a one-time token for a live owner (60 minutes), to set a password with
+                   (POST /v1/auth/password-reset {"token","password"}). While passwords are closed
+                   it is for the primary owner alone, who signs in with one: name them first with
+                   main.ts admin set-primary-owner --email <address>
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout. reset-password's line carries the token: keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
-            3 no such provider, or no live owner with that address`,
+            3 no such provider, or no live owner with that address;
+            4 passwords are closed and that owner is not the primary owner`,
   settings: `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`,
 } as const;
 

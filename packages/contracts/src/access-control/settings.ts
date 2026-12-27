@@ -1,4 +1,3 @@
-import { userIdSchema } from "../shared/index.ts";
 import {
   defineSettingLists,
   defineSettings,
@@ -186,16 +185,6 @@ export const SIGN_IN_SETTINGS = defineSettings({
     store: { table: "login_settings", columns: ["password_login"] },
     // Moved, it could leave nobody able to sign in there.
     move: { file: false, why: "this_installation" },
-  },
-  emergency_admin: {
-    schema: userIdSchema.nullable(),
-    default: null,
-    scope: "installation",
-    change: "login_method.manage",
-    applies: "now",
-    receipt: "set_emergency_admin",
-    store: { table: "login_settings", columns: ["emergency_admin_user_id"] },
-    move: { file: false, why: "people_agents" },
   },
 });
 

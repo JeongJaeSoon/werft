@@ -273,6 +273,13 @@ describe("프라이머리 오너 넘기기", () => {
         }),
       "고른 사람이 이제 활성 어드민이 아닙니다. 넘기지 않았습니다. 다른 어드민을 고르세요.",
     ],
+    [
+      () =>
+        apiError(409, "REVISION_CONFLICT", "nothing to sign in with", false, {
+          reason_code: "no_password",
+        }),
+      "비밀번호 로그인이 꺼져 있는 동안에는 비밀번호가 있는 사람에게만 넘길 수 있습니다. 넘기지 않았습니다.",
+    ],
   ])(
     "[보안] 거절되면 까닭을 말하고 비밀번호 칸을 비운다 (%#)",
     async (answer, text) => {

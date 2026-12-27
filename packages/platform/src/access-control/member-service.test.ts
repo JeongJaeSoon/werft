@@ -167,7 +167,7 @@ describe("member access", () => {
       "elsewhere",
       "self_protected",
       "last_admin",
-      "emergency_admin",
+      "emergency_login",
     ];
     expect(
       Object.fromEntries(outcomes.map((o) => [o, accessRefusal(o)])),
@@ -180,7 +180,7 @@ describe("member access", () => {
       elsewhere: "role",
       self_protected: "self_protected",
       last_admin: "last_admin",
-      emergency_admin: "emergency_admin",
+      emergency_login: "emergency_login",
     });
   });
 
@@ -247,15 +247,15 @@ describe("member access", () => {
     }
   });
 
-  test("the emergency admin is turned off in neither scope: a conflict that names why", async () => {
-    const { service } = serviceAnswering({ outcome: "emergency_admin" });
+  test("whoever alone signs in with a password is turned off in neither scope: a conflict that names why", async () => {
+    const { service } = serviceAnswering({ outcome: "emergency_login" });
     for (const attempt of [
       () => service.disableMember(asAdmin(), MEMBER),
       () => service.disableUser(asAdmin(), MEMBER),
     ]) {
       await expect(attempt()).rejects.toMatchObject({
         code: "REVISION_CONFLICT",
-        details: { reason_code: "emergency_admin" },
+        details: { reason_code: "emergency_login" },
       });
     }
   });
@@ -308,12 +308,12 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     ],
     [
       "access",
-      { outcome: "emergency_admin" },
+      { outcome: "emergency_login" },
       error(
         "REVISION_CONFLICT",
-        "This person is the emergency admin; name another admin first",
+        "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
         409,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       ),
     ],
     [

@@ -167,7 +167,7 @@ describe("invite service", () => {
         "actor_inactive",
         "self_protected",
         "last_admin",
-        "emergency_admin",
+        "emergency_login",
       ]),
     ).toEqual({
       changed: null,
@@ -178,7 +178,7 @@ describe("invite service", () => {
       actor_inactive: "role",
       self_protected: "self_protected",
       last_admin: "last_admin",
-      emergency_admin: "emergency_admin",
+      emergency_login: "emergency_login",
     });
   });
 
@@ -226,13 +226,13 @@ describe("invite service", () => {
     await expect(
       EVERY_ENTRY.changeMemberRole(
         service({
-          changeMemberRole: async () => ({ outcome: "emergency_admin" }),
+          changeMemberRole: async () => ({ outcome: "emergency_login" }),
         }),
         admin,
       ),
     ).rejects.toMatchObject({
       code: "REVISION_CONFLICT",
-      details: { reason_code: "emergency_admin" },
+      details: { reason_code: "emergency_login" },
     });
     await expect(
       EVERY_ENTRY.changeMemberRole(
@@ -379,12 +379,12 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     ],
     [
       "role",
-      { outcome: "emergency_admin" },
+      { outcome: "emergency_login" },
       error(
         "REVISION_CONFLICT",
-        "This person is the emergency admin; name another admin first",
+        "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
         409,
-        { reason_code: "emergency_admin" },
+        { reason_code: "emergency_login" },
       ),
     ],
     ["role", { outcome: "actor_inactive" }, NOT_A_MANAGER],
