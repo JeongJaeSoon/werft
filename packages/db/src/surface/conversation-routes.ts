@@ -229,8 +229,9 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
 
 const LOCK_NOT_AVAILABLE = "55P03";
 
-/** What a thread is told of work in a code channel its words did not go to. */
+/** What another thread is told of work that goes on in a code channel. */
 const CODE_CHANNEL_LINES: readonly SlackNoticeMessage[] = [
+  "codeChannelRouted",
   "codeChannelInputHeld",
   "codeChannelWokenHeld",
 ];

@@ -576,6 +576,24 @@ describe.each(Object.keys(STOPS) as (keyof typeof STOPS)[])(
   },
 );
 
+test("[보안] the line that work goes on in a code channel ends with a stop there", async () => {
+  const lineOf = async (stopped: boolean) => {
+    const work = await movedWork("public_channel");
+    const step = await (WAYS["a mention in another thread"] as Way).asks(
+      work,
+      "public_channel",
+    );
+    await NOBODY_ELSE();
+    await step();
+    if (stopped) await STOPS["code channel"].stop();
+    const texts = (await c.pass()).map(({ text }) => text);
+    return texts.includes(WORDS.codeChannelRouted);
+  };
+  expect(await lineOf(false)).toBe(true);
+  await c.close();
+  expect(await lineOf(true)).toBe(false);
+});
+
 test("[보안] a stop of another channel leaves the line on work of a code channel to go", async () => {
   const work = await movedWork("public_channel");
   const step = await (WAYS["a wait that is over"] as Way).asks(
