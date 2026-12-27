@@ -828,6 +828,23 @@ export function createFakeSlackConfigApi(options?: {
     }
   };
 
+  /** Slack takes no menu items from an app without interactivity. */
+  const checkManifest = (
+    method: string,
+    manifest: {
+      features?: { shortcuts?: unknown[] };
+      settings?: { interactivity?: { is_enabled?: boolean } };
+    },
+  ) => {
+    const { features, settings } = manifest;
+    if (!features?.shortcuts?.length || settings?.interactivity?.is_enabled)
+      return;
+    throw new SlackApiError(method, "invalid_manifest", true, {
+      httpStatus: 200,
+      details: ["/features/shortcuts: Shortcuts requires interactivity"],
+    });
+  };
+
   const api: SlackConfigApi & SlackInstallApi = {
     async rotateConfigToken(refreshToken) {
       state.calls.push({ method: "tooling.tokens.rotate" });
@@ -861,6 +878,7 @@ export function createFakeSlackConfigApi(options?: {
         state.next.create = undefined;
         return behaviour();
       }
+      checkManifest("apps.manifest.create", manifest);
       appCounter += 1;
       const appId = `${appIdPrefix}${appCounter}`;
       const clientId = `1000.${appCounter}`;
@@ -884,6 +902,7 @@ export function createFakeSlackConfigApi(options?: {
       if (!app) {
         throw new SlackApiError("apps.manifest.update", "app_not_found", true);
       }
+      checkManifest("apps.manifest.update", manifest);
       app.manifest = manifest;
       return { permissionsUpdated: state.permissionsUpdated };
     },

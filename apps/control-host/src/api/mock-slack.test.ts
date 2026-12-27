@@ -82,6 +82,33 @@ describe("fake Slack Web API", () => {
     ).toEqual({ ok: false, error: "invalid_auth" });
   });
 
+  test("a manifest with menu items and no interactivity is refused with Slack's reasons, on create and on update", async () => {
+    const rotated = await post(`${slack.url}/tooling.tokens.rotate`, {
+      refresh_token: slack.issueConfigToken(),
+    });
+    const send = (method: string, params: Record<string, string>) =>
+      post(`${slack.url}/${method}`, params, String(rotated.token));
+    const refused = JSON.stringify({ features: { shortcuts: [{}] } });
+    const invalid = {
+      ok: false,
+      error: "invalid_manifest",
+      errors: [
+        "Shortcuts requires interactivity",
+        "Shortcuts requires Socket Mode enabled",
+      ].map((message) => ({ message, pointer: "/features/shortcuts" })),
+    };
+    expect(await send("apps.manifest.create", { manifest: refused })).toEqual(
+      invalid,
+    );
+    const made = await send("apps.manifest.create", { manifest: "{}" });
+    expect(
+      await send("apps.manifest.update", {
+        app_id: String(made.app_id),
+        manifest: refused,
+      }),
+    ).toEqual(invalid);
+  });
+
   test("channels seeded over HTTP page through conversations.list as the bot sees them", async () => {
     const bot = `xoxb-${crypto.randomUUID()}`;
     slack.apps.set("A0CHANNELS", {
