@@ -6,6 +6,7 @@ import {
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
+  SLACK_CHANNEL_THREAD_TS,
   type TurnStatus,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
@@ -567,6 +568,11 @@ function stage(
     appendedFound: [] as unknown[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
+    /** What the people of a code channel are judged now, and each link asked of. */
+    codeChannel: "yes" as "yes" | "no" | "unknown" | null,
+    judged: [] as string[],
+    /** Each line of a run kept from its thread's work: [where, another to come]. */
+    heldLines: [] as [string, boolean][],
     /** The lines of a routine that paused itself, once per run that did it. */
     pausedLines: [] as string[],
     /** The reason of each run handed to the pause line, in order. */
@@ -803,6 +809,15 @@ function stage(
     serverDown: async ({ run }, _place, ts) => {
       const line = `${run.id} under ${ts}`;
       if (!world.downLines.includes(line)) world.downLines.push(line);
+    },
+    codeChannels: {
+      ofLink: async (linkId) => {
+        world.judged.push(linkId);
+        return world.codeChannel;
+      },
+    },
+    codeChannelHeld: async ({ run }, _place, ts, again) => {
+      world.heldLines.push([`${run.id} under ${ts}`, again]);
     },
     closeNotice: async (runId, outcome) => {
       if (world.closeFails) throw new Error("slack is down");
@@ -2314,6 +2329,75 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.opened).toEqual([]);
     expect(world.reserved).toEqual([]);
     expect(world.links.length).toBe(1);
+  });
+
+  describe("the thread's work moved to a code channel", () => {
+    const moved = (options: Parameters<typeof stage>[0] = {}) => {
+      const s = inThread(options);
+      const sessionId = held(s.world);
+      Object.assign(s.world.links[0] as SessionLinkRecord, {
+        channelId: "C0CODE",
+        threadId: SLACK_CHANNEL_THREAD_TS,
+      });
+      return { ...s, sessionId };
+    };
+
+    test("the run goes to it with no one from outside there", async () => {
+      const { world, pass, sessionId } = moved();
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+      expect(world.appended.map(([id]) => id)).toEqual([sessionId]);
+      expect(world.judged).toEqual([world.links[0]?.id ?? ""]);
+      expect(world.heldLines).toEqual([]);
+    });
+
+    test.each([["no"], ["unknown"], [null]] as const)(
+      "judged %p the run fails with one line in the thread, the routine stays on, and its next time asks anew",
+      async (codeChannel) => {
+        const { world, pass, sessionId } = moved();
+        world.codeChannel = codeChannel;
+        expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+        expect(await pass()).toEqual(NOTHING);
+        const [run] = world.runs;
+        expect(world.appended).toEqual([]);
+        expect(run).toMatchObject({ state: "failed", reason: "failed" });
+        expect(world.tries).toMatchObject([
+          { effect: "refused", queued: false },
+        ]);
+        expect(world.heldLines).toEqual([[`${run?.id} under ${THREAD}`, true]]);
+        expect(world.routine).toMatchObject({
+          state: "on",
+          consecutiveMisses: 1,
+        });
+
+        world.codeChannel = "yes";
+        world.nowMs = DUE + DAY;
+        expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+        expect(world.appended.map(([id]) => id)).toEqual([sessionId]);
+        expect(world.routine.consecutiveMisses).toBe(1);
+      },
+    );
+
+    test("the third miss in a row stops the routine as any does, and its line promises no other time", async () => {
+      const { world, pass } = moved({ routine: { consecutiveMisses: 2 } });
+      world.codeChannel = "no";
+      await pass();
+      expect(world.routine.state).toBe("paused");
+      expect(world.heldLines.map(([, again]) => again)).toEqual([false]);
+      expect(world.pausedLines).toHaveLength(1);
+    });
+
+    test("a routine with no time left promises no other", async () => {
+      const { world, deps, pass } = moved();
+      world.codeChannel = "no";
+      const { claim } = deps.store;
+      deps.store.claim = async (decide, only) => {
+        const claimed = await claim(decide, only);
+        world.routine.nextRunAt = null;
+        return claimed;
+      };
+      await pass();
+      expect(world.heldLines.map(([, again]) => again)).toEqual([false]);
+    });
   });
 
   test("behind a person's turn in the routine's thread the run's try waits, and once a task that turn opened holds the thread the run hands its input to it", async () => {

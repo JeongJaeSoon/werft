@@ -253,7 +253,7 @@ const post = (worker: TestWorker, text: string) =>
 const approve = (worker: TestWorker, text: string) =>
   client.query(
     `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
-     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text, 'input', jsonb_build_object('text', $6::text)), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
      FROM turns WHERE session_id = $1 AND status = 'running'`,
     [
       worker.scope.session_id,
@@ -270,6 +270,7 @@ const approve = (worker: TestWorker, text: string) =>
         },
         surface: { kind: "web" },
       }),
+      text,
     ],
   );
 
