@@ -53,8 +53,11 @@ const listOf = (at: number | string, packages: number) =>
 /** One pass over what the image holds and what is published. */
 async function pass(options: {
   bundled?: Uint8Array;
-  published: () => Uint8Array;
+  published?: () => Uint8Array;
+  /** Where it is really fetched from, without `published`. */
+  url?: string;
 }) {
+  const { published, url = "https://lists.example.invalid/list.gz" } = options;
   const { logger, records } = recordingLogger();
   const bundled = join(folder, crypto.randomUUID());
   if (options.bundled !== undefined) await Bun.write(bundled, options.bundled);
@@ -62,12 +65,14 @@ async function pass(options: {
   const polling = startPackageAdvisories({
     db,
     logger,
-    url: "https://lists.example.invalid/list.gz",
+    url,
     bundled,
-    fetchList: async () => {
-      fetched += 1;
-      return options.published();
-    },
+    ...(published && {
+      fetchList: async () => {
+        fetched += 1;
+        return published();
+      },
+    }),
     lookMs: 60_000,
   });
   await polling.stop();
@@ -130,6 +135,30 @@ test.each([
     expect(second).toEqual({ fetched: 1, at: DAY(2), warnings: 0 });
   },
 );
+
+test("a published file past the size a list can have is read no further", async () => {
+  let sent = 0;
+  const server = Bun.serve({
+    port: 0,
+    fetch: () =>
+      new Response(
+        new ReadableStream({
+          pull(stream) {
+            sent += 1;
+            stream.enqueue(new Uint8Array(1024 * 1024));
+          },
+        }),
+      ),
+  });
+  try {
+    expect(
+      await pass({ bundled: listOf(2, 20), url: server.url.href }),
+    ).toEqual({ fetched: 0, at: DAY(2), warnings: 1 });
+    expect(sent).toBeLessThan(200);
+  } finally {
+    await server.stop(true);
+  }
+}, 20_000);
 
 test("the list in use published again is no failure", async () => {
   const list = listOf(2, 20);

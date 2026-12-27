@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { packageHashes } from "@werft-ai/system/package-advisories";
-import type { Release } from "./judge.ts";
+import type { LockfileMiss, Release } from "./judge.ts";
 
 /**
  * The packages route's wait on new releases: a version younger than the
@@ -313,6 +313,19 @@ export function maliciousReply(
     `${what} is known to be malicious (${advisory.id}) and is not installed here. ${next}`,
     registry,
   );
+}
+
+const LOCKFILE_MISSES: Readonly<Record<LockfileMiss, string>> = {
+  no_hash: "names it without a hash",
+  other_hash: "names it with a different hash",
+  not_compared: "names it with a hash that could not be compared",
+};
+
+/** Why a version a lockfile holds still waits, to go in its refusal. */
+export function lockfileNote(miss: LockfileMiss | undefined): string {
+  return miss === undefined
+    ? ""
+    : `; the default branch's lockfile ${LOCKFILE_MISSES[miss]}, so it waits as any new release does`;
 }
 
 /** The refusal a download of a young release gets. */

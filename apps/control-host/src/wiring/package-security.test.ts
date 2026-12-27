@@ -147,6 +147,7 @@ function asked() {
                   { sha: "head", message: "Update", byPeople: true },
                 ],
                 pullRequestsOfCommit: async () => [],
+                commitsOfPullRequest: async () => [],
                 mergedByPerson: async () => false,
               },
             };

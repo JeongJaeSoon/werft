@@ -53,6 +53,13 @@ export interface GitHubHistoryReads {
   /** Needs `pull_requests: read`. */
   pullRequestsOfCommit(commitSha: string): Promise<GitHubCommitPullRequest[]>;
   /**
+   * What a pull request brought in, as it was before a squash. Null for more
+   * than GitHub lists. Needs `pull_requests: read`.
+   */
+  commitsOfPullRequest(
+    pullRequest: number,
+  ): Promise<GitHubHistoryCommit[] | null>;
+  /**
    * Whether a person merged it themselves: no bot did, and no auto-merge
    * was left on. Needs `pull_requests: read`.
    */

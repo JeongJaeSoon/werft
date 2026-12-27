@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   type AdvisoryLine,
   type PackageEcosystem,
+  packageNameKey,
   packageVersionKey,
   readAdvisoryList,
   writeAdvisoryList,
@@ -33,7 +34,7 @@ const malicious = (
   ...versions: string[]
 ): AdvisoryLine => ({
   ecosystem,
-  name,
+  name: packageNameKey(ecosystem, name),
   id: `MAL-${name}`,
   kind: "malicious",
   versions: versions.map((version) => packageVersionKey(ecosystem, version)),
@@ -311,7 +312,7 @@ describe("a version known to be malicious, with no wait set", () => {
           token: TOKEN,
           attemptId: "att",
           registry,
-          package: name,
+          package: packageNameKey(ecosystem, name),
           version: expect.stringMatching(/^v?1\.0\.0$/),
           early: undefined,
         },
@@ -364,6 +365,108 @@ describe("a version known to be malicious, with no wait set", () => {
     expect(await get("/go/example.com/m/@v/main.info")).toMatchObject({
       status: 403,
       text: expect.stringContaining("v1.1.0 is known to be malicious"),
+    });
+  });
+
+  test("Go: a module is one under any case of its name, judged and recorded", async () => {
+    const path = (module: string, file: string) => `/go/${module}/@v/${file}`;
+    const young = JSON.stringify({
+      Version: "v1.0.1",
+      Time: TWO_DAYS?.toISOString(),
+    });
+    const { get, installed } = route(
+      Object.fromEntries(
+        ["example.com/m", "example.com/!m"].flatMap((module) => [
+          [path(module, "v1.0.1.info"), { body: young }],
+          [path(module, "v1.0.1.zip"), FILE],
+        ]),
+      ),
+      {
+        days: 7,
+        advisories: [
+          fix("Go", "example.com/m", "1.0.1"),
+          malicious("Go", "example.com/m", "1.1.0"),
+        ],
+      },
+    );
+    for (const module of ["example.com/m", "example.com/!m"]) {
+      expect((await get(path(module, "v1.1.0.zip"))).text).toContain(
+        "known to be malicious",
+      );
+      expect((await get(path(module, "v1.0.1.zip"))).status).toBe(200);
+    }
+    expect(installed).toMatchObject(
+      Array(2).fill({ package: "example.com/m", early: "fix" }),
+    );
+  });
+
+  test("Go: a path that is under no host's name is not read", async () => {
+    const at = "/go/some/example.com/m/@v/v1.0.0.zip";
+    const { get, seen } = route({ [at]: FILE });
+    expect((await get(at)).status).toBe(403);
+    expect(seen()).toEqual([]);
+  });
+
+  describe("RubyGems: a file whose name can be read in several ways", () => {
+    const info = (...lines: string[]) => ({
+      body: `---\n${lines.map((line) => `${line} |checksum:aa\n`).join("")}`,
+    });
+    const files = {
+      "/rubygems/info/demo": info("1.0.0", "1.0.0-arm64-darwin-20"),
+      "/rubygems/info/demo-2": info("1.2.0", "1.3.0.pre1"),
+      "/rubygems/info/demo-2-next-3": info("1.0.3"),
+      "/rubygems/info/twice": info("1-2"),
+      "/rubygems/info/twice-1": info("2"),
+      ...Object.fromEntries(
+        [
+          "demo-1.0.0-arm64-darwin-20",
+          "demo-2-1.2.0",
+          "demo-2-1.3.0.pre1",
+          "demo-2-next-3-1.0.3",
+          "demo-2-9.9.9",
+          "twice-1-2",
+        ].map((file) => [`/rubygems/gems/${file}.gem`, FILE]),
+      ),
+    };
+    const gem = (file: string) => `/rubygems/gems/${file}.gem`;
+
+    test("is the gem whose index lists it", async () => {
+      const { get, installed } = route(files, {
+        // The name a wrong reading gives is not the file's.
+        advisories: [malicious("RubyGems", "demo", "2")],
+      });
+      for (const [file, name, version] of [
+        ["demo-1.0.0-arm64-darwin-20", "demo", "1.0.0-arm64-darwin-20"],
+        ["demo-2-1.2.0", "demo-2", "1.2.0"],
+        ["demo-2-1.3.0.pre1", "demo-2", "1.3.0.pre1"],
+        ["demo-2-next-3-1.0.3", "demo-2-next-3", "1.0.3"],
+      ] as const) {
+        expect((await get(gem(file))).status).toBe(200);
+        expect(installed.pop()).toMatchObject({ package: name, version });
+      }
+    });
+
+    test("is refused when that gem is malicious", async () => {
+      const { get, held, installed } = route(files, {
+        advisories: [malicious("RubyGems", "demo-2-next-3", "*")],
+      });
+      expect(await get(gem("demo-2-next-3-1.0.3"))).toMatchObject({
+        status: 403,
+        text: expect.stringContaining("demo-2-next-3@1.0.3 is known"),
+      });
+      expect(held).toMatchObject([
+        { package: "demo-2-next-3", version: "1.0.3" },
+      ]);
+      expect(installed).toEqual([]);
+    });
+
+    test("is not given when no gem lists it, or two do", async () => {
+      const { get, installed } = route(files);
+      for (const file of ["demo-2-9.9.9", "twice-1-2"]) {
+        expect((await get(gem(file))).status).toBe(502);
+      }
+      expect((await get(gem("demo-2-8.8.8"))).status).toBe(404);
+      expect(installed).toEqual([]);
     });
   });
 
@@ -455,13 +558,82 @@ describe("a young version", () => {
     expect(installed).toMatchObject([{ version: "1.0.1", early: "lockfile" }]);
   });
 
-  test("whose hash is not the lockfile's waits", async () => {
+  test.each([
+    ["a different hash", [hashOf("c")]],
+    ["no hash", []],
+    ["a hash that cannot be compared", ["sha256:aa"]],
+  ])("that the lockfile gives %s waits, and is told why", async (_, hashes) => {
     const { get } = route(files, {
       days: 7,
-      defaultBranch: [["npm", "demo", "1.0.1", [hashOf("c")]]],
+      defaultBranch: [["npm", "demo", "1.0.1", hashes]],
     });
     expect(versionsOf((await get("/npm/demo")).text)).toEqual(["1.0.0"]);
-    expect((await get("/npm/demo/-/demo-1.0.1.tgz")).status).toBe(403);
+    const why =
+      hashes.length === 0
+        ? "without a hash"
+        : hashes[0] === "sha256:aa"
+          ? "with a hash that could not be compared"
+          : "with a different hash";
+    expect(await get("/npm/demo/-/demo-1.0.1.tgz")).toMatchObject({
+      status: 403,
+      text: expect.stringContaining(
+        `; the default branch's lockfile names it ${why}, so it waits as any new release does`,
+      ),
+    });
+    expect((await get("/npm/demo/-/demo-1.0.2.tgz")).text).not.toContain(
+      "lockfile",
+    );
+  });
+
+  describe("Go, whose hashes the checksum database tells", () => {
+    const h1 = (byte: string) => Buffer.from(byte.repeat(32));
+    const module = {
+      "/go/example.com/!m/@v/v1.0.1.info": {
+        body: JSON.stringify({
+          Version: "v1.0.1",
+          Time: TWO_DAYS?.toISOString(),
+        }),
+      },
+      "/go/example.com/!m/@v/v1.0.1.zip": FILE,
+    };
+    const sums = {
+      "/gosum/lookup/example.com/!m@v1.0.1": {
+        body: `7\nexample.com/M v1.0.1 h1:${h1("a").toString("base64")}\nexample.com/M v1.0.1/go.mod h1:${h1("b").toString("base64")}\n\ngo.sum database tree\n`,
+      },
+    };
+    const zip = "/go/example.com/!m/@v/v1.0.1.zip";
+    const ask = (hashes: string[], files = { ...module, ...sums }) =>
+      route(files, {
+        days: 7,
+        defaultBranch: [["Go", "example.com/M", "v1.0.1", hashes]],
+      });
+
+    test("is given when go.sum's is the same", async () => {
+      const { get, installed } = ask([`h1:${h1("a").toString("hex")}`]);
+      expect((await get(zip)).status).toBe(200);
+      expect(installed).toMatchObject([{ early: "lockfile" }]);
+    });
+
+    test("waits when it is another, the go.mod's, or cannot be read", async () => {
+      for (const [{ get }, why] of [
+        [ask([`h1:${h1("b").toString("hex")}`]), "a different hash"],
+        [
+          ask([`h1:${h1("a").toString("hex")}`], module as never),
+          "could not be compared",
+        ],
+      ] as const) {
+        expect(await get(zip)).toMatchObject({
+          status: 403,
+          text: expect.stringContaining(why),
+        });
+      }
+    });
+
+    test("is not looked up for a version no lockfile holds", async () => {
+      const { get, seen } = route({ ...module, ...sums }, { days: 7 });
+      expect((await get(zip)).status).toBe(403);
+      expect(seen().filter((path) => path.startsWith("/gosum"))).toEqual([]);
+    });
   });
 
   test("waits when the server tells nothing of the default branch", async () => {

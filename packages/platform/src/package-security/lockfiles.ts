@@ -10,7 +10,10 @@ export type LockedVersion = {
   ecosystem: PackageEcosystem;
   name: string;
   version: string;
-  /** As `packageHashes` spells them. Empty: the lockfile has none. */
+  /**
+   * As `packageHashes` spells them. Empty: the lockfile has none, and the
+   * version waits, but its refusal can say why.
+   */
   hashes: string[];
 };
 
@@ -150,26 +153,24 @@ const gemfileLock: Reader = (text) => {
   });
 };
 
-const goMod: Reader = (text) =>
-  [
-    ...text
-      .replaceAll(/^exclude\s*\([^)]*\)/gm, "")
-      .matchAll(
-        /^\s*(?:require\s+)?([\w.~-]+\.[\w.~-]+(?:\/[\w.~-]+)*) (v\d\S*)(?:\s*\/\/.*)?$/gm,
-      ),
-  ].map(([, name = "", version = ""]) => locked("Go", name, version));
+// A version of which only the go.mod was read has no line of its own.
+const goSum: Reader = (text) =>
+  [...text.matchAll(/^(\S+) (v[^\s/]+) (h1:\S+)$/gm)].map(
+    ([, name = "", version = "", hash = ""]) =>
+      locked("Go", name, version, hash),
+  );
 
 const PYPI = /^https:\/\/pypi\.org\/simple\/?$/;
 
 const requirements: Reader = (text) => {
   const lines = text.replaceAll(/\\\r?\n/g, " ").split(/\r?\n/);
-  const elsewhere = lines.some((line) => {
-    const [, at = null] =
-      /^\s*(?:-i|-f|--index-url|--extra-index-url|--find-links)[\s=]+(\S+)/.exec(
-        line,
-      ) ?? [];
-    return at !== null && !PYPI.test(at);
-  });
+  const elsewhere = lines.some((line) =>
+    [
+      ...line.matchAll(
+        /(?<!\S)(?:-[if]\s*|--(?:index-url|extra-index-url|find-links)[\s=]+)(\S+)/g,
+      ),
+    ].some(([, at = ""]) => !PYPI.test(at.replace(/^(["'])(.*)\1$/, "$2"))),
+  );
   if (elsewhere) return [];
   return lines.flatMap((line) => {
     const [, name = "", version = ""] =
@@ -207,7 +208,7 @@ const READERS: Readonly<Record<string, Reader>> = {
   "yarn.lock": yarnLock,
   "bun.lock": bunLock,
   "Gemfile.lock": gemfileLock,
-  "go.mod": goMod,
+  "go.sum": goSum,
   "Cargo.lock": cargoLock,
   "uv.lock": uvLock,
 };
@@ -234,11 +235,7 @@ export function versionsInLockfile(
   return readerOf(path)?.(text) ?? [];
 }
 
-/**
- * One entry a version, with the hashes of every lockfile that has it. A
- * lockfile without hashes takes any file of the version, so then there are
- * none.
- */
+/** One entry a version, with the hashes of every lockfile that has it. */
 export function mergeLockedVersions(
   versions: readonly LockedVersion[],
 ): LockedVersion[] {
@@ -253,8 +250,6 @@ export function mergeLockedVersions(
     const known = merged.get(key);
     if (known === undefined) {
       merged.set(key, one);
-    } else if (hashes.length === 0 || known.hashes.length === 0) {
-      known.hashes = [];
     } else {
       known.hashes = [...new Set([...known.hashes, ...hashes])];
     }

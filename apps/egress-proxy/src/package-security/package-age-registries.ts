@@ -31,6 +31,13 @@ export type AgedRead =
   | { registry: "npm"; kind: "manifest"; name: string }
   | GoRead;
 
+/** A gem's file whose name can be cut into name and version in several ways. */
+export type GemRead = {
+  registry: "rubygems";
+  kind: "gem";
+  readings: readonly Extract<AgedRead, { kind: "download" }>[];
+};
+
 export type GoRead = {
   registry: "go";
   kind: "listing" | "download" | "dated";
@@ -54,7 +61,10 @@ export const AGED_REGISTRIES: ReadonlySet<string> = new Set([
   "maven",
 ]);
 
-export function agedReadOf(registry: string, raw: string): AgedRead | null {
+export function agedReadOf(
+  registry: string,
+  raw: string,
+): AgedRead | GemRead | null {
   const path = packagePathOf(raw);
   if (path === null) return null;
   if (registry === "npm") {
@@ -230,24 +240,32 @@ const GEM = String.raw`[A-Za-z0-9][A-Za-z0-9._-]*`;
 const INFO_PATH = new RegExp(`^/info/(${GEM})$`);
 const GEM_PATH = new RegExp(`^/(?:gems|downloads)/(${GEM})\\.gem$`);
 
-function rubygemsReadOf(path: string): AgedRead | null {
+const GEM_VERSION = /^\d+(?:\.[0-9a-z]+)*(?:-[0-9a-z][\w.-]*)?$/i;
+/** Each reading is looked up, and no gem's name comes near this many. */
+const MAX_GEM_READINGS = 8;
+
+function rubygemsReadOf(path: string): AgedRead | GemRead | null {
   const info = INFO_PATH.exec(path);
   if (info !== null) {
     return { registry: "rubygems", kind: "listing", name: info[1] ?? "" };
   }
   const file = GEM_PATH.exec(path)?.[1];
   if (file === undefined) return null;
-  // `<name>-<version>[-<platform>]`: a name may hold `-3d` or `-2` of its own,
-  // so the version is the first whole one with a platform or nothing after it.
+  // `<name>-<version>[-<platform>]`: a name and a platform may hold `-2` of
+  // their own, and then only the registry tells where the version starts.
   // The compact index keys a line by the same `<version>[-<platform>]`.
-  const at = file.search(/-\d+(?:\.[0-9a-z]+)*(?:-[a-z]|$)/i);
-  if (at <= 0) return null;
-  return {
-    registry: "rubygems",
-    kind: "download",
-    name: file.slice(0, at),
-    version: file.slice(at + 1),
-  };
+  const readings = [...file.matchAll(/-(?=\d)/g)]
+    .map(({ index }) => ({
+      registry: "rubygems" as const,
+      kind: "download" as const,
+      name: file.slice(0, index),
+      version: file.slice(index + 1),
+    }))
+    .filter(({ version }) => GEM_VERSION.test(version));
+  if (readings.length > MAX_GEM_READINGS) return null;
+  return readings.length > 1
+    ? { registry: "rubygems", kind: "gem", readings }
+    : (readings[0] ?? null);
 }
 
 /**
@@ -305,6 +323,9 @@ function goReadOf(path: string): GoRead | null {
   if (match === null) return null;
   const [, module = "", latest, list, version, ext] = match;
   const name = goDecode(module);
+  // A module is under a host's name; the mirror has paths of its own that
+  // are not, and answer with a module's files.
+  if (!/^[^/]*\./.test(name)) return null;
   const base = `/${module}/@v/`;
   if (latest !== undefined) {
     return { registry: "go", kind: "dated", name, version: null, base };
@@ -337,6 +358,22 @@ export function goInfoOf(
   } catch {
     return null;
   }
+}
+
+/** Where the checksum database tells a version's hashes, as go.sum has them. */
+export function goSumPath(name: string, version: string): string {
+  return `/lookup/${goEncode(name)}@${goEncode(version)}`;
+}
+
+/** The hashes of a version's files in that answer; null when it has none. */
+export function goSumOf(
+  text: string,
+  name: string,
+  version: string,
+): string[] | null {
+  const start = `${name} ${version} `;
+  const line = text.split("\n").find((one) => one.startsWith(start));
+  return line === undefined ? null : packageHashes(line.slice(start.length));
 }
 
 /**

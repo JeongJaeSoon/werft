@@ -147,9 +147,9 @@ describe("the default branch's versions", () => {
     let now = 0;
     const read = createDefaultBranchReader({ ...options, now: () => now });
     const has = async (attempt: string) =>
-      (await read("tok", attempt))?.has("npm", "a", "1.0.0", []);
-    expect(await has("att-1")).toBeUndefined();
-    expect(await has("att-1")).toBeUndefined();
+      (await read("tok", attempt))?.hashesOf("npm", "a", "1.0.0") != null;
+    expect(await has("att-1")).toBe(false);
+    expect(await has("att-1")).toBe(false);
     expect(seen).toHaveLength(1);
     status = 200;
     now = 60_001;

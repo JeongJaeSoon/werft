@@ -175,7 +175,7 @@ export const ko = {
   "limits.packageAge.hint":
     "npm, PyPI, RubyGems, Go, crates.io, Maven Central의 새 버전은 이 기간이 지나야 내려받습니다.",
   "limits.packageAge.detail":
-    "기간이 안 된 버전은 받기가 거절됩니다. 심각·높음 취약점을 고친 버전과, 기본 브랜치의 잠금 파일에 이미 있는 버전은 기다리지 않습니다. GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 악성으로 알려진 버전은 0이어도 거절합니다. 저장하면 10초 안에 적용됩니다.",
+    "기간이 안 된 버전은 받기가 거절됩니다. 심각·높음 취약점을 고친 버전은 기다리지 않습니다. 기본 브랜치의 잠금 파일에 적힌 버전은 해시가 맞을 때 기다리지 않습니다. GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 0이면 기다리지 않습니다. 악성으로 알려진 버전은 0이어도 거절합니다. 저장하면 10초 안에 적용됩니다.",
   "limits.packageAge.refused":
     "공개 저장소의 패키지 받기를 거절합니다. 코드 저장소 받기는 계속합니다.",
   "limits.checkpointDryRun.title": "저장본 정리: 삭제하지 않고 세어만 보기",
@@ -412,7 +412,7 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.packageAge.hint":
     "A new npm, PyPI, RubyGems, Go, crates.io or Maven Central version can be downloaded only after this long.",
   "limits.packageAge.detail":
-    "A younger version is refused for download. A version that fixes a critical or high vulnerability, or one already in a lockfile on the default branch, does not wait. Does not apply to downloads from anywhere else, such as GitHub. 0 holds none back. Versions known to be malicious are refused even at 0. A save applies within 10 seconds.",
+    "A younger version is refused for download. A version that fixes a critical or high vulnerability does not wait, nor does one in a lockfile on the default branch when its hash matches. Does not apply to downloads from anywhere else, such as GitHub. 0 holds none back. Versions known to be malicious are refused even at 0. A save applies within 10 seconds.",
   "limits.packageAge.refused":
     "public registry packages are refused; repository downloads go on.",
   "limits.checkpointDryRun.title": "Saved copy cleanup: count without deleting",
@@ -653,7 +653,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.packageAge.hint":
     "npm、PyPI、RubyGems、Go、crates.io、Maven Central の新しい版は、この期間が過ぎてからダウンロードできます。",
   "limits.packageAge.detail":
-    "期間に満たない版は取得を拒否されます。重大・高の脆弱性を直した版と、既定ブランチのロックファイルにすでにある版は待ちません。GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。悪性と知られている版は 0 でも拒否します。保存すると 10 秒以内に適用されます。",
+    "期間に満たない版は取得を拒否されます。重大・高の脆弱性を直した版は待ちません。既定ブランチのロックファイルにある版は、ハッシュが一致すれば待ちません。GitHub など、ほかの場所からの取得には適用されません。0 なら待ちません。悪性と知られている版は 0 でも拒否します。保存すると 10 秒以内に適用されます。",
   "limits.packageAge.refused":
     "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
   "limits.checkpointDryRun.title": "保存データの整理: 削除せず数えるだけ",

@@ -11,13 +11,12 @@ export const DEFAULT_BRANCH_VERSIONS_PATH = "/default-branch-versions";
 
 /** The versions the lockfiles on a session's default branches hold. */
 export type DefaultBranchVersions = {
-  /** With hashes in the lockfile, only for a file that has one of them. */
-  has(
+  /** The hashes they give a version, or none; null when they do not hold it. */
+  hashesOf(
     ecosystem: PackageEcosystem,
     name: string,
     version: string,
-    hashes: readonly string[],
-  ): boolean;
+  ): ReadonlySet<string> | null;
 };
 
 // The server reads the lockfiles from GitHub to answer.
@@ -55,11 +54,8 @@ export function parseDefaultBranchVersions(
     known.set(keyOf(ecosystem, name, version), new Set(hashes));
   }
   return {
-    has(ecosystem, name, version, hashes) {
-      const wanted = known.get(keyOf(ecosystem, name, version));
-      if (wanted === undefined) return false;
-      return wanted.size === 0 || hashes.some((hash) => wanted.has(hash));
-    },
+    hashesOf: (ecosystem, name, version) =>
+      known.get(keyOf(ecosystem, name, version)) ?? null,
   };
 }
 

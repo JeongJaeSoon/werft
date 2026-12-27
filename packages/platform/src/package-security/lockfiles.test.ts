@@ -206,32 +206,20 @@ CHECKSUMS
     ).toEqual([]);
   });
 
-  test("go.mod, what it requires and not what it replaces or leaves out", () => {
+  test("go.sum, by the hash of a version's files and not of its go.mod alone", () => {
+    const h1 = (of: string) => `h1:${digest("sha256", of).toString("base64")}`;
     expect(
       read(
-        "go.mod",
-        `module example.com/app
-
-go 1.23
-
-require golang.org/x/text v0.14.0
-
-require (
-	github.com/acme/tool v1.2.3
-	github.com/acme/old/v2 v2.0.0+incompatible // indirect
-)
-
-exclude (
-	github.com/acme/tool v1.2.4
-)
-
-replace github.com/acme/tool v1.2.3 => ../tool
+        "go.sum",
+        `github.com/acme/old v2.0.0+incompatible ${h1("old")}
+github.com/acme/tool v1.2.2/go.mod ${h1("read only")}
+github.com/acme/tool v1.2.3 ${h1("tool")}
+github.com/acme/tool v1.2.3/go.mod ${h1("tool go.mod")}
 `,
       ),
     ).toEqual([
-      ["golang.org/x/text@v0.14.0"],
-      ["github.com/acme/tool@v1.2.3"],
-      ["github.com/acme/old/v2@v2.0.0+incompatible"],
+      ["github.com/acme/old@v2.0.0+incompatible", `h1:${hex("old")}`],
+      ["github.com/acme/tool@v1.2.3", `h1:${hex("tool")}`],
     ]);
   });
 
@@ -253,9 +241,18 @@ django==4.*
       read("requirements.txt", `--index-url ${at}\n${pinned}`);
     expect(index("https://pypi.org/simple")).toEqual(found);
     expect(index("https://pypi.example.com/simple")).toEqual([]);
-    expect(
-      read("requirements.txt", `-i https://pypi.example.com\n${pinned}`),
-    ).toEqual([]);
+    const own = "https://pypi.example.com/simple";
+    for (const line of [
+      `-i ${own}`,
+      `-i${own}`,
+      `--index-url=https://pypi.org/simple --extra-index-url=${own}`,
+      `--index-url https://pypi.org/simple --find-links ${own}`,
+    ]) {
+      expect([line, read("requirements.txt", `${line}\n${pinned}`)]).toEqual([
+        line,
+        [],
+      ]);
+    }
   });
 
   test("Cargo.lock and uv.lock, only from crates.io and PyPI", () => {
@@ -306,13 +303,14 @@ test("a lockfile is known by its name, anywhere but in others' packages", () => 
       "requirements/base.txt",
       "requirements.in",
       "node_modules/ms/package-lock.json",
-      "vendor/tool/go.mod",
+      "go.mod",
+      "vendor/tool/go.sum",
       "constructor",
     ].filter(isLockfile),
   ).toEqual(["bun.lock", "apps/web/package-lock.json"]);
 });
 
-test("a version two lockfiles hold has the hashes of both, and none when one of them has none", () => {
+test("a version two lockfiles hold has the hashes of both, one without any adding none", () => {
   const of = (version: string, ...hashes: string[]) => ({
     ecosystem: "PyPI" as const,
     name: "Foo_Bar",
@@ -324,9 +322,11 @@ test("a version two lockfiles hold has the hashes of both, and none when one of 
     { ...of("1.0.0", "sha256:bb", "sha256:aa"), name: "foo-bar" },
     of("2.0", "sha256:cc"),
     of("2.0"),
+    of("3.0"),
   ]);
   expect(merged.map(({ version, hashes }) => [version, hashes])).toEqual([
     ["1.0", ["sha256:aa", "sha256:bb"]],
-    ["2.0", []],
+    ["2.0", ["sha256:cc"]],
+    ["3.0", []],
   ]);
 });

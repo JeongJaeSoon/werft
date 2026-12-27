@@ -125,7 +125,8 @@ jobs:
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
                   .github/workflows/images.yml | .github/scripts/ci-plan.sh | .github/scripts/image-* | \
                   .github/scripts/test-ops-bundle.sh | .github/scripts/supply-chain-verdict.sh | \
-                  .github/scripts/npm-audit.ts | .github/vulnerability-exceptions.json) ;;
+                  .github/scripts/npm-audit.ts | .github/vulnerability-exceptions.json | \
+                  package-advisories-v1.gz | .github/scripts/package-advisories*) ;;
                 *) continue ;;
               esac
               images=build

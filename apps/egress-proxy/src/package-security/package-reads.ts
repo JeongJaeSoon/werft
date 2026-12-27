@@ -1,4 +1,7 @@
-import type { AdvisoryList } from "@werft-ai/system/package-advisories";
+import {
+  type AdvisoryList,
+  packageNameKey,
+} from "@werft-ai/system/package-advisories";
 import { readAtMost } from "../credential-bodies.ts";
 import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
@@ -20,6 +23,7 @@ import {
   etagOf,
   heldReply,
   type Listing,
+  lockfileNote,
   MAX_PACKUMENT_BYTES,
   maliciousReply,
   npmListing,
@@ -36,6 +40,7 @@ import {
   CRATES_CONFIG_PATH,
   crateIndexPath,
   crateListing,
+  type GemRead,
   type GoRetraction,
   gemListing,
   goEncode,
@@ -44,6 +49,8 @@ import {
   goRetracted,
   goRetractionSources,
   goRetractionsOf,
+  goSumOf,
+  goSumPath,
   goVersionsToCheck,
   infoDigest,
   isPackageFile,
@@ -86,6 +93,10 @@ export type PackageExchange = {
 };
 
 type Judged = Exclude<Verdict, { kind: "take" }>;
+
+/** A package's name to record: a Go module's in one case, however asked. */
+const packageNameOf = ({ registry, name }: AgedRead) =>
+  registry === "go" ? packageNameKey("Go", name) : name;
 
 const UNCHECKED = "the registry's package document could not be checked";
 
@@ -200,12 +211,108 @@ export function createPackageReads(
         "packages",
       );
     }
+    const about = { registry, path, request, wait, fields, session };
+    if (read.kind !== "gem") return judging(read, about);
+    return {
+      ask: () => {},
+      async answer(response, headers, own, signal) {
+        if (response.status >= 400) return null;
+        const gem = await gemOf(read, own, signal);
+        const exchange =
+          gem === null
+            ? reply(
+                502,
+                "the registry's index could not tell which gem this file is",
+                "packages",
+              )
+            : judging(gem, about);
+        if (!(exchange instanceof Response)) {
+          return exchange.answer(response, headers, own, signal);
+        }
+        if (gem === null) {
+          logger.warn("Credential route package path not judged", {
+            ...fields,
+            path,
+          });
+        }
+        await response.body?.cancel();
+        return exchange;
+      },
+    };
+  }
+
+  /** The reading whose gem lists that version; a file name is one gem's. */
+  async function gemOf(
+    { readings }: GemRead,
+    own: RegistryAt,
+    signal: AbortSignal,
+  ): Promise<GemRead["readings"][number] | null> {
+    const listed = await Promise.all(
+      readings.map(async ({ registry, name, version }) => {
+        if (releaseTimes.get(registry, name, version) !== undefined) {
+          return true;
+        }
+        const releases = await gemReleases(name, own, signal);
+        if (releases === null) return false;
+        releaseTimes.remember(registry, name, releases);
+        return releases.has(version);
+      }),
+    );
+    const found = readings.filter((_, index) => listed[index]);
+    return found.length === 1 ? (found[0] ?? null) : null;
+  }
+
+  const gemReleases = (name: string, own: RegistryAt, signal: AbortSignal) =>
+    readAt(
+      own,
+      `/info/${name}`,
+      (text) => gemListing(text)?.releases ?? null,
+      signal,
+    );
+
+  function judging(
+    read: AgedRead,
+    {
+      registry,
+      path,
+      request,
+      wait,
+      fields,
+      session,
+    }: {
+      registry: string;
+      path: string;
+      request: Request;
+      wait: Wait;
+      fields: Readonly<Record<string, unknown>>;
+      session: PackageSession;
+    },
+  ): PackageExchange | Response {
+    const { origin } = new URL(request.url);
     const judge = createPackageJudge({
       advisories: options.advisories?.() ?? null,
       registry: read.registry,
       name: read.name,
       wait,
       defaultBranch: session.defaultBranch,
+      hashesOf:
+        read.registry === "go"
+          ? async (version) => {
+              const at = goSumPath(read.name, version);
+              const sums = await session.registryAt("gosum", at);
+              return (
+                sums &&
+                readAt(
+                  sums,
+                  at,
+                  (text) => goSumOf(text, read.name, version),
+                  request.signal,
+                  "*/*",
+                  MAX_GO_INFO_BYTES,
+                )
+              );
+            }
+          : undefined,
     });
     const asked = "version" in read ? (read.version ?? undefined) : undefined;
     const bad = judge.malicious(asked);
@@ -256,7 +363,7 @@ export function createPackageReads(
           ) {
             session.onInstalled({
               registry: read.registry,
-              package: read.name,
+              package: packageNameOf(read),
               version: read.version,
               early,
             });
@@ -342,7 +449,14 @@ export function createPackageReads(
       min_release_age_days: wait.days,
     });
     session.onRefused({ ...about, publishedAt, minReleaseAgeDays: wait.days });
-    return heldReply(name, version ?? "", why.at, wait.days, registry, note);
+    return heldReply(
+      name,
+      version ?? "",
+      why.at,
+      wait.days,
+      registry,
+      `${lockfileNote(why.lockfile)}${note}`,
+    );
   }
 
   /**
@@ -414,12 +528,7 @@ export function createPackageReads(
           "application/json",
         );
       case "rubygems":
-        return readAt(
-          own,
-          `/info/${name}`,
-          (text) => gemListing(text)?.releases ?? null,
-          signal,
-        );
+        return gemReleases(name, own, signal);
       case "crates": {
         const path = crateIndexPath(name);
         const index = await session.registryAt("crates", path);

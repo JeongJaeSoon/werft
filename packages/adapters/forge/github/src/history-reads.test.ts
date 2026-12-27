@@ -115,6 +115,32 @@ test("the commits that changed a file say whether people made them", async () =>
   expect(asked).toEqual(["commits?sha=head&path=a%2Fgo.mod&per_page=100"]);
 });
 
+test("a pull request's commits are every page of them, and none when GitHub may have left some out", async () => {
+  const listing = (total: number) =>
+    historyWith((url) => {
+      const from = (Number(url.searchParams.get("page")) - 1) * 100;
+      return Array.from({ length: Math.min(100, total - from) }, (_, i) => ({
+        sha: `c${from + i}`,
+        commit: { message: "m" },
+        author: { type: "User" },
+        committer: { type: "User" },
+      }));
+    });
+  const { history, asked } = listing(130);
+  const commits = await history.commitsOfPullRequest(3);
+  expect(commits).toHaveLength(130);
+  expect(commits?.at(-1)).toEqual({
+    sha: "c129",
+    message: "m",
+    byPeople: true,
+  });
+  expect(asked).toEqual([
+    "pulls/3/commits?per_page=100&page=1",
+    "pulls/3/commits?per_page=100&page=2",
+  ]);
+  expect(await listing(250).history.commitsOfPullRequest(3)).toBeNull();
+});
+
 test("a commit's pull requests say where they came from and whether they merged", async () => {
   const { history } = historyWith(() => [
     {

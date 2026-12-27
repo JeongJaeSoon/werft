@@ -1,5 +1,6 @@
 import type { GitHubApi } from "../action/ports/github-api.ts";
 import type {
+  GitHubCommitPullRequest,
   GitHubHistoryCommit,
   GitHubTreeFile,
 } from "../action/ports/github-history.ts";
@@ -32,6 +33,8 @@ const LOCKFILE_BYTES = 20 * 1024 * 1024;
 const COMMITS = 1000;
 /** The most of them that changed one lockfile. */
 const LOCKFILE_COMMITS = 20;
+/** The most commits looked through of the pull requests one came in by. */
+const PULL_REQUEST_COMMITS = 100;
 
 /** What Werft writes in the commits of its agents. */
 const AGENT_TRAILER = /^Agent-Session:/m;
@@ -116,20 +119,50 @@ async function versionsOf(
         !(await deps.agentPushed(id, defaultBranch))
       );
     }
-    const agents = await Promise.all(
-      pulls.map(
-        async ({ head, headRepositoryId }) =>
-          headRepositoryId === null ||
-          (await deps.agentPushed(headRepositoryId, head)),
-      ),
-    );
-    if (!AGENT_TRAILER.test(commit.message) && !agents.includes(true)) {
-      return true;
-    }
     const merges = await Promise.all(
       into.map(({ number }) => history.mergedByPerson(number)),
     );
-    return merges.every(Boolean);
+    return (
+      merges.every(Boolean) ||
+      (!AGENT_TRAILER.test(commit.message) && (await noAgentIn(pulls)))
+    );
+  }
+
+  /**
+   * Whether no agent had a part in the pull requests, nor in those their
+   * commits came from: a change may reach the branch by way of others. False
+   * when that is too much to look through.
+   */
+  async function noAgentIn(
+    pulls: readonly GitHubCommitPullRequest[],
+  ): Promise<boolean> {
+    const waiting = [...pulls];
+    const seen = new Set<number>();
+    let commitsLeft = PULL_REQUEST_COMMITS;
+    for (let pull = waiting.pop(); pull !== undefined; pull = waiting.pop()) {
+      if (seen.has(pull.number)) continue;
+      seen.add(pull.number);
+      if (
+        pull.headRepositoryId === null ||
+        (await deps.agentPushed(pull.headRepositoryId, pull.head))
+      ) {
+        return false;
+      }
+      const commits = await history.commitsOfPullRequest(pull.number);
+      commitsLeft -= commits?.length ?? 0;
+      if (
+        commits === null ||
+        commitsLeft < 0 ||
+        commits.some(({ message }) => AGENT_TRAILER.test(message))
+      ) {
+        return false;
+      }
+      const from = await Promise.all(
+        commits.map(({ sha }) => history.pullRequestsOfCommit(sha)),
+      );
+      waiting.push(...from.flat());
+    }
+    return true;
   }
 
   async function counts({ path, sha }: GitHubTreeFile): Promise<boolean> {

@@ -1,5 +1,9 @@
 import type { Octokit } from "@octokit/core";
-import { GITHUB_PAGE_ITEMS, type GitHubHistoryReads } from "@werft-ai/platform";
+import {
+  GITHUB_PAGE_ITEMS,
+  type GitHubHistoryCommit,
+  type GitHubHistoryReads,
+} from "@werft-ai/platform";
 
 /** The periods GitHub's record of a branch is asked by, the shortest first. */
 const PERIODS = [
@@ -11,6 +15,25 @@ const PERIODS = [
 ] as const;
 
 const NO_COMMIT = /^0+$/;
+
+/** GitHub lists no more commits of a pull request, and does not say so. */
+const PULL_REQUEST_COMMITS = 250;
+
+const historyCommitOf = ({
+  sha,
+  commit,
+  author,
+  committer,
+}: {
+  sha: string;
+  commit: { message: string };
+  author: { type?: string } | null;
+  committer: { type?: string } | null;
+}): GitHubHistoryCommit => ({
+  sha,
+  message: commit.message,
+  byPeople: author?.type === "User" && committer?.type === "User",
+});
 
 export function historyReadsOf(
   client: Octokit,
@@ -75,11 +98,26 @@ export function historyReadsOf(
           per_page: GITHUB_PAGE_ITEMS,
         }),
       );
-      return data.map(({ sha, commit, author, committer }) => ({
-        sha,
-        message: commit.message,
-        byPeople: author?.type === "User" && committer?.type === "User",
-      }));
+      return data.map(historyCommitOf);
+    },
+    async commitsOfPullRequest(pullRequest) {
+      const found: GitHubHistoryCommit[] = [];
+      for (let page = 1; ; page += 1) {
+        const { data } = await quiet("pull request commit read", () =>
+          client.request(
+            "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
+            {
+              ...asked,
+              pull_number: pullRequest,
+              per_page: GITHUB_PAGE_ITEMS,
+              page,
+            },
+          ),
+        );
+        found.push(...data.map(historyCommitOf));
+        if (found.length >= PULL_REQUEST_COMMITS) return null;
+        if (data.length < GITHUB_PAGE_ITEMS) return found;
+      }
     },
     async pullRequestsOfCommit(commitSha) {
       const { data } = await quiet("commit pull request read", () =>

@@ -5,6 +5,7 @@
  * Imports nothing of this package: the egress proxy's image copies the file
  * in, and the script that makes the list writes with it.
  */
+import { gunzipSync } from "node:zlib";
 
 /** The ecosystems the list covers, as OSV spells them. */
 export const PACKAGE_ECOSYSTEMS = [
@@ -60,6 +61,8 @@ export function packageNameKey(
 ): string {
   if (ecosystem === "PyPI") return name.toLowerCase().replace(/[-_.]+/g, "-");
   if (ecosystem === "crates.io") return name.toLowerCase().replaceAll("_", "-");
+  // The hosts most modules are on answer to a path in any case.
+  if (ecosystem === "Go") return name.toLowerCase();
   return name;
 }
 
@@ -282,14 +285,14 @@ export type AdvisoryList = {
 
 /**
  * The hashes in a text as registries and lockfiles write them (SRI, npm's
- * bare SHA-1, `sha256:…`, `sha256=…`), each as `<algorithm>:<hex>`, so the
- * two can be compared.
+ * bare SHA-1, `sha256:…`, `sha256=…`, go.sum's `h1:…`), each as
+ * `<algorithm>:<hex>`, so the two can be compared.
  */
 export function packageHashes(text: string): string[] {
   const found: string[] = [];
   for (const word of text.trim().split(/\s+/)) {
     const [, algorithm = "", value = ""] =
-      /^(sha1|sha256|sha384|sha512)[-:=](.+)$/.exec(word) ?? [];
+      /^(sha1|sha256|sha384|sha512|h1)[-:=](.+)$/.exec(word) ?? [];
     if (algorithm === "") {
       if (/^[0-9a-f]{40}$/i.test(word)) found.push(`sha1:${word}`);
       if (/^[0-9a-f]{64}$/i.test(word)) found.push(`sha256:${word}`);
@@ -396,20 +399,22 @@ export function packAdvisoryList(
   return Bun.gzipSync(bytes, { level: 9 });
 }
 
-/** The list in a compressed file's bytes; null for anything else. */
-export function unpackAdvisoryList(packed: Uint8Array): AdvisoryList | null {
-  if (packed.byteLength > MAX_PACKAGE_ADVISORIES_BYTES) return null;
-  // gzip's last four bytes are the length it unpacks to.
-  const length =
-    packed.byteLength < 18
-      ? 0
-      : new DataView(
-          packed.buffer,
-          packed.byteOffset + packed.byteLength - 4,
-        ).getUint32(0, true);
-  if (length === 0 || length > MAX_UNPACKED_BYTES) return null;
+/**
+ * The list in a compressed file's bytes; null for anything else. Unpacking
+ * stops at the limit, whatever length the file says it has.
+ */
+export function unpackAdvisoryList(
+  packed: Uint8Array,
+  limits = {
+    packed: MAX_PACKAGE_ADVISORIES_BYTES,
+    unpacked: MAX_UNPACKED_BYTES,
+  },
+): AdvisoryList | null {
+  if (packed.byteLength > limits.packed) return null;
   try {
-    return readAdvisoryList(Bun.gunzipSync(new Uint8Array(packed)));
+    return readAdvisoryList(
+      gunzipSync(packed, { maxOutputLength: limits.unpacked }),
+    );
   } catch {
     return null;
   }

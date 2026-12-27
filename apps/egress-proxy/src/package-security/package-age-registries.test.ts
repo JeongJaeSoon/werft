@@ -81,6 +81,7 @@ describe("unjudgedPackagePath", () => {
       ["rubygems", "/Info/mixpanel-ruby/"],
       ["go", "/github.com/aws/smithy-go/@V/list"],
       ["go", "/github.com/aws/smithy-go/@LATEST"],
+      ["go", "/some/github.com/aws/smithy-go/@v/v1.28.13.zip"],
       // On PyPI any path agedReadOf cannot read waits.
       ["pypi", "/simple/"],
       ["pypi", "/pypi/requests/json"],
@@ -155,14 +156,31 @@ describe("agedReadOf", () => {
     });
     for (const [file, name, version] of [
       ["demo-3d-1.2.0", "demo-3d", "1.2.0"],
-      ["demo-2-1.2.0.pre1", "demo-2", "1.2.0.pre1"],
-      ["demo-1.2.0-arm64-darwin-20", "demo", "1.2.0-arm64-darwin-20"],
+      ["demo-1.2.0.pre1", "demo", "1.2.0.pre1"],
     ]) {
       expect(agedReadOf("rubygems", `/gems/${file}.gem`)).toMatchObject({
+        kind: "download",
         name,
         version,
       });
     }
+    for (const [file, ...readings] of [
+      ["demo-2-1.2.0", ["demo", "2-1.2.0"], ["demo-2", "1.2.0"]],
+      ["demo-2-next-1.0", ["demo", "2-next-1.0"], ["demo-2-next", "1.0"]],
+      [
+        "demo-1.2.0-arm64-darwin-20",
+        ["demo", "1.2.0-arm64-darwin-20"],
+        ["demo-1.2.0-arm64-darwin", "20"],
+      ],
+    ] as const) {
+      expect(agedReadOf("rubygems", `/gems/${file}.gem`)).toMatchObject({
+        kind: "gem",
+        readings: readings.map(([name, version]) => ({ name, version })),
+      });
+    }
+    expect(
+      agedReadOf("rubygems", `/gems/demo${"-1".repeat(9)}.gem`),
+    ).toBeNull();
     for (const other of [
       "/versions",
       "/gems/rack.gem",

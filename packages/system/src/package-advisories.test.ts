@@ -88,6 +88,7 @@ describe("the advisory list", () => {
       list.malicious("RubyGems", "some", "1.0.0-x86_64-linux"),
     ).not.toBeNull();
     expect(list.malicious("Go", "example.test/m", "v1.0.0")).not.toBeNull();
+    expect(list.malicious("Go", "example.test/M", "v1.0.0")).not.toBeNull();
   });
 
   test.each([
@@ -139,6 +140,23 @@ describe("the advisory list", () => {
       malicious: { npm: 2 },
     });
   });
+
+  test("stops at a size, packed and unpacked, whatever the file says of its own", () => {
+    const whole = writeAdvisoryList([bad("npm", "a", ["*"])], ABOUT);
+    // The length a gzip file ends with is its last part's alone.
+    const packed = new Uint8Array(
+      Buffer.concat([
+        packAdvisoryList(whole.slice(0, -1)),
+        packAdvisoryList(whole.slice(-1)),
+      ]),
+    );
+    const fits = { packed: packed.byteLength, unpacked: whole.byteLength };
+    expect(unpackAdvisoryList(packed, fits)).not.toBeNull();
+    for (const limit of ["packed", "unpacked"] as const) {
+      const under = { ...fits, [limit]: fits[limit] - 1 };
+      expect(unpackAdvisoryList(packed, under)).toBeNull();
+    }
+  });
 });
 
 test("says whether it names any version of a package", () => {
@@ -167,7 +185,10 @@ test("the ways a hash is written read as one", () => {
     packageHashes(`sha1-${Buffer.alloc(20, 1).toString("base64")}`),
   ).toEqual(packageHashes("01".repeat(20)));
   expect(packageHashes(` sha256:${hex}  sha256:${hex} `)).toHaveLength(2);
-  expect(packageHashes("h1:abc= md5-xyz")).toEqual([]);
+  expect(packageHashes(`h1:${bytes.toString("base64")}`)).toEqual([
+    `h1:${hex}`,
+  ]);
+  expect(packageHashes("h2:abc= md5-xyz")).toEqual([]);
 });
 
 describe("a list that shrank", () => {
