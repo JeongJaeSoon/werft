@@ -12,7 +12,9 @@ import {
   type TimestampLocale,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
+import { cutTurnNotes } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 
 /** A save's time: the clock alone on the day it was made, else with its date. */
@@ -95,6 +97,27 @@ export function FromSaveNote({
         </p>
       )}
     </Text>
+  );
+}
+
+/** The button that goes on from a cut-off turn, and what to know of it. */
+export function CutTurnGoOn({
+  workerGone,
+  outside,
+  action,
+}: {
+  readonly workerGone: boolean | undefined;
+  readonly outside: boolean | undefined;
+  readonly action: ReactNode;
+}) {
+  const { t, locale } = useBlockText();
+  const goesOn = Boolean(action);
+  const notes = cutTurnNotes({ workerGone, outside, goesOn }, t, locale);
+  return (
+    <>
+      {action}
+      {notes ? <span className="text-muted-foreground">{notes}</span> : null}
+    </>
   );
 }
 

@@ -39,6 +39,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
+  SLACK_CUT_TURN_OUTSIDE,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   slackWerftWord,
@@ -1216,7 +1217,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await outboxPass();
     const sent = posted();
     expect(sent.map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost} ${SLACK_CUT_TURN_OUTSIDE.ko.alone}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     // The blocks go to Slack as one JSON field.
     expect(

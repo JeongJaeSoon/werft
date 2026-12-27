@@ -281,16 +281,22 @@ describe("telling that saves fail, in the inbox of a session with no thread", ()
     }
   });
 
-  test("with no turn that ran since the last telling, there is nothing to tell", async () => {
-    const worker = await failing({ toldS: null });
-    await db
-      .update(sessions)
-      .set({ unsavedTurnSequence: 2 })
-      .where(eq(sessions.id, worker.sessionId));
-    expect(await leaves(worker)).toBe(false);
-    expect((await rowOf(worker)).unsavedToldAt).not.toBeNull();
-    expect(await endingsOf(worker)).toEqual([]);
-  });
+  test.each([
+    ["the last telling", { unsavedTurnSequence: 2 }],
+    ["a fresh start", { contextResetTurnSequence: 2 }],
+  ])(
+    "with no turn that ran since %s, there is nothing to tell",
+    async (_since, at) => {
+      const worker = await failing({ toldS: null });
+      await db
+        .update(sessions)
+        .set(at)
+        .where(eq(sessions.id, worker.sessionId));
+      expect(await leaves(worker)).toBe(false);
+      expect((await rowOf(worker)).unsavedToldAt).not.toBeNull();
+      expect(await endingsOf(worker)).toEqual([]);
+    },
+  );
 
   test("says nothing of a session that is saved, or whose reason a person settles", async () => {
     const saved = await attached();

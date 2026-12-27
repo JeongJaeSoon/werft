@@ -412,6 +412,8 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.cutTurnOutsideNote":
+    "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
   "session.event.storageUnavailable":
     "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
   "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
@@ -897,6 +899,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.cutTurnOutsideNote":
+    "If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
   "session.event.storageUnavailable":
     "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
   "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
@@ -1372,6 +1376,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.cutTurnOutsideNote":
+    "続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
   "session.event.storageUnavailable":
     "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
   "session.event.cutTurnRetrying":
