@@ -3146,9 +3146,9 @@ export interface paths {
         put?: never;
         /**
          * Say how an unconfirmed push ended
-         * @description For a signed-in person who looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person.
+         * @description For a signed-in person who may send the session a message and looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person, with `said_by_person`.
          *
-         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:control`. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`. **Idempotency-Key:** ignored.
          */
         post: operations["endSessionPush"];
         delete?: never;
@@ -14589,6 +14589,10 @@ export interface components {
                 sent_at: string;
                 /** @description True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field. */
                 unconfirmed?: boolean;
+                /** @description On an `unconfirmed` push only: whether the caller may say how it ended, a signed-in person who may send the session a message. */
+                endable?: boolean;
+                /** @description On an `unconfirmed` push only: its branch or tag on GitHub. Null when the workspace no longer lists the repository. */
+                url?: string | null;
             }[];
         };
         ListPullRequestsResponse: {
@@ -16066,7 +16070,7 @@ export interface components {
                 turn_id?: number;
                 /** @description A decision's outcome, or a receipt's status. */
                 outcome: string;
-                /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
+                /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing. */
                 reason_code: string | null;
                 /** @description The reason the person wrote. */
                 justification?: string | null;
@@ -16167,7 +16171,7 @@ export interface components {
             turn_id?: number;
             /** @description A decision's outcome, or a receipt's status. */
             outcome: string;
-            /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
+            /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing. */
             reason_code: string | null;
             /** @description The reason the person wrote. */
             justification?: string | null;

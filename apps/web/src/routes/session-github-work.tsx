@@ -10,7 +10,7 @@ import type {
 import { queryKeysOf, sessionPushesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
-import { Button, Code, RelativeTime, Text } from "@werft-ai/ui";
+import { Button, Code, Link, RelativeTime, Text } from "@werft-ai/ui";
 import { Tag, Upload } from "lucide-react";
 import { useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -63,14 +63,9 @@ function groupsOf(pushes: readonly SessionPush[]): [string, SessionPush[]][] {
 type Names = ReadonlyMap<string, string | null>;
 
 /** For a push GitHub could not be asked about: a person looks and says. */
-function SayHowItEnded({
-  sessionId,
-  push,
-}: {
-  readonly sessionId: string;
-  readonly push: SessionPush;
-}) {
+function SayHowItEnded({ push }: { readonly push: SessionPush }) {
   const { t } = useI18n();
+  const sessionId = push.session_id;
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const queryKey = queryKeysOf(client).sessionPushes(sessionId);
@@ -89,25 +84,37 @@ function SayHowItEnded({
   return (
     <span className="flex min-w-0 flex-col gap-1.5">
       <Text as="span" variant="meta" data-slot="output-row-note">
-        {t("session.github.unconfirmed")}
+        {t("session.github.unconfirmed.choose")}
       </Text>
-      <span className="flex flex-wrap gap-2">
-        {([true, false] as const).map((pushed) => (
-          <Button
-            key={String(pushed)}
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={end.isPending}
-            onClick={() => end.mutate(pushed)}
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="flex gap-2">
+          {([true, false] as const).map((pushed) => (
+            <Button
+              key={String(pushed)}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={end.isPending}
+              onClick={() => end.mutate(pushed)}
+            >
+              {t(
+                pushed
+                  ? "session.github.unconfirmed.pushed"
+                  : "session.github.unconfirmed.refused",
+              )}
+            </Button>
+          ))}
+        </span>
+        {push.url ? (
+          <Link
+            href={push.url}
+            target="_blank"
+            newTabLabel={t("github.newTab")}
+            className="text-caption"
           >
-            {t(
-              pushed
-                ? "session.github.unconfirmed.pushed"
-                : "session.github.unconfirmed.refused",
-            )}
-          </Button>
-        ))}
+            {t("session.changes.openOnGitHub")}
+          </Link>
+        ) : null}
       </span>
       {end.error === null ? null : (
         <Text as="span" variant="meta" role="alert">
@@ -119,11 +126,9 @@ function SayHowItEnded({
 }
 
 function RefGroup({
-  sessionId,
   pushes,
   names,
 }: {
-  readonly sessionId: string;
   readonly pushes: readonly SessionPush[];
   readonly names: Names;
 }) {
@@ -131,7 +136,7 @@ function RefGroup({
   const [open, setOpen] = useState(false);
   const [latest, ...earlier] = pushes;
   const render = (push: SessionPush) => (
-    <PushRow key={push.id} sessionId={sessionId} push={push} names={names} />
+    <PushRow key={push.id} push={push} names={names} />
   );
   return (
     <>
@@ -158,11 +163,9 @@ function RefGroup({
 }
 
 function PushRow({
-  sessionId,
   push,
   names,
 }: {
-  readonly sessionId: string;
   readonly push: SessionPush;
   readonly names: Names;
 }) {
@@ -200,8 +203,14 @@ function PushRow({
         </>
       }
       note={
-        push.unconfirmed === true ? (
-          <SayHowItEnded sessionId={sessionId} push={push} />
+        push.unconfirmed ? (
+          push.endable ? (
+            <SayHowItEnded push={push} />
+          ) : (
+            <Text as="span" variant="meta" data-slot="output-row-note">
+              {t("session.github.unconfirmed")}
+            </Text>
+          )
         ) : reason === null ? null : (
           <Text
             as="span"
@@ -266,12 +275,7 @@ export function SessionGitHubWork({
     <section aria-label={t("session.github.title")} className="min-w-0">
       <OutputRows>
         {groups.map(([key, pushes]) => (
-          <RefGroup
-            key={key}
-            sessionId={session.id}
-            pushes={pushes}
-            names={names}
-          />
+          <RefGroup key={key} pushes={pushes} names={names} />
         ))}
       </OutputRows>
     </section>

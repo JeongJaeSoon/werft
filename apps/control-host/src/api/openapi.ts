@@ -7249,9 +7249,9 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pushes & pull requests",
     summary: "Say how an unconfirmed push ended",
     description:
-      "For a signed-in person who looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person.",
+      "For a signed-in person who may send the session a message and looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person, with `said_by_person`.",
     auth: "session",
-    scope: "control",
+    scope: "write",
     idempotent: false,
     body: "EndSessionPushRequest",
     requestExample: { pushed: true },

@@ -64,6 +64,14 @@ export const sessionPushSchema = z.object({
     description:
       "True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field.",
   }),
+  endable: z.boolean().optional().meta({
+    description:
+      "On an `unconfirmed` push only: whether the caller may say how it ended, a signed-in person who may send the session a message.",
+  }),
+  url: z.url().nullable().optional().meta({
+    description:
+      "On an `unconfirmed` push only: its branch or tag on GitHub. Null when the workspace no longer lists the repository.",
+  }),
 });
 export type SessionPush = z.infer<typeof sessionPushSchema>;
 

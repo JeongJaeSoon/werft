@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { type PushReceiptResult, parseRequestId } from "@werft-ai/contracts";
+import {
+  type PushReceiptResult,
+  parseRequestId,
+  type SessionPushFoundReason,
+} from "@werft-ai/contracts";
 import { pushRefusalError, type SessionPushRecord } from "@werft-ai/platform";
 import { routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { insertRequestReceipt } from "../sessions/index.ts";
+
+const SAID_BY_PERSON: SessionPushFoundReason = "said_by_person";
 
 /**
  * The `push` receipt of one ref of a session's own `git push`. It names no
@@ -46,6 +52,7 @@ export async function insertPushReceipt(
       git_commit: command?.commit ?? null,
       target_branch: command?.ref.replace(/^refs\/heads\//, "") ?? null,
       identity: "github_app",
+      ...(push.reason === SAID_BY_PERSON ? { said_by_person: true } : {}),
       remote_url: outcome.remoteUrl ?? null,
       remote_ref: outcome.remoteRef ?? null,
       previous_commit:

@@ -299,6 +299,52 @@ test("nobody is told of a pull request that was not opened, or that the agent re
   expect(await said()).toEqual([]);
 });
 
+test("a push found not to be on GitHub is sent again as any other, and is the newest of its branch", async () => {
+  const sessionId = await newSession();
+  const lost = await pushed(sessionId, OWNER, { sentMinutesAgo: 6 });
+  await looks().endPush(lost, false);
+  const records = createPostgresSessionPushes(db);
+  const again = {
+    ownerId: OWNER,
+    sessionId,
+    turnId: "1",
+    requestId: randomUUID(),
+    actor: ASKER,
+    repositoryId: "app",
+    policyApproval: null,
+    policyFields: null,
+  };
+  const command = {
+    ref: `refs/heads/${HEAD}`,
+    previous: BEFORE,
+    commit: COMMIT,
+  };
+  const id = await records.begin({ ...again, command });
+  await records.end({
+    ...again,
+    id,
+    command,
+    outcome: {
+      state: "pushed",
+      previousCommit: BEFORE,
+      remoteRef: command.ref,
+      remoteUrl: "https://github.com/acme/app.git",
+    },
+    unknown: false,
+    reason: null,
+  });
+  expect(
+    (await records.list(OWNER, sessionId)).map((push) => [
+      push.id,
+      push.state,
+      push.reason,
+    ]),
+  ).toEqual([
+    [id, "pushed", null],
+    [lost, "refused", "not_on_github"],
+  ]);
+});
+
 test("a person ends only a push GitHub was asked about and did not settle", async () => {
   const sessionId = await newSession();
   const say = (pushId: string, over: object = {}) =>
@@ -333,7 +379,12 @@ test("a person ends only a push GitHub was asked about and did not settle", asyn
     expect(row).toMatchObject({ state: "pushed", reason: "said_by_person" });
     // By who said it, not by who pushed.
     expect(await receiptsOf(row?.requestId ?? "")).toMatchObject([
-      { operation: "push", status: "succeeded", actor: PERSON },
+      {
+        operation: "push",
+        status: "succeeded",
+        actor: PERSON,
+        result: { said_by_person: true },
+      },
     ]);
   }
   expect(await say(randomUUID())).toBeNull();

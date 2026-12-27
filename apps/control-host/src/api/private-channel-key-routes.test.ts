@@ -273,6 +273,7 @@ function app(reached: Record<string, unknown> = {}) {
           authorization,
           records: store("pushes"),
           looks: store("pushLooks"),
+          catalog: { repositories: {} },
         }),
       );
       registerGitHubWorkRoutes(

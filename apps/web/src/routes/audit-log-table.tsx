@@ -313,6 +313,8 @@ function Detail({
   const item = (label: MessageKey, value: ReactNode) =>
     value ? [{ id: label, label: t(label), value }] : [];
   const category = row.justification_category;
+  // Of a push that person did not make, and no refusal.
+  const saidByPerson = row.reason_code === "said_by_person";
   return (
     <div className="grid gap-4">
       <h2 className="m-0 font-medium text-body [overflow-wrap:anywhere]">
@@ -354,12 +356,19 @@ function Detail({
         items={[
           ...item(
             "auditLog.column.outcome",
-            <OutcomeText outcome={row.outcome} />,
+            <>
+              <OutcomeText outcome={row.outcome} />
+              {saidByPerson ? (
+                <Text as="span" variant="meta">
+                  {t("session.github.reason.saidByPerson")}
+                </Text>
+              ) : null}
+            </>,
           ),
           // An allow's reason is always "ok"; only a refusal's says why.
           ...item(
             "auditLog.why",
-            row.reason_code && row.outcome !== "allow" ? (
+            row.reason_code && row.outcome !== "allow" && !saidByPerson ? (
               <>
                 {knownCodeLabel(t, "auditLog.refusal", row.reason_code)}
                 {code(row.reason_code)}

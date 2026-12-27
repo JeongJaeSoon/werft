@@ -94,13 +94,14 @@ export const outputsKo = {
   "session.github.reason.pullRequestUnknown":
     "push는 됐지만 PR이 열렸는지는 확인하지 못했습니다. GitHub에서 확인해 주세요.",
   "session.github.reason.notOnGithub":
-    "보내던 중에 끊겼고, 나중에 GitHub에서 찾아보니 올라가 있지 않았습니다.",
+    "보내는 중에 연결이 끊겨 push되지 않았습니다. 이어서 말하면 다시 push합니다.",
   "session.github.reason.saidByPerson":
-    "결과를 확인하지 못해 사람이 GitHub에서 보고 정했습니다.",
-  "session.github.unconfirmed":
-    "GitHub에서 결과를 확인하지 못했습니다. GitHub에서 직접 보고 알려 주세요.",
-  "session.github.unconfirmed.pushed": "올라가 있음",
-  "session.github.unconfirmed.refused": "올라가 있지 않음",
+    "사람이 GitHub에서 확인하고 고른 결과입니다.",
+  "session.github.unconfirmed": "push됐는지 확인하지 못했습니다.",
+  "session.github.unconfirmed.choose":
+    "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
+  "session.github.unconfirmed.pushed": "push됨",
+  "session.github.unconfirmed.refused": "push 안 됨",
   "session.github.showEarlier": "같은 이름의 이전 push {count}건 보기",
   "session.github.hideEarlier": "이전 push 접기",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
@@ -203,12 +204,13 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.pullRequestUnknown":
     "push は済みましたが、PR が作成されたかは確認できませんでした。GitHub で確認してください。",
   "session.github.reason.notOnGithub":
-    "送信中に途切れ、後で GitHub を確認したところ、push されていませんでした。",
+    "送信中に接続が切れ、push されませんでした。続けて伝えると、もう一度 push します。",
   "session.github.reason.saidByPerson":
-    "結果を確認できなかったため、人が GitHub を見て決めました。",
-  "session.github.unconfirmed":
-    "GitHub で結果を確認できませんでした。GitHub を直接見て知らせてください。",
-  "session.github.unconfirmed.pushed": "push されている",
+    "人が GitHub で確認して選んだ結果です。",
+  "session.github.unconfirmed": "push されたか確認できませんでした。",
+  "session.github.unconfirmed.choose":
+    "push されたか確認できませんでした。GitHub でブランチを見て選んでください。",
+  "session.github.unconfirmed.pushed": "push 済み",
   "session.github.unconfirmed.refused": "push されていない",
   "session.github.showEarlier": "同じ名前の以前の push を {count} 件表示",
   "session.github.hideEarlier": "以前の push を閉じる",
@@ -313,13 +315,14 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.pullRequestUnknown":
     "The push went through, but whether its PR is open could not be checked. Look at it on GitHub.",
   "session.github.reason.notOnGithub":
-    "It was cut off while being sent, and a later look at GitHub found it was not there.",
+    "The connection dropped while sending, so this was not pushed. Ask again to push it.",
   "session.github.reason.saidByPerson":
-    "The result could not be checked, so a person looked at GitHub and decided.",
-  "session.github.unconfirmed":
-    "The result could not be checked on GitHub. Look at it on GitHub and tell us.",
-  "session.github.unconfirmed.pushed": "It is there",
-  "session.github.unconfirmed.refused": "It is not there",
+    "Someone checked GitHub and chose this result.",
+  "session.github.unconfirmed": "Could not confirm whether this was pushed.",
+  "session.github.unconfirmed.choose":
+    "Could not confirm whether this was pushed. Check the branch on GitHub, then choose.",
+  "session.github.unconfirmed.pushed": "Pushed",
+  "session.github.unconfirmed.refused": "Not pushed",
   "session.github.showEarlier":
     "Show earlier pushes to the same name ({count})",
   "session.github.hideEarlier": "Hide earlier pushes",

@@ -132,6 +132,7 @@ function app(
               return [PUSH];
             },
           },
+          catalog: { repositories: {} },
           looks: {
             endByPerson: async (input) => {
               ended.push(input);
@@ -230,7 +231,7 @@ describe("saying how a push ended", () => {
       body,
     });
 
-  test("is done by a person who may control the session, and answers the pushes after it", async () => {
+  test("is done by a person, and answers the pushes after it", async () => {
     const target = app();
     const said = await say(target, PUSH.id.toUpperCase());
     expect(said.status).toBe(200);
