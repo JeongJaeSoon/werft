@@ -2033,7 +2033,7 @@ esac
     ).toContain(started("k8s-smoke"));
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started("web-snapshots"));
+    ).toContain(started("test-ops"));
     const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
     for (const only of suites) expect(lookup.calls).toContain(started(only));
   });

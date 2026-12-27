@@ -140,7 +140,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["packages/core/src/a.ts", ""],
   ["scripts/ui-pack-smoke.ts", "ui_pack"],
   ["tests/compose-scenes/run.ts", "compose_scenes"],
-  ["infra/compose.core.yml", "compose_scenes"],
+  ["infra/compose.core.yml", "compose_scenes test_ops"],
+  ["scripts/test-ops.sh", "test_ops"],
+  ["scripts/lib/checkpoint-pins.ts", "test_ops publish"],
+  ["infra/test-ops.env.example", "test_ops"],
   ["apps/web/src/main.tsx", "web"],
   ["tests/web-snapshots/shell.spec.ts", "web"],
   ["packages/observability/src/trace.ts", ""],
@@ -162,6 +165,7 @@ const FUNCTIONS = [
   "ui_pack",
   "compose_scenes",
   "web",
+  "test_ops",
   "publish",
 ];
 

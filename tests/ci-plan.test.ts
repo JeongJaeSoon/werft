@@ -1497,6 +1497,22 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
   ]);
 });
 
+// What the installation scripts and their suite start to import has to be put
+// into is_test_ops_path; only the packages are the daily run's.
+test("is_test_ops_path leaves out only the packages of what its suite and scripts load", () => {
+  const lib = source("scripts/lib").filter((path) =>
+    /\/(test-ops|checkpoint-pins-cli|object-store-cli|decode-manifest)\.ts$/.test(
+      path,
+    ),
+  );
+  expect(lib).toHaveLength(4);
+  const reached = reach(["tests/test-ops.test.ts", ...lib], {
+    precision: "file",
+  }).filter((path) => !path.startsWith("packages/") && !path.endsWith("/"));
+  const own = accepted("is_test_ops_path", reached);
+  expect(reached.filter((path) => !own.has(path))).toEqual([]);
+});
+
 describe("another workflow's file", () => {
   test("a pull request of one runs no conditional job and every domain; a main push runs them", () => {
     const paths = [".github/workflows/k8s-upgrade.yml"];

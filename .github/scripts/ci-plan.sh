@@ -215,7 +215,7 @@ is_test_ops_path() {
       scripts/lib/object-store-cli.ts | scripts/lib/decode-manifest.ts | \
       infra/compose*.yml | infra/test-ops.* | \
       apps/control-host/src/api/checkpoints.ts | apps/control-host/src/api/catalog-config.ts | \
-      apps/worker/src/image-runtime.ts | \
+      apps/control-host/src/installation-profile.ts | \
       tests/test-ops.test.ts | tests/compose-layers.ts | tests/fixtures/localstack-recreated.ts | \
       tests/fixtures/settings/real-model.json) return 0 ;;
     *) return 1 ;;
