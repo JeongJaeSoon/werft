@@ -51,6 +51,8 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 ### 운영자가 할 일
 
+- **답을 받지 못한 GitHub 쓰기는 확인한 뒤 이어 가고, 끊긴 턴이 바깥에 한 일이 있을 수 있으면 먼저 보라고 에이전트에게 알린다**(JeongJaeSoon/werft#4194). 올릴 때 할 일은 없다.
+  - 볼 길이 없는 일은 하기 전에 한 번 묻는다. 콘솔과 Slack의 **이어서 하기** 옆에도 이 말이 나오고, API의 턴에는 `may_have_reached_outside`가 붙는다.
 - **에이전트에게 실행을 맡기는 GitHub 워크플로가 있으면 입력 이름을 확인한다**(JeongJaeSoon/werft#4191). 사람에게 승인을 묻는 워크플로 실행은 입력값이 하나라도 승인 카드에서 가려지면 카드를 올리지 않고 거절한다. 이 변경에는 DB migration이 없고, `v0.6.20`으로 되돌릴 수 있다.
   - 비밀이 아닌 값도 이름에 `token`, `secret`, `password`, `api_key` 같은 말이 들어 있으면 가려지고, `api-key`와 `apiKey`처럼 쓴 이름도 같다. `max_tokens`나 `token_count` 같은 이름도 막힌다.
   - 그런 입력은 워크플로 파일에서 이름을 바꾸거나, 사람이 GitHub에서 직접 실행한다. 가려지는 이름은 [올리기 안내](https://github.com/JeongJaeSoon/werft/blob/main/apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx)에 있다.
