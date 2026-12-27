@@ -1,3 +1,5 @@
+import type { EgressPurpose } from "./purposes.ts";
+
 export const DEFAULT_CREDENTIAL_PORT = 3129;
 /**
  * On an answer this proxy made because the upstream never answered (a
@@ -71,20 +73,24 @@ export const BUILTIN_RETRY_BACKOFF_MS = [200, 400, 800];
 export const BUILTIN_CONNECT_TIMEOUT_MS = 500;
 export const BUILTIN_RETRY_AFTER_SECONDS = 5;
 /**
- * How long a provider call waits for an authorizer whose store cannot be
- * read, asking again meanwhile. A worker gives its lease up this long after
- * the last heartbeat the same store took (the 30 s lease less its 10 s
- * safety margin), so past it the engine that sent the call is being stopped
- * anyway. Each ask is judged afresh, the attempt's hold on its session
- * included: a call held here is never let through on an earlier answer.
- *
- * Also how long a request may go on sending none of its body: the first
- * byte is due this long after the request arrived, each later one this long
- * after the byte before. Past it the request is answered the same 503: a
- * granted upload would otherwise hold its upstream open on a body that is
- * not coming, until the upstream gave up.
+ * How long a request may go on sending none of its body: the first byte is
+ * due this long after the request arrived, each later one this long after
+ * the byte before. Past it the request is answered 503: a granted upload
+ * would otherwise hold its upstream open on a body that is not coming, until
+ * the upstream gave up.
  */
-export const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
+export const DEFAULT_BODY_STALL_MS = 20_000;
+/**
+ * The routes whose requests wait here for an authorizer that does not answer
+ * or cannot decide. Not the object store's, which the worker itself sends
+ * again, nor a judgment's, whose caller is the API.
+ */
+export const HELD_PURPOSES: ReadonlySet<EgressPurpose> = new Set([
+  "provider",
+  "mcp",
+  "repository",
+  "packages",
+]);
 export const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 export const MAX_ERROR_BODY_BYTES = 64 * 1024;
 export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";

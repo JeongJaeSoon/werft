@@ -249,6 +249,8 @@ export type ExchangeSince = {
   line?: () => LineWait | Record<string, never>;
   // True as the request starts to go; false again if none of it was written.
   sending?: (may: boolean) => void;
+  // Told of a call the API serves itself that never reached it.
+  unsent?: () => void;
 };
 
 /**

@@ -152,6 +152,7 @@ const startProxy = (
     policy: { allow: [], allowPrivate: [] },
     port: 0,
     resolve,
+    undecidedHold: { ms: 0 },
     connect: (options) => {
       dialled.push(options.hostname);
       dialledTls.push(options.tls);
@@ -595,6 +596,43 @@ describe("a tunnel to an API connection's address", () => {
     }
     expect(dialled).toEqual([]);
     expect(received).toEqual([]);
+  });
+
+  test("[보안] a request the authorizer gives no answer about waits, nothing sent, and goes once or is refused by its answer", async () => {
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    try {
+      for (const [decided, status, sent] of [
+        [
+          {
+            decision: "allow",
+            headers: { authorization: `Bearer ${realKey}` },
+          },
+          200,
+          1,
+        ],
+        [{ decision: "deny", reason: "stale" }, 403, 0],
+      ] as const) {
+        received.length = 0;
+        let asked = 0;
+        const before: number[] = [];
+        authority.swap = () => {
+          asked += 1;
+          before.push(received.length);
+          return asked < 4 ? { status: 503 } : { status: 200, body: decided };
+        };
+        const { raw } = await tunnel("api.example.com:443", holding);
+        const socket = await secured(raw, "api.example.com");
+        const answer = await exchange(socket, withStandIn("/"));
+        socket.destroy();
+        expect(answer).toStartWith(`HTTP/1.1 ${status} `);
+        expect(before).toEqual([0, 0, 0, 0]);
+        expect(received).toHaveLength(sent);
+      }
+    } finally {
+      holding.stop();
+    }
   });
 
   test("only a tunnel's question offers to read its requests", async () => {
@@ -1300,6 +1338,24 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       );
     } finally {
       fresh.stop();
+    }
+  });
+
+  test("a leaf that cannot be had for a moment is waited for", async () => {
+    const holding = await startProxy({
+      undecidedHold: { ms: 3_000, backoffMs: [20] },
+    });
+    try {
+      authority.leaf = () => {
+        if (authority.leafAsked.length === 3) authority.leaf = null;
+        return { status: 503 };
+      };
+      const opened = await tunnel("api.example.com:443", holding);
+      expect(opened.answer).toStartWith("HTTP/1.1 200 ");
+      expect(authority.leafAsked).toHaveLength(4);
+      opened.raw.destroy();
+    } finally {
+      holding.stop();
     }
   });
 

@@ -8,6 +8,7 @@ import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
+import { AUTHORIZER_HOLD_MS, createOutages } from "./authorizer-outage.ts";
 import {
   type Refused,
   refusalKindOf,
@@ -36,16 +37,17 @@ import {
   BUILTIN_RETRY_BACKOFF_MS,
   BUILTIN_RETRY_BUDGET_MS,
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
+  DEFAULT_BODY_STALL_MS,
   DEFAULT_CREDENTIAL_PORT,
   DEFAULT_EXCHANGE_TIMEOUT_MS,
   DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
   DEFAULT_MAX_EXCHANGES,
   DEFAULT_REGRANT_GRACE_MS,
   DEFAULT_REGRANT_INTERVAL_MS,
-  DEFAULT_UNDECIDED_HOLD_MS,
   DEFAULT_USAGE_REPORT_BACKOFF_MS,
   DRAIN_LOOK_MS,
   EGRESS_EXCHANGES_AT_ONCE,
+  HELD_PURPOSES,
   MAX_ERROR_BODY_BYTES,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
@@ -354,11 +356,12 @@ export type CredentialProxyOptions = {
   /** Waits between tries of a usage report the authorizer could not take. */
   usageReportBackoffMs?: readonly number[];
   /**
-   * How a provider call the authorizer could not decide is held: for how
-   * long and the waits between asks; however many are held at once. `ms` is
-   * also how long any request's body may stop arriving.
+   * How a request the authorizer did not answer or could not decide is held:
+   * for how long and the waits between asks; however many are held at once.
    */
   undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
+  /** How long a request's body may stop arriving. */
+  bodyStallMs?: number;
   /**
    * How long a call is held for its turn, by grade (LINE_HOLD_MS); any
    * exchange waits as long for its slot and its body's room.
@@ -413,7 +416,9 @@ export function startCredentialProxy(
   const regrantIntervalMs =
     options.regrantIntervalMs ?? DEFAULT_REGRANT_INTERVAL_MS;
   const regrantGraceMs = options.regrantGraceMs ?? DEFAULT_REGRANT_GRACE_MS;
-  const holdMs = options.undecidedHold?.ms ?? DEFAULT_UNDECIDED_HOLD_MS;
+  const holdMs = options.undecidedHold?.ms ?? AUTHORIZER_HOLD_MS;
+  const outages = createOutages(holdMs);
+  const bodyStallMs = options.bodyStallMs ?? DEFAULT_BODY_STALL_MS;
   const undecidedBackoffMs =
     options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
   const authorizeUrl = new URL("/authorize", options.authorizer.url);
@@ -538,7 +543,7 @@ export function startCredentialProxy(
       ) {
         return { kind: "undecided" };
       }
-      return { kind: "refused", status: 503, unreachable: UNREACHABLE };
+      return { kind: "undecided", ...UNREACHABLE };
     }
     if (response.status !== 200) {
       // Its reasons stay with it: the worker learns only that it was refused,
@@ -706,6 +711,7 @@ export function startCredentialProxy(
     ) {
       const backoff = BUILTIN_RETRY_BACKOFF_MS[tried];
       if (backoff === undefined || Date.now() + backoff > deadline) {
+        since?.unsent?.();
         return builtinUnavailable();
       }
       await first.body?.cancel();
@@ -904,6 +910,7 @@ export function startCredentialProxy(
               ...fields,
               error,
             });
+            since?.unsent?.();
             return builtinUnavailable();
           }
           await untilEnded(Bun.sleep(backoff), signal);
@@ -1420,13 +1427,13 @@ export function startCredentialProxy(
       const streams = route.purpose === "object_store" || route.push === true;
       let whole = streams
         ? null
-        : readWhole(request.body, arriving, reservation.bytes, holdMs);
+        : readWhole(request.body, arriving, reservation.bytes, bodyStallMs);
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
       const streamedBody = route.push ? pulledBody : arrivingBody;
       const streamed = streams
-        ? streamedBody(request.body, arriving, holdMs, stalled)
+        ? streamedBody(request.body, arriving, bodyStallMs, stalled)
         : null;
       // Rejects with the stall and otherwise never settles: what a wait
       // that does not end with `ends` is raced with.
@@ -1543,8 +1550,34 @@ export function startCredentialProxy(
             ...rpc,
             status,
           });
-        const askedAt = performance.now();
         const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
+        const outageWait = {
+          ...clock,
+          outages,
+          asker: `${purpose} ${token}`,
+          backoffMs: undecidedBackoffMs,
+        };
+        // Asks, and holds the request while no answer comes, a restarting
+        // API's place taken meanwhile: a word to wait is an answer.
+        const decided = async (
+          asking: (withinMs?: number) => Promise<Authorized>,
+        ): Promise<Authorized> => {
+          const { asker, backoffMs } = outageWait;
+          const from = clock.now();
+          const noAnswer = (answer: Authorized) =>
+            stillForBudget(answer) && !budgetHeld(answer);
+          let ms = 0;
+          const told = async (withinMs?: number) => {
+            const answer = await asking(withinMs);
+            if (noAnswer(answer)) ms = outages.unanswered(asker, from);
+            else outages.answered(asker);
+            return answer;
+          };
+          const first = await told();
+          if (!HELD_PURPOSES.has(purpose) || !noAnswer(first)) return first;
+          server.timeout(request, 0);
+          return decidedWithin(told, { ms, backoffMs }, clock, first);
+        };
         // Held for its turn, the idle clock off (the exchange's deadline
         // bounds it); a waiting call's later asks say how large it is.
         let sized: Promise<Record<string, string>> | undefined;
@@ -1616,13 +1649,15 @@ export function startCredentialProxy(
           }
           return reply(answer.status, refusedWords(answer), route.purpose);
         };
-        let authorized = await Promise.race([ask(), bodyStalled]);
+        let authorized = await Promise.race([decided(ask), bodyStalled]);
         if (sessionMovedUnder(request, authorized)) {
           server.timeout(request, 0);
           const next = await inNewSession(request, ends, {
             ask: (rpc, its) => {
               const asked = { ...question, rpc };
-              return authorize(token, "mcp", asked, exchangeId, undefined, its);
+              return decided((withinMs) =>
+                authorize(token, "mcp", asked, exchangeId, withinMs, its),
+              );
             },
             send: (message, rpc, grant, body, signal) =>
               exchange(
@@ -1649,30 +1684,8 @@ export function startCredentialProxy(
             going = next;
             session = sessionAccountHeaders(going.headers);
             line = { ...lineHeaders(route), ...session };
-            authorized = await ask();
+            authorized = await decided(ask);
           } else authorized = next;
-        }
-        if (
-          authorized.kind === "undecided" &&
-          route.purpose === "provider" &&
-          lineGradeOf(authorized) === null &&
-          !budgetHeld(authorized)
-        ) {
-          // Silent for the whole hold, so the idle clock is moved past it.
-          server.timeout(request, idleSeconds + Math.ceil(holdMs / 1000));
-          authorized = await Promise.race([
-            // The first ask is part of the hold, not ahead of it.
-            decidedWithin(
-              ask,
-              {
-                ms: holdMs - (performance.now() - askedAt),
-                backoffMs: undecidedBackoffMs,
-              },
-              clock,
-              authorized,
-            ),
-            bodyStalled,
-          ]);
         }
         if (heldGradeOf(authorized) !== null || budgetHeld(authorized)) {
           authorized = await Promise.race([
@@ -1707,16 +1720,18 @@ export function startCredentialProxy(
         );
         // The call's grant as last asked for.
         let grant = authorized.grant;
-        // A call that waited for its budget goes on a grant asked for now, or
-        // not at all: its first one may have ended meanwhile.
+        // A call that waited goes on a grant asked for now, or not at all: its
+        // first one may have ended meanwhile.
         const regranted = async (): Promise<Response | Regranted> => {
-          const again = await authorize(
-            token,
-            route.purpose,
-            question,
-            exchangeId,
-            undefined,
-            session,
+          const again = await decided((withinMs) =>
+            authorize(
+              token,
+              route.purpose,
+              question,
+              exchangeId,
+              withinMs,
+              session,
+            ),
           );
           if (again.kind !== "granted") {
             logCut(again, { ...grant.logFields, ...logged() });
@@ -1745,6 +1760,7 @@ export function startCredentialProxy(
               tell: toLedger,
               replies,
               hold: budgetHold,
+              outage: outageWait,
               waitEndsAt: () => turnLine.waitEndsAt(place),
               fields: () => ({ ...authorized.grant.logFields, ...logged() }),
               opened: () => {
@@ -1767,6 +1783,7 @@ export function startCredentialProxy(
           return { kind: "granted" } as const;
         };
         let untoldAt: number | undefined;
+        let unsent = false;
         const sent = () =>
           exchange(
             going,
@@ -1786,7 +1803,7 @@ export function startCredentialProxy(
               // its hosts again within seconds, and a conversation's engine
               // sends no second try.
               told: async () => {
-                if (route.purpose !== "provider") return false;
+                if (!HELD_PURPOSES.has(purpose)) return false;
                 untoldAt ??= performance.now();
                 const ms = holdMs - (performance.now() - untoldAt);
                 const hold = { ms, backoffMs: undecidedBackoffMs };
@@ -1796,6 +1813,9 @@ export function startCredentialProxy(
               line: waited.take,
               sending: (may) => {
                 mayHaveGone = may;
+              },
+              unsent: () => {
+                unsent = true;
               },
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
@@ -1832,7 +1852,16 @@ export function startCredentialProxy(
           watchGrant(grant);
           return null;
         };
-        const response = await answeredInLine(sent, rounds.taken, askedAgain);
+        const sentAt = clock.now();
+        let response = await answeredInLine(sent, rounds.taken, askedAgain);
+        // The API went away between the grant and a call it serves itself,
+        // none of which was written: it goes on a grant asked for now.
+        while (unsent && !ends.aborted && clock.now() - sentAt < holdMs) {
+          unsent = false;
+          await response.body?.cancel();
+          const now = await regranted();
+          response = now instanceof Response ? now : await sent();
+        }
         answered = true;
         if (ends.aborted) release();
         // A body that fails before its first chunk is answered as an

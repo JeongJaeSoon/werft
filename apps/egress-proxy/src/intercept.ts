@@ -5,6 +5,7 @@ import {
   READ_ONLY_METHODS,
 } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
+import type { HeldWhile } from "./authorizer-outage.ts";
 import { withDeadline } from "./deadline.ts";
 import {
   denialHintOf,
@@ -396,6 +397,7 @@ export function createInterceptor(deps: InterceptDeps) {
     opened: UnlistedOpen,
     rules: readonly EntryRule[],
     left: () => number,
+    held: HeldWhile,
   ): Promise<void> {
     const state = socket.data;
     const closed = (): boolean => socket.data.phase === "closed";
@@ -420,11 +422,15 @@ export function createInterceptor(deps: InterceptDeps) {
       extra();
       slot();
     };
-    const leaf = await withDeadline(
-      deps.leaves.get(host),
-      left(),
-      "the certificate took too long",
-    ).catch(() => null);
+    const leaf = await held(
+      () =>
+        withDeadline(
+          deps.leaves.get(host),
+          left(),
+          "the certificate took too long",
+        ).catch(() => null),
+      (answer) => answer === null,
+    );
     if (closed()) return;
     if (leaf === null || leaf === "refused") {
       logger.warn("Egress denied", {
