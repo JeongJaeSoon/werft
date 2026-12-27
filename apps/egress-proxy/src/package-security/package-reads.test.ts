@@ -15,8 +15,10 @@ import {
 import { startCredentialProxy } from "../credential.ts";
 import { createProxyLogger } from "../logger.ts";
 import { parseDefaultBranchVersions } from "./default-branch.ts";
+import { ReleaseTimes } from "./package-age.ts";
 import type { PackageHold } from "./package-hold-report.ts";
 import type { PackageInstall } from "./package-install-report.ts";
+import { createPackageReads } from "./package-reads.ts";
 
 const TOKEN = randomBytes(24).toString("hex");
 const DAY = 86_400_000;
@@ -496,6 +498,60 @@ describe("a young version", () => {
     await get("/npm/demo");
     expect(branchAsked()).toBeGreaterThan(0);
   });
+
+  const no = { status: 403, reason: "not to be dialled" } as const;
+  test.each([
+    ["refusal", { refusal: () => no }],
+    ["own", { own: () => no }],
+    ["installation", { installation: () => no }],
+  ])(
+    "[보안] an index that may not be dialled by the time it is asked (%s) is not asked, and its file not given",
+    async (_, late) => {
+      let sent = 0;
+      const upstream = new URL("https://pypi.test");
+      const grant = { upstream, headers: [], logFields: {} } as never;
+      const own = {
+        upstream,
+        at: { address: "192.0.2.1", host: "pypi.test", port: 443 },
+        grant,
+      };
+      const reads = createPackageReads(
+        {
+          logger: createProxyLogger("error", () => {}),
+          releaseTimes: new ReleaseTimes(),
+          reply: (status, message) => new Response(message, { status }),
+          send: async () => {
+            sent += 1;
+            return new Response(null, { status: 404 });
+          },
+        },
+        {},
+      );
+      const exchange = reads.begin({
+        registry: "pypi-files",
+        path: "/packages/ab/demo-1.0.tar.gz",
+        request: new Request("http://proxy.test/packages/pypi-files/"),
+        days: 7,
+        fields: {},
+        session: {
+          onRefused: () => {},
+          onInstalled: () => {},
+          defaultBranch: async () => null,
+          registryAt: async () => ({ ...own, at: { ...own.at, ...late } }),
+        },
+      });
+      if (exchange === null || exchange instanceof Response) {
+        throw new Error("not judged");
+      }
+      const answer = await exchange.answer(
+        new Response("file"),
+        new Headers(),
+        own,
+        AbortSignal.timeout(5_000),
+      );
+      expect([answer?.status, sent]).toEqual([502, 0]);
+    },
+  );
 
   test("PyPI: a lockfile's hash lets through its own file alone", async () => {
     const [sha, other] = ["a".repeat(64), "b".repeat(64)];
