@@ -825,7 +825,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
     let previous: (ConversationTopicTurn & { answer: string }) | null = null;
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [] }),
+      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
       contexts: {
         async assemble(_topic, { current }) {
           return {
@@ -881,7 +881,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     let previous: ConversationTopicTurn | null = null;
     const first = s.turn(crypto.randomUUID(), "question 1");
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [] }),
+      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
       contexts: topicTurnContexts(
         {
           read: async () => ({ fragments: [], unreadable: 0 }),
@@ -944,7 +944,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     let raises = true;
     const first = s.turn(crypto.randomUUID(), "question 1");
     const checks = createTopicSessionChecks({
-      progress: async () => ({ threadOnly: false, leftOut: [] }),
+      progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
       contexts: topicTurnContexts(
         {
           read: async () => ({
